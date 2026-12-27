@@ -1,7 +1,7 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { appearanceFixtures } from './appearance-fixtures';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
@@ -136,6 +136,88 @@ function exchangeQuote(profile: Profile, quantity: string) {
     wallet_cap_blocked: false,
   };
 }
+
+async function collectAtDoubleZoom(page: Page) {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.home.unclaimedPearls = 22;
+  profile.snapshot.inventory.silver_fish = 3;
+  const commands: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    if (route.request().method() === 'POST') {
+      const action = route.request().postDataJSON() as Action;
+      commands.push(action.type);
+      if (action.type === 'harvest_pearls') profile.snapshot.home.unclaimedPearls = 0;
+      if (action.type === 'use_feed') {
+        profile.snapshot.inventory.silver_fish = 2;
+        profile.snapshot.home.troughGrams = 200;
+      }
+      profile.snapshot.revision++;
+    }
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const bank = page.locator('button.diegetic-prop--left');
+  const bowl = page.locator('button.diegetic-prop--right');
+  await expect(bank).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.zoom = '2';
+    await document.fonts.ready;
+  });
+  // Click the artwork itself. Locator actionability would move or reject
+  // the click if a different, overlapping button would receive it.
+  const tapArtwork = async (button: typeof bank) => {
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const image = (await button.locator('.diegetic-prop__img').boundingBox())!;
+    await page.mouse.click(image.x + image.width / 2, image.y + image.height / 2);
+  };
+  await tapArtwork(bank);
+  await expect.poll(() => commands).toEqual(['harvest_pearls']);
+  await expect(bank).toContainText('0/25');
+  const notice = page.locator('.wh-feedback');
+  await expect(notice).toContainText('Earnings collected.');
+  return { commands, guard, bowl, tapArtwork, notice };
+}
+
+test('at double zoom the bank collects coins and the bowl uses food', async ({ page }) => {
+  const { commands, guard, bowl, tapArtwork } = await collectAtDoubleZoom(page);
+  await tapArtwork(bowl);
+  await expect.poll(() => commands).toEqual(['harvest_pearls', 'use_feed']);
+  await expect(bowl).toContainText('200g');
+  guard.assertNone();
+});
+
+test('a haven receipt waits for a full view and keeps the focused close button', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { commands, guard, notice } = await collectAtDoubleZoom(page);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(notice).not.toBeInViewport();
+  await page.clock.fastForward(5500);
+  await expect(notice).toBeVisible();
+  await notice.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await notice.getByRole('button', { name: 'Dismiss message' }).focus();
+  await page.clock.fastForward(5500);
+  await expect(notice).toBeVisible();
+  await page.keyboard.press('Tab');
+  // The footer link may scroll the receipt behind the station header.
+  await notice.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(notice.getByRole('button')).not.toBeFocused();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await page.clock.runFor(100);
+  await page.clock.fastForward(5500);
+  await expect(notice).toHaveCount(0);
+  expect(commands).toEqual(['harvest_pearls']);
+  guard.assertNone();
+});
 
 test('the haven menu fits its labels and leaves room for the open panel at high zoom', async ({
   page,

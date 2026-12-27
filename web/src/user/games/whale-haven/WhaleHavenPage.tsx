@@ -95,6 +95,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
   const [adoptionFailure, setAdoptionFailure] = useState('');
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<DeckTabId | null>(null);
   const [socialFocus, setSocialFocus] = useState<string>();
   const roomTrigger = useRef<Element | null>(null);
@@ -185,9 +186,47 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
     return () => window.removeEventListener('keydown', close);
   }, [tab, settings, pure]);
   useEffect(() => {
-    if (!feedback || feedback.error) return;
-    const timer = window.setTimeout(() => setFeedback(null), 4500);
-    return () => window.clearTimeout(timer);
+    const notice = feedbackRef.current;
+    if (!notice || !feedback || feedback.error) return;
+    // A receipt can start below the fold. Keep it until the reader has seen
+    // the entire message, without moving their next target or stealing focus.
+    const header = document.querySelector('.nb-user-header');
+    const viewport = window.visualViewport;
+    let timer = 0;
+    const readable = () => {
+      if (document.hidden || notice.contains(document.activeElement)) return false;
+      const rect = notice.getBoundingClientRect();
+      const top = viewport?.offsetTop ?? 0;
+      const left = viewport?.offsetLeft ?? 0;
+      return (
+        rect.height > 0 &&
+        rect.top >= Math.max(top, header?.getBoundingClientRect().bottom ?? 0) &&
+        rect.bottom <= top + (viewport?.height ?? window.innerHeight) &&
+        rect.left >= left &&
+        rect.right <= left + (viewport?.width ?? window.innerWidth)
+      );
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (readable())
+        timer = window.setTimeout(() => {
+          if (readable()) setFeedback(null);
+        }, 4500);
+    };
+    const events: [EventTarget, string][] = [
+      [window, 'scroll'],
+      [window, 'resize'],
+      [document, 'visibilitychange'],
+      [notice, 'focusin'],
+      [notice, 'focusout'],
+    ];
+    if (viewport) events.push([viewport, 'scroll'], [viewport, 'resize']);
+    for (const [target, type] of events) target.addEventListener(type, schedule, { passive: true });
+    schedule();
+    return () => {
+      for (const [target, type] of events) target.removeEventListener(type, schedule);
+      window.clearTimeout(timer);
+    };
   }, [feedback]);
   async function commit(
     perform: (recover: Recover) => Promise<Profile | null>,
@@ -767,6 +806,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
         </span>
         {feedback && (
           <div
+            ref={feedbackRef}
             className={'wh-feedback' + (feedback.error ? ' is-error' : '')}
             role={feedback.error ? 'alert' : 'status'}
           >
