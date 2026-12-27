@@ -92,6 +92,42 @@ beforeEach(() => {
 });
 
 describe('management history workflows', () => {
+  it.each(['account_changed', 'http_409'] as const)(
+    'explains only a verified account mismatch for %s',
+    async (code) => {
+      const row = {
+        ...operation,
+        source: 'web',
+        executor_kind: 'human',
+        outcome: 'rejected',
+        code,
+        targets: '1',
+        succeeded: '0',
+        skipped: '0',
+        failed: '1',
+      };
+      mocks.list.mockResolvedValue({ ...history('operations'), operations: [row] });
+      mocks.detail.mockResolvedValue(row);
+      const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+        station: 'admin',
+        role: 'admin',
+        route: '/management-operations?mh_view=operations',
+      });
+      const button = await screen.findByRole('button', { name: 'Details · ' + row.id });
+      expect(screen.queryAllByText('Account mismatch')).toHaveLength(
+        code === 'account_changed' ? 1 : 0,
+      );
+      await view.user.click(button);
+      await screen.findByText('Operation ' + row.id);
+      expect(await screen.findByText('Result code · ' + code)).toBeVisible();
+      expect(
+        screen.queryAllByText(
+          'The page expected a different account from the one signed in for this request. No change was made.',
+        ),
+      ).toHaveLength(code === 'account_changed' ? 1 : 0);
+    },
+  );
+
   it('distinguishes automatic approvals by their recorded authorizer without repeating the source', async () => {
     const auto = {
       ...group,

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
 // IsReceiptLookup identifies web operations that require the original caller's
@@ -272,7 +274,10 @@ func (s *Service) finishRequest(ctx context.Context, status int) {
 			value.Outcome = Unknown
 			value.Code = "outcome_unconfirmed"
 		}
-		if status >= 400 && status < 500 {
+		// Only the explicit pre-dispatch rejection can distinguish a stale
+		// page from an ordinary revision conflict. Never infer it from a 409.
+		accountChanged := status == http.StatusConflict && value.Outcome == Rejected && value.Code == httperr.CodeAccountChanged
+		if status >= 400 && status < 500 && !accountChanged {
 			value.Outcome = Rejected
 			value.Code = fmt.Sprintf("http_%d", status)
 		}
@@ -281,7 +286,7 @@ func (s *Service) finishRequest(ctx context.Context, status int) {
 			value.Code = fmt.Sprintf("http_%d", status)
 		}
 		for i := range value.Items {
-			if !explicit || value.Items[i].Outcome == "" {
+			if accountChanged || !explicit || value.Items[i].Outcome == "" {
 				value.Items[i].Outcome = value.Outcome
 				value.Items[i].Code = value.Code
 			}

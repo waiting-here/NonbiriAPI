@@ -250,6 +250,7 @@ test('a steward cannot submit the open quota editor under a different steward lo
           id: string;
           action: string;
           outcome: string;
+          code: string;
           succeeded: string;
           actor: { id: string };
         }[];
@@ -310,6 +311,7 @@ test('a steward cannot submit the open quota editor under a different steward lo
     expect(added[0]).toMatchObject({
       actor: { id: second.user.id },
       outcome: 'rejected',
+      code: 'account_changed',
       succeeded: '0',
     });
   } finally {

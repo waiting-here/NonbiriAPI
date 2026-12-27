@@ -225,6 +225,8 @@
       "authorization": "Authorization",
       "related": "Related process",
       "resultCode": "Result code",
+      "accountMismatch": "Account mismatch",
+      "accountMismatchExplanation": "The page expected a different account from the one signed in for this request. No change was made.",
       "changedFields": "Changed fields",
       "targets": "Operation targets",
       "target": "Target",

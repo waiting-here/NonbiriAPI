@@ -2903,6 +2903,14 @@ Conversation originals, their model/tool results and execution receipts, shared 
 
 ### 7.9 Management operation history
 
+For a browser management write rejected because the displayed account
+does not match the signed-in account, the operation and target show
+`rejected` with code `account_changed` and zero successes. The actor is
+the authenticated account. The history does not store the account ID
+claimed by the page. An ordinary version conflict still reports
+`http_409`. Older records keep their original codes. This distinction
+does not trigger enforcement or change browser association tracking.
+
 Management-operation history records management writes and their actual
 outcomes from schema 41 onward; older events are not reconstructed. It is
 separate from ordinary model-call logs, the assistant's request bodies and

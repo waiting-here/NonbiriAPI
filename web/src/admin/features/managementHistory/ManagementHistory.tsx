@@ -552,7 +552,17 @@ export function ManagementHistory({ account }: { account: string }) {
                             key: 'outcome',
                             header: t('admin.managementHistory.fields.outcome'),
                             cell: 'status',
-                            render: (row) => <OutcomeBadge outcome={row.outcome} />,
+                            render: (row) =>
+                              row.outcome === 'rejected' && row.code === 'account_changed' ? (
+                                <span className="management-history__outcome">
+                                  <OutcomeBadge outcome={row.outcome} />
+                                  <small className="management-history__reason">
+                                    {t('admin.managementHistory.accountMismatch')}
+                                  </small>
+                                </span>
+                              ) : (
+                                <OutcomeBadge outcome={row.outcome} />
+                              ),
                           },
                           {
                             key: 'counts',
@@ -701,6 +711,9 @@ function OperationDetail({
             <AgentTime value={detail.data.created_at} />
           </div>
           <CountDetails value={detail.data} />
+          {detail.data.outcome === 'rejected' && detail.data.code === 'account_changed' && (
+            <p>{t('admin.managementHistory.accountMismatchExplanation')}</p>
+          )}
           {detail.data.code && (
             <div className="nb-small">
               {t('admin.managementHistory.resultCode')} · {detail.data.code}

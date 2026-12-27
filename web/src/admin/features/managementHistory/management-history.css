@@ -191,6 +191,11 @@
 .management-history .nb-wide-table-region td {
   overflow-wrap: anywhere;
 }
+@container nb-wide-table (width >= 64rem) {
+  .management-history__reason {
+    white-space: nowrap;
+  }
+}
 @container nb-card-table (width >= 34rem) {
   .management-history .nb-wide-table-region td[data-column='time'] {
     grid-column: 1;

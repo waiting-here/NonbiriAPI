@@ -492,6 +492,8 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool)
 				switch {
 				case checkAccount:
 					// Keep account changes distinct from rule changes and duplicate claims.
+					// Only record the reason. The client cannot supply a history actor.
+					managementlog.SetResult(req.Context(), managementlog.Result{Outcome: managementlog.Rejected, Code: httperr.CodeAccountChanged})
 					writeStableError(w, httperr.CodeAccountChanged, "The account has changed. Reload the page and check the current account.")
 				case path == "/api/appearance":
 					writeStableError(w, httperr.CodeConflict, "profile changed")

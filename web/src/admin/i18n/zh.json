@@ -225,6 +225,8 @@
       "authorization": "授权来源",
       "related": "关联任务",
       "resultCode": "结果标识",
+      "accountMismatch": "账号不符",
+      "accountMismatchExplanation": "页面预期的账号与这次请求的登录账号不同。系统已拒绝操作，未做更改。",
       "changedFields": "修改字段",
       "targets": "操作目标",
       "target": "目标",
