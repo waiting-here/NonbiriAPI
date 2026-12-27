@@ -433,6 +433,17 @@ func reportsAccountChange(path string) bool {
 	return false
 }
 
+const mfaSessionHeader = "X-MFA-Session"
+
+// The MFA page may precede the user profile. Give it a login-specific
+// precondition without exposing the account, cookie or session lookup key.
+// This value cannot authenticate a request and is never stored separately.
+func mfaSessionCheck(sessionHash string) string {
+	mac := hmac.New(sha256.New, []byte(sessionHash))
+	mac.Write([]byte("NonbiriAPI/MFA/page/v1"))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
 func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
@@ -474,6 +485,9 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool)
 			return
 		}
 		requestContext, release, err := r.admitUserLifecycle(req.Context(), p.actor, mfaBootstrapRequest(req))
+		if req.Method == http.MethodGet && req.URL.Path == "/api/session" && (err == nil || errors.Is(err, authz.ErrMFARequired)) {
+			w.Header().Set(mfaSessionHeader, mfaSessionCheck(p.actor.SessionTokenHash))
+		}
 		if err != nil {
 			r.writeUserLifecycleFailure(w, err)
 			return
@@ -482,6 +496,17 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool)
 		// Bind reads and actions to the account on the page when the client
 		// supplies a precondition. The session still determines authorization.
 		path := req.URL.Path
+		if path == "/api/auth/mfa" || strings.HasPrefix(path, "/api/auth/mfa/") {
+			expected, valid := singleHeader(req, mfaSessionHeader, false)
+			if !valid {
+				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+				return
+			}
+			if expected != "" && !hmacStringEqual(expected, mfaSessionCheck(p.actor.SessionTokenHash)) {
+				writeStableError(w, httperr.CodeAccountChanged, "The login has changed. Reload the page before continuing.")
+				return
+			}
+		}
 		checkAccount := reportsAccountChange(path)
 		if checkAccount || path == "/api/appearance" || path == "/api/gacha/entry" || path == "/api/gacha/state" ||
 			path == "/api/gacha/history" || path == "/api/gacha/actions" {

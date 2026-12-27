@@ -292,7 +292,7 @@ export function UserLayout() {
     );
   }
 
-  if (!profile && isMfaRequired(session.error)) {
+  if (!profile && isApiError(session.error) && isMfaRequired(session.error)) {
     return (
       <PublicShell
         languageControl={accountLanguage}
@@ -302,6 +302,8 @@ export function UserLayout() {
       >
         <div className="mfa-challenge-page">
           <MfaChallenge
+            key={session.error.mfaSession}
+            sessionCheck={session.error.mfaSession}
             onSuccess={async () => {
               await session.refetch();
             }}

@@ -3,7 +3,7 @@ import { supportsChatStoragePolicy } from '@shared/operations/connectorPolicy';
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
 import { CancelledError } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ApiError, apiFetch, isMfaRequired } from '@shared/query/http';
+import { ApiError, apiFetch, isMfaRequired, readMfaSession } from '@shared/query/http';
 import {
   beginManagementSessionRequest,
   captureStationSession,
@@ -45,6 +45,7 @@ export type UserSummary = CoreUserProfile;
 export interface UserSessionResponse {
   user: UserSummary;
   foregroundClock?: ForegroundClockSample;
+  mfaSession?: string;
 }
 
 export type Endpoint = CoreEndpoint;
@@ -743,14 +744,17 @@ export async function fetchUserSession(
   try {
     const sentMS = performance.now();
     let clock: ForegroundClockSample | undefined;
+    let mfaSession: string | undefined;
     const value = normalizeSession(
       await apiFetch<unknown>('/api/session', {
         signal,
         readHeaders(headers) {
           clock = readForegroundClock(headers, sentMS);
+          mfaSession = readMfaSession(headers);
         },
       }),
     );
+    if (mfaSession) value.mfaSession = mfaSession;
     if (clock) value.foregroundClock = bestForegroundClock(previous?.foregroundClock, clock);
     if (!noteManagementSessionSuccess(queryClient, 'steward', value, generation)) {
       // An older response must not replace the current session projection

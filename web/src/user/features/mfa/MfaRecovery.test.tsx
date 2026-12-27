@@ -17,6 +17,7 @@ const envelope = JSON.parse(
 );
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const check = 'b'.repeat(43);
 const required = () =>
   json({ error: { code: 'mfa_required', message: 'Verify authenticator.' } }, 403);
 const status = { enrolled: true, required: false, verified: false, verified_until: null };
@@ -52,7 +53,7 @@ async function setup(core = false) {
       envelope,
       beginManagementSessionRequest(view.queryClient, 'steward'),
     );
-    view.queryClient.setQueryData(['user', 'session'], envelope);
+    view.queryClient.setQueryData(['user', 'session'], { ...envelope, mfaSession: check });
   });
   view.rerender(
     <MfaRecovery>
@@ -70,14 +71,20 @@ describe('account MFA recovery', () => {
       let writes = 0;
       vi.stubGlobal(
         'fetch',
-        vi.fn(async (input: string) => {
+        vi.fn(async (input: string, init?: RequestInit) => {
+          if (input.startsWith('/api/auth/mfa'))
+            expect(new Headers(init?.headers).get('X-MFA-Session')).toBe(check);
           if (input === '/api/draft') {
             writes++;
             return required();
           }
           if (input.endsWith('/verify'))
             return json({ ...status, verified: true, verified_until: 1800000000 });
-          if (input === '/api/session') return json(envelope);
+          if (input === '/api/session') {
+            const response = json(envelope);
+            response.headers.set('X-MFA-Session', check);
+            return response;
+          }
           return json(status);
         }),
       );
@@ -136,9 +143,14 @@ describe('account MFA recovery', () => {
     },
   );
 
-  it.each(['mfa_required', 'account_changed'])(
-    'ignores a late %s from the previous account',
-    async (code) => {
+  it.each([
+    ['mfa_required', false],
+    ['account_changed', false],
+    ['mfa_required', true],
+    ['account_changed', true],
+  ] as const)(
+    'ignores a late %s from the previous login, same account=%s',
+    async (code, sameAccount) => {
       let resolveResponse!: (value: Response) => void;
       vi.stubGlobal(
         'fetch',
@@ -152,7 +164,9 @@ describe('account MFA recovery', () => {
       const view = await setup();
       await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
       act(() => {
-        const next = { user: { ...envelope.user, id: '876', username: 'next-fixture' } };
+        const next = sameAccount
+          ? { ...envelope, mfaSession: 'c'.repeat(43) }
+          : { user: { ...envelope.user, id: '876', username: 'next-fixture' }, mfaSession: check };
         noteManagementSessionSuccess(
           view.queryClient,
           'steward',

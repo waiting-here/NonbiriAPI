@@ -113,6 +113,19 @@ they cannot manage MFA.
 | POST `/api/auth/mfa/verify` | `{code}` | MFA status |
 | POST `/api/auth/mfa/disable` | `{code}` | MFA status |
 
+On success or a `403 mfa_required` challenge, `GET /api/session` returns an
+opaque `X-MFA-Session` response header. The user site keeps the value in
+memory and sends it on all five requests above, including status rechecks.
+If the value is missing from the session response, the page asks for a reload
+before starting verification. A new login changes the value even for the same
+account. Idle renewal preserves it.
+
+This optional precondition can only reject a request. The server still requires
+the current session cookie and applies the existing MFA rules. A mismatch
+returns `409 account_changed` before reading enrollment, issuing setup material
+or counting a verification attempt. Clients omitting the header retain their
+existing behavior.
+
 These routes accept the current user cookie, no query parameters, and return
 `Cache-Control: no-store`. Times are UTC Unix seconds; `verified_until` is null
 without a valid proof. Setup lasts ten minutes and belongs to the current

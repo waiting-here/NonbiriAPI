@@ -10,6 +10,7 @@ type Fixture = {
   control_url: string;
   control_token: string;
   admin_cookie: Cookie;
+  users: { level: number; cookie: Cookie }[];
   mfa_user: { id: string; cookie: Cookie };
 };
 
@@ -85,5 +86,51 @@ test('real authenticator enrollment, challenge, policy and administrator reset',
     await admin.request.patch(policy, { headers: { ...headers, 'Idempotency-Key': randomUUID() }, data: { value: false } });
     await user.close();
     await admin.close();
+  }
+});
+
+test('an existing account tab cannot start authenticator setup under a later login', async ({
+  browser,
+}) => {
+  const state = JSON.parse(readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8')) as Fixture;
+  const current = state.users.find((entry) => entry.level === 1)!;
+  const next = state.users.find((entry) => entry.level === 6)!;
+  const user = await session(browser, state.user_url, current.cookie);
+  try {
+    const original = await user.newPage();
+    const other = await user.newPage();
+    for (const page of [original, other]) {
+      await page.goto(state.user_url + '/account');
+      await expect(page.getByRole('button', { name: copy.mfa.enable, exact: true })).toBeEnabled();
+    }
+    let setups = 0;
+    await original.route('**/api/auth/mfa/setup', (route) => {
+      setups++;
+      return route.fulfill({ status: 409, json: { error: { code: 'conflict' } } });
+    });
+    await user.addCookies([
+      {
+        name: next.cookie.Name,
+        value: next.cookie.Value,
+        domain: new URL(state.user_url).hostname,
+        path: '/api',
+        httpOnly: true,
+        sameSite: 'Lax',
+      },
+    ]);
+    await other.reload();
+    await expect(other.getByRole('button', { name: copy.mfa.enable, exact: true })).toBeEnabled();
+    const response = original.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/auth/mfa',
+    );
+    await original.getByRole('button', { name: copy.mfa.enable, exact: true }).click();
+    expect((await response).status()).toBe(409);
+    await expect(original.getByText(copy.common.gachaAccountChanged, { exact: true })).toBeVisible();
+    await expect(original.getByLabel(copy.mfa.code)).toHaveCount(0);
+    expect(setups).toBe(0);
+    await original.getByRole('button', { name: copy.common.reload, exact: true }).click();
+    await expect(original.getByRole('button', { name: copy.mfa.enable, exact: true })).toBeEnabled();
+  } finally {
+    await user.close();
   }
 });

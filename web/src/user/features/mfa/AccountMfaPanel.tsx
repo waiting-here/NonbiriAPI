@@ -4,22 +4,35 @@ import { Button, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { getMfa, type MfaStatus } from '@shared/operations/mfa';
 import { formatDateTime } from '@shared/utils/datetime';
-import { MfaChallenge } from './MfaChallenge';
+import { useUserSession } from '../../data';
+import { MfaChallenge, MfaSessionNotice } from './MfaChallenge';
 
 export function AccountMfaPanel() {
+  const sessionCheck = useUserSession(false).data?.mfaSession;
+  return sessionCheck ? (
+    <MfaSettings key={sessionCheck} sessionCheck={sessionCheck} />
+  ) : (
+    <MfaSessionNotice />
+  );
+}
+
+function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [mode, setMode] = useState<'enable' | 'disable' | 'verify' | null>(null);
   const lifetime = useRef<AbortController | null>(null);
-  const load = useCallback(async (signal: AbortSignal) => {
-    try {
-      const next = await getMfa(signal);
-      if (!signal.aborted) setStatus(next);
-    } catch (failure) {
-      if (!signal.aborted) setError(failure);
-    }
-  }, []);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const next = await getMfa(sessionCheck, signal);
+        if (!signal.aborted) setStatus(next);
+      } catch (failure) {
+        if (!signal.aborted) setError(failure);
+      }
+    },
+    [sessionCheck],
+  );
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -88,6 +101,7 @@ export function AccountMfaPanel() {
       </PanelBody>
       {mode ? (
         <MfaChallenge
+          sessionCheck={sessionCheck}
           mode={mode}
           dialog
           onCancel={() => setMode(null)}

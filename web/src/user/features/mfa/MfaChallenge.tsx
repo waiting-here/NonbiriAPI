@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { Button, Field, Fold, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
-import { ApiError, isApiError } from '@shared/query/http';
+import { ApiError, isAccountChanged, isApiError, isUnauthorized } from '@shared/query/http';
 import { conflictOrUnknown } from '@shared/operations/api';
 import { getMfa, setupMfa, submitMfa, type MfaSetup, type MfaStatus } from '@shared/operations/mfa';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -59,12 +59,34 @@ function MfaError({ error, disabling }: { error: unknown; disabling: boolean }) 
   return <ErrorState error={error} />;
 }
 
+function loginEnded(error: unknown) {
+  return isAccountChanged(error) || isUnauthorized(error);
+}
+
+export function MfaSessionNotice() {
+  const { t } = useTranslation();
+  return (
+    <Note
+      tone="warn"
+      action={
+        <Button type="button" onClick={() => window.location.reload()}>
+          {t('common.reload')}
+        </Button>
+      }
+    >
+      {t('common.checkAccountBeforeRetry')}
+    </Note>
+  );
+}
+
 export function MfaChallenge({
+  sessionCheck,
   mode = 'verify',
   dialog = false,
   onCancel,
   onSuccess,
 }: {
+  sessionCheck: string | undefined;
   mode?: 'verify' | 'enable' | 'disable';
   dialog?: boolean;
   onCancel?: () => void;
@@ -86,7 +108,8 @@ export function MfaChallenge({
   const load = useCallback(
     async (signal: AbortSignal, currentSetup?: MfaSetup | null) => {
       try {
-        const next = await getMfa(signal);
+        if (!sessionCheck) return;
+        const next = await getMfa(sessionCheck, signal);
         if (signal.aborted) return;
         setStatus(next);
         if (next.enrolled) setSetup(null);
@@ -101,16 +124,22 @@ export function MfaChallenge({
           !next.enrolled &&
           (!currentSetup || currentSetup.expires_at * 1000 <= Date.now())
         ) {
-          const material = await setupMfa(signal);
+          const material = await setupMfa(sessionCheck, signal);
           if (!signal.aborted) setSetup(material);
         }
       } catch (failure) {
-        if (!signal.aborted) setError(failure);
+        if (!signal.aborted) {
+          if (loginEnded(failure)) {
+            setSetup(null);
+            setCode('');
+          }
+          setError(failure);
+        }
       } finally {
         if (!signal.aborted) setBusy(false);
       }
     },
-    [mode],
+    [mode, sessionCheck],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -135,13 +164,14 @@ export function MfaChallenge({
   }, [setup]);
   const submit = async () => {
     const signal = lifetime.current?.signal;
-    if (!signal || busy || !status || !/^\d{6}$/.test(code)) return;
+    if (!signal || !sessionCheck || busy || !status || !/^\d{6}$/.test(code)) return;
     const submitted = code;
     setCode('');
     setBusy(true);
     setError(null);
     try {
       const next = await submitMfa(
+        sessionCheck,
         mode === 'disable' ? 'disable' : status.enrolled ? 'verify' : 'confirm',
         submitted,
         signal,
@@ -151,6 +181,11 @@ export function MfaChallenge({
       await onSuccessRef.current(next);
     } catch (failure) {
       if (signal.aborted) return;
+      if (loginEnded(failure)) {
+        setSetup(null);
+        setError(failure);
+        return;
+      }
       if (isApiError(failure) && failure.code === 'mfa_setup_expired') setSetup(null);
       setError(failure);
       if (
@@ -168,6 +203,7 @@ export function MfaChallenge({
   useEffect(() => {
     if (!busy && invalidCode) codeInput.current?.focus();
   }, [busy, invalidCode]);
+  if (!sessionCheck || loginEnded(error)) return <MfaSessionNotice />;
   const disabling = mode === 'disable';
   const title = t(
     disabling ? 'mfa.disableTitle' : status?.enrolled ? 'mfa.verifyTitle' : 'mfa.setupTitle',

@@ -34,18 +34,33 @@ function diagnosticText(value: unknown): string | undefined {
   return normalized.slice(0, read) + '…';
 }
 
+// A login-specific precondition for the authenticator UI, including the
+// challenge shown before the browser can read the user's profile.
+export const mfaSessionHeader = 'X-MFA-Session';
+
+export function readMfaSession(headers: Headers) {
+  const value = headers.get(mfaSessionHeader);
+  return value && /^[\w-]{43}$/.test(value) ? value : undefined;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly diag?: string;
   readonly requestId?: string;
   readonly operationDiagnostic?: unknown;
+  readonly mfaSession?: string;
 
   constructor(
     code: string,
     message: string,
     status: number,
-    options: { diag?: string; requestId?: string; operationDiagnostic?: unknown } = {},
+    options: {
+      diag?: string;
+      requestId?: string;
+      operationDiagnostic?: unknown;
+      mfaSession?: string;
+    } = {},
   ) {
     super(text(message, 1000, 'The request could not be completed.'));
     this.name = 'ApiError';
@@ -54,6 +69,7 @@ export class ApiError extends Error {
     this.diag = diagnosticText(options.diag);
     this.requestId = optionalText(options.requestId, 128);
     this.operationDiagnostic = options.operationDiagnostic;
+    this.mfaSession = options.mfaSession;
   }
 }
 
@@ -337,6 +353,10 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
         diag: detail?.diag,
         requestId: detail?.request_id,
         operationDiagnostic: detail?.operation_diagnostic,
+        mfaSession:
+          path === '/api/session' && response.status === 403 && detail?.code === 'mfa_required'
+            ? readMfaSession(response.headers)
+            : undefined,
       },
     );
   }

@@ -10,29 +10,41 @@ import { Button, Note } from '@shared/components/ui';
 import { NoticePage } from '@shared/components/States';
 import { isMfaRequired } from '@shared/query/http';
 import { observeSessionChallenge } from '@shared/query/sessionChallenge';
-import { useUserSession } from '../../data';
+import { useUserSession, userKeys, type UserSessionResponse } from '../../data';
 import { MfaChallenge } from './MfaChallenge';
+
+type LoginSnapshot = StationSessionSnapshot & { mfaSession?: string };
+
+function currentLogin(client: ReturnType<typeof useQueryClient>, snapshot: LoginSnapshot) {
+  return (
+    stationSessionMatches(client, 'steward', snapshot) &&
+    client.getQueryData<UserSessionResponse>(userKeys.session)?.mfaSession === snapshot.mfaSession
+  );
+}
 
 export function MfaRecovery({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const { t } = useTranslation();
   // Disabled observer tracks account changes without an additional bootstrap request.
   const session = useUserSession(false);
-  const [pending, setPending] = useState<StationSessionSnapshot | null>(null);
+  const [pending, setPending] = useState<LoginSnapshot | null>(null);
   const [open, setOpen] = useState(false);
   const [accountChanged, setAccountChanged] = useState(false);
-  const [recovered, setRecovered] = useState<StationSessionSnapshot | null>(null);
+  const [recovered, setRecovered] = useState<LoginSnapshot | null>(null);
   useEffect(
     () =>
       observeSessionChallenge(() => {
-        let snapshot: StationSessionSnapshot;
+        let snapshot: LoginSnapshot;
         try {
-          snapshot = captureStationSession(client, 'steward');
+          snapshot = {
+            ...captureStationSession(client, 'steward'),
+            mfaSession: client.getQueryData<UserSessionResponse>(userKeys.session)?.mfaSession,
+          };
         } catch {
           return;
         }
         return (code) => {
-          if (!stationSessionMatches(client, 'steward', snapshot)) return;
+          if (!currentLogin(client, snapshot)) return;
           if (code === 'account_changed') {
             // Do not remount a live claim button under the next account.
             setAccountChanged(true);
@@ -69,20 +81,18 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  const current = Boolean(
-    session.data && pending && stationSessionMatches(client, 'steward', pending),
-  );
+  const current = Boolean(session.data && pending && currentLogin(client, pending));
   const recover = async () => {
     const snapshot = pending;
     setPending(null);
     setOpen(false);
     await client.refetchQueries({ queryKey: ['user', 'session'], exact: true });
-    if (!snapshot || !stationSessionMatches(client, 'steward', snapshot)) return;
+    if (!snapshot || !currentLogin(client, snapshot)) return;
     // Only reads blocked by MFA resume. Mutation observers retain their original failure.
     await client.refetchQueries({
       predicate: (query) => query.isActive() && isMfaRequired(query.state.error),
     });
-    if (stationSessionMatches(client, 'steward', snapshot)) setRecovered(snapshot);
+    if (currentLogin(client, snapshot)) setRecovered(snapshot);
   };
   return (
     <>
@@ -100,7 +110,7 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
           </Note>
         </div>
       ) : null}
-      {recovered && session.data && stationSessionMatches(client, 'steward', recovered) ? (
+      {recovered && session.data && currentLogin(client, recovered) ? (
         <div className="mfa-recovery">
           <Note tone="ok">{t('mfa.recovered')}</Note>
         </div>
@@ -108,7 +118,8 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
       {children}
       {current && open ? (
         <MfaChallenge
-          key={`${pending?.subject}:${pending?.generation}`}
+          key={`${pending?.subject}:${pending?.generation}:${pending?.mfaSession}`}
+          sessionCheck={pending?.mfaSession}
           dialog
           onCancel={() => setOpen(false)}
           onSuccess={recover}

@@ -13,6 +13,36 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('accepts an MFA session check only from the session challenge response header', async () => {
+  const check = 'x'.repeat(43);
+  for (const [path, header, expected] of [
+    ['/api/session', check, check],
+    ['/api/session', '', undefined],
+    ['/api/session', 'invalid', undefined],
+    ['/api/models', check, undefined],
+  ] as const) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: 'mfa_required', message: 'Verify first.', mfaSession: check },
+            }),
+            {
+              status: 403,
+              headers: { 'content-type': 'application/json', 'X-MFA-Session': header },
+            },
+          ),
+      ),
+    );
+    await expect(apiFetch(path)).rejects.toMatchObject({
+      code: 'mfa_required',
+      mfaSession: expected,
+    });
+  }
+});
+
 it('keeps station reads uncached and preserves caller headers without requesting cookie renewal', async () => {
   const original = new Headers({ 'Idempotency-Key': 'same-request' });
   const sent: Headers[] = [];

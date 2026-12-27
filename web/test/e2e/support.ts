@@ -239,6 +239,7 @@ interface JsonFixture {
   path: string;
   body: unknown;
   status?: number;
+  headers?: Record<string, string>;
 }
 
 function canonicalMethod(method: string): string {
@@ -275,7 +276,7 @@ export async function mockJson(page: Page, fixture: JsonFixture): Promise<void> 
     }
     await route.fulfill({
       status: fixture.status ?? 200,
-      headers: JSON_HEADERS,
+      headers: { ...JSON_HEADERS, ...fixture.headers },
       body: JSON.stringify(fixture.body),
     });
   });
@@ -580,7 +581,13 @@ export async function mockRoleSession(
   if (role === 'admin')
     throw new Error('The user station cannot receive an administrator session.');
   const body = userSession(role);
-  await mockJson(page, { origin, method: 'GET', path, body });
+  await mockJson(page, {
+    origin,
+    method: 'GET',
+    path,
+    body,
+    headers: { 'X-MFA-Session': 'a'.repeat(43) },
+  });
   // Both endpoints return the same complete profile for the signed-in account.
   await mockJson(page, { origin, method: 'GET', path: '/api/me', body });
   await mockJson(page, {
