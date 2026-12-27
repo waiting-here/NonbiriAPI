@@ -322,7 +322,10 @@ html:has(.whale-haven .ocean-frame) {
   container: whale-stage / inline-size;
   grid-template-columns: minmax(0, 1fr);
   /* Keep the pet and a speech bubble clear of the wallets and the mobile action row. */
-  --whale-scene-space: calc(var(--whale-actor-height) + var(--whale-base) + 6.5rem);
+  --whale-dock-extra: max(0px, var(--whale-dock-height, 98px) - 98px);
+  --whale-scene-space: calc(
+    var(--whale-actor-height) + var(--whale-base) + 6.5rem + var(--whale-dock-extra)
+  );
   grid-template-rows: auto auto minmax(var(--whale-scene-space), 1fr);
   align-content: start;
 }
@@ -470,23 +473,42 @@ html:has(.whale-haven .ocean-frame) {
   .whale-haven .dock-item:nth-child(n + 5) {
     grid-column: span 4;
   }
+  .whale-haven .visit-room {
+    padding-bottom: calc(120px + var(--whale-dock-extra) + env(safe-area-inset-bottom, 0px));
+  }
   .whale-haven .deck-panel--sheet,
-  .whale-haven .diegetic-prop {
-    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+  .whale-haven .ocean-frame > .diegetic-prop {
+    bottom: calc(116px + var(--whale-dock-extra) + env(safe-area-inset-bottom, 0px));
   }
   .whale-haven .deck-panel--sheet {
     max-height: min(
       74%,
-      max(var(--deck-min), calc(var(--deck-room) - 38px)),
-      calc(100% - 128px - env(safe-area-inset-bottom, 0px))
+      max(var(--deck-min), calc(var(--deck-room) - 38px - var(--whale-dock-extra))),
+      calc(100% - 128px - var(--whale-dock-extra) - env(safe-area-inset-bottom, 0px))
     );
   }
   .whale-haven .whale-actor:not(.is-at-bed) {
-    bottom: calc(var(--whale-base) + 52px);
+    bottom: calc(var(--whale-base) + 52px + var(--whale-dock-extra));
   }
   .whale-haven .hud-strip {
-    margin-bottom: 52px;
-    --dock-clearance: calc(max(116px, 3.625rem) + env(safe-area-inset-bottom, 0px));
+    margin-bottom: calc(52px + var(--whale-dock-extra));
+    --dock-clearance: calc(
+      max(116px, 3.625rem) + var(--whale-dock-extra) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+@container whale-stage (width < 11rem) {
+  .whale-haven .floating-dock {
+    display: flex;
+    flex-wrap: wrap;
+    width: calc(100% - 4px);
+    padding-inline: 1px;
+    gap: 2px max(2px, 0.125rem);
+  }
+  .whale-haven .dock-item {
+    flex: 1 0 auto;
+    min-width: max(20%, 24px);
+    border-radius: 12px;
   }
 }
 @container whale-stage (width >= 55rem) {

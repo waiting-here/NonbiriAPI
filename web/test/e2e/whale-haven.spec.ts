@@ -137,6 +137,60 @@ function exchangeQuote(profile: Profile, quantity: string) {
   };
 }
 
+test('the haven menu fits its labels and leaves room for the open panel at high zoom', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const menu = page.getByRole('navigation', { name: 'Haven navigation' });
+  await expect(menu.getByRole('button')).toHaveCount(7);
+  await menu.getByRole('button', { name: 'Bag' }).click();
+  const panel = page.locator('.deck-panel.is-open');
+  await expect(panel).toBeVisible();
+  for (const fontSize of [16, 24, 16]) {
+    await page.evaluate(async (size) => {
+      document.documentElement.style.zoom = '2';
+      document.documentElement.style.fontSize = size + 'px';
+      await document.fonts.ready;
+    }, fontSize);
+    await expect
+      .poll(() =>
+        menu.evaluate((nav) => {
+          const labels = nav.querySelectorAll('.dock-item__label');
+          return Array.from(labels)
+            .filter((label) => {
+              const bounds = label.closest('button')!.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const text = range.getBoundingClientRect();
+              return text.left < bounds.left - 1 || text.right > bounds.right + 1;
+            })
+            .map((label) => label.textContent);
+        }),
+      )
+      .toEqual([]);
+    await expect
+      .poll(async () => {
+        const sheet = (await panel.boundingBox())!;
+        return sheet.y + sheet.height <= (await menu.boundingBox())!.y + 1;
+      })
+      .toBe(true);
+  }
+  await menu.getByRole('button', { name: 'Home' }).click();
+  await expect(panel).toBeHidden();
+  errors.assertNone();
+});
+
 test('the haven keeps the name, level, balances, speech and settings reachable', async ({
   page,
 }) => {

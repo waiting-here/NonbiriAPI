@@ -67,6 +67,25 @@ export function FloatingDock({
   const values = profile.settings.values;
   const hasConchGachaBadge = (snapshot.wallet.conchShards ?? 0) >= values.conch_cost_shards;
   const hasSocialBadge = !!profile.social.away || profile.social.guests.length > 0;
+  const dock = useRef<HTMLElement>(null);
+
+  // At large text sizes even the two-row menu can need another row.
+  // offsetHeight and the panel offsets share the same pre-zoom CSS pixels.
+  useLayoutEffect(() => {
+    const nav = dock.current;
+    const stage = nav?.closest<HTMLElement>('.ocean-frame');
+    if (!nav || !stage) return;
+    const measure = () => stage.style.setProperty('--whale-dock-height', nav.offsetHeight + 'px');
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (observer) observer.observe(nav, { box: 'border-box' });
+    else window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      stage.style.removeProperty('--whale-dock-height');
+    };
+  }, []);
 
   const hasBadge = (id: DeckTabId) => {
     if (id === 'feed') return hasConchGachaBadge;
@@ -77,6 +96,7 @@ export function FloatingDock({
 
   return (
     <nav
+      ref={dock}
       className="floating-dock"
       aria-label={t('海湾功能菜单栏', 'Haven navigation')}
       onClick={(e) => e.stopPropagation()}
