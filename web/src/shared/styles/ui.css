@@ -1857,12 +1857,16 @@ button.nb-row:hover {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: min(var(--nb-space-3), 4vw);
   align-items: start;
-  padding: var(--nb-space-3) var(--nb-page-gutter);
+  padding: var(--nb-space-3) min(var(--nb-page-gutter), 6%);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-info-soft);
   border: 1px solid color-mix(in srgb, var(--nb-color-info) 22%, transparent);
   font-size: var(--nb-font-size-sm);
   line-height: var(--nb-line-normal);
+}
+.nb-note > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .nb-note__icon {
   font-weight: 900;
@@ -1902,9 +1906,7 @@ button.nb-row:hover {
 }
 .nb-note:has(> .nb-btn:last-child) > div {
   flex: 1 1 min(18em, calc(100% - 2em));
-  min-width: 0;
   text-wrap: pretty;
-  overflow-wrap: anywhere;
 }
 .nb-note > .nb-btn:last-child {
   max-width: 100%;
