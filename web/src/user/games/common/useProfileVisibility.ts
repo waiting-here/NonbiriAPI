@@ -11,9 +11,16 @@ export function useProfileVisibility(field: 'game_profile_public' | 'charity_pro
   const save = useRetainedOperation(
     async (value: boolean, key, context) => {
       const patch = field === 'game_profile_public' ? patchGameProfile : patchCharityProfile;
-      const { user } = await patch(value, { idempotencyKey: key, actionId: key }, context.signal);
+      const account = session.data?.user.id;
+      if (!account) invalidResponse('profile account');
+      const { user } = await patch(
+        account,
+        value,
+        { idempotencyKey: key, actionId: key },
+        context.signal,
+      );
       context.commit(() => {
-        if (session.data?.user.id !== user.id) invalidResponse('saved profile identity');
+        if (account !== user.id) invalidResponse('saved profile identity');
         const checkingSession = client.getQueryState(userKeys.session)?.fetchStatus === 'fetching';
         for (const queryKey of [userKeys.session, coreKeys.me(user.id)]) {
           void client.cancelQueries({ queryKey, exact: true });

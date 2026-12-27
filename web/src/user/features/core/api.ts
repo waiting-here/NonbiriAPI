@@ -238,6 +238,7 @@ export async function beginElevation(signal?: AbortSignal): Promise<string> {
 }
 
 export async function patchGameProfile(
+  accountId: string,
   isPublic: boolean,
   operation: OperationIdentity,
   signal?: AbortSignal,
@@ -245,7 +246,7 @@ export async function patchGameProfile(
   const response = await coreRequest('/api/me', {
     method: 'PATCH',
     signal,
-    headers: operationHeaders(operation),
+    headers: { ...operationHeaders(operation), 'X-Expected-User-ID': accountIdentity(accountId) },
     json: { game_profile_public: exactBooleanInput(isPublic, 'game profile visibility') },
   });
   expectedStatus(response.status, 200, 'profile update');
@@ -254,6 +255,7 @@ export async function patchGameProfile(
 
 const MAX_ACCOUNT_EXPORT_BYTES = 16 * 1024 * 1024;
 export async function patchCharityProfile(
+  accountId: string,
   isPublic: boolean,
   operation: OperationIdentity,
   signal?: AbortSignal,
@@ -261,7 +263,7 @@ export async function patchCharityProfile(
   const response = await coreRequest('/api/me', {
     method: 'PATCH',
     signal,
-    headers: operationHeaders(operation),
+    headers: { ...operationHeaders(operation), 'X-Expected-User-ID': accountIdentity(accountId) },
     json: { charity_profile_public: exactBooleanInput(isPublic, 'charity profile visibility') },
   });
   expectedStatus(response.status, 200, 'profile update');
