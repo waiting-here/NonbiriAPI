@@ -262,10 +262,11 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   `recorded_failures`. The two status codes must match exactly to count as
   `same_status`. For example, a recorded 524 with a 522 response counts as
   `other_status`. Include these counters when calculating 5xx totals.
-- From v1.6.3, POST `/v1/embeddings` has its own `embeddings` counters
-  with the same attempt, response and failure breakdowns. For both routes
+- From v1.6.3, POST `/v1/embeddings` and POST `/v1/images/generations` have
+  separate `embeddings` and `image_generations` counters. Both use the same
+  attempt, response and failure breakdowns as chat. For all three routes,
   `before_attempt_503` groups authenticated platform 503 responses before
-  the first connector attempt by a fixed set of error codes. For both routes
+  the first connector attempt by a fixed set of error codes. The field
   `canceled_by_elapsed` groups canceled requests by whole elapsed seconds,
   from `0s` through `29s`, then `30s+`. Each group separates `before_attempt`
   and `after_attempt`.

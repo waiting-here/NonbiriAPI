@@ -21,8 +21,9 @@ type Performance struct {
 }
 
 const (
-	chatPath       = "/v1/chat/completions"
-	embeddingsPath = "/v1/embeddings"
+	chatPath             = "/v1/chat/completions"
+	embeddingsPath       = "/v1/embeddings"
+	imageGenerationsPath = "/v1/images/generations"
 )
 
 type performanceKey struct{ route, method string }
@@ -103,6 +104,7 @@ type PerformanceRow struct {
 	SlowMaxMS            int64                      `json:"slow_max_ms,omitempty"`
 	Chat                 *InferencePerformance      `json:"chat,omitempty"`
 	Embeddings           *InferencePerformance      `json:"embeddings,omitempty"`
+	ImageGenerations     *InferencePerformance      `json:"image_generations,omitempty"`
 	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
 	Retention            *RetentionPerformance      `json:"retention,omitempty"`
 	RiskMinutes          *RiskMinutePerformance     `json:"risk_minutes,omitempty"`
@@ -270,7 +272,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
-		if key.method == http.MethodPost && (key.route == chatPath || key.route == embeddingsPath) {
+		if key.method == http.MethodPost && (key.route == chatPath || key.route == embeddingsPath || key.route == imageGenerationsPath) {
 			writer.inference = &inferenceSample{}
 			ctx = context.WithValue(ctx, inferenceKey{}, writer.inference)
 		}
@@ -338,6 +340,8 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			row.Chat = s.inference
 		case embeddingsPath:
 			row.Embeddings = s.inference
+		case imageGenerationsPath:
+			row.ImageGenerations = s.inference
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0

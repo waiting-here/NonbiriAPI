@@ -12,6 +12,7 @@ import (
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 func TestImageRoutesRespectModelTypesBeforeDispatch(t *testing.T) {
@@ -57,6 +58,57 @@ func TestImageRoutesRespectModelTypesBeforeDispatch(t *testing.T) {
 		if accepted.Code != 200 || f.openAI.calls != 1 || len(f.claims.accepts) != 1 || f.claims.accepts[0].Route != want {
 			t.Fatalf("accepted=%d %s events=%v", accepted.Code, accepted.Body.String(), f.claims.events)
 		}
+	}
+}
+
+func TestImageMetricsSeparateRejectedRequestsAndRetriedSuccess(t *testing.T) {
+	f := newServiceFixture(t, nil)
+	types := modeltype.Set{contract.OperationImagesGenerations}
+	f.personal.preflight.ModelTypes, f.personal.snapshot.ModelTypes = types, types
+	f.personal.preflight.SilentRetry = true
+	f.personal.snapshot.SilentRetry = true
+	first := f.personal.snapshot.Candidates[0]
+	second := first
+	second.EndpointID, second.EndpointKeyID, second.UpstreamModelID = 31, 32, "second"
+	f.personal.snapshot.Candidates = append(f.personal.snapshot.Candidates, second)
+	f.addDispatch(first)
+	f.addDispatch(second)
+	f.openAI.results = []contract.AttemptResult{
+		{Failure: contract.FailureUpstream, UpstreamStatus: 503, Diagnostic: "upstream returned HTTP 503"},
+		{Success: true, Committed: true, Failure: contract.FailureNone, UpstreamStatus: 200, ClientStatus: 200},
+	}
+	f.openAI.bodies = [][]byte{nil, []byte(`{"created":0,"data":[{"b64_json":"aW1hZ2U="}]}`)}
+	p := observability.NewPerformance()
+	send := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.MarkInferenceIdentity(r.Context())
+		input, err := openai.DecodeImageRequest(strings.NewReader(`{"model":"provider/model","prompt":"test"}`), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer input.Clear()
+		f.service.Images(r.Context(), w, 1, input, nil, "application/json", "en")
+	}))
+	for _, status := range []int{503, 200} {
+		if status == 503 {
+			f.claims.acceptError = claim.ErrDependencyUnavailable
+		} else {
+			f.claims.acceptError = nil
+		}
+		rec := httptest.NewRecorder()
+		send.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/images/generations", nil))
+		if rec.Code != status {
+			t.Fatalf("got %d, want %d", rec.Code, status)
+		}
+	}
+	rows := p.Drain()
+	if f.openAI.calls != 2 || len(rows) != 1 || rows[0].Completed != 2 || rows[0].ServerErrors != 1 {
+		t.Fatalf("attempts=%d rows=%+v", f.openAI.calls, rows)
+	}
+	got := rows[0].ImageGenerations
+	if got == nil || got.Attempts != 2 || got.AttemptedRequests != 1 || got.Responses[503] == nil ||
+		*got.Responses[503] != (observability.InferenceResponses{Total: 1, BeforeAttempt: 1}) ||
+		got.BeforeAttempt503["service_unavailable"] != 1 || len(got.RecordedFailures) != 0 {
+		t.Fatalf("unexpected results: %+v", got)
 	}
 }
 

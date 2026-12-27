@@ -452,6 +452,74 @@ func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 	}
 }
 
+func TestImageGenerationPerformanceSeparatesAttemptsFromRequests(t *testing.T) {
+	const path = "/v1/images/generations"
+	p := NewPerformance()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkInferenceIdentity(r.Context())
+		switch r.URL.Query().Get("case") {
+		case "blocked":
+			httperr.WriteError(w, httperr.New(httperr.CodeUnboundModel, "private"))
+		case "upstream":
+			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context())
+			MarkInferenceFailure(r.Context(), 503)
+			httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "private"), 503)
+			cancel()
+		default:
+			w.WriteHeader(503)
+		}
+	}))
+	for _, target := range []string{path + "?case=blocked", path + "?case=private", path + "/other", chatEndpoint, embeddingsPath} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", target, nil))
+	}
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "POST", path+"?case=upstream", nil))
+	rows, all := p.drain()
+	if all.Completed != 7 {
+		t.Fatal(all)
+	}
+	var got *InferencePerformance
+	for _, row := range rows {
+		raw, err := json.Marshal(row)
+		if err != nil || strings.Contains(string(raw), "private") {
+			t.Fatalf("unexpected performance row: %s, %v", raw, err)
+		}
+		var fields struct {
+			Images *InferencePerformance `json:"image_generations"`
+		}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if row.Route == path && row.Method == "POST" {
+			if row.Completed != 3 || row.ServerErrors != 3 || row.Canceled != 1 || row.Chat != nil || row.Embeddings != nil {
+				t.Fatal(row)
+			}
+			got = fields.Images
+		} else if fields.Images != nil {
+			t.Fatalf("image counts on %s %s", row.Method, row.Route)
+		}
+	}
+	want := InferenceResponses{Total: 3, BeforeAttempt: 1, Upstream: 1, Unclassified: 1}
+	if got == nil || got.Attempts != 2 || got.AttemptedRequests != 1 || got.Responses[503] == nil || *got.Responses[503] != want ||
+		!maps.Equal(got.BeforeAttempt503, map[string]int64{"unbound_model": 1}) || len(got.SlowByElapsed) != 0 {
+		t.Fatalf("image generation responses: %+v", got)
+	}
+	if failure := got.RecordedFailures[503]; failure == nil || *failure != (InferenceFailureDelivery{Total: 1, SameStatus: 1}) {
+		t.Fatal(failure)
+	}
+	var counts InferenceCancellations
+	for _, bucket := range got.CanceledByElapsed {
+		counts.BeforeAttempt += bucket.BeforeAttempt
+		counts.AfterAttempt += bucket.AfterAttempt
+	}
+	if counts != (InferenceCancellations{AfterAttempt: 1}) {
+		t.Fatal(counts)
+	}
+}
+
 func TestEmbeddingsAndChatReportSeparateAttemptsAndDelivery(t *testing.T) {
 	p := NewPerformance()
 	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
