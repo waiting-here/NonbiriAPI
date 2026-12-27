@@ -370,3 +370,466 @@
     transition: none;
   }
 }
+
+/* Use the room left by the site shell and help column, including at high zoom. */
+.catch-game .app {
+  container: catch-app / inline-size;
+}
+.catch-game .game-column {
+  container: catch-field / inline-size;
+}
+.catch-game .game-column:not([data-catch-layout]) .stage {
+  touch-action: pan-y pinch-zoom;
+}
+.catch-game .overlay.centered {
+  align-items: flex-start;
+}
+.catch-game .primary,
+.catch-game .secondary {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: normal;
+  text-wrap: balance;
+  min-height: 44px;
+}
+.catch-game .primary:lang(zh),
+.catch-game .secondary:lang(zh),
+.catch-game .input-hint:lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.catch-game .primary .game-money {
+  white-space: normal;
+}
+.catch-game .start-rules,
+.catch-game .result-stats {
+  flex-wrap: wrap;
+}
+
+.catch-game .score-stat strong,
+.catch-game .time-stat strong {
+  white-space: nowrap;
+}
+@container catch-app (width < 620px) {
+  .catch-game .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catch-game .side-column {
+    min-width: 0;
+  }
+}
+@container catch-app (width < 360px) {
+  .catch-game .side-column,
+  .catch-game .quick-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catch-game .guide-row {
+    flex-wrap: wrap;
+  }
+  .catch-game .guide-row > div {
+    flex: 1 1 105px;
+  }
+  .catch-game .quick-guide,
+  .catch-game .recent-box,
+  .catch-game .record-box,
+  .catch-game .help-button {
+    max-width: 100%;
+    padding-inline: 4%;
+    overflow-wrap: anywhere;
+  }
+  .catch-game .help-button {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .catch-game .catch-ranking .nb-toggle__text > span {
+    font-size: min(var(--nb-font-size-sm), 18cqi);
+  }
+}
+@container catch-field (width < 480px) {
+  .catch-game .hud {
+    height: auto;
+    min-height: 48px;
+    gap: 5px 8px;
+    flex-wrap: wrap;
+    padding: 4px min(10px, 2%);
+  }
+  .catch-game .hud .stat-label,
+  .catch-game .control-hint {
+    display: none;
+  }
+  .catch-game .score-stat {
+    flex: 1 0 auto;
+  }
+  .catch-game .score-stat strong,
+  .catch-game .time-stat strong {
+    font-size: 22px;
+  }
+  .catch-game .score-stat .goal {
+    display: inline-block;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .catch-game .life-stat {
+    min-width: 0;
+  }
+  .catch-game .life-stat .catch-lives {
+    font-size: 13px;
+  }
+  .catch-game .pause-button {
+    width: 40px;
+    min-height: 40px;
+    flex: none;
+  }
+  .catch-game .control-strip {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .catch-game .ability {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 138px;
+    gap: 6px;
+    padding-inline: 6px;
+    flex-wrap: wrap;
+  }
+  .catch-game .ability-copy {
+    min-width: 0;
+    flex: 1 1 84px;
+  }
+
+  .catch-game .move-controls {
+    flex: 1 1 104px;
+  }
+  .catch-game .move-button {
+    min-width: 44px;
+    flex: 1;
+  }
+  .catch-game .overlay {
+    padding-inline: min(22px, 6%);
+    background-image: linear-gradient(155deg, #0c2234f0 0%, #0c2234cc 56%, #0c223433 92%);
+  }
+  .catch-game .start-panel h1 {
+    font-size: min(46px, 15cqi);
+  }
+  .catch-game .start-panel h1 i {
+    right: 7%;
+    top: 52%;
+    font-size: min(23px, 9cqi);
+    margin: 0;
+  }
+  .catch-game .start-rules {
+    gap: 6px 12px;
+  }
+  .catch-game .start-rules span {
+    word-break: keep-all;
+  }
+  .catch-game .start-rules b {
+    font-size: min(19px, 14cqi);
+  }
+  .catch-game .end-panel {
+    padding-inline: min(16px, 4%);
+  }
+  .catch-game .result-stats {
+    gap: 8px;
+  }
+}
+@container catch-field (width < 260px) {
+  .catch-game .overlay,
+  .catch-game .overlay.centered {
+    padding-inline: 4%;
+    padding-block: 16px;
+  }
+  .catch-game .hud {
+    justify-content: space-between;
+  }
+  .catch-game .score-stat {
+    flex-basis: 50%;
+  }
+  .catch-game .primary,
+  .catch-game .secondary {
+    padding-inline: 2%;
+    font-size: 16px;
+  }
+
+  .catch-game .cloud-companion {
+    max-width: 94%;
+    right: 3%;
+    gap: 4px;
+  }
+  .catch-game .cloud-bubble {
+    padding-inline: 3%;
+    overflow-wrap: anywhere;
+  }
+  .catch-game .end-panel h2 {
+    font-size: 18px;
+  }
+  .catch-game .end-score {
+    font-size: 27px;
+  }
+}
+
+/* The board and the controls share a row only on short landscape screens. */
+.catch-game .game-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'hud' 'stage' 'controls' 'info' 'note';
+}
+.catch-game .hud {
+  grid-area: hud;
+}
+.catch-game .stage {
+  grid-area: stage;
+}
+.catch-game .control-strip {
+  grid-area: controls;
+}
+.catch-game .below-note {
+  grid-area: note;
+}
+.catch-game .play-info {
+  display: none;
+  grid-area: info;
+  z-index: 1;
+  pointer-events: none;
+  align-self: start;
+}
+.catch-game [data-catch-layout] .play-info {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+.catch-game .play-info .stage-top,
+.catch-game .play-info .effect-bar {
+  position: static;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.catch-game [data-catch-layout='board'] .play-info {
+  grid-area: stage;
+  padding: 10px 4%;
+  gap: 10px;
+}
+.catch-game [data-catch-layout='board'] .cloud-companion {
+  top: 75px;
+}
+.catch-game [data-catch-layout] .stage {
+  max-height: var(--catch-max-height);
+  min-height: 0;
+}
+.catch-game .toast {
+  max-width: 95%;
+  white-space: normal;
+  text-wrap: balance;
+  width: max-content;
+  overflow-wrap: anywhere;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .hud {
+  height: auto;
+  min-height: 44px;
+  padding-block: 2px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .stat-label,
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .control-hint {
+  display: none;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .control-strip {
+  padding-top: 4px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .control-strip button {
+  min-height: 44px;
+  padding-block: 2px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .ability {
+  margin-left: auto;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .toast {
+  top: 6px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .cloud-companion {
+  top: auto;
+  bottom: 6px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .cloud-companion img {
+  width: 29px;
+  height: 29px;
+}
+.catch-game :is([data-catch-layout='side'], [data-catch-layout='stack']) .cloud-bubble {
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.catch-game [data-catch-layout='side'] {
+  grid-template-columns: minmax(0, 1fr) min(178px, 36%);
+  grid-template-areas: 'stage hud' 'stage controls' 'stage info' 'note note';
+  grid-template-rows: auto auto 1fr auto;
+  gap: 4px 8px;
+}
+.catch-game [data-catch-layout='side'] .stage {
+  height: var(--catch-max-height);
+  border-radius: 14px;
+}
+.catch-game [data-catch-layout='side'] .hud {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 6px;
+  padding: 4px;
+}
+.catch-game [data-catch-layout='side'] .score-stat strong,
+.catch-game [data-catch-layout='side'] .time-stat strong {
+  font-size: 18px;
+}
+.catch-game [data-catch-layout='side'] .life-stat {
+  min-width: 0;
+}
+.catch-game [data-catch-layout='side'] .catch-lives {
+  font-size: 11px;
+}
+.catch-game [data-catch-layout='side'] .control-strip {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.catch-game [data-catch-layout='side'] .move-controls {
+  flex: 1 1 100%;
+}
+.catch-game [data-catch-layout='side'] .move-button {
+  min-width: 40px;
+  flex: 1;
+}
+.catch-game [data-catch-layout='side'] .ability {
+  flex: auto;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+}
+.catch-game [data-catch-layout='side'] .ability-symbol {
+  display: none;
+}
+.catch-game [data-catch-layout='side'] .ability-copy {
+  text-align: center;
+}
+.catch-game [data-catch-layout='side'] .play-info {
+  margin-top: 0;
+  gap: 3px;
+}
+.catch-game [data-catch-layout='side'] .stage-top {
+  font-size: 12px;
+  line-height: 1.15;
+}
+.catch-game [data-catch-layout='side'] .effect-pill {
+  padding: 1px 3px;
+}
+@container catch-field (width < 260px) {
+  .catch-game .game-column[data-catch-layout] .hud {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .catch-game .game-column[data-catch-layout] .ability-symbol {
+    display: none;
+  }
+  .catch-game .game-column[data-catch-layout] .ability-copy {
+    text-align: center;
+  }
+  .catch-game .game-column[data-catch-layout] .catch-lives {
+    font-size: 11px;
+  }
+  .catch-game .game-column[data-catch-layout] .move-button {
+    min-width: 40px;
+  }
+}
+.catch-game .ability-count {
+  display: none;
+}
+.catch-game [data-catch-layout='stack'] .control-strip {
+  gap: 5px;
+}
+@container catch-field (195px <= width < 260px) {
+  .catch-game [data-catch-layout='stack'] .move-controls {
+    flex: 0 0 85px;
+    gap: 5px;
+  }
+  .catch-game [data-catch-layout='stack'] .ability {
+    flex: 1 1 96px;
+    padding-inline: 3px;
+  }
+  .catch-game [data-catch-layout='stack'] .ability-copy small {
+    font-size: 11px;
+  }
+}
+.catch-game .first-clear-badge .credit-number {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+.catch-game .end-panel h2,
+.catch-game .first-clear-badge {
+  text-wrap: balance;
+}
+.catch-game [data-catch-layout='stack'][data-catch-dock] {
+  position: relative;
+  grid-template-areas: 'stage' 'controls' 'hud' 'info' 'note';
+}
+.catch-game [data-catch-dock] .hud {
+  display: flex;
+  min-height: 0;
+  padding-block: 4px;
+}
+.catch-game [data-catch-dock] .control-strip {
+  padding-inline-end: 46px;
+  flex-wrap: nowrap;
+}
+.catch-game [data-catch-dock] .pause-button {
+  position: absolute;
+  right: 0;
+  top: calc(var(--catch-max-height) + 4px);
+  min-height: 44px;
+  width: 42px;
+}
+.catch-game [data-catch-dock] .ability {
+  min-width: 0;
+  flex: 1 1 130px;
+  padding-inline: 2px;
+}
+.catch-game [data-catch-dock] .ability-copy small {
+  font-size: 11px;
+  line-height: 1.2;
+}
+.catch-game [data-catch-dock] .ability-copy b {
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: normal;
+}
+.catch-game [data-catch-dock] .move-controls {
+  min-width: 0;
+  gap: 4px;
+  flex: 1 0 88px;
+}
+.catch-game [data-catch-dock] .move-button {
+  min-width: 40px;
+  flex: 1;
+}
+@container catch-field (width < 265px) {
+  .catch-game [data-catch-dock] .ability-copy small {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .catch-game [data-catch-dock] .ability-count {
+    display: block;
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  .catch-game [data-catch-dock] .move-controls {
+    flex: 0 0 84px;
+  }
+  .catch-game [data-catch-dock] .ability-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+    max-width: 100%;
+    white-space: normal;
+    word-break: normal;
+  }
+}

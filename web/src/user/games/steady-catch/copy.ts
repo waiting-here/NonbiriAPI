@@ -8,5 +8,5 @@ export const CLOUD_LINES = {
 } as const;
 export function useCatchText() {
   const { i18n } = useTranslation();
-  return (zh: string, en: string) => (i18n.resolvedLanguage?.startsWith('zh') ? zh : en);
+  return <Z, E>(zh: Z, en: E) => (i18n.resolvedLanguage?.startsWith('zh') ? zh : en);
 }
