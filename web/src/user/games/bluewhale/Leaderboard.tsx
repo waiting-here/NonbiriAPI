@@ -10,6 +10,7 @@ import {
   DataTable,
   type DataColumn,
 } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { maxBlueWhaleChallenge } from '@shared/games/bluewhale';
 import { formatCount } from '@shared/utils/formatNumber';
 import { GamePrivacyControl } from '../common/GamePrivacyControl';
@@ -153,9 +154,16 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
                 ]}
               />
               {hasChallenge(mode) && (
-                <select
+                <WrappingSelect
                   aria-label={zh ? '进阶等级' : 'Challenge level'}
-                  value={challenge ?? ''}
+                  value={challenge === undefined ? '' : String(challenge)}
+                  options={[
+                    { value: '', label: zh ? '全部进阶' : 'All levels' },
+                    ...Array.from({ length: maxBlueWhaleChallenge + 1 }, (_, a) => ({
+                      value: String(a),
+                      label: 'A' + a,
+                    })),
+                  ]}
                   onChange={(e) =>
                     setSelection({
                       ...selection,
@@ -163,14 +171,7 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
                       challenge: e.target.value === '' ? undefined : Number(e.target.value),
                     })
                   }
-                >
-                  <option value="">{zh ? '全部进阶' : 'All levels'}</option>
-                  {Array.from({ length: maxBlueWhaleChallenge + 1 }, (_, a) => (
-                    <option key={a} value={a}>
-                      A{a}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
             </div>
           </div>

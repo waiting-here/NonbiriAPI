@@ -5,6 +5,11 @@
   gap: var(--nb-space-4);
   align-content: start;
 }
+.harbor-page #game-rankings .nb-panel__body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.harbor-page #game-rankings .nb-panel__body,
 .harbor-page #game-rankings .nb-panel__head {
   padding-inline: min(var(--nb-space-5), 4%);
 }
@@ -67,16 +72,56 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
   flex-wrap: wrap;
   max-width: 100%;
 }
-.harbor-board-controls .nb-seg span,
-.harbor-live {
-  white-space: nowrap;
+.harbor-board-filters {
+  min-width: 0;
+  max-width: 100%;
+}
+.harbor-board-controls .nb-seg span {
+  text-wrap: balance;
+}
+.harbor-board-filters .nb-wrapping-select {
+  width: min(8rem, 100%);
 }
 .harbor-board-filters select {
-  width: auto;
-  min-width: 7rem;
+  width: 100%;
+}
+@container user-shell (width < 14rem) {
+  .harbor-board-controls .nb-seg span {
+    padding-inline: 0.2rem;
+  }
+  .harbor-page #game-rankings .nb-state {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4%;
+  }
+  .harbor-page #game-rankings .nb-state .nb-btn {
+    padding-inline: 3%;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+@container user-shell (width < 8rem) {
+  .harbor-page #game-rankings {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+  }
+  .harbor-page #game-rankings .nb-panel__body {
+    padding-inline: 1%;
+  }
+  .harbor-board-controls .nb-seg span {
+    padding-inline: 0.1rem;
+  }
+  .harbor-board-filters .nb-wrapping-select__label {
+    display: block;
+    text-align: center;
+    padding-inline: 1%;
+  }
+  .harbor-board-filters .nb-wrapping-select__label > svg {
+    margin-inline: auto;
+  }
 }
 .harbor-live {
   display: inline-flex;
+  max-width: 100%;
+  text-wrap: balance;
   align-items: center;
   gap: 0.35em;
   padding: 0.25em 0.65em;
@@ -93,6 +138,7 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
   font-weight: 700;
 }
 .harbor-live::before {
+  flex-shrink: 0;
   content: '';
   width: 0.5em;
   height: 0.5em;
