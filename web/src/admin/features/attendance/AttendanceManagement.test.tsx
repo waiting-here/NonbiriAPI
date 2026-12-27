@@ -300,7 +300,7 @@ it('requests active periods on the main view with a history link, and supports e
   );
   activeView.queryClient.setQueryData(['admin', 'session'], attendanceAdmin);
   expect(await screen.findByRole('region', { name: 'Current period' })).toBeVisible();
-  expect(api.list).toHaveBeenCalledWith(true, '1', 20, expect.anything(), 'active');
+  expect(api.list).toHaveBeenCalledWith('admin', '1', 20, expect.anything(), 'active');
   expect(screen.getByRole('link', { name: 'Ended periods' })).toHaveAttribute(
     'href',
     '/activities/attendance/history',
@@ -323,7 +323,7 @@ it('requests active periods on the main view with a history link, and supports e
     '/activities#attendance',
   );
   expect(await screen.findByText('Summer archive')).toBeVisible();
-  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+  expect(api.list).toHaveBeenLastCalledWith('admin', '2', 20, expect.anything(), 'ended');
 
   await historyView.user.click(screen.getByRole('button', { name: 'View details' }));
   const detail = await screen.findByRole('dialog', { name: 'Summer archive' });
@@ -332,7 +332,7 @@ it('requests active periods on the main view with a history link, and supports e
   await historyView.user.click(within(detail).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('Summer archive')).toBeVisible();
-  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+  expect(api.list).toHaveBeenLastCalledWith('admin', '2', 20, expect.anything(), 'ended');
 
   await historyView.user.click(screen.getByRole('button', { name: 'Copy as new period' }));
   const copyDialog = await screen.findByRole('dialog', { name: 'Create activity' });

@@ -64,7 +64,7 @@ function AttendanceCard({
   const root = attendanceKeys.root(false, account);
   const operation = useRetainedOperation(
     async (input: { id: string; date: string }, key, context) => {
-      const result = await signIn(input.id, input.date, key, context.signal);
+      const result = await signIn(input.id, input.date, key, account, context.signal);
       context.commit(() =>
         client.setQueriesData<AttendancePage>({ queryKey: root }, (page) =>
           page
@@ -340,7 +340,7 @@ export function AttendanceSection({ account }: { account: string }) {
   const { query, pager } = useAttendancePage(false, account);
   const assets = useQuery({
     queryKey: [...rewardKeys.user(account), 'assets'],
-    queryFn: ({ signal }) => getAssets(false, signal),
+    queryFn: ({ signal }) => getAssets({ account }, signal),
     enabled: !!account,
   });
   const items = query.data?.items ?? [];

@@ -131,8 +131,10 @@ describe('core API wire contract', () => {
       .mockResolvedValueOnce(jsonResponse({ data: [announcement], next_cursor: null }, 200));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(getHomeCheckinStatus()).resolves.toMatchObject({ balance: '-1.5' });
-    await expect(submitHomeCheckin()).resolves.toEqual({
+    await expect(getHomeCheckinStatus('9007199254740993')).resolves.toMatchObject({
+      balance: '-1.5',
+    });
+    await expect(submitHomeCheckin('9007199254740993')).resolves.toEqual({
       asset_type: 'general',
       award: '2',
       balance: '0.5',
@@ -151,6 +153,9 @@ describe('core API wire contract', () => {
       '/api/home/game-summary',
       '/api/announcements?limit=100',
     ]);
+    for (const [, request] of fetchMock.mock.calls.slice(0, 2)) {
+      expect(new Headers(request?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
+    }
     const [, post] = fetchMock.mock.calls[1] ?? [];
     expect(post?.method).toBe('POST');
     expect(post?.body).toBeUndefined();

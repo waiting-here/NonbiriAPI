@@ -7,6 +7,7 @@ import {
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
 import { Button, Note } from '@shared/components/ui';
+import { NoticePage } from '@shared/components/States';
 import { isMfaRequired } from '@shared/query/http';
 import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 import { useUserSession } from '../../data';
@@ -19,6 +20,7 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
   const session = useUserSession(false);
   const [pending, setPending] = useState<StationSessionSnapshot | null>(null);
   const [open, setOpen] = useState(false);
+  const [accountChanged, setAccountChanged] = useState(false);
   const [recovered, setRecovered] = useState<StationSessionSnapshot | null>(null);
   useEffect(
     () =>
@@ -31,6 +33,11 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
         }
         return (code) => {
           if (!stationSessionMatches(client, 'steward', snapshot)) return;
+          if (code === 'account_changed') {
+            // Do not remount a live claim button under the next account.
+            setAccountChanged(true);
+            return;
+          }
           if (code !== 'mfa_required') {
             // A late denial must not freeze an account that has already recovered.
             void client.refetchQueries(
@@ -46,6 +53,22 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
       }),
     [client],
   );
+  if (accountChanged) {
+    return (
+      <main id="main" className="mfa-recovery" tabIndex={-1}>
+        <NoticePage
+          titleKey="common.gachaAccountChanged"
+          bodyKey="common.checkAccountBeforeRetry"
+          icon="account"
+          actions={
+            <Button type="button" variant="primary" onClick={() => window.location.reload()}>
+              {t('common.reload')}
+            </Button>
+          }
+        />
+      </main>
+    );
+  }
   const current = Boolean(
     session.data && pending && stationSessionMatches(client, 'steward', pending),
   );

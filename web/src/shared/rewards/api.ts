@@ -80,8 +80,11 @@ export const rewardKeys = {
   list: (account: string) => ['admin', 'rewards', account, 'list'] as const,
   user: (id: string) => ['user', id, 'rewards'] as const,
 };
-export const getAssets = (admin = false, signal?: AbortSignal) =>
-  apiFetch<Asset[]>((admin ? '/admin' : '') + '/api/rewards/assets', { signal });
+export const getAssets = (viewer: 'admin' | { account: string }, signal?: AbortSignal) =>
+  apiFetch<Asset[]>((viewer === 'admin' ? '/admin' : '') + '/api/rewards/assets', {
+    headers: viewer === 'admin' ? undefined : { 'X-Expected-User-ID': viewer.account },
+    signal,
+  });
 export const listCampaigns = (
   cursor: string,
   signal?: AbortSignal,
@@ -127,13 +130,17 @@ export const updateReward = (
   });
 export const retryReward = (id: string) =>
   apiFetch<Campaign>('/admin/api/rewards/retry', { method: 'POST', json: { id } });
-export const getReceipts = (cursor: string, signal?: AbortSignal) =>
-  apiFetch<Page<Receipt>>(queryPath('/api/rewards/history', { cursor }), { signal });
-export const redeemReward = (code: string, key: string) =>
+export const getReceipts = (cursor: string, account: string, signal?: AbortSignal) =>
+  apiFetch<Page<Receipt>>(queryPath('/api/rewards/history', { cursor }), {
+    headers: { 'X-Expected-User-ID': account },
+    signal,
+  });
+export const redeemReward = (code: string, key: string, account: string) =>
   apiFetch<Redemption | RedemptionRejection>(
     '/api/rewards/redeem',
     idempotentOptions(key, {
       method: 'POST',
+      headers: { 'X-Expected-User-ID': account },
       json: { code },
     }),
   );

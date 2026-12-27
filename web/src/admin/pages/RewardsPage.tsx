@@ -213,7 +213,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   };
   const assetsQuery = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
-    queryFn: ({ signal }) => adminCreditRequest(client, () => getAssets(true, signal)),
+    queryFn: ({ signal }) => adminCreditRequest(client, () => getAssets('admin', signal)),
   });
   const list = useQuery({
     queryKey: [...listRoot, kindFilter, reserved, cursor],

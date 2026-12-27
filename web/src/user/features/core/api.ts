@@ -174,10 +174,12 @@ export async function getMe(signal?: AbortSignal): Promise<UserEnvelope> {
 }
 
 export async function getHomeCheckinStatus(
+  accountId: string,
   signal?: AbortSignal,
   asset: CreditAsset = 'general',
 ): Promise<HomeCheckinStatus> {
   const response = await coreRequest(asset === 'game' ? '/api/checkin/game' : '/api/checkin', {
+    headers: { 'X-Expected-User-ID': accountIdentity(accountId) },
     signal,
   });
   expectedStatus(response.status, 200, 'check-in status');
@@ -185,11 +187,13 @@ export async function getHomeCheckinStatus(
 }
 
 export async function submitHomeCheckin(
+  accountId: string,
   signal?: AbortSignal,
   asset: CreditAsset = 'general',
 ): Promise<HomeCheckinResult> {
   const response = await coreRequest(asset === 'game' ? '/api/checkin/game' : '/api/checkin', {
     method: 'POST',
+    headers: { 'X-Expected-User-ID': accountIdentity(accountId) },
     signal,
   });
   expectedStatus(response.status, 200, 'check-in');

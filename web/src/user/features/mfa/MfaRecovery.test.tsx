@@ -120,32 +120,52 @@ describe('account MFA recovery', () => {
     },
   );
 
-  it('ignores a late MFA failure from the previous account', async () => {
-    let resolveResponse!: (value: Response) => void;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        () =>
-          new Promise<Response>((done) => {
-            resolveResponse = done;
-          }),
-      ),
-    );
-    const view = await setup();
-    await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
-    act(() => {
-      const next = { user: { ...envelope.user, id: '876', username: 'next-fixture' } };
-      noteManagementSessionSuccess(
-        view.queryClient,
-        'steward',
-        next,
-        beginManagementSessionRequest(view.queryClient, 'steward'),
+  it.each([false, true])(
+    'stops after an account mismatch without replaying the request, core=%s',
+    async (core) => {
+      const request = vi.fn(async () =>
+        json({ error: { code: 'account_changed', message: 'Check the current account.' } }, 409),
       );
-      view.queryClient.setQueryData(['user', 'session'], next);
-    });
-    await act(async () => {
-      resolveResponse(required());
-    });
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  });
+      vi.stubGlobal('fetch', request);
+      const view = await setup(core);
+      await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
+      await screen.findByRole('heading', { name: 'Your account changed' });
+      expect(screen.queryByLabelText('Draft')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /reload/i })).toBeEnabled();
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['mfa_required', 'account_changed'])(
+    'ignores a late %s from the previous account',
+    async (code) => {
+      let resolveResponse!: (value: Response) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          () =>
+            new Promise<Response>((done) => {
+              resolveResponse = done;
+            }),
+        ),
+      );
+      const view = await setup();
+      await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
+      act(() => {
+        const next = { user: { ...envelope.user, id: '876', username: 'next-fixture' } };
+        noteManagementSessionSuccess(
+          view.queryClient,
+          'steward',
+          next,
+          beginManagementSessionRequest(view.queryClient, 'steward'),
+        );
+        view.queryClient.setQueryData(['user', 'session'], next);
+      });
+      await act(async () => {
+        resolveResponse(code === 'mfa_required' ? required() : json({ error: { code } }, 409));
+      });
+      expect(screen.getByLabelText('Draft')).toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    },
+  );
 });

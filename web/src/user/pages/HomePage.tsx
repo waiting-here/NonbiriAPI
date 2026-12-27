@@ -278,7 +278,7 @@ function HomeReminders({
   });
   const attendanceEntry = useQuery({
     queryKey: attendanceKeys.entry(accountId),
-    queryFn: ({ signal }) => getAttendanceEntry(signal),
+    queryFn: ({ signal }) => getAttendanceEntry(accountId, signal),
     enabled: sessionReady,
     retry: false,
   });
@@ -607,7 +607,12 @@ function useCheckinStatus(
     queryKey: coreKeys.home(accountId, asset === 'game' ? 'game-checkin' : 'checkin'),
     queryFn: ({ signal }) => {
       if (!loader) throw new CapabilityUnavailableError();
-      return accountScopedHomeLoad(queryClient, accountId, loader, signal);
+      return accountScopedHomeLoad(
+        queryClient,
+        accountId,
+        (requestSignal) => loader(accountId, requestSignal),
+        signal,
+      );
     },
     enabled: capability.state === 'available',
     retry: false,
@@ -636,7 +641,7 @@ function CheckinCard({
     mutationFn: async () => {
       if (!submitter) throw new CapabilityUnavailableError();
       if (!homeAccountCurrent(queryClient, accountId)) throw new CancelledError();
-      const result = await submitter();
+      const result = await submitter(accountId);
       if (!homeAccountCurrent(queryClient, accountId)) throw new CancelledError();
       return result;
     },

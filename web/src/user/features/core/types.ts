@@ -504,8 +504,8 @@ export interface HomeCheckinResult {
 export type HomeCheckinCapability =
   | {
       state: 'available';
-      load: (signal?: AbortSignal) => Promise<HomeCheckinStatus>;
-      submit: (signal?: AbortSignal) => Promise<HomeCheckinResult>;
+      load: (accountId: string, signal?: AbortSignal) => Promise<HomeCheckinStatus>;
+      submit: (accountId: string, signal?: AbortSignal) => Promise<HomeCheckinResult>;
     }
   | { state: 'unavailable' };
 

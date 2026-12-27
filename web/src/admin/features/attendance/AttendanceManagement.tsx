@@ -623,7 +623,7 @@ export function AttendanceManagement({
   const { query, pager } = useAttendancePage(true, account, enabled, mode);
   const assets = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
-    queryFn: ({ signal }) => getAssets(true, signal),
+    queryFn: ({ signal }) => getAssets('admin', signal),
     enabled,
   });
   useEffect(() => {

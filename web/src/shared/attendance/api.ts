@@ -76,27 +76,41 @@ export const attendanceKeys = {
     [admin ? 'admin' : 'user', 'attendance', account] as const,
   entry: (account: string) => ['user', 'attendance-entry', account] as const,
 };
-export const getAttendanceEntry = (signal?: AbortSignal) =>
-  apiFetch<AttendanceEntryState>('/api/attendance/entry', { signal });
+export const getAttendanceEntry = (account: string, signal?: AbortSignal) =>
+  apiFetch<AttendanceEntryState>('/api/attendance/entry', {
+    headers: { 'X-Expected-User-ID': account },
+    signal,
+  });
 export const listAttendance = (
-  admin: boolean,
+  viewer: 'admin' | { account: string },
   page: string,
   size: PageSize,
   signal?: AbortSignal,
   status?: AttendanceListStatus,
 ) =>
   apiFetch<AttendancePage>(
-    queryPath((admin ? '/admin' : '') + '/api/attendance', {
+    queryPath((viewer === 'admin' ? '/admin' : '') + '/api/attendance', {
       page,
       page_size: size,
-      ...(admin && status ? { status } : {}),
+      ...(viewer === 'admin' && status ? { status } : {}),
     }),
-    { signal },
+    { headers: viewer === 'admin' ? undefined : { 'X-Expected-User-ID': viewer.account }, signal },
   );
-export const signIn = (id: string, siteDate: string, key: string, signal?: AbortSignal) =>
+export const signIn = (
+  id: string,
+  siteDate: string,
+  key: string,
+  account: string,
+  signal?: AbortSignal,
+) =>
   apiFetch<SignInResult>(
     '/api/attendance/' + encodeURIComponent(id) + '/sign-in',
-    idempotentOptions(key, { method: 'POST', json: { site_date: siteDate }, signal }),
+    idempotentOptions(key, {
+      method: 'POST',
+      headers: { 'X-Expected-User-ID': account },
+      json: { site_date: siteDate },
+      signal,
+    }),
   );
 export const saveAttendance = (
   input: AttendanceInput,

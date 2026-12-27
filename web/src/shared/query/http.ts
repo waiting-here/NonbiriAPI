@@ -150,6 +150,10 @@ export function isUnauthorized(error: unknown): boolean {
   return isApiError(error) && (error.status === 401 || error.code === 'unauthorized');
 }
 
+export function isAccountChanged(error: unknown): boolean {
+  return isApiError(error) && error.status === 409 && error.code === 'account_changed';
+}
+
 export function isMfaRequired(error: unknown): boolean {
   return isApiError(error) && error.code === 'mfa_required';
 }

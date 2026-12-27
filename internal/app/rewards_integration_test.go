@@ -200,6 +200,7 @@ func TestRewardsRootAuthorizationReplayExportAndDeletion(t *testing.T) {
 	if r := request(false, "/api/rewards/redeem", `{"code":"ROOT-GIFT"}`, user.Cookie, "https://untrusted.example"); r.Code != 403 {
 		t.Fatal("CSRF accepted", r.Code)
 	}
+	rewardRequest(t, f, "POST", "/api/rewards/redeem", `{"code":"root-gift"}`, "root-reward-valid-key-0", 409, f.users[1].ID)
 	var receipt rewards.Redemption
 	for attempt := range 2 {
 		key := "root-reward-valid-key-" + strconv.Itoa(attempt)

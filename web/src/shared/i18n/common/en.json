@@ -585,6 +585,7 @@
     "registrationClosedTitle": "Registration is closed",
     "registrationClosedBody": "New registrations are not accepted right now. Existing accounts can still sign in.",
     "gachaAccountChanged": "Your account changed",
+    "checkAccountBeforeRetry": "Reload to check who’s signed in.",
     "gameCheckAccount": "Reload the page and check your account and game progress before continuing.",
     "gachaCheckAccount": "Check the account in the menu before opening the collection. New players receive ten welcome tickets when they enter.",
     "gachaOpenCollection": "Open collection",

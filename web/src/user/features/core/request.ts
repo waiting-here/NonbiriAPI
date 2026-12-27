@@ -1,5 +1,5 @@
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
-import { ApiError, isApiError, stationHeaders } from '@shared/query/http';
+import { ApiError, isAccountChanged, isApiError, stationHeaders } from '@shared/query/http';
 import { validateIdempotencyKey } from './normalizers';
 import type { OperationIdentity } from './types';
 
@@ -136,7 +136,11 @@ export function operationHeaders(operation: OperationIdentity): HeadersInit {
 }
 
 export function isConflict(error: unknown): boolean {
-  return isApiError(error) && (error.status === 409 || error.code === 'conflict');
+  return (
+    isApiError(error) &&
+    !isAccountChanged(error) &&
+    (error.status === 409 || error.code === 'conflict')
+  );
 }
 
 export function isOutcomeUnknown(error: unknown): boolean {

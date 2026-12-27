@@ -59,11 +59,11 @@ function RewardsContent({ account }: { account: string }) {
   const [pages, setPages] = useState<string[]>([]);
   const assets = useQuery({
     queryKey: [...rewardKeys.user(account), 'assets'],
-    queryFn: ({ signal }) => getAssets(false, signal),
+    queryFn: ({ signal }) => getAssets({ account }, signal),
   });
   const history = useQuery({
     queryKey: [...rewardKeys.user(account), 'history', cursor],
-    queryFn: ({ signal }) => getReceipts(cursor, signal),
+    queryFn: ({ signal }) => getReceipts(cursor, account, signal),
   });
   const invalidateBalances = () => {
     void client.invalidateQueries({ queryKey: coreKeys.me(account) });
@@ -86,7 +86,7 @@ function RewardsContent({ account }: { account: string }) {
     setResult(undefined);
     try {
       const out = await stationSessionWrite(client, 'steward', () =>
-        redeemReward(operation.code, operation.key),
+        redeemReward(operation.code, operation.key, account),
       );
       pending.current = null;
       setUnknownCode(null);

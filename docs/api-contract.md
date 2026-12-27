@@ -1546,6 +1546,8 @@ Indexing searches live endpoint keys first, then donation tombstones whose irrev
 
 ### 5.1 Announcements and activities
 
+The user station sends `X-Expected-User-ID` for both daily check-ins, attendance and reward requests (`/api/checkin`, `/api/checkin/game`, `/api/attendance` and its subpaths, and `/api/rewards/*`). The optional header identifies the account shown on the page. If it differs from the authenticated account, the server returns `409 account_changed` before reading personal data, recording a daily choice, processing an attendance award or attempting a redemption. Check the current account before submitting again. Clients that omit the header continue to use the authenticated account.
+
 | Method and path | Request / response |
 | --- | --- |
 | `GET /api/announcements` | `cursor,limit` or numbered `page,page_size`; published summary page with numbered `pagination`. |
