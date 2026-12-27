@@ -387,7 +387,7 @@
       "title": "捐赠待办",
       "filter": "处理状态",
       "all": "全部处理状态",
-      "search": "搜索公开说明或捐赠 ID",
+      "search": "<term>搜索</term><term>公开说明</term>或<term>捐赠 ID</term>",
       "process": "标记为已处理",
       "idle": "还没有公益模型使用这份捐赠",
       "bound": "已绑定 {{count}} 项模型连接",

@@ -1523,6 +1523,26 @@ for (const locale of ['zh', 'en'] as const) {
     await withEnlargedView(page, 320, 'both', async () => {
       await expectControlsInFrame(heading, '.steward-context');
       await expectWholeWords(heading, words);
+      const queue = page.locator('.charity-donations__list');
+      const label =
+        locale === 'zh' ? '搜索公开说明或捐赠 ID' : 'Search public description or donation ID';
+      await expect(queue.getByRole('searchbox', { name: label, exact: true })).toBeVisible();
+      const controls = queue.locator(
+        '.nb-toolbar .nb-seg label > span:last-child, .charity-batch-menu button, .nb-filter__search label, .nb-filter__actions button, td[data-cell="action"] button',
+      );
+      await expectWholeWords(
+        controls,
+        '[A-Za-z]{2,}|搜索|公开说明|捐赠|队列|顺序|待审|重置|批量|操作|审核',
+      );
+      await expectControlsInFrame(controls, '.card');
+      const batch = queue.locator('.charity-batch-menu button');
+      await batch.press('Enter');
+      await expectWholeWords(
+        page.getByRole('menuitem'),
+        '[A-Za-z]{2,}|发现|全部|捐赠|重置|连续|失败',
+      );
+      await page.keyboard.press('Escape');
+      await expect(batch).toBeFocused();
     });
     const list = page.locator('.charity-donations__list');
     const approval = list.locator('td[data-column="status"] .nb-badge');
@@ -1568,6 +1588,80 @@ for (const locale of ['zh', 'en'] as const) {
     setup.consoleGuard.assertNone();
   });
 }
+
+test('a narrow donation queue can retry a search, reset, change order and leave both review actions', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'admin', 1280);
+  const fixture = initialState();
+  await installManagementRoutes(page, 'admin', fixture);
+  const searches: string[] = [];
+  await page.route('**' + setup.root + '/donations?**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has('q')) return route.fallback();
+    searches.push(params.get('q')!);
+    if (searches.length === 1) {
+      return fulfillJSON(
+        route,
+        { error: { code: 'invalid_request', message: 'Search failed.' } },
+        400,
+      );
+    }
+    return fulfillJSON(route, numberedPage([], params));
+  });
+  await page.goto(setup.origin + '/charity?charity_section=donations&donations_page_size=10');
+  const queue = page.locator('.charity-donations__list');
+  const search = queue.getByRole('searchbox', { name: 'Search public description or donation ID' });
+  await expect(donationListRow(page, '1')).toBeVisible();
+  await withEnlargedView(page, 320, 'both', async () => {
+    await search.fill('no matches');
+    await search.press('Enter');
+    const retry = queue.getByRole('button', { name: 'Retry', exact: true });
+    await expectSingleLineActions(retry);
+    await expectControlsInFrame(retry, '.nb-state');
+    await retry.press('Enter');
+    await expect(queue.locator('.empty-state')).toBeVisible();
+    await expect(search).toHaveValue('no matches');
+    expect(searches).toEqual(['no matches', 'no matches']);
+    await queue
+      .locator('.nb-filter__actions')
+      .getByRole('button', { name: 'Reset', exact: true })
+      .click();
+    await expect(search).toHaveValue('');
+    await expect(donationListRow(page, '1')).toBeVisible();
+
+    const order = queue.getByRole('combobox', { name: 'Queue order' });
+    await order.selectOption('newest');
+    await expect.poll(() => fixture.listReads.at(-1)).toContain('sort=newest');
+    await queue.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(donationListRow(page)).toBeVisible();
+    const batch = queue.getByRole('button', { name: 'Batch actions' });
+    await batch.evaluate((button) =>
+      button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await batch.click();
+    await expect(page.getByRole('menu', { name: 'Batch actions' })).toBeVisible();
+    await expect(queue.locator('.charity-batch-section:visible')).toHaveCount(0);
+    await expectWholeWords(page.getByRole('menuitem'));
+    await page.getByRole('menuitem', { name: 'Discover all donations' }).click();
+    const section = queue.locator('.charity-batch-section').first();
+    await expect(section).toBeVisible();
+    await queue.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(section).toBeHidden();
+
+    const review = donationListRow(page).getByRole('button', { name: 'Review', exact: true });
+    await expectSingleLineActions(review);
+    await review.click();
+    await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Return to list', exact: true }).click();
+    await expect(page.locator('.nb-detail-target')).toHaveCount(0);
+    await expect(review).toBeVisible();
+    await expect(order).toHaveValue('newest');
+    expect(new URL(page.url()).searchParams.get('donations_page')).toBe('2');
+  });
+  setup.consoleGuard.assertSingleResourceError(400);
+});
 
 test('an unavailable donation keeps the short retry action on one line and allows returning to the queue', async ({
   context,

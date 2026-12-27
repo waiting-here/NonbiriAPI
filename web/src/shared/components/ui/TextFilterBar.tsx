@@ -6,7 +6,7 @@ import { Field } from './Field';
 import { FilterBar } from './FilterBar';
 
 type Props = Omit<ComponentProps<typeof FilterBar>, 'search' | 'onSubmit'> & {
-  label: string;
+  label: ReactNode;
   placeholder?: string;
   searchHelp?: ReactNode;
   value: string;

@@ -6,7 +6,7 @@ import { Button, DataTable, Field, TextFilterBar, Note } from './ui';
 import { MarkdownText } from './MarkdownText';
 import { DonationStatusBadge } from './UseSummary';
 import { DonationReviewFacts } from './DonationControlFacts';
-import { DonationHandlingStatus } from './DonationHandling';
+import { DonationHandlingStatus, DonationSearchLabel } from './DonationHandling';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { managementRoot } from '@shared/operations/managedUsers';
@@ -119,7 +119,7 @@ export function UserDonationHistory({
             query={list}
             onReset={reset}
             activeCount={[query, status].filter(Boolean).length}
-            label={t('common.donationHandling.search')}
+            label={<DonationSearchLabel />}
             placeholder={t('common.donationHandling.searchPlaceholder')}
             value={draft}
             onChange={setDraft}

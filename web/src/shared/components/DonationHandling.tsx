@@ -1,7 +1,7 @@
 import { Button } from '@shared/components/ui/Button';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
 import {
   charityKeys,
@@ -20,6 +20,14 @@ import {
   donationHandlingRoleKey,
   donationHandlingReasonKey,
 } from './donationHandlingCopy';
+
+export function DonationSearchLabel() {
+  return (
+    <span className="donation-search-label">
+      <Trans i18nKey="common.donationHandling.search" components={{ term: <span /> }} />
+    </span>
+  );
+}
 
 export function DonationHandlingStatus({ handling }: { handling: DonationHandling }) {
   const { t } = useTranslation();

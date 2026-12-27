@@ -75,7 +75,11 @@ import {
 } from './managementFields';
 import { DonationReviewFacts, DonationThanks } from '../DonationControlFacts';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
-import { DonationHandlingControl, DonationHandlingStatus } from '../DonationHandling';
+import {
+  DonationHandlingControl,
+  DonationHandlingStatus,
+  DonationSearchLabel,
+} from '../DonationHandling';
 import { DonationBindingWorkflow } from './DonationBindingWorkflow';
 import { DonationPresetApply } from './DonationPresetApply';
 import { donationDecisionKey, donationHandlingStateKey } from '../donationHandlingCopy';
@@ -1372,6 +1376,7 @@ export function DonationsPanel({
                     defaultValue: 'Batch actions',
                   })}
                   triggerClassName=""
+                  menuClassName="charity-batch-options"
                   items={[
                     {
                       label: t('common.operations.charity.batchDiscovery', {
@@ -1410,7 +1415,7 @@ export function DonationsPanel({
                   [handling, status, userValid && userID, discordValid && discordID].filter(Boolean)
                     .length
                 }
-                label={t('common.donationHandling.search')}
+                label={<DonationSearchLabel />}
                 placeholder={t('common.donationHandling.searchPlaceholder')}
                 value={queryDraft}
                 onChange={setQueryDraft}

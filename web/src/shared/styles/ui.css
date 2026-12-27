@@ -1267,10 +1267,16 @@
 @container nb-filter (width < 12rem) {
   .nb-filter__more > summary {
     max-width: 100%;
-    padding-inline: 0.3rem;
+    padding-inline: min(0.3rem, 4%);
     white-space: normal;
     overflow-wrap: anywhere;
     text-wrap: balance;
+  }
+  .nb-filter__more > summary:lang(zh) {
+    /* Keep the action together when the count needs its own line. */
+    word-break: keep-all;
+    text-wrap: wrap;
+    font-size: clamp(var(--nb-font-size-xs), 16cqi, var(--nb-font-size-sm));
   }
 }
 @media (width < 48rem) {
@@ -2550,9 +2556,22 @@ span.nb-inline {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.nb-more__popover[data-scaled] {
+  container: scaled-menu / inline-size;
+}
 .nb-more__popover[data-scaled] .nb-more__menu {
   min-width: 0;
   max-width: 100%;
+}
+@container scaled-menu (width < 10rem) {
+  .nb-more__menu {
+    padding-inline: 1%;
+  }
+  .nb-more__menu [role^='menuitem'] {
+    padding-inline: 2%;
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+    text-wrap: balance;
+  }
 }
 .nb-account-popover .nb-account-menu {
   position: relative;

@@ -339,6 +339,104 @@
 .charity-management .nb-fold {
   margin-block: var(--nb-space-3);
 }
+@container donations-list (width < 8rem) {
+  .charity-donations__list > .card:has(> .charity-donation-toolbar) {
+    /* Reuse part of the page gutter while leaving the focus ring on screen. */
+    margin-inline: max(-0.44rem, calc(2px - var(--nb-page-gutter)));
+    padding-inline: 1%;
+  }
+}
+@container scaled-menu (width < 6rem) {
+  /* Both batch actions consist of three two-character phrases. */
+  .charity-batch-options [role='menuitem'] > span:lang(zh) {
+    display: block;
+    max-width: 4.25em;
+    text-wrap: wrap;
+  }
+}
+@container donations-list (width < 13rem) {
+  .charity-donations__list .charity-batch-menu .nb-btn,
+  .charity-donation-toolbar .nb-filter .nb-btn {
+    padding-inline: 2%;
+    gap: 1%;
+    max-width: 100%;
+    min-height: 2.5rem;
+    font-size: var(--nb-font-size-sm);
+  }
+}
+@container donations-list (width < 12rem) {
+  .charity-donations__list > .card > .nb-toolbar .nb-seg span {
+    padding-inline: min(1cqi, 0.35rem);
+    text-wrap: balance;
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+  .charity-donation-toolbar .nb-filter {
+    padding-inline: 0.5%;
+  }
+  .charity-donation-toolbar .nb-filter__search .nb-field__label:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+}
+@container nb-filter (width < 10rem) {
+  .donation-search-label:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+}
+@container nb-filter (width < 5rem) {
+  .donation-search-label:lang(en) {
+    letter-spacing: -0.02em;
+  }
+}
+.donation-search-label:lang(zh) {
+  display: block;
+  min-width: 0;
+  text-wrap: balance;
+}
+.donation-search-label > span {
+  display: inline;
+  white-space: nowrap;
+}
+@container donations-list (width < 9rem) {
+  .charity-donation-toolbar .nb-filter__search .nb-field__label:lang(zh) {
+    font-size: clamp(var(--nb-font-size-xs), 13cqi, var(--nb-font-size-sm));
+  }
+}
+
+@container donations-list (width < 6rem) {
+  .charity-donations__list > .card > .nb-toolbar .nb-seg {
+    padding-inline: 1px;
+  }
+  .charity-donations__list > .card > .nb-toolbar .nb-seg span:lang(en) {
+    padding-inline: 0;
+    letter-spacing: -0.02em;
+  }
+}
+@container donations-list (width < 10rem) {
+  .charity-donations__list :is(.empty-state, .error-state, .nb-state--loading).nb-state {
+    padding-inline: 4%;
+  }
+  .charity-donations__list .error-state.nb-state .nb-btn {
+    padding-inline: 2%;
+    font-size: var(--nb-font-size-sm);
+  }
+  .charity-donations__list :is(.empty-state, .error-state).nb-state h2 {
+    font-size: var(--nb-font-size-md);
+    text-wrap: balance;
+  }
+  .charity-donations__list :is(.empty-state, .error-state).nb-state h2:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 17cqi, var(--nb-font-size-sm));
+  }
+  .charity-donations__list .error-state.nb-state p:lang(zh) {
+    text-wrap: balance;
+  }
+}
+@container donations-list (width < 7rem) {
+  .charity-donations__list .nb-state--loading .nb-state__body > span:last-child,
+  .charity-donations__list :is(.empty-state, .error-state).nb-state :is(h2, p) {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+
 .charity-donation-toolbar .nb-filter__fields {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 }
