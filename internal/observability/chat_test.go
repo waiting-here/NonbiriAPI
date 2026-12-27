@@ -191,6 +191,7 @@ func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 		canceled bool
 	}{
 		{0, 0, true}, {999 * time.Millisecond, 1, true}, {time.Second, 0, true},
+		{9*time.Second - time.Nanosecond, 1, true}, {9 * time.Second, 0, true},
 		{9999 * time.Millisecond, 2, true}, {10 * time.Second, 1, true},
 		{19 * time.Second, 0, true}, {19 * time.Second, 2, true},
 		{29999 * time.Millisecond, 1, true}, {30 * time.Second, 0, true}, {24 * time.Hour, 3, true},
@@ -201,7 +202,7 @@ func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 		p.beginSample(key)(tc.elapsed, 0, performanceResult{inference: sample, canceled: tc.canceled})
 	}
 	row := p.Drain()[0]
-	if row.Completed != 12 || row.Canceled != 11 || row.Embeddings == nil || row.Embeddings.AttemptedRequests != 8 || row.Embeddings.Attempts != 13 {
+	if row.Completed != 14 || row.Canceled != 13 || row.Embeddings == nil || row.Embeddings.AttemptedRequests != 9 || row.Embeddings.Attempts != 14 {
 		t.Fatalf("changed existing totals: %+v, %+v", row, row.Embeddings)
 	}
 	raw, err := json.Marshal(row.Embeddings)
@@ -219,7 +220,7 @@ func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := map[string]counts{
-		"0s": {1, 1}, "1s": {1, 0}, "9s": {0, 1}, "10s": {0, 1},
+		"0s": {1, 1}, "1s": {1, 0}, "8s": {0, 1}, "9s": {1, 1}, "10s": {0, 1},
 		"19s": {1, 2}, "29s": {0, 1}, "30s+": {1, 1},
 	}
 	if !maps.Equal(got.Buckets, expected) {
