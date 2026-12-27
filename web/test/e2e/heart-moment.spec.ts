@@ -1,8 +1,47 @@
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
+
+async function checkEnlargedPicker(page: Page, frame: string) {
+  const picker = page.locator('.nb-moment-picker');
+  const search = picker.getByRole('textbox');
+  const selected = picker.getByRole('radio', { checked: true });
+  const choice = await selected.inputValue();
+  const ready = await picker.getByRole('radio').count();
+  for (const width of [320, 920, 1440]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      const inspect = async () => {
+        await expectControlsInFrame(picker, frame);
+        await expectControlsInFrame(
+          picker.locator(
+            '.nb-tabs,.nb-panel__body,.nb-moment-picker__copy button,.nb-moment-picker__grid,.nb-filter',
+          ),
+          '.nb-moment-picker',
+        );
+        await expectWholeWords(
+          picker.locator(
+            '.nb-tabs [role=tab],.nb-moment-picker__copy button,.nb-filter button:visible,.nb-panel__head p',
+          ),
+          '设为|心动时刻|卡牌|插画|卡池|重置',
+        );
+      };
+      await inspect();
+      if (width === 320) {
+        await search.fill('unmatched item');
+        await expect(picker.getByRole('radio')).toHaveCount(0);
+        await expect(picker.locator('.empty-state')).toBeVisible();
+        await inspect();
+        await picker.locator('.nb-filter button').first().click();
+        await expect(search).toHaveValue('');
+        await expect(picker.getByRole('radio')).toHaveCount(ready);
+        await expect(selected).toHaveValue(choice);
+      }
+    });
+  }
+}
 
 const ownedCards = [
   'a-chatgpt',
@@ -151,6 +190,7 @@ for (const mode of ['light', 'dark'])
       await page.goto(USER_ORIGIN + '/activities');
       await openAppearance();
       await page.locator('input[name="appearance"][value="heart-moment"]').check();
+      if (mode === 'light' && width === 390) await checkEnlargedPicker(page, '.nb-sheet');
       await page.getByRole('button', { name: '设为心动时刻', exact: true }).click();
       await page.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(page.locator('.nb-moment-backdrop')).toHaveAttribute(
@@ -166,6 +206,7 @@ for (const mode of ['light', 'dark'])
       await expect(picker.locator('input[value="card:b-chatgpt"]')).toHaveCount(0);
       await picker.locator('input[value="card:l-chatgpt"]').check();
       await expect(picker.locator('.nb-moment-picker__copy small')).toContainText('专属');
+      if (mode === 'light' && width === 390) await checkEnlargedPicker(page, '.gacha-collection');
       await picker.getByRole('button', { name: '设为心动时刻', exact: true }).click();
       await expect(page.locator('.nb-moment-backdrop')).toHaveAttribute(
         'data-moment',

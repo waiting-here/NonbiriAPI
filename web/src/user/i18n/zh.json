@@ -3981,7 +3981,7 @@
     "appearance": {
       "moments": {
         "title": "心动时刻",
-        "description": "选择已拥有的卡牌、已解锁的插画或可用卡池封面，作为用户站背景。",
+        "description": "选择已拥有的<term>卡牌</term>、已解锁的<term>插画</term>或可用的<term>卡池封面</term>，作为用户站背景。",
         "filter": "素材类型",
         "all": "全部",
         "cover": "卡池封面",
@@ -3990,13 +3990,13 @@
         "search": "查找素材",
         "searchHint": "搜索主题或角色",
         "choose": "选择背景素材",
-        "apply": "设为心动时刻",
+        "apply": "设为<term>心动时刻</term>",
         "fromCollection": "设为站点背景",
         "applied": "当前已应用",
         "dayNight": "动态背景，随深浅色切换",
         "spHint": "外观中另有「{{name}}」专属整套主题可用。",
         "empty": "没有找到对应素材",
-        "emptyHint": "试试其他名称，或收集更多卡牌来解锁。",
+        "emptyHint": "试试其他名称，或先收集更多新卡。",
         "availableCount": "共 {{countText}} 项可用。常驻封面始终可用，限定封面在卡池开放过后持续可用。"
       },
       "motion": "画面动效",

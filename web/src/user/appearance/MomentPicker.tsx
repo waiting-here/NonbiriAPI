@@ -1,6 +1,6 @@
 import { imageUrl } from '../imageUrl';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { FilterBar } from '@shared/components/ui/FilterBar';
@@ -61,7 +61,12 @@ export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolea
     <Panel className="nb-moment-picker">
       <PanelHead
         title={t('user.appearance.moments.title')}
-        description={t('user.appearance.moments.description')}
+        description={
+          <Trans
+            i18nKey="user.appearance.moments.description"
+            components={{ term: <span className="nb-moment-term" /> }}
+          />
+        }
       />
       <PanelBody>
         {appearance.pending && <LoadingState />}
@@ -108,7 +113,14 @@ export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolea
                 }, setError);
               }}
             >
-              {t(selected ? 'user.appearance.moments.applied' : 'user.appearance.moments.apply')}
+              <span>
+                <Trans
+                  i18nKey={
+                    selected ? 'user.appearance.moments.applied' : 'user.appearance.moments.apply'
+                  }
+                  components={{ term: <span className="nb-moment-term" /> }}
+                />
+              </span>
             </Button>
           </div>
         </div>

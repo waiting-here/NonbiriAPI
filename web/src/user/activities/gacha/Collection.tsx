@@ -69,7 +69,10 @@ export function Collection({
         </div>
         <div className="gacha-collection-summary">
           <p className="gacha-collection-progress">
-            <strong>{progress.collected}</strong> / {progress.total} {t('已收集', 'collected')}
+            <span>
+              <strong>{progress.collected}</strong> / {progress.total}
+            </span>{' '}
+            {t('已收集', 'collected')}
           </p>
           {progress.restricted && (
             <p className="gacha-collection-progress-note">

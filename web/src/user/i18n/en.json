@@ -3994,7 +3994,7 @@
         "fromCollection": "Set as site background",
         "applied": "Currently applied",
         "dayNight": "Animated background with light and dark scenes",
-        "spHint": "The complete “{{name}}” appearance is also available in Appearance.",
+        "spHint": "Appearance also offers the full “{{name}}” theme.",
         "empty": "No matching artwork",
         "emptyHint": "Try another search or collect more cards to unlock artwork.",
         "availableCount": "{{countText}} available. Standard covers are always available; limited covers remain available after their pool has opened."

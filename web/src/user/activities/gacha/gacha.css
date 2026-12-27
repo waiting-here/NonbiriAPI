@@ -706,7 +706,7 @@
   font-size: var(--nb-font-size-sm);
 }
 .gacha-section-heading .gacha-collection-progress {
-  white-space: nowrap;
+  white-space: normal;
   font-variant-numeric: tabular-nums;
 }
 .gacha-collection-summary {
@@ -727,6 +727,59 @@
 .gacha-collection,
 .gacha-shop {
   padding: var(--nb-space-6);
+}
+.gacha-collection-summary {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gacha-section-heading .gacha-collection-progress span {
+  white-space: nowrap;
+}
+.gacha-collection > .nb-tabs-root > .nb-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.gacha-app .gacha-collection .nb-tabs [role='tab'] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: center;
+  text-align: center;
+}
+@container gacha-shell (width < 34rem) {
+  .gacha-collection .gacha-section-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .gacha-collection .gacha-collection-summary {
+    max-width: 100%;
+  }
+}
+@container gacha-shell (width < 24rem) {
+  .gacha-app .gacha-collection {
+    padding-inline: 2%;
+    overflow-wrap: anywhere;
+  }
+  .gacha-app .gacha-collection .nb-tabs [role='tab'] {
+    padding-inline: min(2cqi, 0.35rem);
+    flex: 1 1 auto;
+  }
+}
+@container gacha-shell (width < 10rem) {
+  .gacha-collection .gacha-section-heading h2 {
+    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-lg));
+  }
+  .gacha-collection .gacha-section-heading .gacha-collection-progress strong {
+    font-size: var(--nb-font-size-lg);
+  }
+  .gacha-app .gacha-collection .nb-tabs [role='tab'] {
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+  }
+}
+@container user-shell (width < 14rem) {
+  .nb-user-shell .nb-user-shell__main:has(> .gacha-app .gacha-collection) {
+    padding-inline: 2%;
+  }
 }
 .gacha-collection .nb-filter {
   margin-block: var(--nb-space-5);
