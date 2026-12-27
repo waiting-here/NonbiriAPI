@@ -394,6 +394,10 @@
 }
 .home-intro-points h2 {
   font-size: var(--nb-font-size-lg);
+  text-wrap: balance;
+}
+.home-intro-term {
+  white-space: nowrap;
 }
 .home-intro > p,
 .home-intro-points p {
@@ -414,6 +418,11 @@
   .home-page .home-announcement-card__actions {
     grid-column: 1 / -1;
     grid-row: auto;
+  }
+}
+@container home-dashboard (width < 40rem) {
+  .home-intro-points {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (width < 48rem) {
@@ -546,7 +555,26 @@
 
 @container home-dashboard (width < 12rem) {
   .home-intro {
-    padding-inline: var(--nb-space-2);
+    padding-inline: 2%;
+  }
+  .home-intro h1 {
+    font-size: clamp(var(--nb-font-size-sm), 17.5cqi, 1.75rem);
+    line-height: 1.3;
+    letter-spacing: -0.025em;
+  }
+  .home-intro-site,
+  .home-intro-points h2 {
+    font-size: clamp(var(--nb-font-size-sm), 16cqi, 1.125rem);
+  }
+  .home-intro > .nb-btn {
+    padding-inline: 2%;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .home-intro > h1 + p,
+  .home-intro-points p {
+    font-size: clamp(var(--nb-font-size-xs), 15.5cqi, 1rem);
   }
   .home-page .home-announcements__archive {
     padding-inline: 0.2rem;

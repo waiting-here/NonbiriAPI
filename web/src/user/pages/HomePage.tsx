@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { Trans } from 'react-i18next';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
@@ -87,12 +88,13 @@ const pageCopyKeys = {
   'user.home.getStarted': 'user.home.getStarted',
   'user.home.hide': 'user.home.hide',
   'user.home.showGuide': 'user.home.showGuide',
-  'user.home.introAddress': 'user.home.introAddress',
-  'user.home.introAddressBody': 'user.home.introAddressBody',
+  introBody: 'user.core.home.signedOutBody',
+  introAddress: 'user.home.introAddress',
+  introAddressBody: 'user.home.introAddressBody',
+  introCharityBody: 'user.home.introCharityBody',
+  introGamesBody: 'user.home.introGamesBody',
   'user.home.introCharity': 'user.home.introCharity',
-  'user.home.introCharityBody': 'user.home.introCharityBody',
   'user.home.introGames': 'user.home.introGames',
-  'user.home.introGamesBody': 'user.home.introGamesBody',
   'user.home.keyHelp': 'user.home.keyHelp',
   'user.home.keyStep': 'user.home.keyStep',
   'user.home.keyStepDone': 'user.home.keyStepDone',
@@ -171,6 +173,8 @@ async function accountScopedHomeLoad<T>(
   return result;
 }
 
+const introTerms = { term: <span className="home-intro-term" /> };
+
 function SignedOutHome() {
   const { t } = useCoreCopy();
   // Use the shell's snapshot. Some names differ only beyond the header's ellipsis.
@@ -205,19 +209,29 @@ function SignedOutHome() {
           </p>
         ) : null}
         <h1>{t('home.signedOutTitle')}</h1>
-        <p>{t('home.signedOutBody')}</p>
+        <p>
+          <Trans i18nKey={pageCopyKeys.introBody} components={introTerms} />
+        </p>
         <div className="home-intro-points">
           <div>
             <h2>{text('user.home.introCharity')}</h2>
-            <p>{text('user.home.introCharityBody')}</p>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introCharityBody} components={introTerms} />
+            </p>
           </div>
           <div>
-            <h2>{text('user.home.introAddress')}</h2>
-            <p>{text('user.home.introAddressBody')}</p>
+            <h2>
+              <Trans i18nKey={pageCopyKeys.introAddress} components={introTerms} />
+            </h2>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introAddressBody} components={introTerms} />
+            </p>
           </div>
           <div>
             <h2>{text('user.home.introGames')}</h2>
-            <p>{text('user.home.introGamesBody')}</p>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introGamesBody} components={introTerms} />
+            </p>
           </div>
         </div>
         <a className="nb-btn nb-btn--primary" href="/api/auth/discord/start">

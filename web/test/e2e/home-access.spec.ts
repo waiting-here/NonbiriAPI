@@ -790,6 +790,22 @@ for (const locale of ['en', 'zh'] as const) {
       }),
     ).toBeVisible();
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
+    for (const width of [320, 920]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        const panel = page.locator('.home-intro');
+        const controls = panel.locator('h1, h2, .home-intro-site, .nb-btn');
+        await expectWholeWords(controls, '[A-Za-z]{2,}|公益|模型|统一|调用|地址|游戏|活动|登录');
+        await expectWholeWords(
+          panel.locator('p'),
+          '[A-Za-z]{3,}|大家|密钥|捐赠|公益|价格|条件|签到|领奖|收藏册|溢出港|夜班',
+        );
+        await expectControlsInFrame(controls, '.home-intro');
+        await expect(panel.locator('h2').nth(1)).toHaveText(
+          locale === 'zh' ? '统一调用地址' : 'One API address',
+        );
+        await expect(panel.locator('a')).toHaveAttribute('href', '/api/auth/discord/start');
+      });
+    }
     await withEnlargedView(page, 320, 'text', async () => {
       const login = page.locator('.home-intro > .nb-btn');
       await expectWholeWords(login, '[A-Za-z]{3,}|登录');

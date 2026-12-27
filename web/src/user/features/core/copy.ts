@@ -91,7 +91,6 @@ const keys = {
   'connector.gatewayV4': 'user.core.connector.gatewayV4',
   'home.title': 'user.core.home.title',
   'home.signedOutTitle': 'user.core.home.signedOutTitle',
-  'home.signedOutBody': 'user.core.home.signedOutBody',
   'home.signIn': 'user.core.home.signIn',
   'home.description': 'user.core.home.description',
   'home.profileTitle': 'user.core.home.profileTitle',
