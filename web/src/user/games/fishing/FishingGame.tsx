@@ -699,6 +699,7 @@ function FishingSingleBoards() {
   return (
     <div className="fishing-board-switch">
       <Tabs
+        className="nb-tabs nb-tabs--wrap"
         label={text('fishing.leaderboard.single')}
         value={board}
         onChange={setBoard}
@@ -1491,7 +1492,7 @@ export function FishingGame() {
             },
             {
               id: 'profit',
-              label: language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
+              label: language === 'zh' ? '锦鲤榜' : 'Lucky catch',
               content: <NetProfitLeaderboard board="fishing_net_profit" />,
             },
           ]}

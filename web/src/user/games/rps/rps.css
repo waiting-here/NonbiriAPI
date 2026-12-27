@@ -439,11 +439,14 @@
 }
 
 .rps-leaderboards {
-  margin-top: var(--nb-space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-3);
 }
 
 .rps-board-heading__actions {
   display: flex;
+  min-width: 0;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--nb-space-2);
@@ -455,6 +458,17 @@
   gap: var(--nb-space-4);
 }
 
+@container user-shell (width < 24rem) {
+  .rps-board-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rps-board-heading__actions > .nb-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: min(0.5rem, 5%);
+  }
+}
 .rps-board h3 {
   margin-top: 0;
 }
@@ -579,6 +593,7 @@
 @media (width < 32rem) {
   .rps-board-heading {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

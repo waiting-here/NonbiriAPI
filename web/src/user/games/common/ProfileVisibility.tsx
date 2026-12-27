@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { ErrorState } from '@shared/components/States';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { useGameCopy } from '../copy';
@@ -11,8 +11,8 @@ import {
 
 interface Props {
   field: ProfileField;
-  label: string;
-  description: string;
+  label: ReactNode;
+  description: ReactNode;
 }
 
 export function ProfileVisibility(props: Props) {

@@ -147,6 +147,10 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
   .harbor-page #game-rankings {
     margin-inline: calc(2px - var(--nb-page-gutter));
   }
+  .harbor-page #game-rankings .nb-panel__head h2:lang(en) {
+    letter-spacing: -0.04em;
+  }
+  .harbor-page #game-rankings .nb-panel__head,
   .harbor-page #game-rankings .nb-panel__body {
     padding-inline: 1%;
   }

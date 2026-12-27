@@ -178,7 +178,7 @@ test('real pond batch return recovers a lost response and keeps single receipts 
     );
     await page
       .locator('.fishing-pond-disclosure')
-      .getByText('Stay anonymous on leaderboards', { exact: true })
+      .getByText('Hide my name and avatar', { exact: true })
       .click();
     expect((await changedPrivacy).status()).toBe(200);
     await expect(item.getByRole('button', { name: 'Return to pond', exact: true })).toBeEnabled();
@@ -273,7 +273,7 @@ test('real pond batch return recovers a lost response and keeps single receipts 
       const mine = value.entries.find((row) => row.is_me) ?? value.me;
       expect(mine?.identity.kind).toBe('anonymous');
     }
-    await page.getByRole('tab', { name: 'Gift leaderboard', exact: true }).click();
+    await page.getByRole('tab', { name: 'Gift board', exact: true }).click();
     await expect(page.locator('.fishing-pond-board')).toContainText('Anonymous angler');
     await page
       .locator('.fishing-pond-board')

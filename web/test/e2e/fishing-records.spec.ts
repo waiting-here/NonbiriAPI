@@ -381,13 +381,13 @@ for (const scenario of SCENARIOS) {
     });
     await boardTabs
       .getByRole('tab', {
-        name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
+        name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch',
         exact: true,
       })
       .click();
     await expect(
       page.getByRole('heading', {
-        name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
+        name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch',
       }),
     ).toBeVisible();
     await boardTabs.getByRole('tab').first().click();

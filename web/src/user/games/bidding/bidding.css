@@ -1188,6 +1188,13 @@
   }
 }
 
+@container user-shell (width < 12rem) {
+  .game-page > .bidding-game {
+    width: calc(100% + 2 * var(--nb-page-gutter) - 4px);
+    margin-inline: calc(2px - var(--nb-page-gutter));
+    padding-inline: min(2%, 0.5rem);
+  }
+}
 @container bidding (width < 40rem) {
   .bid-round-track {
     display: none;

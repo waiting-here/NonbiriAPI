@@ -7,7 +7,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
-import { useGameCopy } from '../copy';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from '../common/RankingText';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
@@ -800,7 +801,7 @@ export function LinkLinkGame() {
       {current.isSuccess && !state && !maintenance ? (
         <div id="game-rankings" tabIndex={-1}>
           <Fold
-            title={text('linklink.scoreBoard')}
+            title={<RankingText name={gameCopyKeys['linklink.scoreBoard']} />}
             open={rankingsOpen}
             onOpenChange={setRankingsOpen}
             lazy

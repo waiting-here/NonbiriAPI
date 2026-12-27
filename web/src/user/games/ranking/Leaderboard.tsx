@@ -3,12 +3,13 @@ import { CreditNumber } from '@shared/components/CreditNumber';
 import { Illustration } from '@shared/components/Illustration';
 import { useTranslation } from 'react-i18next';
 import { Fold, Field } from '@shared/components/ui';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
-import { useDuelText } from '../common/duel/copy';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
+import { RankingText } from '../common/RankingText';
 import { formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
 import { isNetProfitBoard, loadRanking, type RankBoard, type RankWindow } from './api';
@@ -57,6 +58,8 @@ function RankingPanel({
   readonly enabled: boolean;
   readonly foldHelp: boolean;
 }) {
+  const titleId = useId();
+  const refreshId = useId();
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const text = useDuelText();
@@ -76,17 +79,29 @@ function RankingPanel({
   });
   const names = {
     charity: [text('ranking.trueCharity'), text('ranking.anonymousTruePhilanthropist')],
-    game_charity: [text('ranking.gameCharity'), text('ranking.anonymousPhilanthropist')],
-    bidding: [text('bidding.biddingProfits'), text('ranking.anonymousBidder')],
+    game_charity: [
+      <RankingText name={duelCopyKeys['ranking.gameCharity']} />,
+      text('ranking.anonymousPhilanthropist'),
+    ],
+    bidding: [
+      <RankingText name={duelCopyKeys['bidding.biddingProfits']} />,
+      text('ranking.anonymousBidder'),
+    ],
     blackjack: [text('blackjack.profitLeaderboard'), text('blackjack.anonymousCardPlayer')],
-    game_net_profit: [text('ranking.gameFortuneLeaderboard'), text('ranking.anonymousTycoon')],
+    game_net_profit: [
+      <RankingText name={duelCopyKeys['ranking.gameFortuneLeaderboard']} />,
+      text('ranking.anonymousTycoon'),
+    ],
     fishing_net_profit: [text('ranking.luckyCatchLeaderboard'), text('ranking.anonymousAngler')],
     blackjack_net_profit: [
       text('blackjack.cardMasterLeaderboard'),
       text('blackjack.anonymousCardPlayer'),
     ],
-    bidding_net_profit: [text('bidding.biddingMasters'), text('ranking.anonymousBidder')],
-  };
+    bidding_net_profit: [
+      <RankingText name={duelCopyKeys['bidding.biddingMasters']} />,
+      text('ranking.anonymousBidder'),
+    ],
+  } as const;
   const help =
     board === 'charity'
       ? text('ranking.allTimeDonationCreditsIncludingAdministratorAdjustments')
@@ -113,8 +128,10 @@ function RankingPanel({
     <Card className="progression-ranking">
       <div className="rank-heading">
         <div className="rank-heading__top">
-          <h2>{names[board][0]}</h2>
+          <h2 id={titleId}>{names[board][0]}</h2>
           <button
+            id={refreshId}
+            aria-labelledby={`${refreshId} ${titleId}`}
             type="button"
             className="nb-btn nb-btn--secondary nb-btn--sm"
             disabled={!owner || query.isFetching}

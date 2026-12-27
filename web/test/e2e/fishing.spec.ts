@@ -480,9 +480,9 @@ test('a privacy save survives a trip back to the fishing page', async ({ page })
     await route.fulfill(jsonResponse(session));
   });
   await page.goto(USER_ORIGIN + '/games/fishing');
-  const link = page.getByRole('link', { name: 'Manage game anonymity' });
+  const link = page.getByRole('link', { name: 'Edit game privacy' });
   await link.click();
-  const anonymity = page.getByRole('switch', { name: 'Stay anonymous on leaderboards' });
+  const anonymity = page.getByRole('switch', { name: 'Hide my name and avatar' });
   await expect(anonymity).toBeChecked();
   await anonymity.locator('xpath=ancestor::label[1]').click();
   await expect.poll(() => writes).toBe(1);
@@ -644,9 +644,9 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
     expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   }
   await expect(page.getByRole('link', { name: 'API access', exact: true })).toBeVisible();
-  const anonymity = page.getByRole('switch', { name: 'Stay anonymous on leaderboards' });
+  const anonymity = page.getByRole('switch', { name: 'Hide my name and avatar' });
   await expect(anonymity).toHaveCount(0);
-  await page.getByRole('link', { name: 'Manage game anonymity' }).click();
+  await page.getByRole('link', { name: 'Edit game privacy' }).click();
   await expect(page).toHaveURL(`${USER_ORIGIN}/games#game-privacy`);
   await expect(anonymity.locator('xpath=ancestor::label[1]')).toBeInViewport();
   await expect(anonymity).toBeChecked();
@@ -655,7 +655,7 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
   await expect(anonymity).not.toBeChecked();
   await expect(anonymity).toBeEnabled();
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Manage game anonymity' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Edit game privacy' })).toBeFocused();
   await page.goForward();
   await expect(page.locator('#game-privacy')).toBeFocused();
   await expect(anonymity).not.toBeChecked();

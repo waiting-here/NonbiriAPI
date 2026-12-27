@@ -4,7 +4,7 @@ import { useDuelText } from '../common/duel/copy';
 import './ranking.css';
 type RankingTab = {
   id: string;
-  label: string;
+  label: ReactNode;
   content: ReactNode;
 };
 export function LeaderboardTabs({
@@ -19,6 +19,7 @@ export function LeaderboardTabs({
   return (
     <section className="rank-switcher" aria-label={text('ranking.leaderboards')}>
       <Tabs
+        className="nb-tabs nb-tabs--wrap"
         label={text('ranking.chooseALeaderboard')}
         value={active.id}
         onChange={setSelected}

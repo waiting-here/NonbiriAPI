@@ -8,6 +8,7 @@ import {
   userSession,
 } from './support';
 import { USER_ORIGIN } from './ports';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
@@ -20,6 +21,8 @@ async function expectRankingAmounts(page: Page, path: string) {
     document.documentElement.style.zoom = '2';
   });
   try {
+    if (path !== '/charity')
+      await expectWholeWords(page.locator('#game-rankings .rank-heading__top > button:visible'));
     const amounts = page.locator('.rank-table-scroll tbody .credit-number');
     await expect(amounts.first()).toBeVisible();
     const clipped = await amounts.evaluateAll((values) =>
@@ -210,7 +213,7 @@ for (const scenario of [
           path === '/games/blackjack'
             ? zh
               ? '赌神榜'
-              : 'Card master leaderboard'
+              : 'Card masters'
             : zh
               ? '竞标高手榜'
               : 'Bidding masters',
@@ -226,7 +229,7 @@ for (const scenario of [
           path === '/games/blackjack'
             ? zh
               ? '利润榜'
-              : 'Profit leaderboard'
+              : 'Profit ranks'
             : zh
               ? '竞标利润榜'
               : 'Bidding profits',
@@ -262,22 +265,40 @@ for (const scenario of [
       }
       if (path !== '/games/bidding') {
         if (path === '/games/blackjack')
-          await page.getByRole('tab', { name: zh ? '赌神榜' : 'Card master leaderboard' }).click();
+          await page.getByRole('tab', { name: zh ? '赌神榜' : 'Card masters' }).click();
         const profit = cards.last();
         await expect(profit.getByRole('heading')).toHaveText(
-          path === '/games'
-            ? zh
-              ? '游戏暴富榜'
-              : 'Game fortune leaderboard'
-            : zh
-              ? '赌神榜'
-              : 'Card master leaderboard',
+          path === '/games' ? (zh ? '游戏暴富榜' : 'Game fortune') : zh ? '赌神榜' : 'Card masters',
         );
         await expect(profit.locator('tbody tr')).toHaveCount(21);
         await expect(profit.locator('select')).toHaveCount(0);
         await expect(profit).toContainText('7×24');
       }
-      if (scenario.width === 390) await expectRankingAmounts(page, path);
+      if (scenario.width === 390) {
+        const board = page.locator('#game-rankings');
+        for (const top of await board.locator('.rank-heading__top').all()) {
+          const name = await top.getByRole('heading').innerText();
+          await expect(top.getByRole('button')).toHaveAccessibleName(
+            (zh ? '刷新 ' : 'Refresh ') + name.replace(/\s+/g, ' '),
+          );
+        }
+        for (const width of [320, 640])
+          await withEnlargedView(page, width, 'both', async () => {
+            if (path !== '/games') {
+              const tabs = board.getByRole('tablist').first();
+              await expect(tabs).toBeVisible();
+              expect(await tabs.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(
+                1,
+              );
+              await expectWholeWords(tabs.getByRole('tab'), '[a-zA-Z]{3,}|利润|高手|赌神');
+            }
+            await expectWholeWords(
+              board.locator('.rank-heading__top > :is(h2,button):visible'),
+              '[a-zA-Z]{3,}|暴富|慈善|刷新|榜单|高手|赌神',
+            );
+          });
+        await expectRankingAmounts(page, path);
+      }
       await card.scrollIntoViewIfNeeded();
       if (path === '/games/blackjack')
         await page.locator('.rank-switcher').screenshot({

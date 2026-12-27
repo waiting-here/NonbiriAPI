@@ -18,7 +18,8 @@ import { RandomnessProof } from '../common/RandomnessProof';
 import { GamePayment } from '../common/GamePayment';
 import { useQueryCountdown } from '../common/countdown';
 import { duelKeys, useDuel } from '../common/duel/api';
-import { useDuelText } from '../common/duel/copy';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
+import { RankingText } from '../common/RankingText';
 import { useGameCopy } from '../copy';
 import { DuelDialog } from '../common/duel/Dialog';
 import { DuelFeedback, DuelProfile } from '../common/duel/Feedback';
@@ -385,12 +386,12 @@ export function BiddingGame({
           items={[
             {
               id: 'net-profit',
-              label: text('bidding.biddingMasters'),
+              label: <RankingText name={duelCopyKeys['bidding.biddingMasters']} />,
               content: <Leaderboard board="bidding_net_profit" />,
             },
             {
               id: 'profit',
-              label: text('bidding.biddingProfits'),
+              label: <RankingText name={duelCopyKeys['bidding.biddingProfits']} />,
               content: <Leaderboard board="bidding" />,
             },
           ]}

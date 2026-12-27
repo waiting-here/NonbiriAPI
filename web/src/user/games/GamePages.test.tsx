@@ -1463,9 +1463,10 @@ describe('beta.1 game pages', () => {
       role: 'user',
     });
     expect(await screen.findByText('最后一对，消掉啦！')).toBeInTheDocument();
-    expect(screen.getByText('本局用时').parentElement).toHaveTextContent('140 秒');
-    expect(screen.getByText('剩余时间').parentElement).toHaveTextContent('10 秒');
-    expect(screen.getByText('表现分').parentElement).toHaveTextContent('2,410');
+    const facts = within(screen.getByText('本局用时', { selector: 'dt' }).closest('dl')!);
+    expect(facts.getByText('本局用时').parentElement).toHaveTextContent('140 秒');
+    expect(facts.getByText('剩余时间').parentElement).toHaveTextContent('10 秒');
+    expect(facts.getByText('表现分').parentElement).toHaveTextContent('2,410');
     await rendered.user.click(screen.getByRole('button', { name: '玩法说明' }));
     const rules = screen.getByRole('dialog', { name: '连连看怎么玩' });
     expect(rules).toHaveTextContent('消除所有配对');

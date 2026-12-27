@@ -1,5 +1,5 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
-const keys = {
+export const gameCopyKeys = {
   'linklink.summary.cancelled': 'user.games.copy.linklink.summary.cancelled',
   'rps.result.reason.server_restart': 'user.games.copy.rps.result.reason.server_restart',
   'linklink.noRegularReward': 'user.games.copy.linklink.noRegularReward',
@@ -475,8 +475,8 @@ const keys = {
   'rps.rules.resultTitle': 'user.games.copy.rps.rules.resultTitle',
   'rps.rules.resultBody': 'user.games.copy.rps.rules.resultBody',
 } as const;
-export type GameCopyKey = keyof typeof keys;
+export type GameCopyKey = keyof typeof gameCopyKeys;
 export function useGameCopy() {
-  const { language, t: text } = useRegisteredCopy(keys);
+  const { language, t: text } = useRegisteredCopy(gameCopyKeys);
   return { language, text };
 }

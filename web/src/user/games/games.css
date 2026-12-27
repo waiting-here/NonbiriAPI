@@ -581,6 +581,46 @@ button .game-money__unit {
   border: 0;
   padding: 0;
 }
+.game-rank-term {
+  white-space: nowrap;
+}
+@container user-shell (width < 24rem) {
+  #game-rankings > .nb-fold > summary {
+    gap: min(0.5rem, 3%);
+    padding: 0.375rem min(0.75rem, 4%);
+    line-height: 1.25;
+  }
+}
+@container user-shell (width < 15rem) {
+  #game-rankings :is(.linklink-leaderboard.card, .nb-fold__body, .rps-board.card) {
+    padding-inline: min(0.75rem, 2%);
+  }
+  #game-rankings .rank-heading__top > .nb-btn {
+    padding-inline: min(0.5rem, 5%);
+  }
+}
+@container user-shell (width < 12rem) {
+  #game-rankings:has(> .nb-fold),
+  .fishing-page > #game-rankings,
+  .game-center-rankings {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+  }
+  #game-rankings h2,
+  .game-privacy-control > a {
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 7rem) {
+  #game-rankings > .nb-fold > summary {
+    flex-direction: column;
+    gap: 0.15rem;
+    padding-inline: 2%;
+    text-align: center;
+  }
+  #game-rankings > .nb-fold > summary::after {
+    margin-inline: auto;
+  }
+}
 .game-privacy-control {
   min-width: 0;
   max-width: 100%;

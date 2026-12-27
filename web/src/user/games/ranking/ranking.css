@@ -235,3 +235,22 @@
     gap: var(--nb-space-1) var(--nb-space-2);
   }
 }
+
+@container user-shell (width < 24rem) {
+  .rank-switcher .nb-tabs [role='tab'] {
+    padding: 0.3rem min(0.5rem, 3%);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 15rem) {
+  #game-rankings .progression-ranking.card {
+    padding-inline: min(0.75rem, 2%);
+  }
+}
+@container user-shell (width < 12rem) {
+  .rank-switcher .nb-tabs [role='tab'] {
+    padding-inline: 1%;
+    flex: 1 1 auto;
+  }
+}

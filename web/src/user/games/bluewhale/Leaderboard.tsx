@@ -67,7 +67,7 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
   const entries = [...(board.data?.rows ?? [])];
   if (board.data?.me && !entries.some((r) => r.is_me)) entries.push(board.data.me);
   const rows = entries.map((entry, index) => ({ ...entry, position: index }));
-  const title = zh ? '溢出港排行榜' : 'Overflow Harbor leaderboard';
+  const title = zh ? '溢出港排行榜' : 'Overflow Harbor ranks';
   const columns: DataColumn<BoardRow>[] = [
     {
       key: 'rank',

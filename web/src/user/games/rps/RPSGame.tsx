@@ -10,7 +10,8 @@ import { GamePrivacyLink } from '../common/GamePrivacyControl';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
-import { useGameCopy } from '../copy';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from '../common/RankingText';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
@@ -953,7 +954,9 @@ function RPSRankings({ mode }: { readonly mode: RPSMode }) {
   return (
     <section className="rps-leaderboards">
       <div className="rps-board-heading">
-        <h2>{text('rps.leaderboard.title')}</h2>
+        <h2 className="sr-only">
+          <RankingText name={gameCopyKeys['rps.leaderboard.title']} />
+        </h2>
         <div className="rps-board-heading__actions">
           <span>{text(`rps.mode.${mode}`)}</span>
           <button
@@ -1604,7 +1607,7 @@ export function RPSGame() {
       {snapshot.data && home?.kind !== 'pending_result' ? (
         <div id="game-rankings" tabIndex={-1}>
           <Fold
-            title={text('rps.leaderboard.title')}
+            title={<RankingText name={gameCopyKeys['rps.leaderboard.title']} />}
             open={rankingsOpen}
             onOpenChange={setRankingsOpen}
             lazy

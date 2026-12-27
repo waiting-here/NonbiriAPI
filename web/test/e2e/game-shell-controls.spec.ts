@@ -265,6 +265,40 @@ for (const width of [1440, 768, 390])
           ).toBeLessThan(2500);
         }
         if (width === 390 && game) {
+          if (game === 'linklink' || game === 'rps') {
+            const board = page.locator('#game-rankings');
+            const title = board.locator(':scope > .nb-fold > summary');
+            if (!(await title.evaluate((el) => el.parentElement!.hasAttribute('open'))))
+              await title.click();
+            for (const view of ['page', 'both'] as const) {
+              await withEnlargedView(page, 320, view, async () => {
+                await expectWholeWords(title, '[a-zA-Z]{3,}|单局|最高|排行榜');
+                await expectWholeWords(
+                  board.locator(
+                    '.rank-heading__top > button, .rps-board-heading__actions > button',
+                  ),
+                );
+                expect(
+                  await board.evaluate((e) => e.scrollWidth - e.clientWidth),
+                ).toBeLessThanOrEqual(1);
+              });
+              await withEnlargedView(page, 568, view, async () => {
+                await page.setViewportSize({ width: 568, height: 320 });
+                await board.evaluate((el) => {
+                  el.focus({ preventScroll: true });
+                  el.scrollIntoView({ block: 'start', behavior: 'instant' });
+                });
+                await page.keyboard.press('Tab');
+                await expect(title).toBeFocused();
+                await expect(title).toBeInViewport({ ratio: 1 });
+                await page.keyboard.press('Tab');
+                await page.keyboard.press('Shift+Tab');
+                await expect(title).toBeFocused();
+                await expect(title).toBeInViewport({ ratio: 1 });
+              });
+            }
+            await title.click();
+          }
           const bar = page.locator('.game-actionbar');
           await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
           const box = await bar.locator('button').boundingBox();

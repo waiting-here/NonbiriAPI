@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { Leaderboard } from './Leaderboard';
@@ -12,6 +12,38 @@ vi.mock('../../data', () => ({
   useUserSession: () => ({ data: { user: { id: '1', charity_profile_public: false } } }),
   userKeys: { session: ['user', 'session'], me: ['user', 'me'] },
 }));
+
+it('keeps each refresh action tied to its own board when switching languages', async () => {
+  api.loadRanking.mockResolvedValue({
+    asOf: 1800000000,
+    statisticsStart: 1700000000,
+    window: '7d',
+    rows: [],
+    me: null,
+    rebuildStatus: null,
+  });
+  const view = await renderWithProviders(
+    <>
+      <Leaderboard board="game_charity" />
+      <Leaderboard board="game_net_profit" />
+    </>,
+    { station: 'user', locale: 'en' },
+  );
+  const charity = await screen.findByRole('button', { name: 'Refresh Game Charity' });
+  const fortune = await screen.findByRole('button', { name: 'Refresh Game fortune' });
+  await act(async () => {
+    await view.i18n.changeLanguage('zh');
+  });
+  expect(charity).toHaveAccessibleName(/刷新\s*游戏\s*慈善榜/);
+  expect(fortune).toHaveAccessibleName(/刷新\s*游戏\s*暴富榜/);
+  await view.user.click(fortune);
+  expect(api.loadRanking).toHaveBeenLastCalledWith(
+    'game_net_profit',
+    '7d',
+    '1',
+    expect.any(AbortSignal),
+  );
+});
 
 it.each(['1', '2'])(
   'offers charity pagination only when another page exists (%s pages)',
