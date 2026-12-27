@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 import { connectActivityAccountEvents, parseActivityAccountEvent } from './accountEvents';
 
 const EVENT_ID = 'sse_abcdefghijklmnopqrstuA';
@@ -83,11 +84,42 @@ afterEach(() => {
 });
 
 describe('activities account events', () => {
+  it('stops the stream on an account change without retrying a stale cursor', async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn(),
+      remove = observeSessionChallenge(() => notify);
+    const fetchStream = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'account_changed', message: 'Account changed.' } }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    const onResync = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      onReplace: vi.fn(),
+      onResync,
+      fetchStream,
+    });
+    try {
+      await flushAsyncWork();
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(fetchStream).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledExactlyOnceWith('account_changed');
+      expect(onResync).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      remove();
+    }
+  });
   it('backs off handshake-only EOFs without treating the HTTP response as healthy', async () => {
     vi.useFakeTimers();
     const fetchStream = vi.fn(async () => streamResponse(': connected\n\n'));
     const state = vi.fn();
     const stop = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace: vi.fn(),
       onResync: vi.fn(),
       onConnectionChange: state,
@@ -117,6 +149,7 @@ describe('activities account events', () => {
     const state = vi.fn();
     const replace = vi.fn();
     const stop = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace: replace,
       onResync: vi.fn(),
       onConnectionChange: state,
@@ -228,6 +261,7 @@ describe('activities account events', () => {
       )
       .mockImplementation(() => new Promise<Response>(() => undefined));
     const disconnect = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace,
       onResync,
       fetchStream,
@@ -245,6 +279,7 @@ describe('activities account events', () => {
     expect(fetchStream).toHaveBeenCalledTimes(2);
     const replayHeaders = new Headers(fetchStream.mock.calls[1]?.[1]?.headers);
     expect(replayHeaders.get('Last-Event-ID')).toBe(EVENT_ID_4);
+    expect(replayHeaders.get('X-Expected-User-ID')).toBe('9007199254740993');
     disconnect();
     expect(fetchStream.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
   });
@@ -254,6 +289,7 @@ describe('activities account events', () => {
     const fetchStream = vi.fn(() => Promise.reject(new TypeError('offline')));
     const onResync = vi.fn();
     const disconnect = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace: vi.fn(),
       onResync,
       fetchStream,
@@ -273,6 +309,7 @@ describe('activities account events', () => {
 
     const jitteredFetch = vi.fn(() => Promise.reject(new TypeError('offline')));
     const stopJittered = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace: vi.fn(),
       onResync: vi.fn(),
       fetchStream: jitteredFetch,
@@ -300,6 +337,7 @@ describe('activities account events', () => {
       .mockImplementation(() => new Promise<Response>(() => undefined));
     const onResync = vi.fn();
     const disconnect = connectActivityAccountEvents({
+      account: '9007199254740993',
       onReplace: vi.fn(),
       onResync,
       fetchStream,

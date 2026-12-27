@@ -33,6 +33,26 @@ async function renderCard() {
 }
 
 describe('loan confirmation', () => {
+  it('does not request a replacement quote after an account change', async () => {
+    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('1');
+      return String(input).endsWith('/quote')
+        ? reply(loanQuote())
+        : reply({ error: { code: 'account_changed', message: 'Reload.' } }, 409);
+    });
+    vi.stubGlobal('fetch', request);
+    const r = await renderCard();
+    await r.user.click(screen.getByRole('button', { name: 'Get a loan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await r.user.click(within(dialog).getByRole('button', { name: 'Confirm loan' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Confirm loan' })).toBeEnabled(),
+    );
+    expect(request.mock.calls.map(([path]) => String(path))).toEqual([
+      '/api/activities/loan/quote',
+      '/api/activities/loan',
+    ]);
+  });
   it('keeps history available when borrowing controls are unavailable', async () => {
     await renderWithProviders(
       <LoanCard account="1" loan={{ ...view, available: false }} masterAvailable />,

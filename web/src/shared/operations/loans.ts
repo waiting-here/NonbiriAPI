@@ -146,18 +146,23 @@ export function normalizeLoanReceipt(value: unknown) {
 }
 export type LoanReceipt = ReturnType<typeof normalizeLoanReceipt>;
 
-export function quoteLoan(tier: '1' | '2' | '3', signal?: AbortSignal) {
+export function quoteLoan(account: string, tier: '1' | '2' | '3', signal?: AbortSignal) {
   return decoded('/api/activities/loan/quote', normalizeLoanQuote, {
     method: 'POST',
+    headers: { 'X-Expected-User-ID': account },
     json: { tier },
     signal,
   });
 }
-export function acceptLoan(quote_token: string, key: string) {
+export function acceptLoan(account: string, quote_token: string, key: string) {
   return decoded(
     '/api/activities/loan',
     normalizeLoanReceipt,
-    idempotentOptions(key, { method: 'POST', json: { quote_token } }),
+    idempotentOptions(key, {
+      method: 'POST',
+      headers: { 'X-Expected-User-ID': account },
+      json: { quote_token },
+    }),
   );
 }
 export function getLoans(
@@ -183,6 +188,6 @@ export function getLoans(
         pageSize,
         (loan) => loan.loan_id,
       ),
-    { signal },
+    { headers: role === 'owner' ? { 'X-Expected-User-ID': userID } : undefined, signal },
   );
 }

@@ -215,14 +215,21 @@ describe('economy mutation boundary', () => {
       )
       .mockResolvedValueOnce(jsonResponse({ status: 'applied', awarded: '0', site_day: siteDay }));
     vi.stubGlobal('fetch', fetchMock);
-    await expect(claimWelfare(siteDay, key)).resolves.toMatchObject({ siteDay, awarded: '0' });
-    await expect(checkWelfareClaim(siteDay, key)).resolves.toEqual({ siteDay, awarded: '0' });
+    await expect(claimWelfare('9007199254740993', siteDay, key)).resolves.toMatchObject({
+      siteDay,
+      awarded: '0',
+    });
+    await expect(checkWelfareClaim('9007199254740993', siteDay, key)).resolves.toEqual({
+      siteDay,
+      awarded: '0',
+    });
     expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual([
       '/api/activities/welfare/claims',
       '/api/activities/welfare/claims/status',
     ]);
     for (const [, init] of fetchMock.mock.calls) {
       expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(key);
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
       expect(JSON.parse(String(init?.body))).toEqual({ expected_site_day: siteDay });
     }
   });
@@ -234,12 +241,18 @@ describe('economy mutation boundary', () => {
       .mockResolvedValueOnce(jsonResponse({ status: 'applied', count: '1' }));
     vi.stubGlobal('fetch', fetchMock);
     const read = () =>
-      checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', 'activity-contribution-01234');
+      checkThursdayContribution(
+        '9007199254740993',
+        'thu_abcdefghijklmnopqrstuA',
+        '7',
+        'activity-contribution-01234',
+      );
     await expect(read()).resolves.toBeNull();
     await expect(read()).resolves.toEqual({ count: '1' });
     for (const [path, init] of fetchMock.mock.calls) {
       expect(path).toBe('/api/activities/thursday/contributions/status');
       expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('activity-contribution-01234');
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
       expect(JSON.parse(String(init?.body))).toEqual({
         period_id: 'thu_abcdefghijklmnopqrstuA',
         expected_revision: '7',
@@ -262,8 +275,8 @@ describe('economy mutation boundary', () => {
     const key = 'activity-contribution-01234';
     const check =
       'count' in value
-        ? checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', key)
-        : checkWelfareClaim('2026-12-17', key);
+        ? checkThursdayContribution('9007199254740993', 'thu_abcdefghijklmnopqrstuA', '7', key)
+        : checkWelfareClaim('9007199254740993', '2026-12-17', key);
     await expect(check).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
@@ -278,12 +291,13 @@ describe('economy mutation boundary', () => {
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
-    await contributeThursday('thu_abcdefghijklmnopqrstuA', '7');
+    await contributeThursday('9007199254740993', 'thu_abcdefghijklmnopqrstuA', '7');
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toEqual({
       period_id: 'thu_abcdefghijklmnopqrstuA',
       expected_revision: '7',
     });
     expect(String(init?.body)).not.toMatch(/quantity|remaining|times/i);
+    expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
   });
 });

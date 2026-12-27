@@ -414,6 +414,21 @@ func (r *Runtime) isClosed() bool {
 	return r.closed
 }
 
+// These routes use the same account precondition for reads, actions and
+// receipts. Gacha and appearance keep their existing conflict responses.
+func reportsAccountChange(path string) bool {
+	switch path {
+	case "/api/checkin", "/api/checkin/game", "/api/events":
+		return true
+	}
+	for _, root := range [...]string{"/api/games", "/api/attendance", "/api/rewards", "/api/activities"} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, renewSession bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
@@ -463,10 +478,7 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 		// Bind reads and actions to the account on the page when the client
 		// supplies a precondition. The session still determines authorization.
 		path := req.URL.Path
-		checkAccount := path == "/api/games" || strings.HasPrefix(path, "/api/games/") ||
-			path == "/api/checkin" || path == "/api/checkin/game" ||
-			path == "/api/attendance" || strings.HasPrefix(path, "/api/attendance/") ||
-			strings.HasPrefix(path, "/api/rewards/")
+		checkAccount := reportsAccountChange(path)
 		boundAccount := false
 		if checkAccount || path == "/api/appearance" || path == "/api/gacha/entry" || path == "/api/gacha/state" ||
 			path == "/api/gacha/history" || path == "/api/gacha/actions" {

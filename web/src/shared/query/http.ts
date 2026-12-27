@@ -85,7 +85,7 @@ function parseEnvelope(body: unknown): ApiErrorBody | null {
   };
 }
 
-async function parseErrorBody(response: Response): Promise<ApiErrorBody | null> {
+export async function parseErrorBody(response: Response): Promise<ApiErrorBody | null> {
   try {
     return parseEnvelope(await response.json());
   } catch {

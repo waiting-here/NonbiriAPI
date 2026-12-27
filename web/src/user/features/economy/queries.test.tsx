@@ -618,8 +618,8 @@ describe('activity query authority recovery', () => {
       await expect(result.current.mutateAsync(day)).rejects.toBe(lost);
     });
     await waitFor(() => expect(result.current.data).toEqual(claimProof));
-    const key = mocks.claimWelfare.mock.calls[0]![1];
-    expect(mocks.checkWelfareClaim.mock.calls.map(([d, k]) => [d, k])).toEqual([
+    const key = mocks.claimWelfare.mock.calls[0]![2];
+    expect(mocks.checkWelfareClaim.mock.calls.map(([, d, k]) => [d, k])).toEqual([
       [day, key],
       [day, key],
     ]);
@@ -713,11 +713,22 @@ describe('activity query authority recovery', () => {
       } else {
         await waitFor(() => expect(result.current.data).toEqual(claimProof));
       }
-      const key = mocks.claimWelfare.mock.calls[0]![1];
-      expect(mocks.checkWelfareClaim).toHaveBeenNthCalledWith(2, day, key, expect.any(AbortSignal));
+      const key = mocks.claimWelfare.mock.calls[0]![2];
+      expect(mocks.checkWelfareClaim).toHaveBeenNthCalledWith(
+        2,
+        OWNER_ACCOUNT_ID,
+        day,
+        key,
+        expect.any(AbortSignal),
+      );
       expect(mocks.claimWelfare).toHaveBeenCalledTimes(situation === 'retry' ? 2 : 1);
       if (situation === 'retry')
-        expect(mocks.claimWelfare).toHaveBeenLastCalledWith(day, key, expect.any(AbortSignal));
+        expect(mocks.claimWelfare).toHaveBeenLastCalledWith(
+          OWNER_ACCOUNT_ID,
+          day,
+          key,
+          expect.any(AbortSignal),
+        );
       unmount();
     },
   );

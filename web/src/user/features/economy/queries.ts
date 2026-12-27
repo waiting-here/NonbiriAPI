@@ -35,9 +35,13 @@ import { economyKeys } from './queryKeys';
 
 export { economyKeys } from './queryKeys';
 
+function stationAccount(station: ReturnType<typeof captureStationSession>): string {
+  return JSON.parse(station.subject)[1] as string;
+}
+
 function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
   const station = captureStationSession(queryClient, 'steward');
-  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
+  if (accountID !== undefined && stationAccount(station) !== accountID) {
     throw new StationSessionChangedError();
   }
   return station;
@@ -45,12 +49,12 @@ function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
 
 export async function economySessionRequest<T>(
   queryClient: QueryClient,
-  request: () => Promise<T>,
+  request: (account: string) => Promise<T>,
   accountID?: string,
 ): Promise<T> {
   const station = requireEconomyAccount(queryClient, accountID);
   try {
-    const value = await request();
+    const value = await request(stationAccount(station));
     if (!stationSessionMatches(queryClient, 'steward', station)) {
       throw new StationSessionChangedError();
     }
@@ -115,7 +119,7 @@ async function reconcileDonations(
 ) {
   return economySessionRequest(queryClient, async () => {
     const station = captureStationSession(queryClient, 'steward');
-    const accountID = JSON.parse(station.subject)[1] as string;
+    const accountID = stationAccount(station);
     const detailKey = donationId ? economyKeys.donation(accountID, donationId) : undefined;
     const roots = [
       economyKeys.owner(accountID),
@@ -252,7 +256,9 @@ export function useActivities(enabled = true) {
       const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
       const beforeUpdatedAt =
         queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
-      const snapshot = await economySessionRequest(queryClient, () => getActivities(signal));
+      const snapshot = await economySessionRequest(queryClient, (owner) =>
+        getActivities(owner, signal),
+      );
       const currentData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
       const currentUpdatedAt =
         queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
@@ -278,7 +284,9 @@ async function reconcileActivities(
   const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const beforeUpdatedAt =
     queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
-  const snapshot = await economySessionRequest(queryClient, () => getActivities(signal));
+  const snapshot = await economySessionRequest(queryClient, (owner) =>
+    getActivities(owner, signal),
+  );
   if (signal?.aborted) return snapshot;
   const currentData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const currentUpdatedAt =
@@ -411,8 +419,8 @@ function useActivityAction<Input, Result, Receipt extends object>(
 export function useClaimWelfare(account: string) {
   return useActivityAction(
     account,
-    (siteDay: string, key, signal) => claimWelfare(siteDay, key, signal),
-    checkWelfareClaim,
+    (siteDay: string, key, signal) => claimWelfare(account, siteDay, key, signal),
+    (siteDay, key, signal) => checkWelfareClaim(account, siteDay, key, signal),
     (siteDay, snapshot) =>
       snapshot.master.available &&
       snapshot.welfare.siteDay === siteDay &&
@@ -424,9 +432,9 @@ export function useContributeThursday(account: string) {
   return useActivityAction(
     account,
     ({ periodId, expectedRevision }: EntryInput, key, signal) =>
-      contributeThursday(periodId, expectedRevision, key, signal),
+      contributeThursday(account, periodId, expectedRevision, key, signal),
     ({ periodId, expectedRevision }, key, signal) =>
-      checkThursdayContribution(periodId, expectedRevision, key, signal),
+      checkThursdayContribution(account, periodId, expectedRevision, key, signal),
     ({ periodId, expectedRevision }, snapshot) => {
       const { current, state } = snapshot.thursday;
       return (
@@ -505,6 +513,7 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
     };
     retryRef.current = resync;
     const disconnect = connectActivityAccountEvents({
+      account: stationAccount(station),
       onReplace: (snapshot) => {
         if (!stationCurrent()) return;
         void queryClient.cancelQueries({ queryKey: economyKeys.activities, exact: true });

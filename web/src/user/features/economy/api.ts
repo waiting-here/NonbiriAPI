@@ -237,11 +237,20 @@ export async function terminateDonation(
   );
 }
 
-export async function getActivities(signal?: AbortSignal): Promise<ActivitiesSnapshot> {
-  return normalizeActivitiesSnapshot(await apiFetch<unknown>('/api/activities', { signal }));
+export async function getActivities(
+  account: string,
+  signal?: AbortSignal,
+): Promise<ActivitiesSnapshot> {
+  return normalizeActivitiesSnapshot(
+    await apiFetch<unknown>('/api/activities', {
+      headers: { 'X-Expected-User-ID': account },
+      signal,
+    }),
+  );
 }
 
 function postActivity(
+  account: string,
   path: string,
   json: Record<string, string>,
   key: string,
@@ -249,27 +258,34 @@ function postActivity(
 ) {
   return apiFetch<unknown>('/api/activities/' + path, {
     method: 'POST',
-    headers: { 'Idempotency-Key': key },
+    headers: { 'Idempotency-Key': key, 'X-Expected-User-ID': account },
     json,
     signal,
   });
 }
 
 export async function claimWelfare(
+  account: string,
   siteDay: string,
   key = createMutationIdentity(),
   signal?: AbortSignal,
 ): Promise<WelfareClaimResult> {
   const response = normalizeWelfareClaimResult(
-    await postActivity('welfare/claims', { expected_site_day: siteDay }, key, signal),
+    await postActivity(account, 'welfare/claims', { expected_site_day: siteDay }, key, signal),
   );
   if (response.siteDay !== siteDay)
     throw new ApiError('invalid_response', 'Unexpected site day.', 200);
   return response;
 }
 
-export async function checkWelfareClaim(siteDay: string, key: string, signal?: AbortSignal) {
+export async function checkWelfareClaim(
+  account: string,
+  siteDay: string,
+  key: string,
+  signal?: AbortSignal,
+) {
   const value = await postActivity(
+    account,
     'welfare/claims/status',
     { expected_site_day: siteDay },
     key,
@@ -285,6 +301,7 @@ function contributionBody(periodId: string, expectedRevision: string) {
 }
 
 export async function contributeThursday(
+  account: string,
   periodId: string,
   expectedRevision: string,
   key = createMutationIdentity(),
@@ -292,6 +309,7 @@ export async function contributeThursday(
 ): Promise<ThursdayContributionResult> {
   return normalizeThursdayContributionResult(
     await postActivity(
+      account,
       'thursday/contributions',
       contributionBody(periodId, expectedRevision),
       key,
@@ -301,12 +319,14 @@ export async function contributeThursday(
 }
 
 export async function checkThursdayContribution(
+  account: string,
   periodId: string,
   expectedRevision: string,
   key: string,
   signal?: AbortSignal,
 ) {
   const value = await postActivity(
+    account,
     'thursday/contributions/status',
     contributionBody(periodId, expectedRevision),
     key,

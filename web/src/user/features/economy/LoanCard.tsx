@@ -15,7 +15,7 @@ import {
 } from '@shared/operations/loans';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { ApiError } from '@shared/query/http';
+import { ApiError, isAccountChanged } from '@shared/query/http';
 import { economyKeys, economySessionRequest } from './queries';
 import { creditHistoryKeys } from '../credits/queries';
 import './loanPromo.css';
@@ -75,7 +75,7 @@ export function LoanCard({
     return () => window.clearTimeout(timer);
   }, [quote]);
   const request = useMutation({
-    mutationFn: () => economySessionRequest(client, () => quoteLoan(tier), account),
+    mutationFn: () => economySessionRequest(client, () => quoteLoan(account, tier), account),
     retry: false,
     onSuccess: (value) => {
       setQuote({ value, deadline: Date.now() + (value.expires_at - value.as_of) * 1000 });
@@ -86,7 +86,8 @@ export function LoanCard({
     },
   });
   const borrow = useRetainedOperation(
-    (token: string, key) => economySessionRequest(client, () => acceptLoan(token, key), account),
+    (token: string, key) =>
+      economySessionRequest(client, () => acceptLoan(account, token, key), account),
     async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: economyKeys.activities }),
@@ -124,7 +125,13 @@ export function LoanCard({
       onError: (error) => {
         const unknown = responseOutcomeUnknown(error);
         setUncertain(unknown);
-        if (!unknown && error instanceof ApiError && error.status === 409) renew();
+        if (
+          !unknown &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          !isAccountChanged(error)
+        )
+          renew();
       },
     });
   };

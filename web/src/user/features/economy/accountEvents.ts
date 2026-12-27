@@ -1,3 +1,5 @@
+import { parseErrorBody, stationHeaders } from '@shared/query/http';
+import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 import { normalizeActivitiesSnapshot, isCanonicalSSEID } from './normalize';
 import type { ActivitiesSnapshot } from './types';
 
@@ -11,6 +13,7 @@ export type ActivityAccountEventResult =
 type StreamFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 interface ConnectOptions {
+  account: string;
   onReplace: (snapshot: ActivitiesSnapshot, revision: string) => void;
   onResync: (reason: 'gap' | 'malformed' | 'disconnect' | 'reconnect') => void;
   onConnectionChange?: (state: 'connecting' | 'connected' | 'disconnected') => void;
@@ -280,7 +283,8 @@ export function connectActivityAccountEvents(options: ConnectOptions): () => voi
     options.onConnectionChange?.('connecting');
     const controller = new AbortController();
     activeController = controller;
-    const headers = new Headers({ Accept: 'text/event-stream' });
+    const challenge = captureSessionChallenge('/api/events');
+    const headers = stationHeaders({ 'X-Expected-User-ID': options.account }, 'text/event-stream');
     if (lastEventId) headers.set('Last-Event-ID', lastEventId);
     void fetchStream('/api/events', {
       method: 'GET',
@@ -291,6 +295,15 @@ export function connectActivityAccountEvents(options: ConnectOptions): () => voi
     })
       .then(async (response) => {
         if (closed || controller.signal.aborted) return;
+        if (response.status === 409) {
+          const detail = await parseErrorBody(response);
+          if (closed || controller.signal.aborted) return;
+          if (detail?.code === 'account_changed') {
+            closed = true;
+            challenge(response.status, detail.code);
+            return;
+          }
+        }
         if (
           !response.ok ||
           !SSE_CONTENT_TYPE.test(response.headers.get('Content-Type')?.trim() ?? '')
