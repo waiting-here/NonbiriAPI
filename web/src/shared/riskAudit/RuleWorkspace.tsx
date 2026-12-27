@@ -507,8 +507,8 @@ function RuleSearch({
       activeCount={Number(!!query) + Number(!!mode)}
       onSubmit={() => apply(q.trim(), state)}
       onReset={() => {
-        setQ('');
-        setState('');
+        setQ(query);
+        setState(mode);
         apply('', '');
       }}
       search={

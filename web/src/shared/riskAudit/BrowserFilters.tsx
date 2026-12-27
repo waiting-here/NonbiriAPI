@@ -37,8 +37,8 @@ export function BrowserFilters({
         update({ q: search.trim(), min_users: count === '2' ? '' : count });
       }}
       onReset={() => {
-        setSearch('');
-        setMinimum('2');
+        setSearch(filters.q ?? '');
+        setMinimum(filters.min_users ?? '2');
         update({ user_id: '', q: '', min_users: '', sort: 'added', lookback_hours: '' });
       }}
       search={

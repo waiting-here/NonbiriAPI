@@ -173,7 +173,9 @@ export function ReviewFilters({
         resetDisabled={disabled}
         onSubmit={apply}
         onReset={() => {
-          setDraft(draftFor({}, 'any'));
+          // Drop edits now. Only show defaults once the router applies the reset,
+          // since Back can supersede that navigation before it renders.
+          setDraft(draftFor(filters, signal ?? 'any'));
           setInvalid(false);
           onReset();
         }}

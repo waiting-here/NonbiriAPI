@@ -1238,6 +1238,33 @@ it('does not widen an invalid selected user to a whole-site scan', async () => {
   expect(api.createTask).not.toHaveBeenCalled();
 });
 
+it('retains the applied audit selection when Back overtakes the reset render', async () => {
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_kind=self&audit_signal=rpm&audit_lookback_hours=168',
+    },
+  );
+  const signal = screen.getByRole('combobox', { name: 'Risk filter' });
+  const reset = within(signal.closest('form')!).getByRole('button', { name: 'Reset' });
+  const back = screen.getByRole('button', { name: 'Browser back' });
+  await view.user.selectOptions(signal, 'concurrency');
+  await act(async () => {
+    reset.click();
+    back.click();
+  });
+  expect(screen.getByTestId('audit-location')).toHaveTextContent('audit_signal=rpm');
+  expect(signal).toHaveValue('rpm');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('self');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('168');
+  expect(api.createTask).not.toHaveBeenCalled();
+});
+
 it('resets risk, time and call type together and restores the complete selection on Back', async () => {
   const view = await renderWithProviders(
     <>

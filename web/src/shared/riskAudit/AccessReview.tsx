@@ -180,7 +180,7 @@ export function Access({
           }
           onReset={() => {
             const empty = { user_id: '', key_generation: '', path_kind: '', status_class: '' };
-            setDraft(empty);
+            setDraft(selected);
             applyAccess(empty, { kind: 'total' });
           }}
         >
