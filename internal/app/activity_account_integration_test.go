@@ -71,3 +71,40 @@ func TestActivitiesFollowTheAccountThatOpenedThePage(t *testing.T) {
 		t.Fatal("the original confirmation did not produce a single loan")
 	}
 }
+func TestLimitedActivitiesFollowTheAccountThatOpenedThePage(t *testing.T) {
+	f := newActivityWireFixture(t)
+	current, previous := f.users[0].ID, f.users[1].ID
+	const base = "/api/limited-activities"
+	const book = base + "/picture-book"
+	const task = book + "/tasks/img_AAAAAAAAAAAAAAAAAAAAAA"
+	const fish = base + "/fat-fish"
+	const challenge = fish + "/challenges/ff_AAAAAAAAAAAAAAAAAAAAAA"
+	const exchange = book + "/exchange"
+	const key = "limited-account-exchange-0001"
+	const quantity = `{"asset":"sketch_paper","quantity":"2","expected_unit_price":"1000"}`
+	wallet := func() map[string]any {
+		return rewardRequest(t, f, "GET", book+"/wallet", "", "", 200, current)
+	}
+	before := wallet()
+	for _, path := range []string{base, book, book + "/wallet", book + "/models", book + "/queue", book + "/tasks?page_size=20", task, task + "/images/0", fish + "/periods?page=1", fish + "/challenges/current", challenge} {
+		rewardRequest(t, f, "GET", path, "", "", 409, previous)
+	}
+	for _, path := range []string{book + "/quote", book + "/tasks", task + "/cancel", fish + "/challenges/prepare", challenge + "/start", challenge + "/submit", challenge + "/abandon"} {
+		rewardRequest(t, f, "POST", path, "{}", key, 409, previous)
+	}
+	rewardRequest(t, f, "POST", exchange, quantity, key, 409, previous)
+	for _, ids := range [][]string{{current, previous}, {""}} {
+		rewardRequest(t, f, "POST", exchange, quantity, key, 400, ids...)
+	}
+	if after := wallet(); after["general"] != before["general"] || after["sketch_paper"] != before["sketch_paper"] {
+		t.Fatal("the wrong account paid for the exchange")
+	}
+	first := rewardRequest(t, f, "POST", exchange, quantity, key, 200, current)
+	rewardRequest(t, f, "POST", exchange, quantity, key, 409, previous)
+	replay := rewardRequest(t, f, "POST", exchange, quantity, key, 200)
+	a := first["receipt"].(map[string]any)["operation_id"]
+	b := replay["receipt"].(map[string]any)["operation_id"]
+	if a == nil || a != b || wallet()["sketch_paper"] != "102" {
+		t.Fatal("the correct account could not recover its single exchange")
+	}
+}

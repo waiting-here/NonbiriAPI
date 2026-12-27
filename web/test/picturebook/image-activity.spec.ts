@@ -173,6 +173,60 @@ async function chooseLinkedSize(page: Page | Locator, mode: SizeCapability['mode
 }
 
 test.describe.configure({ mode: 'serial' });
+test('changing accounts between quote and submission cannot charge the next artist', async ({
+  browser,
+}) => {
+  const original = await context(browser);
+  const next = await context(browser, 1);
+  const editor = await context(browser);
+  const snapshot = async () => {
+    const values = [];
+    for (const owner of [original, next]) {
+      for (const path of ['/wallet', '/tasks?page_size=20']) {
+        const response = await api(owner, base + path);
+        expect(response.status()).toBe(200);
+        values.push(await response.json());
+      }
+    }
+    return values;
+  };
+  try {
+    const page = await editor.newPage();
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const prompt = page.getByRole('textbox', { name: /^Prompt/ });
+    await prompt.fill('draft for the first account');
+    const before = await snapshot();
+    const calls: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === base + '/tasks') {
+        calls.push(request.headers()['x-expected-user-id'] ?? '');
+      }
+    });
+    await page.route(
+      '**' + base + '/quote',
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await editor.addCookies(await next.cookies(fixture().user_url + base));
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    const submission = page.waitForResponse(fixture().user_url + base + '/tasks');
+    await page.getByRole('button', { name: 'Reserve currency and join queue' }).click();
+    expect((await submission).status()).toBe(409);
+    await expect(page.getByRole('heading', { name: 'Your account changed' })).toBeVisible();
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(prompt).toHaveValue('');
+    expect(calls).toEqual([fixture().users[0].id]);
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    await editor.close();
+    await next.close();
+    await original.close();
+  }
+});
+
 test('editing a draft while its real quote is in flight leaves the queue and wallet untouched', async ({
   browser,
 }) => {

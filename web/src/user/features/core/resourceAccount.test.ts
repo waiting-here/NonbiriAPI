@@ -29,6 +29,37 @@ function setup() {
   return { login, send, sent };
 }
 
+it('checks the page account on limited activities, including reads and queued actions', async () => {
+  const { login, sent, send } = setup();
+  login('artist');
+  const prefix = '/api/limited-activities';
+  for (const path of [
+    '',
+    '/picture-book/wallet',
+    '/picture-book/exchange',
+    '/picture-book/quote',
+    '/picture-book/tasks',
+    '/picture-book/tasks/one/cancel',
+    '/fat-fish/challenges/current',
+    '/fat-fish/challenges/one/submit',
+  ]) {
+    await apiFetch(prefix + path);
+    expect(sent.at(-1)?.get(expected)).toBe('artist');
+  }
+  for (const path of ['/admin' + prefix + '/picture-book', prefix + '-other']) {
+    await apiFetch(path);
+    expect(sent.at(-1)?.has(expected)).toBe(false);
+  }
+  const signal = new AbortController().signal;
+  await apiFetch(prefix + '/picture-book/quote', { signal, method: 'POST' });
+  login('next');
+  send.mockClear();
+  await expect(
+    apiFetch(prefix + '/picture-book/tasks', { signal, method: 'POST' }),
+  ).rejects.toMatchObject(changed);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('binds log searches, details, diagnostics and downloads only on the user site', async () => {
   const { login, sent } = setup();
   login('reader');

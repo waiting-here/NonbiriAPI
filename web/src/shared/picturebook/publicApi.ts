@@ -13,7 +13,8 @@ import {
   string,
   unixSecond,
 } from '@shared/operations/wire';
-import { ApiError, stationHeaders } from '@shared/query/http';
+import { ApiError, bindResourceAccount, parseErrorBody, stationHeaders } from '@shared/query/http';
+import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 import { currencyUnits, validScalar } from './parameters';
 import {
   validPricingPolicy,
@@ -533,20 +534,33 @@ export const cancelTask = (id: string, key: string) =>
 export async function getImage(id: string, info: ImageInfo, signal: AbortSignal): Promise<Blob> {
   opaqueID(id, 'img_', 'task id');
   decodeImageInfo(info);
+  const path = pictureBookBase + '/tasks/' + id + '/images/' + info.index;
+  const headers = stationHeaders(undefined, info.mime);
+  const verify = bindResourceAccount(path, headers, signal);
+  const challenge = captureSessionChallenge(path);
   let response: Response;
   try {
-    response = await fetch(pictureBookBase + '/tasks/' + id + '/images/' + info.index, {
+    response = await fetch(path, {
       signal,
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
-      headers: stationHeaders(undefined, info.mime),
+      headers,
     });
   } catch {
     throw new ApiError('network_error', 'The image could not be retrieved.', 0);
   }
   if (!response.ok) {
-    void response.body?.cancel();
+    if (response.status === 409) {
+      const detail = await parseErrorBody(response);
+      verify?.();
+      if (detail?.code === 'account_changed') {
+        challenge(response.status, detail.code);
+        throw new ApiError(detail.code, 'The account has changed. Reload the page.', 409);
+      }
+    } else {
+      void response.body?.cancel();
+    }
     throw new ApiError(
       response.status === 401
         ? 'unauthorized'
@@ -572,6 +586,7 @@ export async function getImage(id: string, info: ImageInfo, signal: AbortSignal)
   let bytes = 0;
   try {
     for (;;) {
+      verify?.();
       const next = await reader.read();
       if (next.done) break;
       bytes += next.value.byteLength;
@@ -582,6 +597,7 @@ export async function getImage(id: string, info: ImageInfo, signal: AbortSignal)
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+  verify?.();
   if (bytes !== info.bytes) invalidResponse('image size');
   return new Blob(chunks, { type: info.mime });
 }

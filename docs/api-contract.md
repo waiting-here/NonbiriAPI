@@ -3570,6 +3570,15 @@ Decay and protective ban have independent inactive-day thresholds. Positive avai
 
 ## 13. Limited activities and image generation
 
+The user site sends `X-Expected-User-ID` on `/api/limited-activities`
+and its subpaths. This includes the directory, wallet, exchanges,
+quotes, tasks, image downloads and Fat Fish actions. A different signed-in
+account receives 409 `account_changed` before any data, charge, receipt
+or image is returned. The page requires a reload and does not repeat the
+action under the new login. This optional precondition does not replace
+session or ownership checks. It does not affect administrative requests
+or work already accepted by the server.
+
 Existing activities remain permanent activities. Limited activities have
 separate pages, administrator-only opening, visibility, and pause settings,
 and module-specific configuration. Hidden means omitted from the directory, not

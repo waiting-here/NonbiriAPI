@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { registerResourceAccount } from '@shared/query/http';
+import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 import { modelFixture, taskFixture } from './fixtures';
 import type { ParameterRule } from './publicTypes';
 import { decodeModel, decodeQueue, decodeTask, getImage } from './publicApi';
@@ -259,6 +262,53 @@ describe('image activity public boundary', () => {
         parameters: [...model.parameters.slice(0, -1), { ...rule, supported: false }],
       }),
     ).toThrow();
+  });
+
+  it('requires the same account throughout image collection and reports only verified login changes', async () => {
+    const client = new QueryClient();
+    const session = ['user', 'session'];
+    client.setQueryData(session, { user: { id: 'artist' } });
+    const release = registerResourceAccount(client);
+    const notify = vi.fn();
+    const stop = observeSessionChallenge(() => notify);
+    const info = { index: 0, mime: 'image/png' as const, bytes: 3 };
+    const download = () => getImage(taskFixture().id, info, new AbortController().signal);
+    const changed = { status: 409, code: 'account_changed' };
+    const fetch = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const conflict = (code: string) =>
+        Response.json({ error: { code, message: 'conflict' } }, { status: 409 });
+      fetch.mockResolvedValueOnce(conflict('conflict'));
+      await expect(download()).rejects.toMatchObject({ status: 409, code: 'image_unavailable' });
+      expect(notify).not.toHaveBeenCalled();
+      expect(new Headers(fetch.mock.calls[0][1].headers).get('X-Expected-User-ID')).toBe('artist');
+      fetch.mockResolvedValueOnce(conflict('account_changed'));
+      await expect(download()).rejects.toMatchObject(changed);
+      expect(notify).toHaveBeenCalledExactlyOnceWith('account_changed');
+      notify.mockClear();
+      let finish!: () => void;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          finish = () => {
+            controller.enqueue(new Uint8Array([1, 2, 3]));
+            controller.close();
+          };
+        },
+      });
+      fetch.mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': info.mime } }));
+      const pending = download();
+      await vi.waitFor(() => expect(body.locked).toBe(true));
+      client.setQueryData(session, { user: { id: 'other' } });
+      finish();
+      await expect(pending).rejects.toMatchObject(changed);
+      expect(notify).not.toHaveBeenCalled();
+      expect(body.locked).toBe(false);
+    } finally {
+      release();
+      stop();
+      vi.unstubAllGlobals();
+    }
   });
   it('retrieves bounded image bytes only from a constructed same-origin path', async () => {
     const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(

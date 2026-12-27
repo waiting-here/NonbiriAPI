@@ -244,7 +244,7 @@ export function registerResourceAccount(client: QueryClient) {
 }
 
 const PERSONAL_RESOURCES =
-  /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources|donations|logs|log-searches)(?:[/?#]|$)/;
+  /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources|donations|logs|log-searches|limited-activities)(?:[/?#]|$)/;
 // Automation has separate CallerKey authentication. Browser actions
 // carry the steward's account, independent of the selected resource owner.
 const STEWARD_RESOURCES = /^\/api\/steward\/(?!automation(?:[/?#]|$))/;
