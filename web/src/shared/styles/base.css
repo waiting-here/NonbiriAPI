@@ -43,6 +43,11 @@ html {
   overflow-x: hidden;
 }
 
+:where(#main) {
+  /* The skip link targets the container before any of its children have focus. */
+  scroll-margin-block-start: var(--nb-header-height, 0px);
+}
+
 /* A return to the list may focus a button without matching :focus-visible.
  * Explicit detail jumps and the skip link position their own non-tabbable
  * targets. Keep measured action bar overrides more specific. */

@@ -264,6 +264,15 @@ for (const width of [1440, 768, 390])
         if (game) await expect(page.locator('.game-actionbar'), game).toHaveCount(1);
         else {
           await expect(page.locator('a.game-center-card')).toHaveCount(10);
+          await page.keyboard.press('Tab');
+          await expect(page.locator('.skip-link')).toBeFocused();
+          await page.keyboard.press('Enter');
+          await expect(main).toBeFocused();
+          const heading = await main.locator('h1').boundingBox();
+          const header = await page.locator('.nb-user-header').boundingBox();
+          expect(heading!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
+          await page.keyboard.press('Tab');
+          await expect(main.locator(':focus')).toHaveCount(1);
           await expect(page.locator('a.game-center-card[href="/games/bluewhale"]')).toBeVisible();
           await expect(page.locator('a.game-center-card button')).toHaveCount(0);
           if (width === 390) {
