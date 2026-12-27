@@ -57,7 +57,7 @@
 }
 @container nb-filter (width >= 68rem) {
   .credit-history .nb-filter__row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr)) auto;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr)) auto;
   }
   .credit-history .nb-filter__actions {
     grid-column: auto;
@@ -66,7 +66,7 @@
 @container nb-filter (width >= 86rem) {
   .credit-history .nb-filter__row {
     grid-template-columns:
-      minmax(16rem, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr))
+      minmax(16rem, 1.3fr) minmax(14rem, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr))
       auto;
   }
   .credit-history .nb-filter__search > .nb-field--span {

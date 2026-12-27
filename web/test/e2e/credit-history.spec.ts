@@ -10,6 +10,70 @@ import { USER_ORIGIN } from './ports';
 
 test.use({ timezoneId: 'America/New_York' });
 
+test('credit history keeps the full selected reason readable on empty results', async ({
+  page,
+}) => {
+  await installLoopbackNetworkBoundary(page.context());
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.route('**/api/credits/history**', (route) =>
+    route.fulfill({
+      json: {
+        data: [],
+        page: '1',
+        page_size: 20,
+        total: '0',
+        total_pages: '1',
+        anchor: null,
+        current_balance: '0',
+        game_balance: '0',
+        server_now: 1798400000,
+      },
+    }),
+  );
+  await page.route('**/api/limited-activities/picture-book/wallet', (route) =>
+    route.fulfill({ json: { general: '0', sketch_paper: '0', sketch_brush: '0' } }),
+  );
+  await page.goto(USER_ORIGIN + '/credits');
+  const reason = page.getByRole('combobox', { name: 'Reason', exact: true });
+  await reason.selectOption('penalty');
+  await expect(page).toHaveURL(/category=penalty/);
+  await expect(page.getByText('No credit changes found', { exact: true })).toBeVisible();
+  const label = page
+    .locator('.credit-history .nb-wrapping-select__label')
+    .filter({ hasText: 'Short-request penalties' });
+  for (const [width, size] of [
+    [1240, 16],
+    [320, 28],
+  ]) {
+    await page.setViewportSize({ width, height: 810 });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size + 'px'), size);
+    await reason.focus();
+    await expect(reason).toBeFocused();
+    await expect(label).toBeVisible();
+    const geometry = await label.evaluate((node) => {
+      const range = new Range();
+      range.selectNodeContents(node.firstChild!);
+      const rects = [...range.getClientRects()];
+      const box = node.getBoundingClientRect();
+      return {
+        lines: rects.length,
+        inside: rects.every(
+          (r) => r.left >= box.left - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1,
+        ),
+        over: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    expect(geometry.inside).toBe(true);
+    expect(geometry.over).toBe(0);
+    if (width === 1240) expect(geometry.lines).toBe(1);
+    else expect(geometry.lines).toBeGreaterThan(1);
+  }
+  await reason.press('Home');
+  await expect(reason).toHaveValue('');
+  await expect(page).not.toHaveURL(/category=/);
+});
+
 test('credit history filters, jumps between stable pages and fits a mobile viewport', async ({
   page,
 }) => {

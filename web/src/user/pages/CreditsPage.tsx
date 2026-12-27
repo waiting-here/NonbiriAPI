@@ -7,6 +7,7 @@ import {
   Fold,
   Note,
   Segmented,
+  WrappingSelect,
   type DataColumn,
 } from '@shared/components/ui';
 import { RecordsHeader } from '../components/RecordsHeader';
@@ -292,31 +293,29 @@ function CreditHistory({
             </Field>
             <Field label={copy.category} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={url.filter.category ?? ''}
                   onChange={(event) => url.apply({ category: event.target.value || undefined })}
-                >
-                  <option value="">{copy.all}</option>
-                  {HISTORY_CATEGORIES.map((key) => (
-                    <option key={key} value={key}>
-                      {copy[key]}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: copy.all },
+                    ...HISTORY_CATEGORIES.map((key) => ({ value: key, label: copy[key] })),
+                  ]}
+                />
               )}
             </Field>
             <Field label={copy.direction} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={url.filter.direction ?? ''}
                   onChange={(event) => url.apply({ direction: event.target.value || undefined })}
-                >
-                  <option value="">{copy.all}</option>
-                  <option value="income">{copy.income}</option>
-                  <option value="expense">{copy.expense}</option>
-                </select>
+                  options={[
+                    { value: '', label: copy.all },
+                    { value: 'income', label: copy.income },
+                    { value: 'expense', label: copy.expense },
+                  ]}
+                />
               )}
             </Field>
             <Field label={copy.from}>
