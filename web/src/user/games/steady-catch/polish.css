@@ -13,6 +13,7 @@
 }
 .catch-game .catch-navigation {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -20,7 +21,7 @@
 }
 .catch-game .catch-navigation .catch-back {
   margin: 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .catch-game .entry-terms {
   display: block;
@@ -42,7 +43,6 @@
 }
 @media (max-width: 40rem) {
   .catch-game .catch-navigation {
-    flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 8px;
   }
@@ -54,10 +54,6 @@
   }
   .catch-game .topbar {
     padding-bottom: 6px;
-  }
-  .catch-game .version {
-    display: block;
-    min-width: 0;
   }
   .catch-game .brand {
     font-size: 16px;

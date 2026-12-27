@@ -467,6 +467,8 @@ button .game-money__unit {
 
 /* Two-line wallets: never wrap ordinary balances, safely wrap extreme balances */
 .game-wallets {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: var(--nb-space-2) var(--nb-space-4);
@@ -475,6 +477,7 @@ button .game-money__unit {
 }
 .game-wallets > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
   min-width: 0;
   max-width: 100%;
@@ -483,7 +486,9 @@ button .game-money__unit {
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-medium);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .game-wallets dd {
   margin: 0;

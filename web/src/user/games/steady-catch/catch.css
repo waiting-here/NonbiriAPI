@@ -61,6 +61,7 @@
 }
 .catch-game .topbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -68,6 +69,10 @@
 }
 .catch-game .brand {
   display: flex;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   gap: 12px;
   align-items: center;
   text-decoration: none;
@@ -77,6 +82,7 @@
   letter-spacing: 0.025em;
 }
 .catch-game .brand-mark {
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
   display: grid;
@@ -102,6 +108,8 @@
   align-items: center;
 }
 .catch-game .version {
+  min-width: 0;
+  max-width: 100%;
   color: var(--muted);
   font-size: 13px;
 }
@@ -998,9 +1006,6 @@
   }
   .catch-game .start-panel {
     max-width: 300px;
-  }
-  .catch-game .version {
-    display: none;
   }
 }
 @media (max-width: 720px) {
