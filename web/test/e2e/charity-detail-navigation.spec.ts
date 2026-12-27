@@ -14,7 +14,12 @@ import {
   mockRoleSession,
 } from './support';
 import { expect, test, type Page } from './test';
-import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 
 type BrowserContext = ReturnType<Page['context']>;
 type Locator = ReturnType<Page['locator']>;
@@ -1042,6 +1047,56 @@ test('two-character steward controls keep their text together on narrow artwork 
   await tools.press('Enter');
   await expect(tools).toHaveAttribute('aria-expanded', 'false');
   await expect(links).toBeHidden();
+  setup.consoleGuard.assertNone();
+});
+
+test('quota choices and model levels fit narrow donation panels', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 640);
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/*/binding-options*', (route) =>
+    fulfillJSON(route, numberedPage([], new URL(route.request().url()).searchParams)),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  const launch = page.getByRole('button', {
+    name: 'Bind this key to a charity model',
+    exact: true,
+  });
+  await expect(launch).toBeEnabled();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    document.documentElement.style.zoom = '2';
+    await document.fonts.ready;
+  });
+  const expectPageFits = () =>
+    expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+      .toBeLessThanOrEqual(1);
+  await expectPageFits();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const quota = page.locator('.donation-key-editor details:has(.checkbox-label)').last();
+  await quota.locator(':scope > summary').press('Enter');
+  const unlimited = quota.locator('.checkbox-label');
+  const split = quota.locator('.nb-choice-row');
+  await expectControlsInFrame(unlimited.locator('span'), '.checkbox-label');
+  await expectControlsInFrame(split.locator('.nb-choice-row__content'), '.nb-choice-row');
+  const toggle = split.getByRole('checkbox');
+  await toggle.press('Space');
+  await expect(toggle).toBeChecked();
+  await toggle.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await launch.click();
+  const create = page.getByRole('button', { name: 'Create a model and continue binding' });
+  await expect(create).toBeEnabled();
+  await expectPageFits();
+  await create.click();
+  await expect(page.getByRole('heading', { name: 'Create charity model' })).toBeVisible();
+  await expectPageFits();
+  const levels = page.locator('.charity-model-level-options .nb-choice-row');
+  await expectSingleLineActions(levels, 6);
   setup.consoleGuard.assertNone();
 });
 

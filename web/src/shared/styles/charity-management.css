@@ -15,6 +15,7 @@
   row-gap: var(--nb-space-2);
 }
 .charity-management .card.charity-model-editor {
+  overflow-wrap: anywhere;
   padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 4%);
 }
 /* A row's direct action sets the intrinsic width of its 1% column, even in nested tables. */
@@ -118,7 +119,15 @@
 }
 .charity-management .charity-model-level-options .nb-choice-row {
   flex: 1 1 5rem;
-  min-width: 4rem;
+  min-width: min(100%, 4rem);
+}
+.charity-management .charity-model-level-options .nb-choice-row,
+.nb-form-section > .nb-choice-row {
+  padding-inline: min(var(--nb-space-3), 4%);
+  column-gap: min(var(--nb-space-3), 4%);
+}
+.nb-form-section .checkbox-label {
+  padding-inline: min(0.65rem, 4%);
 }
 .charity-management .charity-model-level-empty {
   color: var(--nb-color-danger);
@@ -207,6 +216,9 @@
   }
 }
 @container donation-detail (width < 28rem) {
+  .nb-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
   /* Resolve percentage button padding against the available row, not the text width. */
   :is(.nb-detail-target, .economy-donation-card) .nb-form-actions__buttons:only-child {
     flex: 1 1 100%;
@@ -247,6 +259,17 @@
   }
   :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:empty {
     display: none;
+  }
+}
+@container donation-detail (width < 8rem) {
+  .nb-form-section :is(.nb-choice-row, .checkbox-label) {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding-inline: 0;
+    row-gap: var(--nb-space-1);
+    text-align: center;
+    text-wrap: balance;
   }
 }
 @container donations-list (width < 52rem) {

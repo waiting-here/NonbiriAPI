@@ -53,6 +53,7 @@
   font-size: var(--nb-font-size-lg);
 }
 .nb-section-head__copy p {
+  overflow-wrap: anywhere;
   margin: var(--nb-space-1) 0 0;
 }
 .nb-section-head__actions {
