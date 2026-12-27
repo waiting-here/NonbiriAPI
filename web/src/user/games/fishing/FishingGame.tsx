@@ -1496,7 +1496,7 @@ export function FishingGame() {
             },
           ]}
         />
-        <GamePrivacyLink />
+        <GamePrivacyLink pending={state.isPending} />
       </div>
       {rulesDialog}
     </main>

@@ -498,6 +498,13 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
   await anonymity.locator('xpath=ancestor::label[1]').click();
   await expect.poll(() => writes).toBe(1);
   await expect(anonymity).not.toBeChecked();
+  await expect(anonymity).toBeEnabled();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Manage game anonymity' })).toBeFocused();
+  await page.goForward();
+  await expect(page.locator('#game-privacy')).toBeFocused();
+  await expect(anonymity).not.toBeChecked();
+  expect(writes).toBe(1);
   await page.reload();
   await expect(anonymity).not.toBeChecked();
   await page.goto(`${USER_ORIGIN}/games/fishing`);

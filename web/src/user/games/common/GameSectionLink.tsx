@@ -2,15 +2,19 @@ import { useContext, useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { Link, useLocation } from 'react-router';
 import { focusRanking, GameNavigation } from './rankingNavigation';
 
-type Props = Omit<ComponentProps<typeof Link>, 'to' | 'state' | 'ref'> & { to: string };
+type Props = Omit<ComponentProps<typeof Link>, 'to' | 'state' | 'ref'> & {
+  to: string;
+  restorePending?: boolean;
+};
 
-export function GameSectionLink({ to, onClick, ...props }: Props) {
+export function GameSectionLink({ to, onClick, restorePending, ...props }: Props) {
   const visit = useContext(GameNavigation);
   const { key, pathname, search, hash } = useLocation();
   const ref = useRef<HTMLAnchorElement>(null);
   const disabled = props['aria-disabled'] === true || props['aria-disabled'] === 'true';
   useLayoutEffect(() => {
-    if (!visit || visit.finished() || visit.returning() !== to || disabled) return;
+    if (!visit || visit.finished() || visit.returning() !== to || disabled || restorePending)
+      return;
     const frame = requestAnimationFrame(() => {
       if (!ref.current || visit.finished()) return;
       visit.finish();
@@ -18,7 +22,7 @@ export function GameSectionLink({ to, onClick, ...props }: Props) {
       ref.current.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [visit, to, disabled]);
+  }, [visit, to, disabled, restorePending]);
   return (
     <Link
       {...props}

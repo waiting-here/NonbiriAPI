@@ -1,7 +1,7 @@
 import { formatBowlGrams, guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { GameSectionLink } from '../../common/GameSectionLink';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -265,7 +265,10 @@ export function SocialPane({
           {profile.snapshot.gameProfilePublic
             ? t('公开身份', 'Public keeper')
             : t('匿名饲养员', 'Anonymous keeper')}{' '}
-          · <Link to="/games#game-privacy">{t('游戏隐私设置', 'Game privacy settings')}</Link>
+          ·{' '}
+          <GameSectionLink id="whale-game-privacy" to="/games#game-privacy">
+            {t('游戏隐私设置', 'Game privacy settings')}
+          </GameSectionLink>
         </p>
         <label className="wh-choice">
           <input

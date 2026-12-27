@@ -149,6 +149,24 @@
   .deck-body p {
     margin: 0;
   }
+  .deck-body .nb-toggle {
+    position: relative;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--nb-space-2);
+    min-width: 0;
+  }
+  .deck-body .nb-toggle__text {
+    flex: 1 1 12rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .deck-body #whale-game-privacy {
+    display: inline-block;
+    max-width: 100%;
+    scroll-margin-block: 4px;
+    text-wrap: balance;
+  }
   .deck-body .deck-section-title {
     margin: 0 0 0.67rem;
   }
@@ -1280,17 +1298,25 @@
   }
   @container whale-deck (width < 16rem) {
     .deck-header {
-      padding-block: 8px;
+      padding: 8px min(0.5rem, 4%);
+    }
+    .deck-header__row {
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .deck-body .wh-choice {
+      flex-wrap: wrap;
+      align-items: flex-start;
     }
     .deck-header__wave {
       display: none;
     }
     .deck-body {
-      padding: 0.5rem 10px calc(1.05rem + env(safe-area-inset-bottom, 0px));
+      padding: 0.5rem min(0.5rem, 4%) calc(1.05rem + env(safe-area-inset-bottom, 0px));
     }
     .voyage-card,
     .exchange-ticket {
-      padding-inline: 10px;
+      padding-inline: min(0.5rem, 4%);
     }
   }
   @media (height < 440px) {

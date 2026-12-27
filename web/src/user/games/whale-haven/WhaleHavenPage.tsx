@@ -1,5 +1,6 @@
 import { watchGameMedia } from '../common/media';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useGameNavigation } from '../common/rankingNavigation';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from './copy';
 import { Link } from 'react-router';
@@ -84,7 +85,7 @@ function useSmallViewport() {
   }, []);
   return small;
 }
-function WhaleGame() {
+function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNavigation> }) {
   const t = useWhaleText();
   const client = useQueryClient();
   const sessionAccountId = useUserSession().data?.user.id;
@@ -150,14 +151,14 @@ function WhaleGame() {
     target?.scrollIntoView?.({ block: door ? 'start' : 'nearest', inline: 'nearest' });
   }, [door, viewing, visit.isError, tab]);
 
-  function deck(id: DeckTabId, target?: string) {
+  const deck = useCallback((id: DeckTabId, target?: string) => {
     setPure(false);
     lastTab.current = id;
     searchTrigger.current = null;
     setSocialFocus(target);
     setTab(id);
     setSettings(false);
-  }
+  }, []);
   function closeDeck() {
     setTab(null);
     const trigger = searchTrigger.current?.isConnected
@@ -427,6 +428,31 @@ function WhaleGame() {
   const stageHost = useRef<HTMLDivElement>(null);
   const adopted = profile?.snapshot.whale.hasCompletedNaming;
   const showingAdoption = !adopted || editingAdoption;
+  const { refetch: refreshProfile } = data;
+  useLayoutEffect(() => {
+    if (navigation.finished() || navigation.returning() !== '/games#game-privacy') return;
+    if (!data.isFetchedAfterMount) {
+      // A fresh cached profile would otherwise defer the return until the next poll.
+      if (data.fetchStatus === 'idle') void refreshProfile({ cancelRefetch: false });
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (navigation.finished()) return;
+      navigation.finish();
+      if (!data.isError && profile?.settings.enabled && !showingAdoption)
+        deck('social', 'whale-game-privacy');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    navigation,
+    data.isFetchedAfterMount,
+    data.fetchStatus,
+    refreshProfile,
+    data.isError,
+    profile?.settings.enabled,
+    showingAdoption,
+    deck,
+  ]);
   function reviewAdoption(open: boolean) {
     setEditingAdoption(false);
     setAdoptionFailure('');
@@ -439,20 +465,27 @@ function WhaleGame() {
   useLayoutEffect(() => {
     const host = stageHost.current;
     if (!host || showingAdoption) return;
+    const viewport = window.visualViewport;
     const resize = () => {
+      const zoom =
+        host.currentCSSZoom || parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const height = Math.min(window.innerHeight, viewport?.height || Infinity);
+      host.style.setProperty('--whale-viewport', Math.floor(height / zoom) + 'px');
       const top = host.getBoundingClientRect().top + window.scrollY;
       host.style.setProperty(
         '--whale-stage-height',
-        Math.min(860, Math.max(440, window.innerHeight - top - 12)) + 'px',
+        Math.min(860, Math.max(440, (window.innerHeight - top) / zoom - 12)) + 'px',
       );
     };
     resize();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     if (observer && host.previousElementSibling) observer.observe(host.previousElementSibling);
     window.addEventListener('resize', resize);
+    viewport?.addEventListener('resize', resize);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', resize);
+      viewport?.removeEventListener('resize', resize);
     };
   }, [showingAdoption]);
   const snap = profile?.snapshot;
@@ -782,9 +815,10 @@ function WhaleGame() {
   );
 }
 export function WhaleHavenPage() {
+  const navigation = useGameNavigation();
   return (
     <UserPageGate>
-      <WhaleGame />
+      <WhaleGame navigation={navigation} />
     </UserPageGate>
   );
 }

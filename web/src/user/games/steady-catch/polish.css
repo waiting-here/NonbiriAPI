@@ -111,7 +111,7 @@
     height: clamp(380px, calc(100dvh - 280px), 560px);
   }
   .catch-game .catch-ranking {
-    padding: 12px;
+    padding: 12px min(12px, 4%);
   }
   .catch-game .catch-ranking thead {
     position: absolute;

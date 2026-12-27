@@ -5,6 +5,9 @@
   gap: var(--nb-space-4);
   align-content: start;
 }
+.harbor-page #game-rankings .nb-panel__head {
+  padding-inline: min(var(--nb-space-5), 4%);
+}
 .harbor-page > .nb-page-header {
   margin-bottom: 0;
 }

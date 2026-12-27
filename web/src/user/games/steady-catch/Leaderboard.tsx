@@ -56,7 +56,7 @@ export function CatchLeaderboard() {
   return (
     <section className="catch-ranking" id="game-rankings" tabIndex={-1}>
       <header>
-        <h2>{t('接梗高手榜', 'Catch leaderboard')}</h2>
+        <h2>{t('接梗高手榜', 'Catch rankings')}</h2>
         <GamePrivacyControl />
       </header>
       <div className="catch-actions">

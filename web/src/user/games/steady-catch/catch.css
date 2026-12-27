@@ -1606,7 +1606,7 @@
   font-size: 14px;
 }
 .catch-game .catch-ranking {
-  padding: 20px;
+  padding: min(20px, 5%);
   margin-top: 22px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -1621,6 +1621,7 @@
   justify-content: space-between;
 }
 .catch-game .catch-ranking h2 {
+  text-wrap: balance;
   font-size: 19px;
 }
 .catch-game .catch-actions {

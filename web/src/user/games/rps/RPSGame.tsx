@@ -1609,7 +1609,7 @@ export function RPSGame() {
           >
             <RPSRankings mode={displayedMode} />
           </Fold>
-          <GamePrivacyLink />
+          <GamePrivacyLink pending={homeQuery.isPending} />
         </div>
       ) : null}
       <ConfirmDialog

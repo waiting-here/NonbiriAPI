@@ -38,7 +38,11 @@ export function useGameNavigation() {
     };
   }, [location, action]);
   useLayoutEffect(() => {
-    if (location.hash === '#game-rankings' || visit.returning()) {
+    if (
+      location.hash === '#game-rankings' ||
+      location.hash === '#game-privacy' ||
+      visit.returning()
+    ) {
       for (const event of interactions)
         window.addEventListener(event, visit.finish, { capture: true, passive: true });
     }
@@ -64,19 +68,27 @@ export function focusRanking(target: HTMLElement) {
 
 export function useRankingDestination(
   pending: boolean,
-  { show, layoutPending }: { show?: (open: boolean) => void; layoutPending?: boolean } = {},
+  {
+    show,
+    layoutPending,
+    id = 'game-rankings',
+  }: {
+    show?: (open: boolean) => void;
+    layoutPending?: boolean;
+    id?: 'game-rankings' | 'game-privacy';
+  } = {},
 ) {
   const visit = useContext(GameNavigation);
   useLayoutEffect(() => {
     if (
       !visit ||
-      visit.location.hash !== '#game-rankings' ||
+      visit.location.hash !== '#' + id ||
       visit.finished() ||
       visit.returning() ||
       pending
     )
       return;
-    const target = document.getElementById('game-rankings');
+    const target = document.getElementById(id);
     if (!target) {
       visit.finish();
       return;
@@ -89,5 +101,5 @@ export function useRankingDestination(
       focusRanking(target);
     });
     return () => cancelAnimationFrame(frame);
-  }, [visit, pending, show, layoutPending]);
+  }, [visit, pending, show, layoutPending, id]);
 }

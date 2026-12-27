@@ -757,6 +757,53 @@ test('a fast device clock cannot turn a short nap into a reward', async ({ page 
   await expect(card).toContainText('已睡饱');
 });
 
+test('returning from game privacy restores Visits without sending an action', async ({ page }) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const writes: string[] = [];
+  await page.route('**/api/games**', (route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    if (req.method() !== 'GET') writes.push(u.pathname);
+    if (u.pathname === '/api/games') return route.fulfill({ json: gamesSnapshotWire() });
+    if (u.pathname.endsWith('/availability')) return route.fulfill({ json: { enabled: true } });
+    if (u.pathname.endsWith('/profile')) return route.fulfill({ json: profile });
+    if (u.pathname.endsWith('/neighbors/search')) return route.fulfill({ json: { items: [] } });
+    if (
+      u.pathname.endsWith('/leaderboard') ||
+      u.pathname.endsWith('/net-profit') ||
+      u.pathname.endsWith('/charity')
+    )
+      return route.fulfill({
+        json: {
+          as_of: 1800000000,
+          statistics_start: 1799000000,
+          window: u.searchParams.get('window') ?? '7d',
+          rows: [],
+          me: null,
+        },
+      });
+    return route.fallback();
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.getByRole('button', { name: '串门', exact: true }).click();
+  const link = page.getByRole('link', { name: '游戏隐私设置' });
+  await link.click();
+  await expect(page.locator('#game-privacy')).toBeFocused();
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '串门', exact: true })).toBeFocused();
+  expect(writes).toEqual([]);
+  guard.assertNone();
+});
+
 test('a nap only acts on the bed at home and sends an explicit direction', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));

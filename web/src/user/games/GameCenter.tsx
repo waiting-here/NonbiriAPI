@@ -276,7 +276,10 @@ export function GameCenter() {
       {!snapshot.isPending && (
         <div id="game-rankings" tabIndex={-1}>
           <Panel className="game-center-rankings">
-            <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
+            <PanelHead
+              title={text('presentation.rankings')}
+              actions={<GamePrivacyControl layoutPending={whale.pending} />}
+            />
             <PanelBody>
               <div className="game-leaderboards">
                 <Leaderboard board="game_charity" foldHelp />

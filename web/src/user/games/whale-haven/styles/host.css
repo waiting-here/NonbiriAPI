@@ -1,6 +1,6 @@
 /* Only the page scrolls beneath the site bar. Keep the full height of nested panels. */
 html:has(.whale-haven .ocean-frame) {
-  scroll-padding-block-start: calc(var(--nb-topbar-height, 4rem) + 4px);
+  scroll-padding-block-start: calc(var(--nb-header-height, 4rem) + 4px);
 }
 .whale-haven {
   position: relative;
@@ -97,11 +97,11 @@ html:has(.whale-haven .ocean-frame) {
 }
 .whale-haven .deck-panel {
   z-index: 40;
-  --deck-top: calc(var(--nb-topbar-height, 4rem) + 6px);
-  --deck-min: clamp(144px, 100dvh - var(--deck-top) - 4px, 208px);
+  --deck-top: calc(var(--nb-header-height, 4rem) + 6px);
+  --deck-min: clamp(144px, var(--whale-viewport, 100dvh) - var(--deck-top) - 4px, 208px);
   --deck-room: max(
     var(--deck-min),
-    calc(100dvh - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px))
+    calc(var(--whale-viewport, 100dvh) - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px))
   );
   scroll-margin-block-start: 2px;
 }
