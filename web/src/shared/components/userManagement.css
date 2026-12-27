@@ -147,6 +147,10 @@
   margin-block-end: var(--nb-space-2);
 }
 
+.user-donation-history .nb-filter__fields {
+  grid-template-columns: minmax(0, 20rem);
+}
+
 .user-resource-editor {
   scroll-margin-block-start: calc(var(--nb-header-height, 4rem) + var(--nb-space-4));
 }

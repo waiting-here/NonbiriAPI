@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from './States';
 import { Button, DataTable, Field, TextFilterBar, Note } from './ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { MarkdownText } from './MarkdownText';
 import { DonationStatusBadge } from './UseSummary';
 import { DonationReviewFacts } from './DonationControlFacts';
@@ -108,7 +109,7 @@ export function UserDonationHistory({
     </div>
   );
   return (
-    <div className="nb-stack">
+    <div className="nb-stack user-donation-history">
       <SectionHead title={title} description={t('common.donationHistory.description')} />
       {!enabled || denied ? (
         <Note tone="warn">{t('common.donationHistory.denied')}</Note>
@@ -126,20 +127,20 @@ export function UserDonationHistory({
             secondary={
               <Field label={t('common.donationHistory.status')}>
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={status}
                     onChange={(event) =>
                       setStatus(event.target.value as DonationDisplayStatus | '')
                     }
-                  >
-                    <option value="">{t('common.donationHistory.allStatuses')}</option>
-                    {DONATION_DISPLAY_STATUSES.map((value) => (
-                      <option value={value} key={value}>
-                        {t(`common.connections.donationStates.${value}`)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: t('common.donationHistory.allStatuses') },
+                      ...DONATION_DISPLAY_STATUSES.map((value) => ({
+                        value,
+                        label: t(`common.connections.donationStates.${value}`),
+                      })),
+                    ]}
+                  />
                 )}
               </Field>
             }

@@ -77,6 +77,15 @@
   overflow-wrap: anywhere;
 }
 
+.economy-owner-pages .nb-filter__search > .nb-field {
+  flex: 1 1 18rem;
+}
+
+.economy-owner-pages .nb-filter__search .nb-wrapping-select__label {
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+
 .economy-owner-keys {
   min-width: 0;
   overflow-wrap: anywhere;

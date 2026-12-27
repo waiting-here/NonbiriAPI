@@ -28,6 +28,7 @@ import { DonationKeyPanel } from './CharityPanels';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { Field, TextFilterBar, Fold, StatusBadge, Tabs } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
 import { economyKeys, economySessionRequest } from './queries';
 import {
@@ -47,6 +48,12 @@ const viewLabel = {
   history: 'user.charity.ownerHistory.history',
   hidden: 'user.charity.ownerHistory.hidden',
   all: 'user.charity.ownerHistory.all',
+} as const;
+const emptyDonations = {
+  current: ['user.charity.ownerPages.emptyCurrent', 'user.charity.ownerPages.emptyCurrentHelp'],
+  history: ['user.charity.ownerPages.emptyHistory', 'user.charity.ownerPages.emptyHistoryHelp'],
+  hidden: ['user.charity.ownerPages.emptyHidden', 'user.charity.ownerPages.emptyHiddenHelp'],
+  all: ['user.charity.noDonations', 'user.charity.ownerPages.emptyAllHelp'],
 } as const;
 const keyViewLabel = {
   current: 'user.charity.ownerHistory.keys.current',
@@ -139,6 +146,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
   const status = (statuses as readonly string[]).includes(rawStatus)
     ? (rawStatus as DonationDisplayStatus | '')
     : '';
+  const filtered = Boolean(q || status);
   const expanded = donationID(single(params, 'donation_expanded'));
   const [draft, setDraft] = useSearchDraft(q, 'donation_q');
   const pager = useUrlPagePager({
@@ -234,7 +242,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
           appliedValue={q}
           query={query}
           onReset={() => {
-            setDraft('');
+            setDraft(q);
             setParams((previous) => {
               const next = new URLSearchParams(previous);
               next.delete('donation_q');
@@ -245,24 +253,22 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
           }}
           activeCount={status ? 1 : 0}
           label={t('user.charity.ownerPages.search')}
-          placeholder={t('user.charity.ownerPages.searchPlaceholder')}
+          placeholder={t('common.donationHandling.searchPlaceholder')}
           value={draft}
           onChange={setDraft}
           onSubmit={(query) => setFilter('donation_q', query)}
         >
-          <Field label={t('user.charity.ownerPages.status')} size="short">
+          <Field label={t('user.charity.ownerPages.status')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={status}
                 onChange={(event) => setFilter('donation_status', event.target.value)}
-              >
-                {statuses.map((value) => (
-                  <option key={value} value={value}>
-                    {value ? t(`common.connections.donationStates.${value}`) : t('common.all')}
-                  </option>
-                ))}
-              </select>
+                options={statuses.map((value) => ({
+                  value,
+                  label: value ? t(`common.connections.donationStates.${value}`) : t('common.all'),
+                }))}
+              />
             )}
           </Field>
         </TextFilterBar>
@@ -295,8 +301,11 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
             <>
               {!query.data.data.length ? (
                 <EmptyState
-                  title={t('user.charity.noDonations')}
-                  body={t('user.charity.ownerPages.noMatches')}
+                  illustration={filtered ? 'search' : 'empty'}
+                  title={t(
+                    filtered ? 'user.charity.ownerPages.noMatches' : emptyDonations[view][0],
+                  )}
+                  body={t(filtered ? 'user.charity.ownerPages.tryAgain' : emptyDonations[view][1])}
                 />
               ) : (
                 <div className="economy-donation-list nb-list" aria-busy={query.isFetching}>
