@@ -58,6 +58,12 @@ func (window *InferencePerformance) addCancellation(elapsed time.Duration, attem
 // locally generated responses. A request without a status has no such sample.
 type SlowEmbeddingCounts struct {
 	Total                   int64 `json:"total"`
+	Attempts                int64 `json:"connector_attempts"`
+	Retried                 int64 `json:"retried_requests,omitempty"`
+	Status200               int64 `json:"status_200,omitempty"`
+	Status4xx               int64 `json:"status_4xx,omitempty"`
+	Status5xx               int64 `json:"status_5xx,omitempty"`
+	OtherStatus             int64 `json:"other_status,omitempty"`
 	BeforeAttempt           int64 `json:"before_attempt,omitempty"`
 	NoStatus                int64 `json:"no_status,omitempty"`
 	FirstResponseAtLeast20s int64 `json:"first_response_ge_20s,omitempty"`
@@ -66,7 +72,7 @@ type SlowEmbeddingCounts struct {
 	CanceledServerErrors    int64 `json:"canceled_server_errors"`
 }
 
-func (window *InferencePerformance) addSlowEmbedding(result performanceResult, elapsed, first time.Duration, attempted bool) {
+func (window *InferencePerformance) addSlowEmbedding(result performanceResult, elapsed, first time.Duration, attempts int64) {
 	// Inclusive lower bounds. Keep even extremely long requests in the last bucket.
 	var bucket string
 	switch {
@@ -86,12 +92,26 @@ func (window *InferencePerformance) addSlowEmbedding(result performanceResult, e
 	}
 	counts := window.SlowByElapsed[bucket]
 	counts.Total++
-	if !attempted {
+	counts.Attempts += attempts
+	if attempts == 0 {
 		counts.BeforeAttempt++
+	} else if attempts > 1 {
+		counts.Retried++
 	}
-	if result.status == 0 {
+	// The first status stays fixed even if the handler fails later.
+	switch {
+	case result.status == 0:
 		counts.NoStatus++
-	} else if first >= 20*time.Second {
+	case result.status == http.StatusOK:
+		counts.Status200++
+	case result.status >= 400 && result.status < 500:
+		counts.Status4xx++
+	case result.status >= 500 && result.status < 600:
+		counts.Status5xx++
+	default:
+		counts.OtherStatus++
+	}
+	if result.status != 0 && first >= 20*time.Second {
 		counts.FirstResponseAtLeast20s++
 	}
 	if result.failed {
@@ -233,7 +253,7 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 	attempts := result.inference.attempts.Load()
 	window.Attempts += attempts
 	if key.route == embeddingsPath && key.method == http.MethodPost {
-		window.addSlowEmbedding(result, elapsed, first, attempts > 0)
+		window.addSlowEmbedding(result, elapsed, first, attempts)
 	}
 	if result.canceled {
 		window.addCancellation(elapsed, attempts > 0)

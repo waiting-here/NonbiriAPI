@@ -119,10 +119,31 @@ func TestSlowEmbeddingRequestsCountOnceAtCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]map[string]int64{
-		"20s-30s":  {"total": 2, "before_attempt": 1, "first_response_ge_20s": 1, "canceled": 1, "server_errors": 1, "canceled_server_errors": 1},
-		"30s-60s":  {"total": 2, "before_attempt": 1, "no_status": 1, "first_response_ge_20s": 1, "canceled": 1, "canceled_server_errors": 0},
-		"60s-120s": {"total": 2, "first_response_ge_20s": 1, "server_errors": 1, "canceled": 1, "canceled_server_errors": 0},
-		"120s+":    {"total": 2, "before_attempt": 1, "no_status": 1, "canceled": 1, "server_errors": 1, "canceled_server_errors": 1},
+		"20s-30s": {
+			"total": 2, "connector_attempts": 3, "retried_requests": 1,
+			"status_200": 1, "status_5xx": 1, "before_attempt": 1, "first_response_ge_20s": 1,
+			"canceled":      1,
+			"server_errors": 1, "canceled_server_errors": 1,
+		},
+		"30s-60s": {
+			"total": 2, "connector_attempts": 2, "retried_requests": 1,
+			"status_4xx": 1, "before_attempt": 1,
+			"no_status": 1, "first_response_ge_20s": 1,
+			"canceled": 1, "canceled_server_errors": 0,
+		},
+		"60s-120s": {
+			"total": 2, "connector_attempts": 2,
+			"status_200": 1, "status_5xx": 1, "first_response_ge_20s": 1,
+			"server_errors": 1,
+			"canceled":      1, "canceled_server_errors": 0,
+		},
+		"120s+": {
+			"total": 2, "connector_attempts": 1,
+			"status_200": 1, "before_attempt": 1,
+			"no_status":     1,
+			"canceled":      1,
+			"server_errors": 1, "canceled_server_errors": 1,
+		},
 	}
 	if !maps.EqualFunc(got.Buckets, want, maps.Equal) {
 		t.Fatalf("slow embedding buckets: %s", raw)
@@ -134,6 +155,22 @@ func TestSlowEmbeddingRequestsCountOnceAtCompletion(t *testing.T) {
 	raw, err = json.Marshal(p.Drain())
 	if err != nil || strings.Contains(string(raw), "slow_by_elapsed") {
 		t.Fatalf("wrong route or window: %s, %v", raw, err)
+	}
+}
+
+func TestSlowEmbeddingDeliverySurvivesAnErrorAfterHeaders(t *testing.T) {
+	p := NewPerformance()
+	key := performanceKey{embeddingsPath, http.MethodPost}
+	for _, status := range []int{200, 202, 302, 399, 400, 499, 500, 599, 600, 0} {
+		sample := &inferenceSample{}
+		sample.attempts.Store(1)
+		p.beginSample(key)(2*time.Minute, time.Second, performanceResult{inference: sample, status: status, failed: status == 200 || status >= 500})
+	}
+	slow := p.Drain()[0].Embeddings.SlowByElapsed["120s+"]
+	if slow.Total != 10 || slow.Status200 != 1 ||
+		slow.Status4xx != 2 || slow.Status5xx != 2 || slow.OtherStatus != 4 || slow.NoStatus != 1 ||
+		slow.ServerErrors != 4 || slow.Attempts != 10 || slow.Retried != 0 {
+		t.Fatalf("unexpected delivery partition: %+v", slow)
 	}
 }
 

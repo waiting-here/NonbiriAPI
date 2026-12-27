@@ -273,6 +273,11 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   at least 20 seconds. The ranges `20s-30s`, `30s-60s`, `60s-120s` and
   `120s+` include their lower bound. Sum their `total` counts to get the
   number of slow requests. Each request counts once, including retries.
+  For each range `connector_attempts` counts connector entries and
+  `retried_requests` counts requests with more than one entry. The five
+  delivery counts `status_200`, `status_4xx`, `status_5xx`, `other_status`
+  and `no_status` add up to `total`. They refer to the first non-informational
+  status on this site. A handler can fail after sending HTTP 200.
   `before_attempt` counts requests with no connector attempt. `no_status`
   counts those without an observed final HTTP status. `first_response_ge_20s`
   counts requests where the site first issued a final HTTP status at least
