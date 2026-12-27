@@ -3,7 +3,8 @@ import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
 import { useStationDrawer } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { gameAccount } from '@shared/query/gameAccount';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -194,6 +195,11 @@ export function UserLayout() {
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
+  const inGames = !!useMatch(routePath('user', 'games') + '/*');
+  const inHaven = !!useMatch(routePath('user', 'whale-haven'));
+  const reloadGames = useSyncExternalStore(gameAccount.subscribe, () =>
+    gameAccount.needsReload(profile?.id),
+  );
   // The outlet remounts on login changes. Keep the original visit above it
   // so a new player cannot receive welcome tickets just by replacing a cookie.
   const inGacha = !!useMatch(routePath('user', 'gacha'));
@@ -491,7 +497,22 @@ export function UserLayout() {
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>
             <VisibilitySettings.Provider value={visibility}>
-              {inGacha && profile && gachaPlayer && gachaPlayer !== profile.id ? (
+              {(inGames || inHaven) && profile && reloadGames ? (
+                <NoticePage
+                  titleKey="common.gachaAccountChanged"
+                  bodyKey="common.gameCheckAccount"
+                  icon="account"
+                  actions={
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--primary"
+                      onClick={() => window.location.reload()}
+                    >
+                      {t('common.reload')}
+                    </button>
+                  }
+                />
+              ) : inGacha && profile && gachaPlayer && gachaPlayer !== profile.id ? (
                 <NoticePage
                   titleKey="common.gachaAccountChanged"
                   bodyKey="common.gachaCheckAccount"

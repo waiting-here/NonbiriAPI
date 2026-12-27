@@ -8,6 +8,7 @@ import { ToastProvider } from '@shared/components/Toast';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { publicConfigOptions } from '@shared/query/publicConfig';
 import { createQueryClient } from '@shared/query/client';
+import { gameAccount } from '@shared/query/gameAccount';
 import '@shared/styles/index.css';
 import '@shared/styles/stations/user-shell.css';
 import './i18n';
@@ -19,6 +20,7 @@ if (!root) {
 }
 
 const queryClient = createQueryClient();
+gameAccount.connect(queryClient);
 // The public site identity and maintenance state are needed on every user route.
 void queryClient.prefetchQuery(publicConfigOptions());
 

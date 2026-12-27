@@ -74,6 +74,7 @@ func TestStatusMapping(t *testing.T) {
 		CodeNotFound:                 http.StatusNotFound,
 		CodeConflict:                 http.StatusConflict,
 		CodeRefreshRequired:          http.StatusConflict,
+		CodeAccountChanged:           http.StatusConflict,
 		CodeAlreadyCheckedIn:         http.StatusConflict,
 		CodeDebugLiveCancelled:       http.StatusConflict,
 		CodeMethodNotAllowed:         http.StatusMethodNotAllowed,

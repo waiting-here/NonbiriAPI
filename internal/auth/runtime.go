@@ -460,11 +460,13 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		defer release()
-		// Reject stale tabs before opening account data, granting rewards or spending
-		// tickets. Clients without an account header keep the existing API behavior.
+		// Bind reads and actions to the account on the page when the client
+		// supplies a precondition. The session still determines authorization.
+		path := req.URL.Path
+		game := path == "/api/games" || strings.HasPrefix(path, "/api/games/")
 		boundAccount := false
-		switch req.URL.Path {
-		case "/api/appearance", "/api/gacha/entry", "/api/gacha/state", "/api/gacha/history", "/api/gacha/actions":
+		if game || path == "/api/appearance" || path == "/api/gacha/entry" || path == "/api/gacha/state" ||
+			path == "/api/gacha/history" || path == "/api/gacha/actions" {
 			expected, valid := singleHeader(req, "X-Expected-User-ID", false)
 			if !valid {
 				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
@@ -472,9 +474,13 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			}
 			boundAccount = expected != ""
 			if boundAccount && expected != strconv.FormatInt(p.actor.UserID, 10) {
-				if req.URL.Path == "/api/appearance" {
+				switch {
+				case game:
+					// A game may also require a refresh after its rules change.
+					writeStableError(w, httperr.CodeAccountChanged, "The account has changed. Reload the page and check the current account.")
+				case path == "/api/appearance":
 					writeStableError(w, httperr.CodeConflict, "profile changed")
-				} else {
+				default:
 					// Keep this distinct from activity and idempotency conflicts.
 					writeStableError(w, httperr.CodeRefreshRequired, "Refresh the page to check the current account.")
 				}

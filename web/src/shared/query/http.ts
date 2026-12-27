@@ -1,4 +1,5 @@
 import { captureSessionChallenge } from './sessionChallenge';
+import { gameAccount } from './gameAccount';
 import { requestLanguage } from '@shared/query/language';
 import { cleanText, optionalText, text } from './normalize';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -230,6 +231,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, ...init } = options;
   const requestHeaders = new Headers(headers);
+  const verify = gameAccount.prepare(path, requestHeaders, init.method);
   requestHeaders.set('Accept', 'application/json');
   requestHeaders.set('Accept-Language', requestLanguage());
   requestHeaders.set('Cache-Control', 'no-store');
@@ -255,6 +257,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (!response.ok) {
     const detail = await parseErrorBody(response);
+    verify?.(response.status, detail?.code);
     challenge(response.status, detail?.code);
     throw new ApiError(
       detail?.code ?? fallbackCode(response.status),
@@ -268,16 +271,18 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     );
   }
 
+  verify?.(response.status);
   readHeaders?.(response.headers);
   // A 204 response is universally bodyless. Successful 202 responses in the
   // frozen API carry operation receipts and must still be decoded.
   if (response.status === 204) return undefined as T;
   const contentType = response.headers.get('content-type') ?? '';
+  let value: T;
   try {
     // The contract uses JSON. A few test/proxy layers omit the content type,
     // so attempt JSON once even when the header is absent; malformed HTML is
     // discarded rather than surfaced to the page.
-    return (await response.json()) as T;
+    value = (await response.json()) as T;
   } catch {
     if (!contentType.toLowerCase().includes('json')) return undefined as T;
     throw new ApiError(
@@ -286,4 +291,6 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
       response.status,
     );
   }
+  verify?.(response.status);
+  return value;
 }

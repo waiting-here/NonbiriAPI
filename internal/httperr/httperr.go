@@ -38,6 +38,7 @@ const (
 	CodeNotFound                 = "not_found"
 	CodeConflict                 = "conflict"
 	CodeRefreshRequired          = "refresh_required"
+	CodeAccountChanged           = "account_changed"
 	CodeTicketPriceIncreased     = "ticket_price_increased"
 	CodeMethodNotAllowed         = "method_not_allowed"
 	CodeRateLimited              = "rate_limited"
@@ -126,7 +127,7 @@ func (e Error) WithUpstreamCode(code string) Error {
 func IsStableCode(code string) bool {
 	switch code {
 	case CodeInternal, CodeInvalidRequest, CodeUnauthorized, CodeDiscordAccessFrozen, CodeForbidden, CodeStewardPermissionDenied,
-		CodeNotFound, CodeConflict, CodeRefreshRequired, CodeTicketPriceIncreased, CodeMethodNotAllowed, CodeRateLimited,
+		CodeNotFound, CodeConflict, CodeRefreshRequired, CodeAccountChanged, CodeTicketPriceIncreased, CodeMethodNotAllowed, CodeRateLimited,
 		CodePayloadTooLarge, CodeElevationRequired, CodeMFARequired, CodeMFAInvalidCode, CodeMFASetupExpired, CodeUnboundModel,
 		CodeUpstream, CodeMaintenance, CodeDiscordAccessUnavailable, CodeServiceUnavailable,
 		CodeResourceLimitExceeded, CodeResourceLocked, CodeInsufficientCredits,
@@ -153,7 +154,7 @@ func statusOf(code string) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeConflict, CodeMFASetupExpired, CodeRefreshRequired, CodeTicketPriceIncreased, CodeAlreadyCheckedIn:
+	case CodeConflict, CodeMFASetupExpired, CodeRefreshRequired, CodeAccountChanged, CodeTicketPriceIncreased, CodeAlreadyCheckedIn:
 		return http.StatusConflict
 	case CodeMethodNotAllowed:
 		return http.StatusMethodNotAllowed

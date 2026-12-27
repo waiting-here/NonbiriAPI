@@ -186,7 +186,7 @@ The hostname and its non-generic DNS labels are matched without case distinction
 | 403 | `forbidden`, `elevated_required`, `mfa_required`, `mfa_invalid_code`, `feature_disabled`, `insufficient_credits`, `charity_suspended`, `checkin_cap_reached` |
 | 404 | `not_found` |
 | 405 | `method_not_allowed` |
-| 409 | `conflict`, `mfa_setup_expired`, `refresh_required`, `already_checked_in`, `debug_live_cancelled` |
+| 409 | `conflict`, `mfa_setup_expired`, `refresh_required`, `account_changed`, `already_checked_in`, `debug_live_cancelled` |
 | 413 | `payload_too_large` |
 | 422 | `resource_limit_exceeded`, `debug_dry_run_intercepted`, `debug_live_result_captured` |
 | 423 | `resource_locked` |
@@ -1574,6 +1574,8 @@ The home page shows at most three visible announcement summaries, with pinned it
 Announcement bodies use a fixed Markdown subset: paragraphs, headings h2–h4, emphasis, lists, blockquotes, inline/fenced code, and HTTP(S) links. Raw HTML, images, embedded media, forms, frames, scripts, styles, and unsafe schemes are rejected by the same parser used for preview, publish, and read.
 
 ### 5.2 Shared game payments and newcomer awards
+
+The user station sends `X-Expected-User-ID` on reads and actions under `/api/games`, including the collection itself. This optional precondition identifies the account shown on the page. Only the session grants access. A mismatch returns `409 account_changed` before reading game data or applying an action. Reload the page and check the account before trying again. This is distinct from changes to game rules or prices.
 
 New game entries spend positive game credits first, then positive general credits. A negative wallet does not reduce the other wallet's available funds. `payment:{general,game}` contains canonical credit strings. Releases of an unused entry return each part to its original wallet. The 22 newcomer tasks pay general credits once each. Check the reward currency for each game. Pond Fishing and Blackjack pay general credits. Steady Catch first clears and Lake Notes collections pay game credits. LinkLink has no ordinary monetary payout.
 
