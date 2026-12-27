@@ -17,7 +17,7 @@ import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState, Skeleton } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
-import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
+import { LogExportMenu } from './LogExportMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
 import { RawStorageSummary } from '@shared/observability/RawStorageSummary';
 import { GlobalPressure } from '@shared/observability/GlobalPressure';
@@ -46,7 +46,6 @@ import { attemptHealthSummary } from './attemptHealthText';
 import { useTranslation } from 'react-i18next';
 import { CallerIdentity } from './CallerIdentity';
 import {
-  roleLogExportPath,
   validateLogFilter,
   logRequestID,
   type LogFiltersValue,
@@ -1453,26 +1452,7 @@ function ScopedRoleLogPanel({
       : undefined;
   const exportMenu =
     !invalidFilter && exportFilters ? (
-      <DisclosureMenu
-        className="log-export"
-        label={<>{t('common.operations.logs.presentation.export')} ▾</>}
-      >
-        <p className="log-export__scope">{t('logs.exportScope')}</p>
-        {(['csv', 'json'] as const).map((format) => (
-          <a
-            key={format}
-            href={roleLogExportPath(role, exportFilters, format)}
-            download
-            tabIndex={0}
-          >
-            {t(
-              format === 'csv'
-                ? 'common.operations.logs.presentation.exportCsv'
-                : 'common.operations.logs.presentation.exportJson',
-            )}
-          </a>
-        ))}
-      </DisclosureMenu>
+      <LogExportMenu role={role} filters={exportFilters} onAccessLost={setRevokedError} />
     ) : null;
   return (
     <Card className={`nb-stack log-panel log-panel--${role}`}>

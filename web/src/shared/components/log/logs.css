@@ -391,14 +391,23 @@
 .log-results-notice {
   flex-basis: 100%;
 }
-.log-export .nb-more__menu a {
+.log-export .nb-more__menu :is(a, button) {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
   display: block;
   min-height: 2.5rem;
   padding: var(--nb-space-3);
   color: var(--nb-color-text);
   text-decoration: none;
 }
-.log-export .nb-more__menu a:hover {
+.log-export .nb-more__menu :is(a, button):hover {
   background: var(--nb-color-surface-alt);
 }
 .log-attempt-summary .nb-btn {

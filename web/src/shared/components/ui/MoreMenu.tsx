@@ -158,6 +158,8 @@ export function MoreMenu({
   );
 }
 
+const downloadAction = 'a[download], button[data-download]';
+
 export function DisclosureMenu({
   label,
   className = '',
@@ -197,16 +199,16 @@ export function DisclosureMenu({
       ref={disclosure}
       onMouseDown={(event) => {
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        const link = event.target.closest<HTMLAnchorElement>('a[download]');
+        const link = event.target.closest<HTMLElement>(downloadAction);
         if (!link) return;
         // WebKit can focus an ancestor on mouse down (also after a tap).
-        // Keep focus inside until the native link receives its click.
+        // Keep focus inside until the download control receives its click.
         event.preventDefault();
         link.focus({ preventScroll: true });
       }}
       className={`nb-more${className ? ` ${className}` : ''}`}
       onClick={(event) => {
-        if (event.target instanceof Element && event.target.closest('a[download]')) {
+        if (event.target instanceof Element && event.target.closest(downloadAction)) {
           event.currentTarget.open = false;
           event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
         }

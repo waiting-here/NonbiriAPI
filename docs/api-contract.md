@@ -442,6 +442,12 @@ their subpaths. A mismatch returns 409 `account_changed` before serving
 data or acting on a job. Omitting this precondition keeps existing clients
 compatible. Access, permissions and redaction still follow the live session.
 
+Personal and steward CSV and JSON downloads send the same header. The
+user site saves a file only after receiving the complete attachment with
+the matching media type. A changed session requires a new action after
+reload. File names, filter parameters and the administrator site's direct
+download links remain unchanged.
+
 **Long-running request log searches.** The numbered lists at `/api/logs`,
 `/api/steward/logs` and `/admin/api/logs` accept the optional
 `Prefer: respond-async` request header. A completed list returns the usual

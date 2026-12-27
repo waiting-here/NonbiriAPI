@@ -190,12 +190,17 @@ for (const [language, width, theme] of [
             ),
           ).toBe(true);
           for (const format of ['csv', 'json']) {
-            const link = page.locator('a[download][href*="export.' + format + '"]');
+            const attr = role === 'admin' ? 'href' : 'value';
+            const link = page.locator(
+              role === 'admin'
+                ? '.log-export a[download][href*="export.' + format + '"]'
+                : '.log-export button[data-download="' + format + '"]',
+            );
             await expect(link).toHaveAttribute(
-              'href',
+              attr,
               new RegExp('[?&]operation=' + selected + '(?:&|$)'),
             );
-            const href = await link.getAttribute('href');
+            const href = await link.getAttribute(attr);
             expect(href).not.toBeNull();
             expect(new URL(href!, origin).searchParams.get('operation')).toBe(selected);
             expect((await context.request.get(new URL(href!, origin).href)).status()).toBe(200);

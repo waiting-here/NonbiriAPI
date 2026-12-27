@@ -257,8 +257,8 @@ it('advances a relative range on focus while preserving searches that have hande
     await view.user.click(screen.getByText('Export ▾'));
     for (const format of ['csv', 'json']) {
       expect(
-        view.container.querySelector('a[download][href*="/logs/export.' + format + '"]'),
-      ).toHaveAttribute('href', `/api/logs/export.${format}?from=${end - 900}&to=${end}`);
+        view.container.querySelector('button[value*="/logs/export.' + format + '"]'),
+      ).toHaveAttribute('value', `/api/logs/export.${format}?from=${end - 900}&to=${end}`);
     }
     await view.user.keyboard('{Escape}');
   };
@@ -375,8 +375,8 @@ it('retains a relative period through an expired search, a page failure and a re
   await screen.findByText('Search complete');
   expect(calls()).toEqual([initial, poll, listPath('1'), listPath('2'), listPath('2')]);
   await view.user.click(screen.getByText('Export ▾'));
-  expect(view.container.querySelector('a[download][href*="/logs/export.csv"]')).toHaveAttribute(
-    'href',
+  expect(view.container.querySelector('button[value*="/logs/export.csv"]')).toHaveAttribute(
+    'value',
     `/api/logs/export.csv?from=${to - 900}&to=${to}`,
   );
   await view.user.keyboard('{Escape}');

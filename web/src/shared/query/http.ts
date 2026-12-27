@@ -290,10 +290,10 @@ export function stationHeaders(initial?: HeadersInit, accept = 'application/json
   return headers;
 }
 
-export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+async function stationResponse(path: string, options: ApiRequestOptions, accept?: string) {
   const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, ...init } = options;
-  const requestHeaders = stationHeaders(headers);
+  const requestHeaders = stationHeaders(headers, accept);
   const verify =
     gameAccount.prepare(path, requestHeaders, init.method) ??
     bindResourceAccount(path, requestHeaders, init.signal);
@@ -335,6 +335,47 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   verify?.(response.status);
   readHeaders?.(response.headers);
+  return { response, verify };
+}
+
+// Only save a complete attachment from the expected endpoint. An HTML
+// sign-in page or a successful JSON error envelope is not a download.
+export async function apiAttachment(
+  path: string,
+  mediaType: 'text/csv' | 'application/json',
+  signal: AbortSignal,
+): Promise<Blob> {
+  const { response, verify } = await stationResponse(
+    path,
+    { signal, redirect: 'error' },
+    mediaType,
+  );
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  const disposition = response.headers
+    .get('content-disposition')
+    ?.split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (response.status !== 200 || type !== mediaType || disposition !== 'attachment') {
+    throw new ApiError(
+      'invalid_response',
+      'The server did not return the requested file.',
+      response.status,
+    );
+  }
+  let file: Blob;
+  try {
+    file = await response.blob();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError('network_error', 'The download was interrupted.', 0);
+  }
+  verify?.(response.status);
+  return file;
+}
+
+export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const { response, verify } = await stationResponse(path, options);
   // A 204 response is universally bodyless. Successful 202 responses in the
   // frozen API carry operation receipts and must still be decoded.
   if (response.status === 204) return undefined as T;

@@ -535,12 +535,14 @@ for (const scenario of scenarios) {
         (format) => url.pathname === `${scenario.root}/logs/export.${format}`,
       );
       if (format) {
+        if (scenario.frame !== 'admin')
+          expect(route.request().headers()['x-expected-user-id']).toBeTruthy();
         exportReads.push(url);
         await route.fulfill({
           status: 200,
           headers: {
             'content-type': format === 'csv' ? 'text/csv' : 'application/json',
-            'content-disposition': `attachment; filename="logs.${format}"`,
+            'content-disposition': `attachment; filename="nonbiri-logs.${format}"`,
             'cache-control': 'no-store',
           },
           body: format === 'csv' ? 'request_id,charity_model\n' : '[]',
@@ -628,30 +630,34 @@ for (const scenario of scenarios) {
       .toBe(nameFragment);
     expect(new URL(page.url()).searchParams.get('page')).toBe('1');
 
-    await page.locator('.log-export summary').click();
+    const native = scenario.frame === 'admin';
     for (const format of ['csv', 'json'] as const) {
-      const link = page.getByRole('link', {
+      if (!(await page.locator('.log-export[open]').count()))
+        await page.locator('.log-export summary').click();
+      const link = page.getByRole(native ? 'link' : 'button', {
         name: `${chinese ? '导出' : 'Export'} ${format.toUpperCase()}${chinese ? (format === 'csv' ? '（表格软件）' : '（程序处理）') : format === 'csv' ? ' (spreadsheets)' : ' (programs)'}`,
         exact: true,
       });
       await expect(link).toBeVisible();
-      const href = await link.getAttribute('href');
+      const href = await link.getAttribute(native ? 'href' : 'value');
       expect(href).not.toBeNull();
       const exportURL = new URL(href!, scenario.origin);
       expect(exportURL.pathname).toBe(`${scenario.root}/logs/export.${format}`);
       expect(exportURL.searchParams.get('charity_model')).toBe(nameFragment);
       expect(exportURL.searchParams.has('page')).toBe(false);
-      await expect(link).toHaveAttribute('download', '');
-      // Chromium download-only requests bypass these routes without a CDP
-      // networkId, and the fixture server has no per-test HTTP export hook.
-      // The attachment response checks the URL and bytes; the native download
-      // attribute is checked above, but its download behavior is not exercised.
-      await link.evaluate((element) => element.removeAttribute('download'));
+      if (native) {
+        await expect(link).toHaveAttribute('download', '');
+        // Chromium native downloads bypass page routes. Let the mocked
+        // Content-Disposition start the transfer for the admin link.
+        await link.evaluate((element) => element.removeAttribute('download'));
+      } else {
+        await expect(link).toHaveAttribute('data-download', format);
+      }
       const downloaded = page.waitForEvent('download');
       await link.click();
       const download = await downloaded;
-      expect(download.url()).toBe(exportURL.href);
-      expect(download.suggestedFilename()).toBe(`logs.${format}`);
+      expect(native ? download.url() : exportReads.at(-1)?.href).toBe(exportURL.href);
+      expect(download.suggestedFilename()).toBe(`nonbiri-logs.${format}`);
       expect(await download.failure()).toBeNull();
       const path = await download.path();
       expect(path).not.toBeNull();

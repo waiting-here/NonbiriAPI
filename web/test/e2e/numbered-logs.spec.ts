@@ -11,6 +11,13 @@ import {
 } from './support';
 
 type Role = 'admin' | 'user' | 'steward';
+function logExportControl(page: Page, role: Role, format: string) {
+  return page.locator(
+    role === 'admin'
+      ? '.log-export a[download][href*="export.' + format + '"]'
+      : '.log-export button[data-download="' + format + '"]',
+  );
+}
 const usage = {
   uncached_input_tokens: '0',
   cache_write_input_tokens: '0',
@@ -217,9 +224,9 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await expectPageToFit(page);
       await page.locator('.log-export summary').click();
       for (const format of ['csv', 'json']) {
-        const href = await page
-          .locator('.log-export a[download][href*="export.' + format + '"]')
-          .getAttribute('href');
+        const href = await logExportControl(page, role, format).getAttribute(
+          role === 'admin' ? 'href' : 'value',
+        );
         const query = new URL(href!, origin).searchParams;
         expect(Object.fromEntries(query)).toMatchObject({ ...expected, outcome: 'cancelled' });
         expect(query.has('page')).toBe(false);
@@ -263,6 +270,17 @@ for (const role of ['user', 'admin', 'steward'] as const) {
         (url) => url.origin === origin && url.pathname.startsWith(path),
         async (route) => {
           const url = new URL(route.request().url());
+          if (role !== 'admin' && url.pathname === path + '/export.csv') {
+            expect(route.request().headers()['x-expected-user-id']).toBeTruthy();
+            return route.fulfill({
+              status: 200,
+              headers: {
+                'content-type': 'text/csv',
+                'content-disposition': 'attachment; filename="nonbiri-logs.csv"',
+              },
+              body: 'request_id\n',
+            });
+          }
           if (url.pathname === path + '/' + request.id)
             return route.fulfill({
               json: {
@@ -327,14 +345,21 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       expect(new URL(page.url()).searchParams.has('error_code')).toBe(false);
       const trigger = page.locator('.log-export summary');
       await trigger.click();
-      const anchor = page.locator('.log-export a[download][href*="export.csv"]');
+      const anchor = logExportControl(page, role, 'csv');
       await trigger.press('Tab');
       await expect(anchor).toBeFocused();
+      const transfer =
+        role === 'admin'
+          ? undefined
+          : page.waitForRequest((r) => new URL(r.url()).pathname === path + '/export.csv');
       const download = page.waitForEvent('download');
       await anchor.click();
-      // Native Chromium downloads can bypass page routes, so inspect the
-      // browser's own download URL instead of a synthetic response name.
-      const file = new URL((await download).url());
+      const result = await download;
+      if (transfer) {
+        expect(result.suggestedFilename()).toBe('nonbiri-logs.csv');
+        expect(await result.failure()).toBeNull();
+      }
+      const file = new URL(transfer ? (await transfer).url() : result.url());
       await expect(trigger).toBeFocused();
       expect(file.origin + file.pathname).toBe(origin + path + '/export.csv');
       expect([...file.searchParams]).toHaveLength(4);
@@ -401,9 +426,9 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await expect(preview).toHaveAttribute('aria-expanded', 'false');
       await page.getByText('Export ▾').click();
       for (const format of ['csv', 'json']) {
-        const target = await page
-          .locator('a[download][href*="logs/export.' + format + '"]')
-          .getAttribute('href');
+        const target = await logExportControl(page, role, format).getAttribute(
+          role === 'admin' ? 'href' : 'value',
+        );
         expect(new URL(target!, origin).searchParams.get(field)).toBe(value);
       }
       await page.goBack();
@@ -909,18 +934,22 @@ for (const scenario of [
       await page.evaluate(() => scrollTo(0, 0));
       await page.locator('.log-export summary').click();
       for (const format of ['csv', 'json']) {
-        const link = page.getByRole('link', {
+        const link = page.getByRole(role === 'admin' ? 'link' : 'button', {
           name: `${locale === 'zh' ? '导出' : 'Export'} ${format.toUpperCase()}`,
         });
         await expect(link).toBeVisible();
-        const exportURL = new URL((await link.getAttribute('href'))!, origin);
+        const exportURL = new URL(
+          (await link.getAttribute(role === 'admin' ? 'href' : 'value'))!,
+          origin,
+        );
         expect(exportURL.pathname).toBe(`${path}/export.${format}`);
         expect(Object.fromEntries(exportURL.searchParams)).toEqual({
           status: '200',
         });
         expect(restored.has('from')).toBe(false);
         expect(restored.has('to')).toBe(false);
-        await expect(link).toHaveAttribute('download', '');
+        if (role === 'admin') await expect(link).toHaveAttribute('download', '');
+        else await expect(link).toHaveAttribute('data-download', format);
         await link.click({ trial: true });
         const bounds = await link.boundingBox();
         expect(bounds!.x).toBeGreaterThanOrEqual(0);

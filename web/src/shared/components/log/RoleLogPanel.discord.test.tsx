@@ -108,10 +108,9 @@ it.each(scenarios)(
       '&usage_total_mismatch=false';
     await waitFor(() => expect(list()).toEqual([root + '?' + applied + '&page=1&page_size=20']));
     await view.user.click(screen.getByText('Export ▾'));
-    expect(screen.getByRole('link', { name: 'Export CSV (spreadsheets)' })).toHaveAttribute(
-      'href',
-      root + '/export.csv?' + applied,
-    );
+    expect(
+      screen.getByRole(role === 'admin' ? 'link' : 'button', { name: 'Export CSV (spreadsheets)' }),
+    ).toHaveAttribute(role === 'admin' ? 'href' : 'value', root + '/export.csv?' + applied);
     expect(screen.getByTestId('query')).not.toHaveTextContent('upstream_model');
     await view.user.click(screen.getByRole('button', { name: 'Previous view' }));
     await waitFor(() => expect(model).toHaveValue(original));
@@ -269,8 +268,10 @@ it.each(scenarios)(
       expect(fetchMock.mock.calls.map(([path]) => String(path))).toContain(expected),
     );
     await view.user.click(screen.getByText('Export ▾'));
-    expect(screen.getByRole('link', { name: 'Export CSV (spreadsheets)' })).toHaveAttribute(
-      'href',
+    expect(
+      screen.getByRole(role === 'admin' ? 'link' : 'button', { name: 'Export CSV (spreadsheets)' }),
+    ).toHaveAttribute(
+      role === 'admin' ? 'href' : 'value',
       `${root}/export.csv?user_id=7&discord_id=${discordID}&charity_model=Shared`,
     );
     await view.user.click(within(form).getByText('More filters · 1', { exact: true }));

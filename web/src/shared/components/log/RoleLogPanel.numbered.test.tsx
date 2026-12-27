@@ -200,7 +200,7 @@ describe('numbered role log panel', () => {
         'physical key ID filter is invalid',
       );
       expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/logs?'))).toBe(true);
-      expect(screen.queryByRole('link', { name: 'Export CSV' })).not.toBeInTheDocument();
+      expect(document.querySelector('.log-export')).not.toBeInTheDocument();
     },
   );
   it('restores a physical key link and marks only matching attempts', async () => {

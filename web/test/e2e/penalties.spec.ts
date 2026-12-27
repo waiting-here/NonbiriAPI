@@ -224,8 +224,13 @@ for (const { role, width } of logExportScenarios) {
       .selectOption('pre_handler');
     await expect.poll(() => filters.some((q) => q.includes('phase=pre_handler'))).toBe(true);
     await page.locator('.log-export > summary').click();
-    const exportLink = page.getByRole('link', { name: 'Export JSON (programs)' });
-    const exportURL = new URL((await exportLink.getAttribute('href'))!, origin);
+    const exportLink = page.getByRole(role === 'admin' ? 'link' : 'button', {
+      name: 'Export JSON (programs)',
+    });
+    const exportURL = new URL(
+      (await exportLink.getAttribute(role === 'admin' ? 'href' : 'value'))!,
+      origin,
+    );
     const activeFilters = new URL(page.url()).searchParams;
     expect(exportURL.pathname).toBe(path + '/export.json');
     expect(Object.fromEntries(exportURL.searchParams)).toEqual({
