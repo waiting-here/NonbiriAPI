@@ -118,6 +118,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
   const [confirmation, setConfirmation] = useState<PendingChoice | null>(null);
   const [impulse, setImpulse] = useState<RigImpulseEvent | null>(null);
   const nextImpulse = useRef(0);
+  const [lastBankCount, setLastBankCount] = useState(0);
   const small = useSmallViewport();
   const data = useQuery({
     queryKey: profileKey,
@@ -366,6 +367,9 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
       ),
     );
     if (updated) {
+      if (command.type === 'harvest_pearls' && prev.snapshot.home.unclaimedPearls > 0) {
+        setLastBankCount(prev.snapshot.home.unclaimedPearls);
+      }
       let message = receipt(command, prev, updated);
       if (
         prev.snapshot.interactionAffectionRemaining > 0 &&
@@ -681,6 +685,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
             }}
             onChatWithWhale={() => void dispatch({ type: 'chat' })}
             onHarvestPearls={() => void dispatch({ type: 'harvest_pearls' })}
+            lastBankCount={lastBankCount}
             onQuickRefill={() => {
               const id =
                 snap.home.troughGrams > 0

@@ -137,7 +137,7 @@ function exchangeQuote(profile: Profile, quantity: string) {
   };
 }
 
-async function collectAtDoubleZoom(page: Page) {
+async function collectAtDoubleZoom(page: Page, source: 'bank' | 'shortcut' = 'bank') {
   const guard = collectConsoleViolations(page);
   await page.setViewportSize({ width: 320, height: 810 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -153,7 +153,10 @@ async function collectAtDoubleZoom(page: Page) {
     if (route.request().method() === 'POST') {
       const action = route.request().postDataJSON() as Action;
       commands.push(action.type);
-      if (action.type === 'harvest_pearls') profile.snapshot.home.unclaimedPearls = 0;
+      if (action.type === 'harvest_pearls') {
+        profile.snapshot.wallet.pearls += profile.snapshot.home.unclaimedPearls;
+        profile.snapshot.home.unclaimedPearls = 0;
+      }
       if (action.type === 'use_feed') {
         profile.snapshot.inventory.silver_fish = 2;
         profile.snapshot.home.troughGrams = 200;
@@ -172,24 +175,44 @@ async function collectAtDoubleZoom(page: Page) {
   });
   // Click the artwork itself. Locator actionability would move or reject
   // the click if a different, overlapping button would receive it.
-  const tapArtwork = async (button: typeof bank) => {
-    await button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    const image = (await button.locator('.diegetic-prop__img').boundingBox())!;
-    await page.mouse.click(image.x + image.width / 2, image.y + image.height / 2);
+  const shortcut = page.locator('.floating-action-pill--pearl');
+  const target = source === 'bank' ? bank : shortcut;
+  await target.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const center = async (item: typeof bank) => {
+    const box = (await item.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
-  await tapArtwork(bank);
+  const bowlSpot = await center(bowl.locator('.diegetic-prop__img'));
+  const spot = await center(source === 'bank' ? bank.locator('.diegetic-prop__img') : shortcut);
+  await page.mouse.click(spot.x, spot.y);
   await expect.poll(() => commands).toEqual(['harvest_pearls']);
   await expect(bank).toContainText('0/25');
   const notice = page.locator('.wh-feedback');
   await expect(notice).toContainText('Earnings collected.');
-  return { commands, guard, bowl, tapArtwork, notice };
+  return { commands, guard, bowl, bowlSpot, shortcut, spot, notice };
 }
 
 test('at double zoom the bank collects coins and the bowl uses food', async ({ page }) => {
-  const { commands, guard, bowl, tapArtwork } = await collectAtDoubleZoom(page);
-  await tapArtwork(bowl);
+  const { commands, guard, bowl, bowlSpot } = await collectAtDoubleZoom(page);
+  // Tap where the food was before the first receipt arrived.
+  await page.mouse.click(bowlSpot.x, bowlSpot.y);
   await expect.poll(() => commands).toEqual(['harvest_pearls', 'use_feed']);
   await expect(bowl).toContainText('200g');
+  guard.assertNone();
+});
+
+test('a second tap on the collection shortcut cannot activate chat', async ({ page }) => {
+  const { commands, guard, shortcut, spot } = await collectAtDoubleZoom(page, 'shortcut');
+  await page.mouse.click(spot.x, spot.y);
+  await expect(shortcut).toBeDisabled();
+  await expect(shortcut).toContainText('Banked');
+  expect(
+    await shortcut.evaluate(
+      (button, { x, y }) => button.contains(document.elementFromPoint(x, y)),
+      spot,
+    ),
+  ).toBe(true);
+  expect(commands).toEqual(['harvest_pearls']);
   guard.assertNone();
 });
 

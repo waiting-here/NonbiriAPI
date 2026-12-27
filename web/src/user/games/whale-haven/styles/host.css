@@ -512,6 +512,30 @@ html:has(.whale-haven .ocean-frame) {
     border-radius: 12px;
   }
 }
+/* A second tap should stay on the same control after collection. */
+.whale-haven .bank-label {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  text-align: center;
+}
+.whale-haven .bank-label::before,
+.whale-haven .bank-label > span {
+  grid-area: 1 / 1;
+}
+.whale-haven .bank-label::before {
+  content: attr(data-reserve);
+  visibility: hidden;
+}
+.whale-haven .floating-action-pill--pearl:disabled {
+  /* The inactive control also reports a successful collection. */
+  opacity: 1;
+  border-style: dashed;
+  color: var(--nb-color-text);
+  background: var(--nb-color-surface-raised);
+  box-shadow: none;
+  transform: none;
+}
 /* Keep the two actions above the dock, including when it wraps.
    On narrow stages give them their own rows below the pet. */
 .whale-haven .ocean-frame.is-pure-view {

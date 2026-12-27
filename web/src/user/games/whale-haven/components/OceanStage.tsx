@@ -122,6 +122,7 @@ interface OceanStageProps {
   onInteractWhale: (zone: 'head' | 'body', pokeStreak: number) => WhaleExpression;
   onChatWithWhale?: () => void;
   onHarvestPearls: () => void;
+  lastBankCount: number;
   onQuickRefill: () => void;
   onToggleSleep: (forceSleep: boolean) => void;
   onOpenGuestCatch: (neighborId?: string) => void;
@@ -177,6 +178,7 @@ export function OceanStage({
   onInteractWhale,
   onChatWithWhale,
   onHarvestPearls,
+  lastBankCount,
   onQuickRefill,
   onToggleSleep,
   onOpenGuestCatch,
@@ -387,6 +389,14 @@ export function OceanStage({
   // Dynamically scale actor & roam distance with the stage width (including narrow 360~430px phones)
   const isNarrowPhone = stageWidth < 400;
   const isPhoneStage = stageWidth < 480;
+  const readyCoins = home.unclaimedPearls;
+  // Size the settled state like the previous offer. The receipt itself comes
+  // from the confirmed response, never from the amount shown before the tap.
+  const offerSize = readyCoins || lastBankCount;
+  const collectLabel = isPhoneStage
+    ? t(`收币 ×${offerSize}`, `Collect ×${offerSize}`)
+    : t(`收取小鲸币 ×${offerSize}`, `Collect whale coins ×${offerSize}`);
+  const collectHint = t('点击收币', 'Collect');
   const isCompactStage = stageWidth < 680;
   const mainWhaleWidth = isNarrowPhone
     ? 156
@@ -717,13 +727,16 @@ export function OceanStage({
             <div className="diegetic-prop__badge">
               <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />
               <strong>
-                {home.unclaimedPearls}
+                <span className="bank-label" data-reserve={offerSize}>
+                  <span>{readyCoins}</span>
+                </span>
                 <small>/{maxPearls}</small>
               </strong>
-              <span className="diegetic-prop__sub">
-                {home.unclaimedPearls > 0
-                  ? t('点击收币', 'Collect')
-                  : `${Math.floor(home.pearlProgress)}%`}
+              <span
+                className="diegetic-prop__sub bank-label"
+                data-reserve={offerSize ? collectHint : undefined}
+              >
+                <span>{readyCoins > 0 ? collectHint : `${Math.floor(home.pearlProgress)}%`}</span>
               </span>
             </div>
 
@@ -1845,19 +1858,17 @@ export function OceanStage({
                       )}
                 </button>
               )}
-              {home.unclaimedPearls > 0 && (
+              {offerSize > 0 && (
                 <button
                   type="button"
                   className="floating-action-pill floating-action-pill--pearl"
                   onClick={onHarvestPearls}
+                  disabled={busy || !readyCoins}
                 >
-                  <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />{' '}
-                  {isPhoneStage
-                    ? t(`收币 ×${home.unclaimedPearls}`, `Collect ×${home.unclaimedPearls}`)
-                    : t(
-                        `收取小鲸币 ×${home.unclaimedPearls}`,
-                        `Collect whale coins ×${home.unclaimedPearls}`,
-                      )}
+                  <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />
+                  <span className="bank-label" data-reserve={collectLabel}>
+                    <span>{readyCoins ? collectLabel : t('已收币', 'Banked')}</span>
+                  </span>
                 </button>
               )}
               {whale.location.kind === 'home' && (
