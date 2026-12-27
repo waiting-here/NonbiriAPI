@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
 import { useModalOverlay } from 'react-aria';
 
 export function overlayState(open: boolean, onClose: () => void) {
@@ -78,9 +78,44 @@ export function useStationDrawer() {
     return () => window.removeEventListener('resize', closeForDesktop);
   }, [menuOpen]);
 
+  // Hiding a focused navigation control on a layout change sends focus to the body.
+  // Leave normal focus changes (including moving into a dialog) alone.
+  const followNavigation = (event: FocusEvent<HTMLElement>) => {
+    if (menuOpen || event.relatedTarget) return;
+    const button = menuButtonRef.current;
+    const nav = navRef.current;
+    if (!button || !nav) return;
+    const folding = event.currentTarget === nav;
+    if (
+      folding
+        ? getComputedStyle(nav).visibility !== 'hidden'
+        : getComputedStyle(button).display !== 'none'
+    )
+      return;
+    requestAnimationFrame(() => {
+      if (
+        document.activeElement !== document.body ||
+        !nav.isConnected ||
+        !button.isConnected ||
+        nav.closest('[inert]')
+      )
+        return;
+      if (folding) {
+        if (getComputedStyle(button).display !== 'none') button.focus();
+        return;
+      }
+      if (getComputedStyle(nav).visibility === 'hidden') return;
+      const current = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+      const fallback = nav.querySelector<HTMLElement>(
+        'input:not(:disabled),a[href],button:not(:disabled)',
+      );
+      (current?.getClientRects().length ? current : fallback)?.focus();
+    });
+  };
   return {
     menuOpen,
     setMenuOpen,
+    followNavigation,
     menuButtonRef,
     navRef,
     closeMenu,

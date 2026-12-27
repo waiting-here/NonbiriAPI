@@ -208,6 +208,7 @@ export function AdminLayout() {
     menuOpen,
     setMenuOpen,
     menuButtonRef,
+    followNavigation,
     navRef: sidebarRef,
     closeMenu,
     openForSearch,
@@ -321,6 +322,7 @@ export function AdminLayout() {
         <button
           type="button"
           ref={menuButtonRef}
+          onBlur={followNavigation}
           className="nb-btn nb-btn--secondary mobile-menu-btn admin-menu-btn nb-menu-button"
           style={menuOpen ? { visibility: 'hidden' } : undefined}
           aria-expanded={menuOpen}
@@ -358,6 +360,7 @@ export function AdminLayout() {
       <div className="nb-admin-shell">
         <FocusScope contain={menuOpen}>
           <aside
+            onBlur={followNavigation}
             {...drawerProps}
             role={menuOpen ? 'dialog' : undefined}
             aria-modal={menuOpen || undefined}

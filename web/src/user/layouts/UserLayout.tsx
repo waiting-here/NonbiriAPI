@@ -139,7 +139,7 @@ export function UserLayout() {
   const config = usePublicConfig();
   const siteName = config.data?.siteName || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL;
-  const { menuOpen, setMenuOpen, menuButtonRef, navRef, closeMenu, drawerProps } =
+  const { menuOpen, setMenuOpen, menuButtonRef, followNavigation, navRef, closeMenu, drawerProps } =
     useStationDrawer();
   // Logout is a local station boundary. Keep the shell closed even if the
   // server response is delayed or the request fails, so stale session data
@@ -350,6 +350,7 @@ export function UserLayout() {
           {signedIn ? (
             <button
               ref={menuButtonRef}
+              onBlur={followNavigation}
               type="button"
               className="nb-btn nb-btn--secondary mobile-menu-btn nb-menu-button"
               style={menuOpen ? { visibility: 'hidden' } : undefined}
@@ -363,6 +364,7 @@ export function UserLayout() {
           ) : null}
           <FocusScope contain={menuOpen}>
             <nav
+              onBlur={followNavigation}
               {...drawerProps}
               role={menuOpen ? 'dialog' : undefined}
               aria-modal={menuOpen || undefined}

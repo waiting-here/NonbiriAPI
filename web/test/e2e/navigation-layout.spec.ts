@@ -49,6 +49,64 @@ test('the enlarged announcement link and public brand fit before and after navig
   guard.assertNone();
 });
 
+for (const station of ['admin', 'user'] as const)
+  test(`keyboard focus follows responsive navigation on the ${station} station`, async ({
+    page,
+  }) => {
+    const guard = collectConsoleViolations(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockPublicConfig(page, station);
+    await mockRoleSession(page, station, station);
+    if (station === 'user')
+      await mockConnectionResources(
+        page,
+        () => [],
+        () => [],
+      );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(station === 'user' ? USER_ORIGIN + '/endpoints' : ADMIN_ORIGIN + '/alerts');
+    const toggle = page.locator('.nb-menu-button');
+    const nav = page.locator('#' + station + '-navigation');
+    const target = nav.getByRole('link').first();
+    const main = page.locator('main');
+    await expect(main.locator('h1').first()).toBeVisible();
+    await target.focus();
+    await expect(target).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(nav).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(toggle).toBeHidden();
+    await expect.poll(() => nav.evaluate((n) => n.contains(document.activeElement))).toBe(true);
+    await main.focus();
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    await expect(toggle).toBeVisible();
+    await expect(main).toBeFocused();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('zoom');
+    });
+    await expect(toggle).toBeHidden();
+    await expect(main).toBeFocused();
+    if (station === 'admin') {
+      const input = nav.getByRole('textbox', { name: 'Find a page' });
+      await input.fill('never-match-qcy489');
+      await expect(nav.getByRole('link')).toHaveCount(0);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      await expect(toggle).toBeFocused();
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('never-match-qcy489');
+    }
+    guard.assertNone();
+  });
+
 test('admin search shortcut can open a closed drawer and reuse its current search', async ({
   page,
 }) => {
