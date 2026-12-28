@@ -418,6 +418,12 @@ func TestCatalogFiltersSiteAndCallerOperationsBeforePaging(t *testing.T) {
 			t.Fatalf("vector: %+v", model)
 		}
 	}
+	// A missing operation does not rule out other operations on that model.
+	for _, model := range check(CatalogFilter{ModelType: &vector, AvailableForMe: &no}, "13", "2", 3) {
+		if model.AvailableForMe || !reflect.DeepEqual(model.UsableTypes, modeltype.Default()) {
+			t.Fatalf("personal vector filter lost another operation: %+v", model)
+		}
+	}
 	check(CatalogFilter{ModelType: &responses, CurrentlyAvailable: &yes}, "13", "2", 3)
 	other := check(CatalogFilter{ModelType: &chat, AvailableForMe: &yes}, "11", "2", 1)
 	if !other[0].AvailableForMe || !other[0].CurrentlyAvailable || other[0].Model != "demo12" {
@@ -485,6 +491,23 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 		donorPage.Models[0].CurrentlyAvailable || !donorPage.Models[0].AvailableForMe ||
 		len(donorPage.Models[0].AvailableTypes) != 0 || !donorPage.Models[0].UsableTypes.Supports(connectorcontract.OperationChatCompletions) {
 		t.Fatalf("donor at the personal ceiling: %+v %v", donorPage, err)
+	}
+	// Even with a single operation, removing the caller's key can make the
+	// difference between an oversized site pool and a usable personal pool.
+	chat := connectorcontract.OperationChatCompletions
+	if _, err := env.store.DB().Exec("UPDATE charity_models SET model_types=? WHERE id=?", modeltype.Set{chat}, modelID); err != nil {
+		t.Fatal(err)
+	}
+	single, err := env.service.Catalog(t.Context(), firstOwner, CatalogFilter{
+		ModelType: &chat, CurrentlyAvailable: &no, AvailableForMe: &yes,
+	}, pagination.Default())
+	if err != nil || len(single.Models) != 1 || len(single.Models[0].AvailableTypes) != 0 ||
+		!reflect.DeepEqual(single.Models[0].UsableTypes, modeltype.Set{chat}) {
+		t.Fatalf("single operation at the personal ceiling: %+v %v", single, err)
+	}
+	single.Models[0].UsableTypes[0] = connectorcontract.OperationEmbeddings
+	if !single.Models[0].ModelTypes.Supports(chat) {
+		t.Fatal("personal operations alias the configured model types")
 	}
 	if _, err := env.service.snapshot(context.Background(), modelID, env.clock.Load(), false, nil, connectorcontract.OperationChatCompletions); !errors.Is(err, ErrResourceLimit) {
 		t.Fatalf("runtime ceiling: %v", err)

@@ -257,6 +257,11 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 	if access.enabled && access.excludeOwn && !access.suspended {
 		allowed := make([]int64, 0, len(modelIDs))
 		for index, model := range models {
+			// A personal filter proves the whole set for a single-operation
+			// model. A negative, unrestricted match proves it is empty.
+			if f := filter.AvailableForMe; f != nil && (len(model.ModelTypes) == 1 || (!*f && filter.ModelType == nil)) {
+				continue
+			}
 			if model.LevelAllowed && model.Enabled {
 				allowed = append(allowed, modelIDs[index])
 			}
@@ -264,6 +269,13 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 		personal, err = availableOperationsTx(ctx, tx, allowed, now, userID, access.level)
 		if err != nil {
 			return Catalog{}, err
+		}
+		if filter.AvailableForMe != nil && *filter.AvailableForMe {
+			for i, model := range models {
+				if len(model.ModelTypes) == 1 && model.LevelAllowed && model.Enabled {
+					personal[modelIDs[i]] = model.ModelTypes
+				}
+			}
 		}
 	}
 	rates, err := observability.RecentSuccessBatchTx(ctx, tx, modelIDs, now)
