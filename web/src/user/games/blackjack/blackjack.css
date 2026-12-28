@@ -1071,10 +1071,19 @@
     display: none;
   }
 }
+@container bj-game (width < 34rem) {
+  .bj-idle {
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+    text-align: center;
+  }
+  .bj-idle h2 {
+    text-wrap: balance;
+  }
+}
 @container bj-game (width < 10rem) {
   .bj-idle {
     padding-inline: 3%;
-    flex-wrap: wrap;
   }
   .bj-idle > span {
     max-width: 100%;
