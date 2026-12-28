@@ -13,6 +13,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
@@ -503,5 +504,37 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	}
 	if _, err := env.service.snapshot(context.Background(), modelID, env.clock.Load(), false, nil, connectorcontract.OperationChatCompletions); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCatalogAndOnboardingTimingsStaySeparate(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	performance := observability.NewPerformance()
+	ctx := performance.Context(t.Context())
+	for range 2 {
+		if usable, err := env.service.hasUsableModel(ctx, env.caller); err != nil || usable {
+			t.Fatalf("empty catalog check: usable=%v err=%v", usable, err)
+		}
+	}
+	if _, err := env.service.Catalog(ctx, env.caller, CatalogFilter{Query: "example"}, pagination.Default()); err != nil {
+		t.Fatal(err)
+	}
+
+	counts := make(map[string]int64)
+	for _, row := range performance.Drain() {
+		if row.Active != 0 || row.Failures != 0 || row.Canceled != 0 {
+			t.Fatalf("unfinished or failed read: %+v", row)
+		}
+		counts[row.Route] += row.Completed
+	}
+	want := map[string]int64{
+		"connection.catalog":        1,
+		"transaction.catalog":       1,
+		"connection.catalog_check":  2,
+		"transaction.catalog_check": 2,
+	}
+	if !reflect.DeepEqual(counts, want) {
+		t.Fatalf("catalog timings = %v, want %v", counts, want)
 	}
 }

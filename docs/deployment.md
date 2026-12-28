@@ -325,13 +325,16 @@ and compare their `active_ms` with the window length and writer wait time.
 `connection.<operation>` measures connection acquisition; `transaction.<operation>`
 measures work from begin through commit/rollback and connection return. Fixed
 operations include `session`, `personal_models`, `charity_models`,
-`charity_capability`, `catalog`, `fishing_cleanup`, `donation_expiry`,
+`charity_capability`, `catalog`, `catalog_check`, `fishing_cleanup`, `donation_expiry`,
 `lake_checkpoint`, `lake_mutation`, `lake_profile`, `lake_recovery`,
 `lake_retention`, `claim_accept`, `claim_prepare`, `claim_release`,
 `claim_attempt`, `claim_complete`, `claim_batch`, `fishing_settle`, `reward_delivery` and
 `activities_projection`, `lifecycle_checkpoint`, `legal_hold_expiry` and
 `legal_hold_retention`. Transaction timing includes `BeginTx` after pool
 acquisition. Fishing settlement returns its connection before publishing events.
+Use `catalog` for model list reads and `catalog_check` for the onboarding
+check that looks for one usable model. Each operation has its own connection
+and transaction timings.
 From v1.6.3, compare reader acquisition and transaction times separately for
 `fishing_rank_single`, `fishing_rank_recent_single` and `fishing_rank_total`.
 `phase.expire.fishing_rank_total` covers the expiry check and any catch-up

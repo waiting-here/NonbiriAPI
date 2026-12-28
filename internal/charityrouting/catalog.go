@@ -102,7 +102,7 @@ func (s *Service) hasUsableModel(ctx context.Context, userID int64) (usable bool
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	tx, finish, err := observability.BeginMeasuredTx(ctx, s.readDB, &sql.TxOptions{ReadOnly: true}, "catalog")
+	tx, finish, err := observability.BeginMeasuredTx(ctx, s.readDB, &sql.TxOptions{ReadOnly: true}, "catalog_check")
 	if err != nil {
 		return false, fmt.Errorf("charity routing: begin model check: %w", err)
 	}
