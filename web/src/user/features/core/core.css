@@ -1411,7 +1411,22 @@
 .models-workspace .nb-panel .nb-panel__head .nb-seg {
   flex-wrap: wrap;
 }
-@media (width < 48rem) {
+.models-workspace .core-binding-row > .nb-more > .nb-btn {
+  min-inline-size: 2.5rem;
+}
+.models-workspace .core-binding-row > .nb-badge {
+  justify-self: start;
+  max-inline-size: min(100%, 12rem);
+  border-radius: var(--nb-radius-md);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.models-workspace .core-binding-list {
+  container: binding-list / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container binding-list (width < 43rem) {
   .models-workspace .core-binding-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
@@ -1426,6 +1441,33 @@
     grid-column: 3;
     grid-row: 1 / span 2;
   }
+}
+@container binding-list (width < 21rem) {
+  .models-workspace .core-binding-row {
+    padding: min(var(--nb-space-3), 4%);
+    gap: var(--nb-space-2);
+  }
+  .models-workspace .core-binding-row > .nb-more {
+    grid-row: 1;
+  }
+  .models-workspace .core-binding-row > .model-source-main {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .models-workspace .core-binding-row > .nb-actions,
+  .models-workspace .core-binding-row > .nb-badge {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .models-workspace .core-binding-row > .nb-actions > .nb-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: min(var(--nb-space-3), 5%);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (width < 48rem) {
   .models-workspace .model-source-result {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1434,9 +1476,6 @@
   }
 }
 
-.models-workspace .model-sources .nb-seg span {
-  white-space: nowrap;
-}
 @media (width < 40rem) {
   .models-workspace .model-sources > .nb-panel__head {
     flex-direction: column;
@@ -1444,14 +1483,6 @@
   }
   .models-workspace .model-sources > .nb-panel__head > .nb-inline {
     width: 100%;
-  }
-  .models-workspace .model-sources .nb-seg {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .models-workspace .model-sources .nb-seg label:last-child {
-    grid-column: 1 / -1;
   }
 }
 .connection-model-batch {

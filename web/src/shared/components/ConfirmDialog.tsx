@@ -1,29 +1,8 @@
 import { ModalSurface } from './OverlaySurface';
 import { Button } from '@shared/components/ui/Button';
-import { Fragment, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { actionLabel } from './actionLabel';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-
-// Give long labels such as account deletion word boundaries without changing
-// their accessible name. A short action or a caller with its own markup is intact.
-function actionLabel(label: ReactNode) {
-  if (
-    typeof label !== 'string' ||
-    !/^\p{Script=Han}{5,}$/u.test(label) ||
-    typeof Intl.Segmenter !== 'function'
-  )
-    return label;
-  const words = new Intl.Segmenter('zh', { granularity: 'word' }).segment(label);
-  return (
-    <span>
-      {Array.from(words, ({ segment, index }) => (
-        <Fragment key={index}>
-          {index > 0 ? <wbr /> : null}
-          {segment}
-        </Fragment>
-      ))}
-    </span>
-  );
-}
 
 interface ConfirmDialogProps {
   open: boolean;

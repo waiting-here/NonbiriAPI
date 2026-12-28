@@ -441,6 +441,23 @@ test('the compact model editor reopens at its heading without dropping a draft',
   expect(state.creates).toHaveLength(0);
 });
 
+// Read the painted lines across text nodes, including any inserted word breaks.
+function paintedLines(el: Element) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const rows = new Map<number, string>();
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const y = Math.round(range.getBoundingClientRect().top);
+      rows.set(y, (rows.get(y) ?? '') + text[index]);
+    }
+  }
+  return [...rows.values()];
+}
+
 test('a call name wraps at its provider boundary without changing the copied value', async ({
   page,
 }) => {
@@ -464,21 +481,7 @@ test('a call name wraps at its provider boundary without changing the copied val
       },
     });
   });
-  const lines = await title.evaluate((el) => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const rows = new Map<number, string>();
-    const range = document.createRange();
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent ?? '';
-      for (let index = 0; index < text.length; index++) {
-        range.setStart(node, index);
-        range.setEnd(node, index + 1);
-        const y = Math.round(range.getBoundingClientRect().top);
-        rows.set(y, (rows.get(y) ?? '') + text[index]);
-      }
-    }
-    return [...rows.values()];
-  });
+  const lines = await title.evaluate(paintedLines);
   expect(lines).toEqual(['team/', 'assistant']);
   const actions = page.locator('.model-detail-actions');
   const clipped = await actions
@@ -550,6 +553,119 @@ test('manages an embedded endpoint while a key is focused on a narrow screen', a
   await expect(section.getByText('Secondary key', { exact: true })).toBeVisible();
   await expect(section.getByText('Primary key', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('model source controls fit their panel when text is enlarged', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const picker = page.locator('.personal-binding-picker');
+  const browse = picker.locator('.personal-binding-picker__browse');
+  const results = picker.locator('.personal-binding-picker__models');
+  await expect(browse.getByRole('searchbox')).toHaveAccessibleDescription(
+    'Endpoint name or address',
+  );
+  await browse.getByRole('button', { name: /Service A/ }).click();
+  await expect(browse.getByRole('searchbox')).toHaveAccessibleDescription(
+    'Key name or visible prefix/suffix',
+  );
+  await browse.getByRole('button', { name: /Primary key/ }).click();
+  const selected = results.getByRole('checkbox', { name: /gpt-source-1\b/ }).first();
+  await expect(selected).toBeEnabled();
+  await selected.check();
+  for (const width of [768, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(
+      (size) => {
+        document.documentElement.style.fontSize = size + 'px';
+      },
+      width === 1440 ? 16 : 32,
+    );
+    const left = (await browse.boundingBox())!;
+    const right = (await results.boundingBox())!;
+    if (width === 1440) expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+    else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const controls = results.locator(
+      '.nb-seg label, .nb-seg label > span, summary strong, a.nb-btn',
+    );
+    expect(
+      await controls.evaluateAll((nodes) =>
+        nodes
+          .filter((el) => el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.textContent),
+      ),
+    ).toEqual([]);
+    await expect(selected).toBeChecked();
+  }
+  await results
+    .getByRole('radio', { name: 'Manually added', exact: true })
+    .locator('xpath=ancestor::label[1]')
+    .click();
+  await expect.poll(() => state.reads.at(-1)?.searchParams.get('source')).toBe('manual');
+  await results
+    .getByRole('radio', { name: 'All models', exact: true })
+    .locator('xpath=ancestor::label[1]')
+    .click();
+  await expect(selected).toBeChecked();
+  await selected.uncheck();
+  await expect(selected).not.toBeChecked();
+  expect(state.adds).toEqual([]);
+});
+
+test('model sources keep key names, order controls and manual actions readable at twice the font size', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, false);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const rows = page.locator('.core-binding-list .core-binding-row');
+  const second = rows.nth(1);
+  await expect(second).toContainText('gpt-source-2');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  for (const width of [768, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    const path = second.locator('.model-source-main');
+    expect(
+      await path.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    const buttons = second.locator('.nb-actions > button');
+    await expect(buttons).toHaveCount(2);
+    expect(
+      await buttons.evaluateAll((els) =>
+        els.every((e) => e.clientWidth >= 40 && e.scrollWidth <= e.clientWidth + 1),
+      ),
+    ).toBe(true);
+  }
+  await second.locator('.nb-actions > button').first().click();
+  await expect(rows.first()).toContainText('gpt-source-2');
+  await rows.first().locator('.nb-actions > button').nth(1).click();
+  await expect(second).toContainText('gpt-source-2');
+  expect(state.orders).toHaveLength(0);
+
+  const picker = page.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  const manage = picker.getByRole('link', { name: '管理此密钥的模型' });
+  await expect(manage).toBeVisible();
+  const lines = await manage.evaluate(paintedLines);
+  expect(lines.join('')).toBe('管理此密钥的模型');
+  for (const term of ['管理', '密钥', '模型'])
+    expect(lines.some((line) => line.includes(term))).toBe(true);
+  expect(await manage.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });
 
 test('keeps a full source query and selected models through invalid searches and a return visit', async ({
