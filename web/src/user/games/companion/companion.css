@@ -201,3 +201,12 @@
     padding-inline: 0;
   }
 }
+
+@container companion-program (width < 12rem) {
+  .companion-program-settings .duel-actions h3,
+  .companion-program-settings .nb-btn {
+    font-size: min(1rem, 17px);
+    overflow-wrap: anywhere;
+    max-inline-size: 100%;
+  }
+}
