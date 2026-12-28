@@ -300,11 +300,12 @@
   }
 
   .nb-user-header:not(:has(.nb-menu-button)) {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(2rem, 1fr) minmax(0, max-content);
   }
 
   .nb-user-header__actions--anonymous {
     grid-column: 2;
+    flex-wrap: wrap;
   }
 }
 
@@ -403,9 +404,6 @@
     padding-inline: min(2vw, var(--nb-space-2));
     gap: min(2vw, var(--nb-space-2));
   }
-  .nb-user-header:has(.donation-pending-badge) {
-    grid-template-columns: auto auto minmax(0, 1fr);
-  }
   .nb-user-header .nb-menu-button {
     min-inline-size: 44px;
     inline-size: clamp(44px, 14vw, 50px);
@@ -437,8 +435,11 @@
     grid-template-columns: auto minmax(0, 1fr);
   }
   .nb-user-header__actions--anonymous {
-    flex-wrap: wrap;
     margin-left: 0;
+  }
+  .nb-user-header__actions--anonymous .theme-select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 }
 @container user-shell (width < 16rem) {
@@ -475,7 +476,7 @@
     flex-grow: 1;
   }
 }
-@container user-shell (width < 6.5rem) {
+@container user-shell (width < 8rem) {
   .nb-user-header:not(:has(.nb-menu-button)) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -487,33 +488,32 @@
   }
 }
 
-/* The fixed touch targets still need room when page zoom narrows the
- * layout below a phone width. A pending donation adds a third action. */
-@container user-shell (width < 268px) {
-  .nb-user-header__actions--signed-in {
+/* Older WebKit can test px container breakpoints before CSS zoom. Let the
+ * controls wrap as a group based on the space left by the menu and logo. */
+@container user-shell (width < max(288px, 18rem)) {
+  .nb-user-header:has(.donation-pending-badge) {
+    display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
   }
-}
-@container user-shell (width < max(288px, 11rem)) {
-  .nb-user-header:has(.donation-pending-badge) .nb-brand {
-    grid-column: 2 / -1;
-    justify-self: end;
+  .nb-user-header__actions--signed-in {
+    flex: 1 0 min(100%, 104px);
+    flex-wrap: wrap;
   }
   .nb-user-header__actions--signed-in:has(.donation-pending-badge) {
-    grid-column: 1 / -1;
+    flex-basis: min(100%, 184px);
   }
 }
-@container user-shell (width < 208px) {
-  .nb-user-header:has(.nb-menu-button) {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .nb-user-header:has(.nb-menu-button) .nb-brand {
-    grid-column: 2 / -1;
-    justify-self: end;
-  }
+@container user-shell (width < 268px) {
   .nb-user-header__actions--signed-in {
-    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
+@container user-shell (width < max(208px, 14rem)) {
+  .nb-user-header:has(.nb-menu-button) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
 }
 
@@ -546,6 +546,9 @@
 }
 
 @container user-shell (width < max(512px, 22rem)) {
+  .nb-user-header:has(.donation-pending-badge) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
   .nb-user-header:has(.donation-pending-badge) .nb-brand__name {
     display: none;
   }

@@ -248,18 +248,31 @@ async function expectHeaderControls(page: Page) {
   const overlaps = await page.locator('.nb-user-header, .nb-admin-header').evaluate((el) => {
     const items = Array.from(
       el.querySelectorAll(
-        '.nb-menu-button,.nb-brand__mark,.nb-brand__name,.nb-admin-header__suffix,.site-actions :is(button,a,select)',
+        '.nb-menu-button,.nb-user-header .nb-brand,.nb-brand__mark,.nb-brand__name,.nb-admin-header__suffix,.site-actions :is(button,a,select)',
       ),
     )
       .map((node) => ({
+        node,
         label: node.classList[0] || node.tagName,
         box: node.getBoundingClientRect(),
       }))
       .filter((item) => item.box.width > 1);
     const issues: string[] = [];
-    for (const [i, { label, box }] of items.entries()) {
+    const brand = el.querySelector('.nb-user-header .nb-brand');
+    const mark = brand?.querySelector('.nb-brand__mark')?.getBoundingClientRect();
+    if (brand && mark) {
+      const link = brand.getBoundingClientRect();
+      if (mark.left < link.left - 1 || mark.right > link.right + 1)
+        issues.push('logo outside link');
+      const x = link.left + link.width / 2;
+      const y = link.top + link.height / 2;
+      if (y > 0 && y < innerHeight && !brand.contains(document.elementFromPoint(x, y)))
+        issues.push('home link covered');
+    }
+    for (const [i, { node, label, box }] of items.entries()) {
       if (box.left < -1 || box.right > document.documentElement.clientWidth + 1) issues.push(label);
       for (const other of items.slice(i + 1)) {
+        if (node.contains(other.node)) continue;
         const width = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
         const height = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
         if (width > 1 && height > 1) issues.push(label + ' / ' + other.label);
@@ -273,14 +286,26 @@ async function expectHeaderControls(page: Page) {
 async function checkLargeUserHeader(page: Page) {
   const original = await page.evaluate(() => {
     const style = document.documentElement.style;
-    const saved = { fontSize: style.fontSize, zoom: style.zoom };
-    style.fontSize = '32px';
-    style.zoom = '2';
-    return saved;
+    return { fontSize: style.fontSize, zoom: style.zoom };
   });
   try {
-    for (const width of [320, 535, 536, 540, 896, 1120]) {
+    for (const [width, size, zoom] of [
+      [320, 16, 2],
+      [320, 24, 2],
+      [530, 16, 1.5],
+      [572, 18, 1.5],
+      [768, 24, 1.5],
+      ...[320, 535, 536, 540, 896, 1120].map((width) => [width, 32, 2]),
+    ]) {
       await page.setViewportSize({ width, height: width < 535 ? 844 : 440 });
+      await page.evaluate(
+        ([font, scale]) => {
+          const style = document.documentElement.style;
+          style.fontSize = font + 'px';
+          style.zoom = String(scale);
+        },
+        [size, zoom],
+      );
       await expectHeaderControls(page);
       const header = page.locator('.nb-user-header');
       expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
