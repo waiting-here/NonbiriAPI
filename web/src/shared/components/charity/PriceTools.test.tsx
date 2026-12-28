@@ -186,10 +186,23 @@ describe('prices inside a model workspace', () => {
   });
 
   it('offers disabled-template browsing and management to a granted steward', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => json(page([])));
+    const retired = {
+      ...token,
+      id: '5',
+      name: 'Retired prices',
+      description: '',
+      enabled: false,
+      revision: '7',
+      created_at: 1,
+      updated_at: 2,
+    };
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      json(page(String(input).includes('state=disabled') ? [retired] : [])),
+    );
     vi.stubGlobal('fetch', fetchMock);
+    const apply = vi.fn();
     const view = await renderWithProviders(
-      <PriceTools role="steward" canManageTemplates onApply={vi.fn()} />,
+      <PriceTools role="steward" canManageTemplates onApply={apply} />,
       { station: 'user' },
     );
     await view.user.click(screen.getByText('Price templates', { selector: 'strong' }));
@@ -203,6 +216,11 @@ describe('prices inside a model workspace', () => {
         String(input).includes('/api/steward/charity-price-templates?state=disabled'),
       ),
     ).toBe(true);
+    await view.user.click(await screen.findByRole('button', { name: 'View full prices' }));
+    const fill = screen.getByRole('button', { name: 'Fill all prices' });
+    expect(fill).toBeDisabled();
+    await view.user.click(fill);
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it('browses 240 reference models by numbered pages and fills prices without copying model identity', async () => {
