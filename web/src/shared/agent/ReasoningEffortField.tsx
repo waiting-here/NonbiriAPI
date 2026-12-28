@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Field } from '@shared/components/ui';
+import { Field, WrappingSelect } from '@shared/components/ui';
 import type { DriverProvider } from './driversApi';
 
 const options = [
@@ -56,7 +56,7 @@ export function ReasoningEffortField({
       )}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           disabled={disabled || !editable}
           value={selected}
@@ -78,19 +78,20 @@ export function ReasoningEffortField({
             }
             onChange(JSON.stringify(next, null, 2));
           }}
-        >
-          <option value="">{t('common.agent.reasoningEffort.default')}</option>
-          {choices.map(([key, label]) => (
-            <option key={key} value={key}>
-              {t(label)}
-            </option>
-          ))}
-          {selected === 'custom' ? (
-            <option value="custom" disabled>
-              {t('common.agent.reasoningEffort.custom')}
-            </option>
-          ) : null}
-        </select>
+          options={[
+            { value: '', label: t('common.agent.reasoningEffort.default') },
+            ...choices.map(([value, label]) => ({ value, label: t(label) })),
+            ...(selected === 'custom'
+              ? [
+                  {
+                    value: 'custom',
+                    label: t('common.agent.reasoningEffort.custom'),
+                    disabled: true,
+                  },
+                ]
+              : []),
+          ]}
+        />
       )}
     </Field>
   );
