@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from 'react';
 import { useModalOverlay } from 'react-aria';
 
 export function overlayState(open: boolean, onClose: () => void) {
@@ -24,6 +32,39 @@ function useDrawerOverlay(
   searchRef: RefObject<HTMLInputElement | null>,
 ) {
   const { modalProps } = useModalOverlay({ isDismissable: true }, overlayState(open, onClose), ref);
+  useLayoutEffect(() => {
+    const drawer = ref.current;
+    const view = drawer?.ownerDocument.defaultView;
+    if (!open || !drawer || !view) return;
+    const viewport = view.visualViewport;
+    const fit = () => {
+      // In older WebKit the station's size container contains fixed descendants.
+      // Its top moves with the page and its height can span the entire list.
+      drawer.style.removeProperty('top');
+      const zoom =
+        drawer.currentCSSZoom ||
+        parseFloat(view.getComputedStyle(drawer.ownerDocument.documentElement).zoom) ||
+        1;
+      const top = (viewport?.offsetTop ?? 0) - drawer.getBoundingClientRect().top;
+      const height = Math.min(view.innerHeight, viewport?.height || Infinity);
+      if (Math.abs(top) > 1) drawer.style.top = `${top / zoom}px`;
+      if (Math.abs(drawer.offsetHeight * zoom - height) > 1)
+        drawer.style.height = `${height / zoom}px`;
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+      drawer.style.removeProperty('top');
+      drawer.style.removeProperty('height');
+    };
+  }, [open, ref]);
   useEffect(() => {
     if (!open) return;
     const node = ref.current;

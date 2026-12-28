@@ -107,6 +107,49 @@ for (const station of ['admin', 'user'] as const)
     guard.assertNone();
   });
 
+for (const station of ['admin', 'user'] as const)
+  test(`opening the ${station} drawer halfway down a long page keeps both ends reachable`, async ({
+    page,
+  }) => {
+    const guard = collectConsoleViolations(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockPublicConfig(page, station);
+    await mockRoleSession(page, station, station);
+    if (station === 'user') await mockConnectionResources(page);
+    await page.setViewportSize({ width: 390, height: 640 });
+    await page.goto(station === 'user' ? USER_ORIGIN + '/endpoints' : ADMIN_ORIGIN + '/alerts');
+    const toggle = page.locator('.nb-menu-button');
+    const drawer = page.locator('#' + station + '-navigation');
+    await expect(toggle).toBeVisible();
+    // Reproduce engines where the station's size container also contains fixed descendants.
+    await page.addStyleTag({
+      content: '.nb-user-shell, .nb-admin-frame { contain: layout } main { min-height: 2300px }',
+    });
+    for (const zoom of [1, 2]) {
+      await page.setViewportSize({ width: 390 * zoom, height: 640 });
+      await page.evaluate((value) => {
+        document.documentElement.style.zoom = String(value);
+        window.scrollTo({ top: 600, behavior: 'instant' });
+      }, zoom);
+      await expect(toggle).toBeInViewport();
+      await toggle.click();
+      await expect(drawer).toHaveAttribute('aria-modal', 'true');
+      const close = drawer.locator('.nb-drawer-close');
+      await expect(close).toBeInViewport({ ratio: 1 });
+      await expect(drawer.getByRole('link').first()).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 390 * zoom, height: 540 });
+      await expect(drawer).toBeInViewport({ ratio: 1 });
+      await drawer.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await expect(drawer.getByRole('link').last()).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+      await close.click();
+      await expect(drawer).toBeHidden();
+      await expect(toggle).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBeCloseTo(600, 0);
+    }
+    guard.assertNone();
+  });
+
 test('admin search shortcut can open a closed drawer and reuse its current search', async ({
   page,
 }) => {
