@@ -6,7 +6,7 @@ import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
@@ -97,7 +97,8 @@ interface RuleCardProps {
   onToggle: () => void;
   onChange: (update: Partial<RecurringLimitRuleInput>) => void;
   onDelete: () => void;
-  onMove: (direction: -1 | 1) => void;
+  onMove: (direction: -1 | 1, button: HTMLButtonElement) => void;
+  toggleRef: (button: HTMLButtonElement | null) => void;
 }
 
 function draftFromResponse(response: RecurringLimitsResponse): DraftRule[] {
@@ -452,6 +453,7 @@ function RuleCard({
   onChange,
   onDelete,
   onMove,
+  toggleRef,
 }: RuleCardProps) {
   const { t } = useTranslation();
   const ruleLabel = copy.rule(index + 1);
@@ -502,6 +504,7 @@ function RuleCard({
       <div className="recurring-limits__rule-summary">
         <button
           type="button"
+          ref={toggleRef}
           className="recurring-limits__toggle"
           aria-expanded={expanded}
           aria-label={`${expanded ? copy.collapse : copy.expand}: ${summary}`}
@@ -523,17 +526,15 @@ function RuleCard({
           <div className="recurring-limits__rule-actions">
             <Button
               type="button"
-
               disabled={disabled || index === 0}
-              onClick={() => onMove(-1)}
+              onClick={(event) => onMove(-1, event.currentTarget)}
             >
               {copy.moveUp}
             </Button>
             <Button
               type="button"
-
               disabled={disabled || index === total - 1}
-              onClick={() => onMove(1)}
+              onClick={(event) => onMove(1, event.currentTarget)}
             >
               {copy.moveDown}
             </Button>
@@ -1135,6 +1136,33 @@ export function RecurringLimits({
     comparisonUnavailable ||
     authoritySyncPending ||
     authoritySyncUnavailable;
+  const addButton = useRef<HTMLButtonElement>(null);
+  const ruleToggles = useRef(new Map<string, HTMLButtonElement>());
+  const followRule = useRef<{
+    id: string | undefined;
+    moveButton?: HTMLButtonElement;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const action = followRule.current;
+    followRule.current = null;
+    if (!action) return;
+    // Keep repeated moves available. At either end, or after deletion, land
+    // on the summary so a second Enter cannot delete the neighboring rule.
+    const button = action.moveButton;
+    const target =
+      button?.isConnected && !button.disabled
+        ? button
+        : action.id
+          ? ruleToggles.current.get(action.id)
+          : addButton.current;
+    target?.focus({ preventScroll: true });
+    // Keep the previous rule's inputs above the new summary and out of view.
+    target?.scrollIntoView?.({
+      block: target === button || !action.id ? 'center' : 'start',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+  }, [draftRules]);
   const addRuleWithOverrides = (overrides?: Partial<DraftRule>) => {
     if (
       disabled ||
@@ -1147,6 +1175,7 @@ export function RecurringLimits({
     draftID.current += 1;
     const zone = browserTimeZone() ?? 'UTC';
     const item: DraftRule = { ...newDraftRule(`new-${draftID.current}`, zone), ...overrides };
+    followRule.current = { id: item.draftId };
     setDraftRules((current) => (current ? [...current, item] : current));
     setExpanded((current) => new Set(current).add(item.draftId));
     setSaveFeedback(false);
@@ -1161,8 +1190,9 @@ export function RecurringLimits({
     );
     setSaveFeedback(false);
   };
-  const removeRule = (draftId: string) => {
-    if (save.isPending || unresolvedCommand) return;
+  const removeRule = (draftId: string, index: number) => {
+    if (save.isPending || unresolvedCommand || !draftRules) return;
+    followRule.current = { id: (draftRules[index + 1] ?? draftRules[index - 1])?.draftId };
     setDraftRules((current) => current?.filter((rule) => rule.draftId !== draftId) ?? current);
     setExpanded((current) => {
       const next = new Set(current);
@@ -1171,8 +1201,9 @@ export function RecurringLimits({
     });
     setSaveFeedback(false);
   };
-  const moveRule = (draftId: string, direction: -1 | 1) => {
+  const moveRule = (draftId: string, direction: -1 | 1, moveButton: HTMLButtonElement) => {
     if (save.isPending || unresolvedCommand) return;
+    followRule.current = { id: draftId, moveButton };
     setDraftRules((current) => {
       if (!current) return current;
       const index = current.findIndex((rule) => rule.draftId === draftId);
@@ -1514,6 +1545,7 @@ export function RecurringLimits({
               disabled={
                 disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
               }
+              ref={addButton}
               onClick={addRule}
             >
               {copy.addRule}
@@ -1550,8 +1582,12 @@ export function RecurringLimits({
               })
             }
             onChange={(update) => updateRule(rule.draftId, update)}
-            onDelete={() => removeRule(rule.draftId)}
-            onMove={(direction) => moveRule(rule.draftId, direction)}
+            toggleRef={(button) => {
+              if (button) ruleToggles.current.set(rule.draftId, button);
+              else ruleToggles.current.delete(rule.draftId);
+            }}
+            onDelete={() => removeRule(rule.draftId, index)}
+            onMove={(direction, button) => moveRule(rule.draftId, direction, button)}
           />
         ))}
       </div>

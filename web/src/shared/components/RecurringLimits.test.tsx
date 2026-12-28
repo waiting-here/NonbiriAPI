@@ -621,6 +621,62 @@ describe('RecurringLimits', () => {
     expect(requests.some(({ path }) => path.endsWith('/time-zones'))).toBe(false);
   });
 
+  it('keeps a rule in reach through insertion, repeated moves and deletion', async () => {
+    const { requests } = installQuotaFetch();
+    const { user } = await renderAdmin();
+    const add = await screen.findByRole('button', { name: 'Add recurring rule' });
+    const summary = (n: number) =>
+      screen.getByRole('button', { name: new RegExp(`^(Expand|Collapse) rule: Rule ${n} `) });
+    const action = (name: string, i: number) => screen.getAllByRole('button', { name })[i]!;
+    const first = summary(1);
+    await user.click(screen.getByRole('button', { name: '+ Daily reset' }));
+    expect(summary(2)).toHaveFocus();
+    const daily = summary(2);
+    await user.click(daily);
+    await user.click(add);
+    const last = summary(3);
+    expect(last).toHaveFocus();
+    await user.type(screen.getAllByLabelText('Limit').at(-1)!, '77');
+    const move = action('Move up', 2);
+    await user.click(move);
+    expect(move).toHaveFocus();
+    expect(summary(2)).toBe(last);
+    await user.keyboard('{Enter}');
+    expect(summary(1)).toBe(last);
+    expect(last).toHaveFocus();
+    expect(screen.getAllByLabelText('Limit')[0]).toHaveValue('77');
+    expect(daily).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(action('Delete rule', 1));
+    expect(first).not.toBeInTheDocument();
+    expect(daily).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(daily).toHaveAttribute('aria-expanded', 'true');
+    await user.click(action('Delete rule', 1));
+    expect(last).toHaveFocus();
+    expect(screen.getByLabelText('Limit')).toHaveValue('77');
+    await user.click(action('Delete rule', 0));
+    expect(add).toHaveFocus();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
+  it('follows the last preset even as the action is disabled by the rule cap', async () => {
+    const rules = Array.from({ length: 15 }, (_, i) =>
+      rule({ id: `qlr_${String.fromCharCode(65 + i).repeat(21)}Q` }),
+    );
+    const { requests } = installQuotaFetch({ reads: [response({ rules })] });
+    const { user } = await renderAdmin({}, { locale: 'zh' });
+    const weekly = await screen.findByRole('button', { name: '+ 每周重置' });
+    await user.click(weekly);
+    expect(weekly).toBeDisabled();
+    const last = screen.getByRole('button', { name: /^收起规则: 规则 16 / });
+    expect(last).toHaveFocus();
+    await user.click(screen.getAllByRole('button', { name: '上移' })[15]!);
+    await user.click(screen.getAllByRole('button', { name: '下移' })[14]!);
+    expect(last).toHaveFocus();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
   it('labels unsaved rules and empty comparison collections clearly', async () => {
     installQuotaFetch({
       reads: [response({ rules: [] }), response({ revision: '10', rules: [] })],
