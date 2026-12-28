@@ -1178,6 +1178,553 @@ test('official companion heading and program controls fit without cropping', asy
   }
 });
 
+async function readChoice(control: Locator, expected: string) {
+  await expect(control).toBeEnabled();
+  await expect(control).toHaveValue(expected);
+  await control.evaluate((el) =>
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }),
+  );
+  await assertReadableSelection(control);
+}
+
+test.describe('compact actions', () => {
+  for (const role of [1, 'admin'] as const) {
+    test(`refresh returns to the same reward history for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role, 'zh');
+      try {
+        const page = await ctx.newPage();
+        const origin = role === 1 ? fixture().user_url : fixture().admin_url;
+        const path = role === 1 ? '/api/rewards/history' : '/admin/api/rewards';
+        await page.goto(origin + '/rewards');
+        const refresh = page
+          .locator('main .nb-panel__head')
+          .getByRole('button', { name: '刷新', exact: true });
+        await expect(refresh).toBeEnabled();
+        for (const mode of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectControlsInFrame(refresh, '.nb-panel__head');
+            await expectWholeWords(refresh, '刷新');
+            const before = page.url();
+            await saveResponse(page, 'GET', path, () => refresh.click());
+            await expect(refresh).toBeEnabled();
+            await expectWholeWords(refresh, '刷新');
+            await expect(page).toHaveURL(before);
+          });
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  for (const role of ['admin', 6] as const) {
+    test(`batch trigger and both choices fit for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role, 'zh');
+      try {
+        const page = await ctx.newPage();
+        await page.goto(
+          role === 'admin'
+            ? fixture().admin_url + '/charity'
+            : fixture().user_url + '/steward?tab=charity',
+        );
+        const button = page
+          .locator('.charity-batch-menu')
+          .getByRole('button', { name: '批量操作' });
+        const actions = page.locator('.charity-batch-options').getByRole('menuitem');
+        for (const mode of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectWholeWords(button, '批量操作');
+            await expectControlsInFrame(button, '.charity-batch-menu');
+            await button.click();
+            await expect(actions).toHaveCount(2);
+            await expectControlsInFrame(actions, '.charity-batch-options');
+            await expectWholeWords(actions, '批量|重置|失败|次数|捐赠|全部|模型');
+            await page.keyboard.press('Escape');
+            await expect(actions.first()).toBeHidden();
+            await expect(button).toBeFocused();
+          });
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`AI chat header keeps the clear action together for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role, 'zh');
+      try {
+        const page = await ctx.newPage();
+        await page.goto(
+          role === 'admin' ? fixture().admin_url + '/ai' : fixture().user_url + '/steward/ai',
+        );
+        const clear = page.getByRole('button', { name: '清空对话', exact: true });
+        await withEnlargedView(page, 320, 'page', async () => {
+          await expectWholeWords(clear, '清空对话');
+          await expectControlsInFrame(clear, '.nb-panel__head');
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`deleted name and page size survive changing pages for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        await page.goto(
+          role === 'admin'
+            ? fixture().admin_url + '/users'
+            : fixture().user_url + '/steward?tab=users',
+        );
+        const deleted = page.locator('.user-list-identity.is-deleted .user-list-name').first();
+        const pager = page
+          .locator('main .nb-pager')
+          .filter({ has: page.locator('.nb-pager__size') })
+          .first();
+        const size = pager.getByRole('combobox');
+        const next = pager.getByRole('button', { name: common.common.next, exact: true });
+        await expect(size).toHaveValue('20');
+        await page.setViewportSize({ width: 320, height: 844 });
+        await expectControlsInFrame(deleted, '.user-list-identity');
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expectControlsInFrame(deleted, '.user-list-identity');
+          await expectWholeWords(deleted);
+          await readChoice(size, '20');
+          await size.selectOption('100');
+          await readChoice(size, '100');
+          await size.selectOption('10');
+          await readChoice(size, '10');
+          await expect(next).toBeEnabled();
+          await next.click();
+          await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('2');
+          await readChoice(size, '10');
+          await size.selectOption('20');
+          await readChoice(size, '20');
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  test('copy shows a complete address and keeps the client guide usable', async ({ browser }) => {
+    const ctx = await session(browser, 1, 'zh');
+    try {
+      const page = await ctx.newPage();
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              document.documentElement.dataset.copied = text;
+            },
+          },
+        });
+      });
+      await page.goto(fixture().user_url + '/');
+      const address = page.locator('.home-checklist .home-address-copy');
+      const copy = address.locator('button');
+      const guide = page.locator('.home-checklist a[href$="/keys#client"]');
+      const expected = fixture().user_url + '/v1';
+      await expect(address.locator('code')).toHaveText(expected);
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(copy, '.home-address-copy');
+        await expectWholeWords(copy, '复制');
+        await copy.click();
+        await expect(page.locator('html')).toHaveAttribute('data-copied', expected);
+        await expect(copy).toHaveText('已复制');
+        await expectWholeWords(copy, '已复制');
+        await expectWholeWords(guide, '查看|填写|方法');
+        await guide.click();
+        await expect(page).toHaveURL(fixture().user_url + '/keys#client');
+        await expect(page.locator('#client')).toBeVisible();
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('closed activity keeps its badge when collapsed and reopened', async ({ browser }) => {
+    const ctx = await session(browser, 1, 'zh');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().user_url + '/activities');
+      const summary = page.locator('main details > summary').filter({ hasText: '未开放' }).first();
+      const badge = summary.locator('.nb-fold__meta .nb-badge');
+      const fold = summary.locator('..');
+      await expect(badge).toHaveText('未开放');
+      const wasOpen = await fold.evaluate((el: HTMLDetailsElement) => el.open);
+      await withEnlargedView(page, 320, 'both', async () => {
+        for (const open of [!wasOpen, wasOpen]) {
+          await expectControlsInFrame(badge, 'summary');
+          await expectWholeWords(badge, '未开放');
+          await summary.click();
+          await expect(fold).toHaveJSProperty('open', open);
+          await expect(badge).toHaveText('未开放');
+        }
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+
+test.describe('compact choices', () => {
+  test('nested reward rules stay editable up to the last supported group', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/rewards');
+      const fold = await openFold(page, common.common.rewards.conditions);
+      const groups = fold.locator('fieldset.reward-condition');
+      const logic = groups.last().getByRole('combobox').first();
+      const fields = groups.last().locator('.reward-condition-fields');
+      await withEnlargedView(page, 320, 'page', async () => {
+        for (let depth = 0; depth < 8; depth++) {
+          await logic.selectOption(depth % 2 === 0 ? 'and' : 'not');
+          await expect(groups).toHaveCount(depth + 2);
+        }
+        for (const option of ['not', 'and', 'or']) {
+          await expect(logic.locator('option[value="' + option + '"]')).toBeDisabled();
+        }
+        const actions = fold.locator('.reward-condition > button');
+        await expectControlsInFrame(actions, '.reward-condition');
+        await expectWholeWords(actions);
+        const field = fields.getByRole('combobox').first();
+        await field.selectOption('registered_at');
+        const date = fields.locator('input[type=datetime-local]');
+        await date.fill('2026-12-24T12:34:56');
+        await field.focus();
+        await expect(date).toHaveValue('2026-12-24T12:34:56');
+        const preview = fields.locator('time');
+        await expect(preview).toContainText('12:34:56');
+        await expectControlsInFrame(preview, '.time-input-field');
+        await expectWholeWords(preview, '[0-9]{2}:[0-9]{2}:[0-9]{2}');
+        await field.selectOption('asset');
+        const choose = fields.locator('.reward-picker-trigger');
+        await expectWholeWords(choose);
+        await expectControlsInFrame(choose, '.reward-condition');
+        await field.selectOption('registered_days');
+        const number = fields.locator('input');
+        await number.fill('365');
+        await expect(number).toHaveValue('365');
+        await expectControlsInFrame(number, '.reward-condition');
+        await expectControlsInFrame(fold.locator('select'), '.reward-condition');
+        await expectWholeWords(fold.locator('.nb-wrapping-select__label'));
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        ).toBeLessThanOrEqual(1);
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+  test('editing a draft severity leaves the announcement filter unchanged', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/announcements?severity=warning');
+      const create = page.getByRole('button', {
+        name: common.management.announcements.createDraft,
+        exact: true,
+      });
+      await create.click();
+      const severity = page.locator('fieldset.nb-fieldset select:has(option[value=important])');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await readChoice(severity, 'info');
+        await severity.selectOption('important');
+        await readChoice(severity, 'important');
+        await readChoice(page.locator('.nb-filter select:has(option[value=important])'), 'warning');
+        await severity.selectOption('info');
+        await page
+          .getByRole('button', { name: common.management.announcements.closeCreator })
+          .click();
+        await expect(severity).toBeHidden();
+        expect(new URL(page.url()).searchParams.get('severity')).toBe('warning');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('choosing a category for a new channel leaves the listing alone', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/mainstream-channels?state=retired');
+      await page
+        .getByRole('button', { name: adminCopy.admin.mainstreamChannels.actions.new })
+        .click();
+      const category = page.locator('select:has(option[value=api_platform])');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await readChoice(category, 'subscription');
+        await category.selectOption('api_platform');
+        await readChoice(category, 'api_platform');
+        await category.selectOption('subscription');
+        await readChoice(category, 'subscription');
+        expect(new URL(page.url()).searchParams.get('state')).toBe('retired');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('pool filters show their whole value and keep the other selection', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/activities');
+      const refresh = page.locator('#thursday .nb-panel__head button').first();
+      const link = page.locator('#pools .nb-panel__head a').first();
+      const pool = page.locator('#pools .nb-filter select');
+      await expect(pool).toHaveCount(2);
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(refresh);
+        await expectWholeWords(link);
+        await refresh.click();
+        await expect(refresh).toBeEnabled();
+        await readChoice(pool.first(), '');
+        await readChoice(pool.last(), '');
+        await pool.first().selectOption('thursday');
+        await pool.last().selectOption('closed');
+        await readChoice(pool.first(), 'thursday');
+        await readChoice(pool.last(), 'closed');
+        const query = new URL(page.url()).searchParams;
+        expect(query.get('pool_type')).toBe('thursday');
+        expect(query.get('state')).toBe('closed');
+        await pool.first().selectOption('');
+        await readChoice(pool.last(), 'closed');
+        await pool.last().selectOption('');
+        await readChoice(pool.first(), '');
+        expect(new URL(page.url()).searchParams.has('state')).toBe(false);
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('reward picker and nested conditions keep their draft through undo', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/rewards');
+      const picker = page.locator('.reward-item .reward-picker-trigger').first();
+      await expect(picker).toBeVisible();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(picker.locator('span:last-child'));
+        const current = await picker.locator('span').allTextContents();
+        await picker.click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(picker.locator('span')).toHaveText(current);
+        await openFold(page, common.common.rewards.conditions);
+        const group = page.locator('fieldset.reward-condition').first();
+        await expectWholeWords(group.locator(':scope > legend'));
+        const logic = group.getByRole('combobox').first();
+        await readChoice(logic, 'all');
+        await logic.selectOption('and');
+        const row = group.locator('.reward-condition-child').first();
+        const fields = row.locator('.reward-condition-fields select');
+        await readChoice(fields.first(), 'level');
+        await fields.first().selectOption('banned');
+        await readChoice(fields.nth(1), 'eq');
+        await readChoice(fields.nth(2), 'false');
+        await fields.nth(2).selectOption('true');
+        await logic.selectOption('all');
+        await expect(row).toHaveCount(0);
+        await group.getByRole('button', { name: 'Undo logic change' }).click();
+        await readChoice(logic, 'and');
+        await readChoice(fields.first(), 'banned');
+        await readChoice(fields.nth(2), 'true');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('announcement status and severity change independently', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/announcements');
+      const filters = page.locator('main .nb-filter select');
+      await expect(filters).toHaveCount(2);
+      await withEnlargedView(page, 320, 'both', async () => {
+        const state = filters.first(),
+          severity = filters.last();
+        await readChoice(state, '');
+        await readChoice(severity, '');
+        await state.selectOption('withdrawn');
+        await severity.selectOption('important');
+        await readChoice(state, 'withdrawn');
+        await readChoice(severity, 'important');
+        await state.selectOption('');
+        await readChoice(severity, 'important');
+        await severity.selectOption('');
+        await readChoice(state, '');
+        await readChoice(severity, '');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  for (const [role, path, param, choice] of [
+    ['admin', '/charity/channel-presets', 'state', 'retired'],
+    [6, '/steward/endpoints', 'tag', 'untagged'],
+  ] as const) {
+    test(`invalid ${param} stays disabled until corrected on ${path}`, async ({ browser }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        const origin = role === 'admin' ? fixture().admin_url : fixture().user_url;
+        await page.goto(origin + path + '?' + param + '=invalid');
+        const filter = page
+          .locator('main .nb-filter select')
+          .filter({ has: page.locator('option[value="' + choice + '"]') });
+        await withEnlargedView(page, 320, 'both', async () => {
+          await readChoice(filter, 'invalid');
+          await expect(filter.locator('option:checked')).toBeDisabled();
+          await filter.selectOption(choice);
+          await readChoice(filter, choice);
+          expect(new URL(page.url()).searchParams.get(param)).toBe(choice);
+          await expect(filter.locator('option[value=invalid]')).toHaveCount(0);
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+  test('channel state persists when returning to the list', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/mainstream-channels');
+      const state = page.locator('main .nb-filter select').first();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await readChoice(state, 'active');
+        await state.selectOption('retired');
+        await readChoice(state, 'retired');
+        await page.reload();
+        await readChoice(state, 'retired');
+        await state.selectOption('all');
+        await readChoice(state, 'all');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+
+test.describe('compact hints', () => {
+  for (const role of ['admin', 6] as const) {
+    test(`channel and endpoint search guidance survives typing for ${role}`, async ({
+      browser,
+    }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        const origin = role === 'admin' ? fixture().admin_url : fixture().user_url;
+        for (const [path, example] of [
+          ['/charity/channel-presets', 'example'],
+          ['/endpoint-policies', '127.0.0'],
+        ] as const) {
+          await page.goto(origin + path);
+          const input = page.locator('main .nb-filter input[type=search]').first();
+          const help = page
+            .locator('main .nb-filter .nb-field:has(input[type=search]) .nb-field__help')
+            .first();
+          const label =
+            path === '/endpoint-policies'
+              ? 'Part of the endpoint URL'
+              : 'Part of a channel name or primary URL';
+          await expect(input).toHaveAccessibleDescription(label);
+          await withEnlargedView(page, 320, 'page', async () => {
+            await expectControlsInFrame(help, '.nb-field');
+            await expectWholeWords(help);
+            await input.fill(example);
+            await expect(help).toHaveText(label);
+            await input.press('Enter');
+            await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe(example);
+            await expect(input).toHaveValue(example);
+            await expect(input).toHaveAccessibleDescription(label);
+          });
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`model and request examples fit the log filters for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        await page.goto(
+          role === 'admin'
+            ? fixture().admin_url + '/logs'
+            : fixture().user_url + '/steward?tab=logs',
+        );
+        const model = page.locator('input[name=charity_model]');
+        const request = page.locator('.log-lookup input');
+        await assertReadablePlaceholder(model);
+        await withEnlargedView(page, 320, 'both', async () => {
+          await assertReadablePlaceholder(model);
+          await assertReadablePlaceholder(request);
+          await model.fill('Sample');
+          await model.press('Enter');
+          await expect
+            .poll(() => new URL(page.url()).searchParams.get('charity_model'))
+            .toBe('Sample');
+          await expect(model).toHaveValue('Sample');
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+  for (const language of ['zh', 'en'] as const) {
+    test(`model examples include a complete qualified name in ${language}`, async ({ browser }) => {
+      const ctx = await session(browser, 1, language);
+      try {
+        const page = await ctx.newPage();
+        await page.goto(fixture().user_url + '/logs');
+        const model = page.locator('input[name=model]');
+        for (const mode of ['text', 'page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await assertReadablePlaceholder(model);
+            await expect(model).toHaveAttribute('placeholder', /\S+\/\S+$/);
+          });
+        }
+        await page.goto(fixture().user_url + '/debug');
+        const fold = await openFold(
+          page,
+          (language === 'zh' ? userZh : userCopy).user.debug.quickCurl.title,
+        );
+        const input = fold.locator('form input[type=text]');
+        for (const mode of ['text', 'page'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await assertReadablePlaceholder(input);
+          });
+        }
+        await withEnlargedView(page, 320, 'both', async () => {
+          await assertReadablePlaceholder(input);
+          const sample = (await input.getAttribute('placeholder'))!.split(' ').at(-1)!;
+          expect(sample).toMatch(/^\S+\/\S+$/);
+          const check = fold.locator('form button[type=submit]');
+          await input.fill(sample.split('/')[0]!);
+          await expect(check).toBeDisabled();
+          await input.fill(sample);
+          await expect(check).toBeEnabled();
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
 for (const role of ['admin', 6] as const) {
   test(`user cards keep the balance and status with the selected account for ${role}`, async ({
     browser,
