@@ -105,8 +105,8 @@ async function picture(page: Page, name: string, fullPage = true) {
   await mkdir(dir, { recursive: true });
   await page.screenshot({ path: resolve(dir, `${name}.png`), fullPage });
 }
-async function fixture(page: Page, empty: boolean, standalone = false) {
-  let model = { ...original, binding_count: empty ? '0' : '25' };
+async function fixture(page: Page, empty: boolean, standalone = false, selected = original) {
+  let model = { ...selected, binding_count: empty ? '0' : '25' };
   let models: Model[] = empty
     ? []
     : [
@@ -458,42 +458,47 @@ function paintedLines(el: Element) {
   return [...rows.values()];
 }
 
-test('a call name wraps at its provider boundary without changing the copied value', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
-  await mockPublicConfig(page, 'user');
-  await mockRoleSession(page, 'user', 'user');
-  await fixture(page, true);
-  await page.goto(USER_ORIGIN + '/models?model_id=101');
-  const title = page.getByRole('heading', { name: original.full_name, exact: true });
-  await expect(title).toBeVisible();
-  await page.evaluate(async () => {
-    document.documentElement.style.fontSize = '32px';
-    await document.fonts.ready;
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text: string) => {
-          document.body.dataset.copied = text;
+for (const { provider, rows } of [
+  { provider: 'team', rows: ['team/assistant'] },
+  { provider: 'playground', rows: ['playground/', 'assistant'] },
+]) {
+  test(`call name for ${provider} wraps only as needed and copies intact`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    const fullName = provider + '/' + original.model;
+    await fixture(page, true, false, { ...original, provider, full_name: fullName });
+    await page.goto(USER_ORIGIN + '/models?model_id=101');
+    const title = page.getByRole('heading', { name: fullName, exact: true });
+    await expect(title).toBeVisible();
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '32px';
+      await document.fonts.ready;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
         },
-      },
+      });
     });
+    const lines = await title.evaluate(paintedLines);
+    expect(lines).toEqual(rows);
+    expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const actions = page.locator('.model-detail-actions');
+    const clipped = await actions
+      .locator('button')
+      .evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+      );
+    expect(clipped).toEqual([]);
+    await actions.locator('.nb-copy-value button').click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', fullName);
+    await expect(title).toHaveText(fullName);
   });
-  const lines = await title.evaluate(paintedLines);
-  expect(lines).toEqual(['team/', 'assistant']);
-  const actions = page.locator('.model-detail-actions');
-  const clipped = await actions
-    .locator('button')
-    .evaluateAll((els) =>
-      els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
-    );
-  expect(clipped).toEqual([]);
-  await actions.locator('.nb-copy-value button').click();
-  await expect(page.locator('body')).toHaveAttribute('data-copied', original.full_name);
-  await expect(title).toHaveText(original.full_name);
-});
+}
 
 test('manages an embedded endpoint while a key is focused on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
