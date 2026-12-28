@@ -232,6 +232,10 @@ is the window's total completed requests, `http.active` is active work at emissi
 and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
+Starting in v1.6.3, read `/api/debug/events` separately from short requests.
+It measures the lifetime of the debug stream, including time spent waiting
+for events. When comparing totals with v1.6.2, add it back to `/api/other`.
+The account stream still uses `/api/events`.
 
 In v1.6.2, `writer_version: 2` adds writer occupancy and the following
 breakdowns in `routes`. When comparing releases, group the new routes such

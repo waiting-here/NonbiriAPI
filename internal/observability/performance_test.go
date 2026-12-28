@@ -270,9 +270,33 @@ func TestCharityManagementPerformanceUsesBoundedRouteTemplates(t *testing.T) {
 	}
 }
 
+func TestDebugStreamDoesNotSetOtherReadLatency(t *testing.T) {
+	p := NewPerformance()
+	begin := func(path string) func(time.Duration, time.Duration, bool, bool) {
+		return p.begin(performanceKey{performanceRoute(path), http.MethodGet})
+	}
+	stream := begin("/api/debug/events")
+	begin("/api/debug/session")(8*time.Millisecond, time.Millisecond, false, false)
+	stream(2*time.Minute, time.Millisecond, false, true)
+	rows := p.Drain()
+	if len(rows) != 2 {
+		t.Fatalf("stream and ordinary reads shared a row: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.Route == "/api/debug/events" && row.Completed == 1 && row.MaxMS == 120000 && row.Canceled == 1 {
+			continue
+		}
+		if row.Route != "/api/other" || row.Completed != 1 || row.MaxMS != 8 || row.Canceled != 0 {
+			t.Fatalf("unexpected timing or cancellation: %+v", row)
+		}
+	}
+}
+
 func TestPerformanceSeparatesEventStreamsAndLeaderboards(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/events":                         "/api/events",
+		"/api/debug/events":                   "/api/debug/events",
+		"/api/debug/events/private":           "/api/other",
 		"/api/games/fishing/leaderboard":      "game.fishing.leaderboard",
 		"/api/games/fishing/state":            "game.fishing.state",
 		"/api/games/fishing/private-name":     "game.fishing",
