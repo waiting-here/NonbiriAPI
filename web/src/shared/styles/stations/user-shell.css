@@ -213,7 +213,7 @@
     /* A backdrop filter makes fixed descendants relative to the header,
        collapsing the drawer to the header height on mobile browsers. */
     backdrop-filter: none;
-    background: var(--nb-color-surface);
+    background: var(--nb-user-header-solid, var(--nb-color-surface));
   }
 
   .nb-user-header:has(.donation-pending-badge) {
@@ -535,6 +535,12 @@
   .nb-user-header .nb-user-header__nav-list,
   .nb-user-header .nb-user-header__actions {
     flex-wrap: wrap;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .nb-user-header {
+    background: var(--nb-user-header-solid, var(--nb-color-surface));
   }
 }
 

@@ -19,7 +19,8 @@ html[data-appearance]:where(:not([data-appearance='default'])) .gacha-preview {
   background: transparent;
 }
 html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
-  background: var(--nb-color-surface);
+  --nb-portal-header: var(--nb-color-surface);
+  --nb-user-header-solid: var(--nb-color-surface-raised);
   --nb-user-header-filter: blur(16px);
 }
 .nb-appearance-control {

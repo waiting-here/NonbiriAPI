@@ -69,7 +69,20 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await page.reload();
         const amount = page.locator('.loan-card select');
         await amount.selectOption('2');
-        if (width < 1024) await appearance.click();
+        if (width < 1024) {
+          // The drawer header cannot blur the page underneath it. Its
+          // surface must still hide labels as they scroll past the menu.
+          const opacity = await page.locator('.nb-user-header').evaluate((header) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext('2d')!;
+            ctx.fillStyle = getComputedStyle(header).backgroundColor;
+            ctx.fillRect(0, 0, 1, 1);
+            return ctx.getImageData(0, 0, 1, 1).data[3];
+          });
+          expect(opacity).toBe(255);
+          await appearance.click();
+        }
         await trigger.click();
         const view = page.getByRole('dialog', { name: '欣赏背景', exact: true });
         await expect(view).toBeVisible();
