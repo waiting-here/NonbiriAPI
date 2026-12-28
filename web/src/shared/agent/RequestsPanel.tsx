@@ -18,7 +18,9 @@ import {
   PanelBody,
   PanelHead,
   Tabs,
+  WrappingSelect,
 } from '@shared/components/ui';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -176,12 +178,7 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
     state: params.get('ai_state') ?? '',
     actor_id: params.get('ai_actor') ?? '',
   };
-  const [actorDraft, setActorDraft] = useState(filters.actor_id);
-  const [actorSeed, setActorSeed] = useState(filters.actor_id);
-  if (actorSeed !== filters.actor_id) {
-    setActorSeed(filters.actor_id);
-    setActorDraft(filters.actor_id);
-  }
+  const [actorDraft, setActorDraft] = useSearchDraft(filters.actor_id, 'ai_actor', account);
   const [selected, setSelected] = useState(new Set<string>());
   const [cleanup, setCleanup] = useState<{ body: CleanupInput; count: string } | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
@@ -378,12 +375,11 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                 });
               }}
               search={
-                <Field label={t('common.agent.actor')}>
+                <Field label={t('common.agent.actor')} help={t('common.agent.actorHelp')}>
                   {(props) => (
                     <input
                       {...props}
                       inputMode="numeric"
-                      placeholder={t('common.agent.actorPlaceholder')}
                       value={actorDraft}
                       onChange={(event) => setActorDraft(event.target.value)}
                     />
@@ -394,65 +390,50 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                 <>
                   <Field label={t('common.agent.source')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={filters.source}
                         onChange={(event) => commitFilters({ source: event.target.value })}
-                      >
-                        <option value="">{t('common.connections.all')}</option>
-                        {Object.entries(sourceLabels).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {t(label)}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: t('common.connections.all') },
+                          ...Object.entries(sourceLabels).map(([value, label]) => ({
+                            value,
+                            label: t(label),
+                          })),
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('common.agent.status')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={filters.state}
                         onChange={(event) => commitFilters({ state: event.target.value })}
-                      >
-                        <option value="">{t('common.connections.all')}</option>
-                        {[
-                          'pending',
-                          'running',
-                          'succeeded',
-                          'failed',
-                          'cancelled',
-                          'interrupted',
-                        ].map((value) => (
-                          <option key={value} value={value}>
-                            {t(
-                              (
-                                {
-                                  pending: 'common.agent.states.pending',
-                                  running: 'common.agent.states.running',
-                                  succeeded: 'common.agent.states.succeeded',
-                                  failed: 'common.agent.states.failed',
-                                  cancelled: 'common.agent.states.cancelled',
-                                  interrupted: 'common.agent.states.interrupted',
-                                } as Record<string, string>
-                              )[value]!,
-                            )}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: t('common.connections.all') },
+                          { value: 'pending', label: t('common.agent.states.pending') },
+                          { value: 'running', label: t('common.agent.states.running') },
+                          { value: 'succeeded', label: t('common.agent.states.succeeded') },
+                          { value: 'failed', label: t('common.agent.states.failed') },
+                          { value: 'cancelled', label: t('common.agent.states.cancelled') },
+                          { value: 'interrupted', label: t('common.agent.states.interrupted') },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('common.agent.requestKind')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={filters.kind}
                         onChange={(event) => commitFilters({ kind: event.target.value })}
-                      >
-                        <option value="">{t('common.connections.all')}</option>
-                        <option value="model">{t('common.agent.modelRequest')}</option>
-                        <option value="compaction">{t('common.agent.compaction')}</option>
-                      </select>
+                        options={[
+                          { value: '', label: t('common.connections.all') },
+                          { value: 'model', label: t('common.agent.modelRequest') },
+                          { value: 'compaction', label: t('common.agent.compaction') },
+                        ]}
+                      />
                     )}
                   </Field>
                 </>

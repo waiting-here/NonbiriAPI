@@ -3411,7 +3411,7 @@
       "fullResponse": "完整响应",
       "binaryResponse": "原始非文本响应（Base64）",
       "requestFilters": "筛选请求日志",
-      "actorPlaceholder": "操作者站内 ID；留空为全部",
+      "actorHelp": "填写操作者的站内 ID。留空可查看全部。",
       "requestKind": "请求类型",
       "select": "选择",
       "selectRequest": "选择请求 {{id}}",

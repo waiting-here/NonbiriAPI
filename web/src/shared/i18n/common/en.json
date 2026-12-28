@@ -3411,7 +3411,7 @@
       "fullResponse": "Complete response",
       "binaryResponse": "Original non-text response (Base64)",
       "requestFilters": "Filter request history",
-      "actorPlaceholder": "Operator site ID; blank for all",
+      "actorHelp": "Enter the operator’s site ID. Leave blank to include everyone.",
       "requestKind": "Request kind",
       "select": "Select",
       "selectRequest": "Select request {{id}}",
