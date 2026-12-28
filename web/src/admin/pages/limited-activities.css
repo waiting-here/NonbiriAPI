@@ -33,3 +33,35 @@
     justify-content: flex-start;
   }
 }
+
+.page:has(> .limited-activities-grid) .nb-actions > .nb-btn {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+@container admin-frame (width < 14rem) {
+  .nb-admin-content:has(> .page > .limited-activities-grid) {
+    padding-inline: 2%;
+  }
+  .limited-activities-grid :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 3%;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .limited-activities-grid .nb-panel__head :is(.nb-inline, .nb-actions, .nb-badge) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .page:has(> .limited-activities-grid) .nb-actions > .nb-btn {
+    padding-inline: 5px;
+  }
+}
+@container admin-frame (width < 9rem) {
+  .page:has(> .limited-activities-grid) .nb-actions > .nb-btn {
+    font-size: min(1rem, 17px);
+  }
+}

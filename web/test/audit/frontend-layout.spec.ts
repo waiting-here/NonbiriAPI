@@ -675,6 +675,37 @@ test('Chinese shared task forms remain readable in both stations', async ({ brow
   }
 });
 
+for (const language of ['zh', 'en'] as const) {
+  test(`limited activity links fit the header and both lists in ${language}`, async ({
+    browser,
+  }) => {
+    const admin = await session(browser, 'admin', language);
+    try {
+      const page = await admin.newPage();
+      await page.goto(fixture().admin_url + '/limited-activities');
+      const links = page.locator('.limited-overview .nb-actions > a');
+      await expect(links).toHaveCount(7);
+      const header = page.locator('.nb-page-header__actions a');
+      await expect(header).toHaveCount(2);
+      for (const mode of ['page', 'text', 'both'] as const) {
+        await withEnlargedView(page, mode === 'page' ? 390 : 320, mode, async () => {
+          await expectControlsInFrame(header, '.nb-page-header');
+          await expectControlsInFrame(links, '.limited-overview');
+          await expectWholeWords(links, '[A-Za-z]{3,}|服务|奖池|模型|兑换|关卡|期次|保护|恢复');
+        });
+      }
+      await links.nth(3).click();
+      await expect(page).toHaveURL(/section=recovery/);
+      await page.goBack();
+      await expect(links).toHaveCount(7);
+      await links.last().click();
+      await expect(page).toHaveURL(/\/limited-activities\/fat-fish$/);
+    } finally {
+      await admin.close();
+    }
+  });
+}
+
 test('gacha management groups prices and lays out one, two and five member rosters', async ({
   browser,
 }) => {
