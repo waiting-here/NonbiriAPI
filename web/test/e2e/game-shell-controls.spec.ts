@@ -621,6 +621,11 @@ for (const width of [1440, 768, 390])
             document.documentElement.style.removeProperty('font-size');
           });
           await page.setViewportSize({ width, height: 900 });
+          if (game === 'fishing' || game === 'rps') {
+            const note = page.locator('#game-rankings p.game-privacy-control');
+            await expect(note.getByRole('link')).toBeVisible();
+            await expect(note).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          }
         }
       }
       if (width === 390) {

@@ -313,6 +313,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
       > section:not(.nb-panel, .card, .core-card)
       > :is(h2, .nb-section-head, .field-help, .time-context-notice),
     :is(.page, .nb-page) > .nb-section-head,
+    :where(#game-rankings) > p.game-privacy-control,
     .home-checkins > .nb-section-head,
     .nb-pager:not(:has(.nb-pager__pages, .nb-pager__size, .nb-pager__notice))
   ) {
