@@ -427,15 +427,14 @@ describe('authoritative site-config frontend', () => {
     expect(limitsGroup).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByLabelText('Site name')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Endpoint limit'), { target: { value: '8' } });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
-      target: { value: 'Site name' },
-    });
+    const search = screen.getByRole('searchbox', { name: 'Find a setting by name or purpose' });
+    fireEvent.change(search, { target: { value: 'Site name' } });
     expect(screen.queryByLabelText('Endpoint limit')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Site name')).toHaveValue('After');
     await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
     expect(screen.queryByLabelText('Endpoint limit')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Site name')).toHaveValue('After');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: '' } });
+    fireEvent.change(search, { target: { value: '' } });
     await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
     await rendered.user.click(identityGroup);
     expect(identityGroup).toHaveAttribute('aria-current', 'page');
