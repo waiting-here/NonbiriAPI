@@ -407,6 +407,13 @@ the reported consistency problem and resume cleanup there. Marking an alert
 resolved leaves the schedule unchanged. A successful full pass closes the
 open cleanup alert.
 
+From v1.6.3, `operation.risk_minutes` measures risk observation batches
+at completion, including connection waits. Its `risk_minutes.observations`
+is the sum of `direct_updates`, `upserts`, `skipped` and `unconfirmed`.
+Several observations can refer to the same account or storage row.
+`gap_inputs` counts supplied gaps, excluding any added by triggers.
+`unconfirmed_gaps` is the subset without a confirmed outcome.
+
 From v1.6.3, `risk_scan.<kind>.<stage>` measures work inside scan worker
 write transactions for `users`, `user_ips`, `shared_ips` and `client_hits`.
 `next` selects and starts a new group or reads the next client batch.
