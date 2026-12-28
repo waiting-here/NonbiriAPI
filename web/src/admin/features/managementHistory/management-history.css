@@ -191,6 +191,21 @@
 .management-history .nb-wide-table-region td {
   overflow-wrap: anywhere;
 }
+@container admin-frame (width < 20rem) {
+  .management-history .agent-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container admin-frame (width < 10rem) {
+  .management-history__toolbar > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .management-history .agent-number {
+    font-size: min(1em, 17px);
+  }
+}
 @container nb-wide-table (width >= 64rem) {
   .management-history__reason {
     white-space: nowrap;
@@ -222,7 +237,7 @@
 }
 @container nb-card-table (width < 17rem) {
   .management-history .nb-wide-table-region .nb-table tbody tr {
-    padding-inline: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-2), 3%);
   }
   .management-history__counts > span {
     white-space: normal;
