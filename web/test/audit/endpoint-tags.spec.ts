@@ -371,8 +371,11 @@ test('retrying a lost manual tag result preserves a later edit from another tab'
     await newer.locator('summary').first().click();
     const remove = newer.getByRole('button', { name: labels.mysterious, exact: true });
     await expect(remove).toHaveAttribute('aria-pressed', 'true');
+    await expect(remove).toHaveCSS('text-decoration-line', 'underline');
     await remove.click();
     await expect(newer.getByText(endpointCopy.tagsSaved, { exact: true })).toBeVisible();
+    await expect(remove).toHaveAttribute('aria-pressed', 'false');
+    await expect(remove).not.toHaveCSS('text-decoration-line', 'underline');
     expect((await endpoint(actor, url)).manual_tags).toEqual([]);
     await first.bringToFront();
     await retry.click();

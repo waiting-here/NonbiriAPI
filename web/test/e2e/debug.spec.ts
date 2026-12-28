@@ -455,6 +455,7 @@ test('retries a failed Debug start and copies only the explicitly formatted trac
   await format.click();
   const pretty = JSON.stringify(JSON.parse(raw), null, 2);
   await expect(body).toHaveText(pretty, { useInnerText: true });
+  await expect(format).toHaveCSS('text-decoration-line', 'underline');
   await trace.getByRole('button', { name: 'Copy Request', exact: true }).click();
   await expect
     .poll(() =>
@@ -463,6 +464,7 @@ test('retries a failed Debug start and copies only the explicitly formatted trac
     .toBe(pretty);
   await format.click();
   expect(await body.innerText()).toBe(raw);
+  await expect(format).not.toHaveCSS('text-decoration-line', 'underline');
   expect(starts).toBe(2);
 });
 

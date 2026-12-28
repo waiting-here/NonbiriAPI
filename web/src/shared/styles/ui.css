@@ -284,6 +284,14 @@
   border-color: var(--nb-color-border-strong);
   color: var(--nb-color-text);
 }
+/* Keep the current choice visible after focus moves, even in forced colors. */
+:where(.nb-actions > .nb-btn--secondary)[aria-pressed='true'] {
+  background: var(--nb-color-accent-quiet);
+  border-color: var(--nb-color-accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 0.12em;
+  text-underline-offset: 0.16em;
+}
 .nb-btn--secondary:hover:not(:disabled) {
   background: var(--nb-color-surface-muted);
   border-color: color-mix(in srgb, var(--nb-color-text-subtle) 55%, var(--nb-color-border-strong));

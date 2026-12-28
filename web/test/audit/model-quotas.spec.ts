@@ -372,6 +372,22 @@ test('model quotas preserve another upstream and show the owner read-only amount
         await expect(readings).toHaveCount(0);
       });
       await total.fill(index === 0 ? '5' : '10');
+      if (index === 1) {
+        const cumulative = editor.getByRole('button', { name: copy.cumulative, exact: true });
+        const recurring = editor.getByRole('button', { name: copy.recurring, exact: true });
+        await expect(cumulative).toHaveCSS('text-decoration-line', 'underline');
+        await expect(recurring).not.toHaveCSS('text-decoration-line', 'underline');
+        await managerPage.emulateMedia({ forcedColors: 'active' });
+        await recurring.press('Space');
+        await cumulative.focus();
+        await expect(total).toBeHidden();
+        await expect(recurring).toHaveAttribute('aria-pressed', 'true');
+        await expect(recurring).toHaveCSS('text-decoration-line', 'underline');
+        await expect(cumulative).not.toHaveCSS('text-decoration-line', 'underline');
+        await cumulative.press('Enter');
+        await expect(total).toHaveValue('10');
+        await managerPage.emulateMedia({ forcedColors: 'none' });
+      }
       if (index === 0) {
         const credits = editor.getByLabel(copy.credits, { exact: true });
         await credits.fill('12.3456');
