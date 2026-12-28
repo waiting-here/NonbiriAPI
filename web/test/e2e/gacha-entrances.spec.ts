@@ -256,6 +256,130 @@ async function expectDialogFit(dialog: Locator) {
   expect(cropped).toEqual([]);
 }
 
+async function expectPosterLabels(hero: Locator) {
+  await expect(hero).toBeVisible();
+  const problems = await hero.evaluate(async (card) => {
+    await document.fonts.ready;
+    const result: string[] = [];
+    // Read unrotated layout coordinates so the tilted poster does not
+    // produce false intersections between two adjacent lines.
+    const parts = Array.from(
+      card.querySelectorAll<HTMLElement>(
+        '.gacha-hero-card__rank, .gacha-hero-card__name small, .gacha-hero-card__name strong, .nb-artwork-badge, .nb-artwork-placeholder small',
+      ),
+    );
+    const boxes = parts.map((el) => {
+      let x = 0;
+      let y = 0;
+      for (
+        let p: HTMLElement | null = el;
+        p && p !== card;
+        p = p.offsetParent as HTMLElement | null
+      ) {
+        x += p.offsetLeft;
+        y += p.offsetTop;
+      }
+      const right = x + el.offsetWidth;
+      const bottom = y + el.offsetHeight;
+      const label = el.textContent ?? '';
+      if (
+        x < -1 ||
+        y < -1 ||
+        el.offsetHeight < 1 ||
+        el.offsetWidth < 1 ||
+        right > card.clientWidth + 1 ||
+        bottom > card.clientHeight + 1 ||
+        el.scrollWidth > el.clientWidth + 1 ||
+        el.scrollHeight > el.clientHeight + 1
+      )
+        result.push(label);
+      if (el.matches('strong, .gacha-hero-card__rank')) {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        if (text.getClientRects().length !== 1) result.push(label);
+      }
+      return { x, y, right, bottom, label };
+    });
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const width = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+        const height = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+        if (width > 1 && height > 1) result.push(a.label + ' / ' + b.label);
+      }
+    }
+    return result;
+  });
+  expect(problems).toEqual([]);
+}
+
+test('featured characters and rates stay readable and clickable with enlarged text', async ({
+  page,
+}) => {
+  await ratedFixture(page, 'light');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const hero = page.locator('.gacha-hero-card');
+  const choices = page.locator('.gacha-character-picker button');
+  const rates = page.locator('.gacha-underbar button');
+  await expect(choices).toHaveCount(5);
+  for (const mode of ['page', 'both'] as const) {
+    await withEnlargedView(page, 320, mode, async () => {
+      for (const choice of await choices.all()) {
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await expect(hero.locator('strong')).toHaveText((await choice.getAttribute('aria-label'))!);
+        await expectPosterLabels(hero);
+      }
+      await hero.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const banner = page.locator('.gacha-banner');
+      await expect.poll(() => banner.evaluate((el) => el.scrollTop)).toBe(0);
+      await hero.click();
+      const detail = page.getByRole('dialog');
+      await expect(detail).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(detail).toBeHidden();
+      await expectWholeWords(page.locator('.gacha-checkins button, .gacha-underbar button'));
+      await rates.click();
+      await expect(page.getByRole('dialog', { name: 'Rates and activity rules' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(detail).toBeHidden();
+    });
+  }
+});
+
+for (const disabled of [true, false]) {
+  test(`featured rating and character choices fit with artwork disabled: ${disabled}`, async ({
+    page,
+  }) => {
+    await ratedFixture(page, 'dark', disabled);
+    await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
+    const hero = page.locator('.gacha-hero-card');
+    const choices = page.locator('.gacha-character-picker button');
+    await expect(choices).toHaveCount(2);
+    await expect(hero.locator('.nb-artwork-badge')).toHaveText('R-18');
+    await expect(hero.locator('.gacha-art img')).toHaveCount(disabled ? 0 : 1);
+    await expect(hero.locator('.nb-artwork-placeholder small')).toHaveCount(disabled ? 1 : 0);
+    const inspect = async () => {
+      for (const choice of await choices.all()) {
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        if (disabled) {
+          const label = choice.locator('strong');
+          await expect(label).toBeVisible();
+          await expect(label).toHaveText((await choice.getAttribute('aria-label'))!);
+        }
+        const rating = choice.locator('.nb-artwork-badge');
+        await expect(rating).toHaveText('R-18');
+        await expectControlsInFrame(rating, 'button');
+        await expectPosterLabels(hero);
+      }
+    };
+    await page.setViewportSize({ width: 393, height: 741 });
+    await inspect();
+    await withEnlargedView(page, 320, 'both', inspect);
+    await withEnlargedView(page, 320, 'text', inspect);
+  });
+}
+
 test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
   await page.setViewportSize({ width: 305, height: 568 });
   await ratedFixture(page, 'light');

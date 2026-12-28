@@ -266,6 +266,8 @@
   margin: 0 var(--nb-space-6);
   border-radius: var(--nb-radius-md);
   overflow: hidden;
+  /* Do not let focusing a poster scroll its decorative layers inside the banner. */
+  overflow: clip;
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
   border: 1px solid var(--g-gold);
@@ -2546,4 +2548,195 @@ html:has(.gacha-dialog[open]) {
   flex-wrap: wrap;
   gap: var(--nb-space-2);
   margin-top: var(--nb-space-3);
+}
+
+@container gacha-shell (width < 210px) {
+  .gacha-pool-nav,
+  .gacha-underbar {
+    padding-inline: 4%;
+  }
+  .gacha-checkins {
+    width: 100%;
+  }
+  .gacha-pool-single,
+  .gacha-checkins .nb-btn,
+  .gacha-underbar .nb-btn {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    text-wrap: balance;
+  }
+  .gacha-checkins .nb-btn,
+  .gacha-underbar .nb-btn {
+    width: 100%;
+    padding-inline: 3%;
+    gap: 4px;
+  }
+  .gacha-checkins .nb-btn {
+    flex-direction: column;
+  }
+  .gacha-underbar p {
+    font-size: min(var(--nb-font-size-xs), 16px);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .gacha-banner {
+    margin-inline: 4%;
+  }
+}
+@container gacha-banner (width < 14rem) {
+  .gacha-banner__copy {
+    padding: min(1rem, 16px) 4% 0;
+  }
+  .gacha-banner h2 {
+    font-size: min(var(--nb-font-size-2xl), 21px);
+  }
+  .gacha-banner__tagline,
+  .gacha-newcomer,
+  .gacha-kicker {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    text-wrap: balance;
+  }
+  .gacha-newcomer {
+    display: block;
+  }
+  .gacha-newcomer .nb-icon {
+    display: none;
+  }
+  .gacha-hero-card__rank {
+    left: 10px;
+    top: 10px;
+    font-size: min(1rem, 15px);
+    line-height: 1.2;
+    border-radius: 4px;
+    padding: 1px 2px;
+    background: #092920cf;
+  }
+  .gacha-hero-card__name {
+    padding: 20px 6px 10px;
+    line-height: 1.3;
+    text-shadow: 0 1px 3px #071d18;
+  }
+  .gacha-hero-card__name small {
+    font-size: min(var(--nb-font-size-sm), 14px);
+    text-wrap: balance;
+  }
+  .gacha-hero-card__name strong {
+    font-size: min(var(--nb-font-size-md), 16px);
+    letter-spacing: normal;
+  }
+}
+@container gacha-banner (width < 145px) {
+  .gacha-banner h2 {
+    font-size: min(1rem, 16px);
+  }
+  .gacha-hero-card__name strong {
+    font-size: 14px;
+  }
+}
+
+.gacha-banner__copy > .nb-artwork-unavailable {
+  display: block;
+  max-width: 100%;
+  color: #ffebc3;
+  margin-top: 0.5em;
+  font-size: min(var(--nb-font-size-sm), 16px);
+}
+.gacha-banner__copy > .nb-artwork-badge {
+  margin-inline-start: 0.35em;
+  vertical-align: middle;
+}
+.gacha-hero-card:has(.nb-artwork-placeholder) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  padding: 10px;
+  gap: 8px 2px;
+  aspect-ratio: auto;
+  min-height: 230px;
+  transform: none;
+}
+.gacha-hero-card:has(.nb-artwork-placeholder) .gacha-art {
+  grid-area: 2 / 1 / 3 / -1;
+  background: transparent;
+  aspect-ratio: auto;
+}
+.gacha-hero-card:has(.nb-artwork-placeholder) .gacha-hero-card__rank {
+  position: static;
+  grid-area: 1 / 1;
+  justify-self: start;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+}
+.gacha-hero-card:has(.nb-artwork-placeholder) > .nb-artwork-badge {
+  position: static;
+  grid-area: 1 / 2;
+}
+.gacha-hero-card:has(.nb-artwork-placeholder) .gacha-hero-card__name {
+  grid-area: 3 / 1 / 4 / -1;
+  position: static;
+  background: none;
+  padding: 0;
+}
+.gacha-hero-card .nb-artwork-placeholder {
+  min-height: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.gacha-hero-card .nb-artwork-placeholder :is(strong, span) {
+  display: none;
+}
+.gacha-hero-card .nb-artwork-placeholder small {
+  color: #fff4d8;
+  font-size: min(var(--nb-font-size-sm), 14px);
+}
+.gacha-banner .gacha-character-picker button:has(> .nb-artwork-badge) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  border-radius: 10px;
+  width: 48px;
+  height: 58px;
+}
+.gacha-banner .gacha-character-picker button > .nb-artwork-badge {
+  position: static;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 0 2px;
+  border-radius: 0;
+  justify-content: center;
+  width: 100%;
+}
+.gacha-banner .gacha-character-picker button:has(> .nb-artwork-placeholder) {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  grid-template-rows: auto auto;
+}
+.gacha-banner .gacha-character-picker .nb-artwork-placeholder {
+  padding: 6px 4px;
+}
+.gacha-banner .gacha-character-picker .nb-artwork-placeholder > svg {
+  display: none;
+}
+.gacha-banner .gacha-character-picker .nb-artwork-placeholder > strong {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+@container gacha-banner (width < 14rem) {
+  .gacha-banner .gacha-hero-card > .nb-artwork-badge {
+    right: 9px;
+    top: 10px;
+    font-size: 12px;
+    padding: 1px 3px;
+  }
+  .gacha-hero-card .nb-artwork-placeholder > svg {
+    width: 24px;
+    height: 24px;
+  }
 }
