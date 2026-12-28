@@ -330,6 +330,13 @@ function ModelLimitEditor({
     changes: Partial<ModelBudgets>;
     original: ModelBudgets;
   } | null>(null);
+  const review = useRef<typeof draft>(null);
+  useLayoutEffect(() => {
+    // A confirmation applies only to the draft the user was looking at.
+    return () => {
+      review.current = null;
+    };
+  }, [active, draft, section]);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -645,13 +652,24 @@ function ModelLimitEditor({
                       ))}
                     <Button
                       type="button"
-                      disabled={read.isFetching}
+                      disabled={read.isFetching || Boolean(read.error)}
                       onClick={async () => {
-                        const latest = await read.refetch();
-                        if (!latest.isSuccess || !latest.data.data[0]) return;
+                        review.current = draft;
+                        const latest = await read.refetch({ cancelRefetch: false });
+                        if (review.current !== draft || !latest.isSuccess || !latest.data.data[0])
+                          return;
                         const revision = latest.data.donation_revision;
                         const original = latest.data.data[0].limits;
-                        setDraft((previous) => previous && { ...previous, revision, original });
+                        // The read may reveal another edit. Only rebase over
+                        // values the user saw or fields they did not change.
+                        if (
+                          metrics.some(
+                            (metric) =>
+                              metric in draft.changes && original[metric] !== value.limits[metric],
+                          )
+                        )
+                          return;
+                        setDraft({ ...draft, revision, original });
                         save.reset();
                       }}
                     >

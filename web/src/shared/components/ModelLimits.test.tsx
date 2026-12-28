@@ -44,7 +44,7 @@ async function editor(
   partial: boolean,
   write: (body: Record<string, unknown>, key: string) => Response,
   reloadList?: () => Response | Promise<Response> | undefined,
-  reloadModel?: () => Response | undefined,
+  reloadModel?: () => Response | Promise<Response> | undefined,
 ) {
   let revision = 1;
   const view = modelView(partial);
@@ -369,5 +369,89 @@ it('leaves a new quota edit in focus when the list retry finishes', async () => 
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(field).toHaveFocus();
   expect(field).toHaveValue('41');
+  expect(requests).toHaveLength(1);
+});
+
+function refreshedModel(tokens: string | null, calls: string | null) {
+  const view = modelView(false);
+  return json({
+    donation_id: '7',
+    key_id: '8',
+    donation_revision: '3',
+    data: [{ ...view, limits: { ...view.limits, tokens, calls } }],
+    next_cursor: null,
+    pagination: { page: '1', page_size: 10, total_items: '1', total_pages: '1' },
+  });
+}
+
+it.each(['70', '80', null])(
+  'checks the limits actually reviewed before applying an edit (latest total %s)',
+  async (tokens) => {
+    let details = 0;
+    let writes = 0;
+    const copy = en.common.modelLimits;
+    const { user, requests, save } = await editor(
+      false,
+      () =>
+        ++writes === 1
+          ? json({ error: { code: 'conflict' } }, 409)
+          : json({ donation_id: '7', key_id: '8', donation_revision: '4' }),
+      undefined,
+      () => (++details === 1 ? undefined : refreshedModel(tokens, '6')),
+    );
+    const total = screen.getByLabelText(copy.tokens);
+    fireEvent.change(total, { target: { value: '42' } });
+    await user.click(save);
+    const review = await screen.findByRole('button', { name: copy.reload });
+    await screen.findByText('Current Total tokens limit · 80');
+    await user.click(review);
+    await waitFor(() => expect(screen.getByLabelText(copy.calls)).toHaveValue('6'));
+    if (tokens !== '80') {
+      expect(save).toBeDisabled();
+      expect(total).toHaveValue('42');
+      expect(
+        screen.getByText('Current Total tokens limit · ' + (tokens ?? copy.unlimited)),
+      ).toBeVisible();
+      fireEvent.submit(save.closest('form')!);
+      expect(requests).toHaveLength(1);
+      await user.click(review);
+    }
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(requests).toHaveLength(1);
+    await user.click(save);
+    await screen.findByText(copy.saved);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body).toMatchObject({ tokens: '42', calls: '6', expected_revision: '3' });
+  },
+);
+
+it('keeps a second field edited during review separate from the first confirmation', async () => {
+  let details = 0;
+  let complete!: (response: Response) => void;
+  const later = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const copy = en.common.modelLimits;
+  const { user, requests, save } = await editor(
+    false,
+    () => json({ error: { code: 'conflict' } }, 409),
+    undefined,
+    () => (++details === 1 ? undefined : later),
+  );
+  const total = screen.getByLabelText(copy.tokens);
+  fireEvent.change(total, { target: { value: '43' } });
+  await user.click(save);
+  const review = await screen.findByRole('button', { name: copy.reload });
+  await screen.findByText('Current Total tokens limit · 80');
+  await user.click(review);
+  await waitFor(() => expect(details).toBe(2));
+  const calls = screen.getByLabelText(copy.calls);
+  await user.type(calls, '4');
+  complete(refreshedModel('80', '6'));
+  await screen.findByText('Current Calls limit · 6');
+  expect(total).toHaveValue('43');
+  expect(calls).toHaveValue('4');
+  expect(calls).toHaveFocus();
+  expect(save).toBeDisabled();
   expect(requests).toHaveLength(1);
 });
