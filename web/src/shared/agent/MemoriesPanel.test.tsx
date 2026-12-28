@@ -40,6 +40,36 @@ async function mount() {
   return { ...view, editor };
 }
 describe('shared memory recovery', () => {
+  it.each([
+    { revision: '0', updated_at: 0, updated_by: '', saved: false },
+    { revision: '1', updated_at: 1700000000000, updated_by: 'operator', saved: true },
+  ])(
+    'shows the correct history for a blank personal memory at revision $revision',
+    async ({ saved, ...metadata }) => {
+      mocks.get.mockResolvedValue({
+        ...metadata,
+        kind: 'personal',
+        owner_id: '1',
+        content: '',
+        writable: true,
+      });
+      await renderWithProviders(<MemoriesPanel role="admin" account="synthetic" active />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      const editor = await screen.findByRole('textbox', { name: 'Markdown content' });
+      expect(editor).toHaveValue('');
+      expect(screen.queryByText(/19(?:69|70)/)).not.toBeInTheDocument();
+      if (saved) {
+        expect(screen.getByText(/Revision 1 · Updated by operator/)).toBeVisible();
+        expect(screen.queryByText('No personal memory saved yet.')).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByText('No personal memory saved yet.')).toBeVisible();
+        expect(screen.queryByText(/Updated by/)).not.toBeInTheDocument();
+      }
+    },
+  );
+
   it('releases clean editors and their bodies while preserving an unsaved personal draft', async () => {
     mocks.owners.mockResolvedValue({
       items: [

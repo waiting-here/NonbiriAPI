@@ -3153,6 +3153,7 @@
       "compactNow": "压缩上下文",
       "regenerate": "重新生成",
       "send": "发送",
+      "noPersonalMemoryYet": "还没有保存过个人记忆。",
       "memoryUpdated": "版本 {{revision}} · 更新者 {{actor}}",
       "memoryContent": "Markdown 内容",
       "preview": "预览",

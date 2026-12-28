@@ -3153,6 +3153,7 @@
       "compactNow": "Compact context",
       "regenerate": "Regenerate",
       "send": "Send",
+      "noPersonalMemoryYet": "No personal memory saved yet.",
       "memoryUpdated": "Revision {{revision}} · Updated by {{actor}}",
       "memoryContent": "Markdown content",
       "preview": "Preview",
