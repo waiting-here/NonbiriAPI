@@ -979,6 +979,9 @@
   }
 }
 @container audit (width < 12rem) {
+  .economy-audit .audit-driver-group h4 {
+    font-size: min(1rem, 18px);
+  }
   .economy-audit .nb-fold--plain > summary:has(> .nb-fold__heading) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

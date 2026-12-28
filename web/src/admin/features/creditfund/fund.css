@@ -294,6 +294,20 @@
   }
 }
 
+@container platform (width < 10rem) {
+  .fund-columns .nb-panel__body > a,
+  .fund-toolbar .nb-small {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+  .fund-toolbar .nb-btn {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    padding-inline: 4%;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .fund-source,
 .fund-loan-info a,
 .fund-pool-heading a {
