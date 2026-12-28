@@ -397,6 +397,58 @@ test('a steward can check a lost grant reply without reinstating a change an adm
   }
 });
 
+test('keyboard focus follows both site key switches across a rotation before any edit', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const five = state.users.find((user) => user.level === 5)!;
+  const admin = await session(browser, state, 'admin');
+  try {
+    const page = await admin.newPage();
+    await page.goto(`${state.admin_url}/users?user=${five.id}&panel=permissions`);
+    const read = page.locator('[id="grant-users.caller_keys.read"] .nb-toggle');
+    const revoke = page.locator('[id="grant-users.caller_keys.revoke"] .nb-toggle');
+    const summary = page
+      .locator('.perm-pair details')
+      .filter({ has: read })
+      .locator(':scope > summary');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await expect(read).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await summary.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+      await summary.focus();
+      await page.keyboard.press('Tab');
+      await expect(read.locator('input')).toBeFocused();
+      await expect(read.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 640, height: 320 });
+      await expect(read.locator('input')).toBeFocused();
+      await expect(read.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      await expect(revoke.locator('input')).toBeFocused();
+      await expect(revoke.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Shift+Tab');
+      await expect(read.locator('input')).toBeFocused();
+      await expect(read.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect
+        .poll(() =>
+          read.evaluate((label) => {
+            const mark = label.querySelector('.nb-toggle__indicator')!.getBoundingClientRect();
+            const x = mark.left + mark.width / 2;
+            return [mark.top + 2, mark.bottom - 2].every((y) =>
+              label.contains(document.elementFromPoint(x, y)),
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(page.locator('.perm-editor .nb-savebar')).toHaveCount(0);
+    });
+  } finally {
+    await admin.close();
+  }
+});
+
 test('two admin tabs compare a conflicting limit without losing unrelated edits', async ({
   browser,
 }) => {

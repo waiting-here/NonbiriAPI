@@ -518,6 +518,15 @@
   }
 }
 @container permissions (width < 16rem) {
+  .perm-grant > .nb-toggle {
+    padding-block: min(0.5rem, 5px);
+  }
+  .perm-grant .nb-toggle__text {
+    font-size: min(1rem, 20px);
+  }
+  .perm-grant .nb-toggle__text span {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
   .perm-scopes label span {
     grid-column: 1 / -1;
   }
