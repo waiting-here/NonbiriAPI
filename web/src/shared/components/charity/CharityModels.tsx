@@ -114,6 +114,14 @@ interface ModelReadback {
   reload: () => Promise<CharityModel | undefined>;
 }
 
+function CharityCallName({ value }: { value: string }) {
+  return (
+    <bdi className="charity-model-call-name">
+      <ModelCallName value={value} />
+    </bdi>
+  );
+}
+
 function ModelForm({
   readback,
   canDelete = true,
@@ -326,7 +334,9 @@ function ModelForm({
             {t('common.operations.charity.namePreview')}
           </span>
           <div className="charity-model-name-preview__value">
-            <output>{previewName}</output>
+            <output>
+              <CharityCallName value={previewName} />
+            </output>
             {exactPreviewName ? (
               <CopyValue
                 value={exactPreviewName}
@@ -827,7 +837,7 @@ function ModelForm({
           description={
             <>
               <strong className="nb-wrap-anywhere">
-                #{base.id} · {base.full_name}
+                #{base.id} · <CharityCallName value={base.full_name} />
               </strong>
               <p>{t('common.operations.charity.deleteModelBody')}</p>
             </>
@@ -1374,7 +1384,12 @@ function BindingsPanel({
               open={editingBinding === id}
               keepMounted
               size="lg"
-              title={t('common.connections.editBindingSources') + ' · ' + model.full_name}
+              title={
+                <>
+                  {t('common.connections.editBindingSources')} ·{' '}
+                  <CharityCallName value={model.full_name} />
+                </>
+              }
               description={t('common.connections.bindingEditScope')}
               closeLabel={t('common.connections.returnToBindings')}
               onClose={() => setEditingBinding('')}
@@ -1658,9 +1673,11 @@ export function ModelsPanel({
               : t('common.workflow.models')
         }
         description={
-          managingKey && selected && !detail.error
-            ? `${selected.full_name} · #${selected.id}`
-            : undefined
+          managingKey && selected && !detail.error ? (
+            <>
+              <CharityCallName value={selected.full_name} /> · #{selected.id}
+            </>
+          ) : undefined
         }
         back={
           logReturnTo && !origin && (!managingKey || !selected || detail.error) ? (
@@ -2005,7 +2022,7 @@ function CharityModelDetailTabs({
       <div className="nb-card nb-between charity-model-summary-bar">
         <div className="nb-inline">
           <h3 className="nb-m0" id={`charity-model-settings-${selected.id}`}>
-            {selected.full_name}
+            <CharityCallName value={selected.full_name} />
           </h3>
           <StatusBadge tone={selected.enabled ? 'ok' : 'neutral'}>
             {t(charityCopyKey(role, selected.enabled ? 'enabled' : 'disabled'))}

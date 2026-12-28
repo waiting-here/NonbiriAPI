@@ -1,4 +1,9 @@
-import { expectControlsInFrame, submitPendingReview, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectWholeWords,
+  submitPendingReview,
+  withEnlargedView,
+} from '../controls';
 import { randomUUID } from 'node:crypto';
 import {
   expect,
@@ -1308,6 +1313,12 @@ async function exerciseTargets(
     }
     await withEnlargedView(page, 320, 'text', async () => {
       await expectControlsInFrame(legends, '.nb-sheet__body');
+      const title = editor.getByRole('heading', { name: /\[公益\]/, level: 2 });
+      await expectWholeWords(title, '\\[公益\\]');
+      await expectWholeWords(
+        editor.getByText(c.bindingEditScope, { exact: true }),
+        '来源|模型|接口',
+      );
     });
   };
   await checkDonationOrder([0, 1]);
@@ -1355,6 +1366,15 @@ async function exerciseTargets(
   const persisted = await api<Bindings>(context, origin, path);
   expect(persisted.bindings[0]!.targets).toHaveLength(2);
   const draft = targetRows(editor).first();
+  if (charity) {
+    await withEnlargedView(page, 320, 'text', async () => {
+      const order = editor.locator('.charity-target-order > li');
+      await expect(order).toHaveCount(2);
+      await expectWholeWords(order, '聊天补全|捐赠密钥');
+      const review = editor.getByRole('button', { name: c.useCurrentRevision, exact: true });
+      await expectWholeWords(review, '当前|版本|继续');
+    });
+  }
   if (!charity)
     await screenshot(
       page,

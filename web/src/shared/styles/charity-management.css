@@ -480,10 +480,16 @@
   overflow-wrap: anywhere;
 }
 .charity-model-call-name {
-  display: block;
   max-width: 100%;
   white-space: normal;
+  word-break: keep-all;
   overflow-wrap: anywhere;
+}
+.charity-model-call-name.nb-workflow-id {
+  display: block;
+}
+.nb-sheet__title:has(.charity-model-call-name) .nb-sheet__description {
+  text-wrap: balance;
 }
 .charity-bindings-table .nb-table td {
   vertical-align: top;
@@ -527,6 +533,10 @@
   margin-block: var(--nb-space-2) 0;
   padding-inline-start: 0;
   list-style-position: inside;
+}
+.charity-target-order > li {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .charity-target-order > li + li {
   margin-top: var(--nb-space-1);

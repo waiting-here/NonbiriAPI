@@ -2982,7 +2982,7 @@
       "reviewIncomplete": "审核尚未完成，请检查结果。",
       "reviewSaved": "审核已保存。",
       "chooseConnectionFirst": "请在服务内选择密钥。",
-      "bindingEditScope": "这次保存只会修改当前连接中的来源、模型和接口。",
+      "bindingEditScope": "只修改当前连接中的来源、模型和接口。",
       "protocolSettings": "协议与格式",
       "keyCatalog": {
         "title": "查看该密钥涉及模型",

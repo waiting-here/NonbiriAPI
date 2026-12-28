@@ -67,7 +67,7 @@ export function SectionHead({
   back,
 }: {
   title: string;
-  description?: string;
+  description?: string | ReactElement;
   actions?: ReactNode;
   back?: ReactNode;
 }) {
