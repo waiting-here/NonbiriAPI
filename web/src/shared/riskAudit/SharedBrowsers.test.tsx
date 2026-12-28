@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import copy from '../i18n/common/en.json';
 import { renderWithProviders } from '../../../test/unit/support';
 import { ApiError } from '@shared/query/http';
 import { RiskAuditPanel } from './Panel';
@@ -357,11 +358,13 @@ it.each([true, false])(
     expect(!!screen.queryByText(/only supports exact site IDs/)).toBe(!profiles);
     const input = screen.getByRole('searchbox');
     await view.user.clear(input);
-    expect(screen.getByText(/Select Search to use them/)).toBeVisible();
+    const hint = screen.getByText(copy.common.searchNotApplied);
+    expect(hint).toBeVisible();
+    expect(hint).toHaveAttribute('role', 'status');
     await view.user.type(input, '42{Enter}');
     await waitFor(() => expect(fetchBrowsers.mock.lastCall?.[4]?.q).toBe('42'));
     expect(screen.queryByText(/only supports exact site IDs/)).toBeNull();
-    expect(screen.queryByText(/Select Search to use them/)).toBeNull();
+    expect(screen.queryByText(copy.common.searchNotApplied)).toBeNull();
   },
 );
 

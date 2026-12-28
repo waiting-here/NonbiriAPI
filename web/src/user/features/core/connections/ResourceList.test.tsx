@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import copy from '@shared/i18n/common/en.json';
 import { useLocation, useNavigate } from 'react-router';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import type { PageWindow } from '../pageTypes';
@@ -138,9 +139,11 @@ describe('connection list filters', () => {
     }
     fireEvent.change(field, { target: { value: '  ' + name + ' ' } });
     expect(screen.queryByRole('button', { name: 'Use old' })).toBeNull();
-    expect(screen.getByText(/changes haven.t been applied/)).toBeVisible();
+    expect(screen.getByText(copy.common.searchNotApplied)).toBeVisible();
+    expect(field).toHaveAccessibleDescription(copy.common.searchNotApplied);
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     expect(load.mock.calls[1]![1]).toBe(name);
+    expect(screen.queryByText(copy.common.searchNotApplied)).toBeNull();
   });
 });

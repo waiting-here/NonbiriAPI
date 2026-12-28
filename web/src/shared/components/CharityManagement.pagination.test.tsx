@@ -4,6 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import copy from '../i18n/common/en.json';
 import { renderWithProviders } from '../../../test/unit/support';
 import { CharityPage } from '../../admin/pages/CharityPage';
 import { CharityManagement } from './CharityManagement';
@@ -335,15 +336,19 @@ it('can clear just one repeated filter and keeps a pending donor out of batch se
   const reset = screen.getByRole('button', { name: 'Reset all matching keys' });
   expect(reset).toBeEnabled();
   await view.user.type(site, '0');
-  expect(screen.getByText(/changes haven’t been applied/)).toBeVisible();
+  const hint = screen.getByText(copy.common.searchNotApplied);
+  expect(hint).toBeVisible();
+  expect(hint).toHaveAttribute('role', 'status');
   expect(reset).toBeDisabled();
   await view.user.selectOptions(screen.getByRole('combobox', { name: 'Queue order' }), 'newest');
   await waitFor(() => expect(lists().at(-1)?.searchParams.get('sort')).toBe('newest'));
   expect(lists().at(-1)?.searchParams.get('user_id')).toBe('7');
   expect(site).toHaveValue('70');
+  expect(screen.getByText(copy.common.searchNotApplied)).toBeVisible();
   expect(reset).toBeDisabled();
   await view.user.click(screen.getByRole('button', { name: 'Search' }));
   await waitFor(() => expect(lists().at(-1)?.searchParams.get('user_id')).toBe('70'));
+  expect(screen.queryByText(copy.common.searchNotApplied)).toBeNull();
   expect(fixture.requests.some((url) => url.pathname.includes('failure-streak-reset'))).toBe(false);
 });
 

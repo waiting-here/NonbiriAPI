@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import copy from '../i18n/common/en.json';
 import { renderWithProviders } from '../../../test/unit/support';
 import { CharitySourceBrowser } from './CharitySourceBrowser';
 
@@ -436,7 +437,7 @@ describe('CharitySourceBrowser', () => {
     await waitFor(() => expect(currentSearch()).toContain('source_q=coral'));
     expect(input).toHaveValue('reef');
     expect(requests.some((request) => request.searchParams.get('q') === 'reef')).toBe(false);
-    const hint = /changes haven.t been applied/i;
+    const hint = copy.common.searchNotApplied;
     expect(screen.getByText(hint)).toBeVisible();
     await view.user.click(submit);
     await waitFor(() => expect(currentSearch()).toContain('source_q=reef'));
