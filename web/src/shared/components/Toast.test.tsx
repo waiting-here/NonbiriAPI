@@ -92,3 +92,25 @@ it('shows new feedback before older messages without acknowledging persistent er
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(screen.getAllByRole('alert')).toHaveLength(4);
 });
+
+it('moves keyboard focus within the stack without redirecting pointer clicks', () => {
+  const dismiss = vi.fn();
+  render(
+    <ToastViewport
+      toasts={[
+        { id: 'newer', message: 'Ready', durationMs: null },
+        { id: 'older', message: 'Keep this notice', tone: 'error' },
+      ]}
+      onDismiss={dismiss}
+    />,
+  );
+  const [first, last] = screen.getAllByRole('button');
+  act(() => first!.focus());
+  fireEvent.click(first!, { detail: 1 });
+  expect(first).toHaveFocus();
+  fireEvent.click(first!, { detail: 0 });
+  expect(last).toHaveFocus();
+  fireEvent.click(last!, { detail: 0 });
+  expect(first).toHaveFocus();
+  expect(dismiss.mock.calls).toEqual([['newer'], ['newer'], ['older']]);
+});

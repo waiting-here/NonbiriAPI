@@ -97,7 +97,16 @@ function ToastItem({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: 
         type="button"
         className="nb-icon-button"
         aria-label={t('common.close')}
-        onClick={() => onDismiss(toast.id)}
+        onClick={(event) => {
+          const button = event.currentTarget;
+          if (event.detail === 0 && button === document.activeElement) {
+            // Keep keyboard dismissal inside the list while there are notices left.
+            const item = button.parentElement;
+            const neighbor = item?.nextElementSibling ?? item?.previousElementSibling;
+            neighbor?.querySelector<HTMLButtonElement>(':scope > .nb-icon-button')?.focus();
+          }
+          onDismiss(toast.id);
+        }}
       >
         <Icon name="close" />
       </button>
