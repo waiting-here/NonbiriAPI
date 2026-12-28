@@ -261,6 +261,18 @@ for (const width of [1440, 768, 390])
         await expect(main, game || 'game center').toHaveCount(1);
         await expect(main).toHaveAttribute('id', 'main');
         await expect(main.locator('h1')).toBeVisible();
+        if (game === 'fishing' && width === 390) {
+          // The game is lazy, but its entry scripts have already run.
+          const redundant = await page.evaluate(() => {
+            const scripts = new Set(Array.from(document.scripts, (script) => script.src));
+            return Array.from(
+              document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]'),
+            )
+              .map((link) => link.href)
+              .filter((href) => scripts.has(href));
+          });
+          expect(redundant).toEqual([]);
+        }
         if (game) await expect(page.locator('.game-actionbar'), game).toHaveCount(1);
         else {
           await expect(page.locator('a.game-center-card')).toHaveCount(10);
