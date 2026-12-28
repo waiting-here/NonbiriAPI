@@ -176,13 +176,13 @@ test('steward account review and association notes remain readable over artwork'
 
 test('authenticated browser associations remain review-only across accounts and both stations', async ({
   browser,
+  context: previousBrowser,
 }) => {
   test.setTimeout(150_000);
   const fixture = managementFixture();
   const first = fixture.users.find((user) => user.level === 1)!;
   const second = fixture.users.find((user) => user.level === 6)!;
-  const shared = await browser.newContext();
-  try {
+  const observe = async (shared: BrowserContext) => {
     await cookie(shared, fixture.user_url, first.cookie);
     const session = await shared.request.get(fixture.user_url + '/api/session');
     expect(session.ok()).toBe(true);
@@ -197,9 +197,9 @@ test('authenticated browser associations remain review-only across accounts and 
 
     await cookie(shared, fixture.user_url, second.cookie);
     expect((await shared.request.get(fixture.user_url + '/api/me')).ok()).toBe(true);
-    expect((await shared.cookies()).find((entry) => entry.name === 'nb_browser_audit')?.value).toBe(
-      issued?.value,
-    );
+    const retained = (await shared.cookies()).find((entry) => entry.name === 'nb_browser_audit');
+    expect(retained?.value === issued?.value).toBe(true);
+    expect(retained?.expires).toBe(issued?.expires);
     const response = await shared.request.get(
       fixture.user_url +
         '/api/steward/abuse-audit/shared-browsers?page=1&page_size=100&q=' +
@@ -210,16 +210,31 @@ test('authenticated browser associations remain review-only across accounts and 
       can_read_users: boolean;
       items: { browser_id: string; users: number; preview: { user_id: string }[] }[];
     };
-    const group = data.items.find(
-      (entry) => entry.users === 2 && entry.preview.some((member) => member.user_id === second.id),
+    expect(JSON.stringify(data).includes(issued!.value)).toBe(false);
+    return data.items;
+  };
+  // An account can belong to multiple browser groups, even with the same other user.
+  const previous = await observe(previousBrowser);
+  const earlier = previous.find(
+    (entry) => entry.users === 2 && entry.preview.some((member) => member.user_id === second.id),
+  );
+  expect(earlier).toBeDefined();
+  const shared = await browser.newContext();
+  try {
+    const groups = await observe(shared);
+    const added = groups.filter(
+      (entry) => !previous.some((old) => old.browser_id === entry.browser_id),
     );
-    expect(group?.preview.map((account) => account.user_id)).toEqual(
+    expect(added).toHaveLength(1);
+    const group = added[0]!;
+    expect(groups.some((entry) => entry.browser_id === earlier!.browser_id)).toBe(true);
+    expect(group.preview.map((account) => account.user_id)).toEqual(
       expect.arrayContaining([first.id, second.id]),
     );
     expect(group).toBeDefined();
-    expect(group!.users).toBe(2);
+    expect(group.users).toBe(2);
     const members = await shared.request.get(
-      fixture.user_url + '/api/steward/abuse-audit/shared-browsers/' + group!.browser_id,
+      fixture.user_url + '/api/steward/abuse-audit/shared-browsers/' + group.browser_id,
     );
     expect(members.ok()).toBe(true);
     expect(
@@ -227,7 +242,6 @@ test('authenticated browser associations remain review-only across accounts and 
         (entry) => entry.user_id,
       ),
     ).toEqual(expect.arrayContaining([first.id, second.id]));
-    expect(JSON.stringify(data)).not.toContain(issued!.value);
 
     for (const role of ['admin', 'steward'] as const) {
       for (const width of [1440, 390]) {
@@ -254,17 +268,27 @@ test('authenticated browser associations remain review-only across accounts and 
               origin +
                 path +
                 'audit_tab=browsers&audit_browser_size=100&audit_browser=' +
-                encodeURIComponent(group!.browser_id),
+                encodeURIComponent(group.browser_id),
             );
             await expect(
               page.getByRole('heading', { name: '同浏览器多账号', exact: true }),
             ).toBeVisible();
+            const browserCard = (id: string) =>
+              page.locator('.review-browser').filter({
+                has: page.locator(`[id="browser-group-${id}"]`),
+              });
+            const card = browserCard(group.browser_id);
+            const other = browserCard(earlier!.browser_id);
+            const account = (id: string) =>
+              card.getByRole('link', { name: '用户 ' + id, exact: true });
+            await expect(card.getByRole('group', { name: '关联账号分页' })).toBeVisible();
+            await expect(card.locator('.nb-browser-preview')).toHaveCount(0);
+            await expect(other.locator('.nb-browser-preview')).toBeVisible();
             await expect(
-              page.getByRole('link', { name: '用户 ' + first.id, exact: true }),
+              other.getByRole('link', { name: '用户 ' + first.id, exact: true }),
             ).toBeVisible();
-            await expect(
-              page.getByRole('link', { name: '用户 ' + second.id, exact: true }),
-            ).toBeVisible();
+            await expect(account(first.id)).toBeVisible();
+            await expect(account(second.id)).toBeVisible();
             await expect(page.getByText(/不能据此认定是同一个人/)).toBeVisible();
             expect(
               await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -279,7 +303,7 @@ test('authenticated browser associations remain review-only across accounts and 
                 fullPage: true,
               });
             }
-            await expect(page.getByText('用户 ' + first.id, { exact: true })).toHaveCount(1);
+            await expect(card.getByText('用户 ' + first.id, { exact: true })).toHaveCount(1);
             if (width === 390) {
               const options = page.getByRole('button', { name: '查找账号、筛选和排序' });
               await expect(options).toHaveAttribute('aria-expanded', 'false');
@@ -289,14 +313,15 @@ test('authenticated browser associations remain review-only across accounts and 
             await page.getByRole('searchbox', { name: '查找账号' }).press('Enter');
             await page.getByLabel('排序方式').selectOption('active');
             await page.getByLabel('成员加入时间').selectOption('24');
-            const collapsed = page.getByText('查看关联账号', { exact: true }).first();
+            const collapsed = card.locator('summary').filter({ hasText: '查看关联账号' });
             await collapsed.click();
-            const accountLink = page.getByRole('link', { name: '用户 ' + second.id, exact: true });
+            await expect(card.getByRole('group', { name: '关联账号分页' })).toBeVisible();
+            const accountLink = account(second.id);
             const expectedList = new URL(page.url());
             expect(expectedList.searchParams.get('audit_browser_q')).toBe(first.id);
             expect(expectedList.searchParams.get('audit_browser_sort')).toBe('active');
             expect(expectedList.searchParams.get('audit_browser_hours')).toBe('24');
-            expect(expectedList.searchParams.get('audit_browser')).toBe(group!.browser_id);
+            expect(expectedList.searchParams.get('audit_browser')).toBe(group.browser_id);
             await accountLink.click();
             const back = page.getByRole('link', { name: '返回同浏览器多账号' });
             await expect(back).toBeVisible();
@@ -313,30 +338,26 @@ test('authenticated browser associations remain review-only across accounts and 
               page.getByRole('tab', { name: '同一身份的多个 IP', exact: true }),
             ).toHaveAttribute('aria-selected', 'true');
             await page.getByRole('tab', { name: '同浏览器多账号', exact: true }).click();
-            await expect(
-              page.getByRole('link', { name: '用户 ' + first.id, exact: true }),
-            ).toBeVisible();
+            await expect(account(first.id)).toBeVisible();
             if (theme === 'dark') {
-              await page.locator(`button[data-review-id="${first.id}"]`).click();
+              await card.locator(`button[data-review-id="${first.id}"]`).click();
               await page.getByRole('link', { name: '同浏览器多账号', exact: true }).click();
               await expect(
                 page.getByText('只看包含站内用户 #' + first.id + ' 的组', { exact: true }),
               ).toBeVisible();
-              await expect(
-                page.getByRole('link', { name: '用户 ' + second.id, exact: true }),
-              ).toBeVisible();
-              const selected = page.locator('.review-person[data-selected]');
+              await expect(account(second.id)).toBeVisible();
+              const selected = card.locator('.review-person[data-selected]');
               await expect(selected).toHaveCount(1);
+              await expect(other.locator('.review-person[data-selected]')).toHaveCount(1);
               await expect(selected).toContainText('用户 ' + first.id);
               await expect(selected).toContainText('所查账号');
-              await page.getByText('查看关联账号', { exact: true }).first().click();
-              const members = page.locator('.review-browser').filter({ has: selected }).first();
-              await expect(members.getByRole('group', { name: '关联账号分页' })).toBeVisible();
-              await expect(members.getByText('最近加入', { exact: true }).first()).toBeVisible();
+              await collapsed.click();
+              await expect(card.getByRole('group', { name: '关联账号分页' })).toBeVisible();
+              await expect(card.getByText('最近加入', { exact: true }).first()).toBeVisible();
               await expect(
-                members.getByRole('link', { name: '用户 ' + first.id, exact: true }),
+                card.getByRole('link', { name: '用户 ' + first.id, exact: true }),
               ).toHaveCount(1);
-              const edges = await members
+              const edges = await card
                 .locator('.review-person > button')
                 .evaluateAll((buttons) =>
                   buttons.map((button) => button.getBoundingClientRect().right),
