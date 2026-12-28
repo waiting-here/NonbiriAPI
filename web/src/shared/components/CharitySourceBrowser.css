@@ -262,3 +262,22 @@
     width: 100%;
   }
 }
+
+@container (width < 14rem) {
+  .card.charity-source-browser {
+    padding-inline: 3%;
+  }
+}
+@container charity-source (width < 14rem) {
+  .charity-source-browser__source-button {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .charity-source-browser__source-heading {
+    overflow-wrap: anywhere;
+  }
+  .charity-source-browser__source-counts dt {
+    font-size: min(0.8rem, 16px);
+  }
+}
