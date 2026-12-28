@@ -1381,10 +1381,13 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
     padding-inline: min(var(--nb-space-3), 5%);
   }
 }
-/* Leave room for both the typed text and the native clear control. */
-@container nb-filter (width < 8rem) {
-  .nb-filter__search input[type='search'] {
-    padding-inline: min(0.75rem, 4%);
+/* Reserve space for the native clear control and keep typed text at the user's size. */
+@container nb-filter (width < 250px) {
+  .nb-field--filter .nb-field__control > input:is([type='search'], [type='text']) {
+    padding-inline: 3%;
+  }
+  .nb-field--filter .nb-field__control > input:is([type='search'], [type='text'])::placeholder {
+    font-size: min(1rem, 16px);
   }
 }
 @container nb-filter (width < 6rem) {
@@ -2500,10 +2503,24 @@ span.nb-inline {
   .nb-actions > .nb-btn {
     min-width: 0;
     max-width: 100%;
-    padding-inline: min(6%, 8px);
+    /* Percentage padding is absent from the intrinsic width of an inline action. */
+    padding-inline: min(0.425em, 8px);
     white-space: normal;
     text-wrap: balance;
     overflow-wrap: anywhere;
+  }
+  .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .nb-seg label > span {
+    padding-inline: 0.35em;
+  }
+  .nb-pager .nb-pager__size select {
+    padding-inline: 4px;
+  }
+  .pagination.nb-pager:has(.nb-pager__size) {
+    padding-inline: 4%;
   }
   .nb-badge {
     min-width: 0;
@@ -2515,11 +2532,44 @@ span.nb-inline {
     padding-inline: min(0.32em, 6px);
   }
 }
+/* Use the available layout width here. WebKit can resolve cqi before page zoom. */
+@container (width < 200px) {
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 17px);
+  }
+  .nb-seg label > span {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .nb-pager .nb-pager__size select {
+    font-size: min(1rem, 18px);
+  }
+}
 @container (width < 9rem) {
   .nb-panel__head > .nb-btn,
   .nb-panel__head > .nb-inline > .nb-btn,
   .nb-actions > .nb-btn {
     font-size: min(var(--nb-font-size-md), 18px);
+  }
+  /* Put the disclosure arrow beside the status, leaving the title its own row. */
+  .nb-fold:not(.nb-fold--plain) > summary:has(> .nb-fold__heading .nb-fold__meta) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 4%;
+    gap: 0.3em;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary > .nb-fold__heading:has(.nb-fold__meta) {
+    display: contents;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary > .nb-fold__heading:has(.nb-fold__meta) .nb-fold__title {
+    grid-column: 1 / -1;
+    font-size: min(1rem, 18px);
+  }
+  .nb-fold:not(.nb-fold--plain)
+    > summary
+    > .nb-fold__heading:has(.nb-fold__meta)
+    .nb-fold__title
+    strong {
+    font-size: inherit;
   }
   .nb-badge {
     font-size: min(var(--nb-font-size-xs), 14px);
