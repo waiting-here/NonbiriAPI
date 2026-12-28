@@ -4,8 +4,10 @@
   margin-block: 0.75rem;
   min-width: 0;
 }
-.donation-discovery > :is(.btn, .nb-btn) {
+.donation-discovery > :is(.btn, .nb-btn),
+.donation-discovery-progress > :is(.btn, .nb-btn) {
   justify-self: start;
+  width: fit-content;
   max-width: 100%;
   white-space: normal;
   text-align: start;
@@ -18,9 +20,6 @@
 .donation-discovery-progress p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.donation-discovery-progress > :is(.btn, .nb-btn) {
-  justify-self: start;
 }
 .donation-discovery-progress ol {
   max-height: 18rem;

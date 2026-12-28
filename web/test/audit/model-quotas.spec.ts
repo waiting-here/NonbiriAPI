@@ -89,7 +89,8 @@ async function read<T>(context: BrowserContext, origin: string, path: string): P
   expect(response.status(), path).toBe(200);
   return response.json() as Promise<T>;
 }
-async function open(page: Page, role: 'admin' | 'owner' | 'steward', labels = copy) {
+async function open(page: Page, role: 'admin' | 'owner' | 'steward', language: 'en' | 'zh' = 'en') {
+  const { modelLimits: labels, donationDiscovery } = (language === 'zh' ? commonZh : common).common;
   const state = fixture(),
     data = state.management.model_quotas;
   await page.goto(
@@ -128,6 +129,14 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward', labels = co
       });
       try {
         await expectSingleLineActions(action, data.upstream_models.length);
+        if (width === 390 && role !== 'owner') {
+          const names =
+            language === 'zh'
+              ? [donationDiscovery.one, donationDiscovery.donation]
+              : [donationDiscovery.one];
+          for (const name of names)
+            await expectSingleLineActions(page.getByRole('button', { name, exact: true }));
+        }
       } finally {
         await style.evaluate((element) => element.parentNode?.removeChild(element));
       }
@@ -189,7 +198,7 @@ test('zoomed model quotas keep the model name and return button clear of the sta
     const context = await session(browser, role, language);
     try {
       const page = await context.newPage();
-      const fold = await open(page, role, labels);
+      const fold = await open(page, role, language);
       const table = fold.getByRole('table', { name: labels.title, exact: true });
       const spaces = table.locator('tbody .nb-upstream-model__spaces');
       await page.emulateMedia({ forcedColors: 'active' });
@@ -415,7 +424,9 @@ test('model quotas preserve another upstream and show the owner read-only amount
       await expect(editor.getByText(copy.saved, { exact: true })).toBeVisible();
       if (index === 0) {
         await visuals(page, editor, info, 'model-quota-admin');
-        await clickDisclosure(editor.getByText(copy.recurring, { exact: true }));
+        const recurringMode = editor.getByRole('button', { name: copy.recurring, exact: true });
+        await recurringMode.click();
+        await expect(recurringMode).toHaveAttribute('aria-pressed', 'true');
         const rules = editor.getByRole('region', { name: copy.recurringTitle });
         for (const [metric, mode, interval, limit] of [
           ['credits', 'reset', 'day', '3.500'],
@@ -507,7 +518,9 @@ test('model quotas preserve another upstream and show the owner read-only amount
     }
     await expect(details.getByRole('button', { name: copy.save, exact: true })).toHaveCount(0);
     await visuals(ownerPage, details, info, 'model-quota-owner');
-    await clickDisclosure(details.getByText(copy.recurring, { exact: true }));
+    const cycleView = details.getByRole('button', { name: copy.recurring, exact: true });
+    await cycleView.click();
+    await expect(cycleView).toHaveAttribute('aria-pressed', 'true');
     const rules = details.getByRole('region', { name: copy.recurringTitle });
     await expect(rules.locator('.recurring-limits__rule')).toHaveCount(2);
     await expect(rules.getByRole('button', { name: 'Add recurring rule' })).toHaveCount(0);
