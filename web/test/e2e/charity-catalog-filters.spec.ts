@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expectSingleLineActions } from '../controls';
+import { numberedResponse } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -243,8 +244,8 @@ async function installCatalogFixture(
   await mockJson(page, {
     origin: USER_ORIGIN,
     method: 'GET',
-    path: '/api/donations?limit=100',
-    body: { data: [], next_cursor: null },
+    path: '/api/donations?view=current&page=1&page_size=20',
+    body: numberedResponse([], '1', 20),
   });
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -350,6 +351,85 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.documentWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
+
+test('catalog preflight follows the current tab even while a check is pending', async ({
+  context,
+  page,
+}) => {
+  const fixture = createCatalogFixture();
+  const { consoleGuard } = await installCatalogFixture(
+    context,
+    page,
+    fixture,
+    'zh',
+    'light',
+    390,
+    'catalog-preflight',
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let checks = 0;
+  await page.route('**/api/model-preflight?*', async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('model');
+    const model = fixture.models.find((row) => row.full_name === name);
+    expect(model).toBeDefined();
+    checks++;
+    await pending;
+    await route.fulfill({
+      json: {
+        model: name,
+        scope: 'charity',
+        found: true,
+        has_caller_key: true,
+        feature_enabled: true,
+        charity_suspended: false,
+        model_enabled: true,
+        user_level: 1,
+        allowed_levels: model?.allowed_levels,
+        level_allowed: true,
+        required_milli: 0,
+        balance_sufficient: true,
+        currently_available: true,
+        availability: 'available',
+        model_types: model?.model_types,
+        usable_types: model?.model_types,
+        requested_type_supported: true,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/charity?tab=donations');
+  const models = page.locator('#charity-tab-models');
+  await models.click();
+  const open = page.getByRole('button', { name: '接入与预检', exact: true }).nth(1);
+  const sheet = page.getByRole('dialog');
+  const position = () => open.evaluate((button) => button.getBoundingClientRect().top);
+  try {
+    await open.click();
+    await expect(sheet).toBeVisible();
+    await expect.poll(() => checks).toBe(1);
+    await page.goBack();
+    await expect(page.locator('#charity-tab-donations')).toHaveAttribute('aria-selected', 'true');
+    await expect(sheet).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await page.goForward();
+  await expect(models).toHaveAttribute('aria-selected', 'true');
+  await expect(open).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  expect(checks).toBe(1);
+  await open.evaluate((button) => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const before = await position();
+  await open.click();
+  await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await expect.poll(async () => Math.abs((await position()) - before)).toBeLessThanOrEqual(1);
+  expect(checks).toBe(2);
+  consoleGuard.assertNone();
+});
 
 for (const [locale, width, fontSize] of [
   ['en', 390, 16],
@@ -690,21 +770,6 @@ for (const width of [390, 1440]) {
         width,
         'charity-tabs-ephemeral',
       );
-      await page.route('**/api/donations?**', async (route) => {
-        const url = new URL(route.request().url());
-        await route.fulfill({
-          json: {
-            data: [],
-            next_cursor: null,
-            pagination: {
-              page: '1',
-              page_size: Number(url.searchParams.get('page_size') ?? 20),
-              total_items: '0',
-              total_pages: '1',
-            },
-          },
-        });
-      });
       await page.route('**/api/charity/models?view=donation_intake', async (route) => {
         await route.fulfill({ json: { donation_intake: 'closed' } });
       });

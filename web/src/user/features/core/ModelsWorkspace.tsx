@@ -48,6 +48,7 @@ import { FilteredResourceEmpty, ResourceFilterBar } from './ResourceFilterContro
 import { ManualCatalog } from './connections/ManualCatalog';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { ModelPreflightSheet } from './ModelPreflightSheet';
+import { usePreflightAction } from './setupReturn';
 import type { Endpoint, EndpointKey, Model, UserProfile } from './types';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 
@@ -120,7 +121,7 @@ function ModelDetail({
     targetConnectors?.length && targetConnectors.every(isAISDKGateway),
   );
   const [editing, setEditing] = useState<Model | null>(null);
-  const [preflightOpen, setPreflightOpen] = useState(false);
+  const preflight = usePreflightAction(accountId);
   const removal =
     useRemovalReview<
       Pick<Model, 'full_name' | 'revision' | 'binding_revision' | 'binding_count'>
@@ -273,7 +274,7 @@ function ModelDetail({
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
-              onClick={() => setPreflightOpen(true)}
+              {...preflight.trigger(model.data.full_name, model.data.model_types)}
             >
               {sharedText('user.core.preflight.openAction')}
             </button>
@@ -311,13 +312,7 @@ function ModelDetail({
           </div>
         }
       />
-      <ModelPreflightSheet
-        open={preflightOpen}
-        onClose={() => setPreflightOpen(false)}
-        accountId={accountId}
-        modelName={model.data.full_name}
-        modelTypes={model.data.model_types}
-      />
+      <ModelPreflightSheet {...preflight.sheet} />
       <Sheet
         open={editing !== null}
         size="lg"
@@ -513,11 +508,11 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const [batchSource, setBatchSource] = useState<{ entry: Endpoint; key: EndpointKey } | null>(
     null,
   );
-  const [preflightModel, setPreflightModel] = useState<Model | null>(null);
   const [creationVersion, setCreationVersion] = useState(0);
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
   const deletedModelRef = useRef<{ accountId: string; id: string } | null>(null);
   const selectedModelId = selectedModelID(searchParams);
+  const preflight = usePreflightAction(user.id, !selectedModelId);
   useEffect(() => {
     const deletedModel = deletedModelRef.current;
     if (
@@ -665,7 +660,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             type="button"
             className="nb-btn nb-btn--secondary nb-btn--sm"
             disabled={models.isFetching || Boolean(models.error)}
-            onClick={() => setPreflightModel(model)}
+            {...preflight.trigger(model.full_name, model.model_types)}
           >
             {sharedText('user.core.preflight.openAction')}
           </button>
@@ -839,13 +834,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
           </div>
         </div>
       </Sheet>
-      <ModelPreflightSheet
-        open={Boolean(preflightModel)}
-        onClose={() => setPreflightModel(null)}
-        accountId={user.id}
-        modelName={preflightModel?.full_name ?? null}
-        modelTypes={preflightModel?.model_types}
-      />
+      <ModelPreflightSheet {...preflight.sheet} />
       {!filters.blocked ? <QueryFeedback query={models} /> : null}
       {/* Filters are hidden until there is something to filter. */}
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (

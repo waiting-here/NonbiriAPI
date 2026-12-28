@@ -23,6 +23,7 @@ import {
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
+import { usePreflightAction } from '../core/setupReturn';
 import { Icon } from '@shared/components/Icon';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -352,7 +353,7 @@ export function CharityCatalogPanel({
 }) {
   const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchState();
-  const [preflightModel, setPreflightModel] = useState<CatalogModel | null>(null);
+  const preflight = usePreflightAction(accountID, enabled);
   const urlState = readCharityCatalogUrlState(searchParams);
   const pager = useUrlPagePager({
     station: 'user',
@@ -638,7 +639,11 @@ export function CharityCatalogPanel({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          onClick={() => setPreflightModel(model)}
+                          {...preflight.trigger(
+                            model.fullName,
+                            model.modelTypes,
+                            filter.modelType === 'all' ? undefined : filter.modelType,
+                          )}
                         >
                           {t('user.core.preflight.openAction')}
                         </Button>
@@ -724,14 +729,7 @@ export function CharityCatalogPanel({
           <LoadingState />
         )}
       </div>
-      <ModelPreflightSheet
-        open={Boolean(preflightModel)}
-        onClose={() => setPreflightModel(null)}
-        accountId={accountID}
-        modelName={preflightModel?.fullName ?? null}
-        modelTypes={preflightModel?.modelTypes}
-        initialType={filter.modelType === 'all' ? undefined : filter.modelType}
-      />
+      <ModelPreflightSheet {...preflight.sheet} />
     </Card>
   );
 }

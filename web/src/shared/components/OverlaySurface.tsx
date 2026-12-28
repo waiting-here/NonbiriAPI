@@ -24,7 +24,7 @@ import {
   usePopover,
 } from 'react-aria';
 import { OverlayPortal } from './OverlayPortal';
-import { focusPanelStart, overlayState } from './overlayBehavior';
+import { focusPanelStart, focusReturnTarget, overlayState } from './overlayBehavior';
 
 // React Aria marks siblings of the open surface inert. Moving its portal into
 // or out of fullscreen changes those siblings while preserving the form DOM.
@@ -52,6 +52,7 @@ export function ModalSurface({
   backdropClassName = 'dialog-backdrop nb-dialog-backdrop',
   initialFocusRef,
   returnFocusRef,
+  triggerRef,
   children,
   ...props
 }: Omit<DialogProps, 'children'> & {
@@ -62,6 +63,8 @@ export function ModalSurface({
   backdropClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /** A dismissed sheet can return to its row without moving it to the top. */
+  triggerRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -95,11 +98,12 @@ export function ModalSurface({
         if (restore.version !== version) return;
         const target = restore.target;
         restore.target = null;
-        if (!focusPanelStart(returnFocusRef) && target?.isConnected)
+        if (triggerRef) focusReturnTarget(triggerRef, 'nearest');
+        else if (!focusPanelStart(returnFocusRef) && target?.isConnected)
           target.focus({ preventScroll: true });
       });
     };
-  }, [open, returnFocusRef]);
+  }, [open, returnFocusRef, triggerRef]);
   useEffect(() => {
     if (open) (initialFocusRef?.current ?? ref.current)?.focus({ preventScroll: true });
   }, [open, initialFocusRef]);

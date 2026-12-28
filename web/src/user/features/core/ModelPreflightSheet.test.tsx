@@ -1,13 +1,51 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { ModelPreflightSheet } from './ModelPreflightSheet';
+import { usePreflightAction } from './setupReturn';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('ModelPreflightSheet and ClientSetupPresets', () => {
+  it.each([
+    ['another account', '8', true],
+    ['a hidden directory', '7', false],
+  ] as const)('drops a pending selection on switching to %s', async (_, owner, enabled) => {
+    function Directory({ account, active = true }: { account: string; active?: boolean }) {
+      const preflight = usePreflightAction(account, active);
+      return (
+        <>
+          <button {...preflight.trigger('example/model', ['embeddings'])}>Check model</button>
+          <ModelPreflightSheet {...preflight.sheet} />
+        </>
+      );
+    }
+    const requests: AbortSignal[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string, init: RequestInit) => {
+        const signal = init.signal!;
+        requests.push(signal);
+        return new Promise<Response>((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      }),
+    );
+    const view = await renderWithProviders(<Directory account="7" />, { station: 'user' });
+    await view.user.click(screen.getByRole('button', { name: 'Check model' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.aborted).toBe(false);
+    view.rerender(<Directory account={owner} active={enabled} />);
+    await waitFor(() => expect(requests[0]?.aborted).toBe(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.rerender(<Directory account="7" />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requests).toHaveLength(1);
+  });
+
   it('rechecks a missing source without generating content or requiring a key display', async () => {
     const modelName = '[公益]example/model';
     const calls: string[] = [];

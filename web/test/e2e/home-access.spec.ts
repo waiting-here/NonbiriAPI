@@ -369,9 +369,11 @@ for (const locale of ['en', 'zh'] as const) {
       body: { active: false },
     });
     await page.goto(USER_ORIGIN + '/models?page_size=10');
-    await page
-      .getByRole('button', { name: zh ? '接入与预检' : 'Connect & preflight', exact: true })
-      .click();
+    const preflight = page.getByRole('button', {
+      name: zh ? '接入与预检' : 'Connect & preflight',
+      exact: true,
+    });
+    await preflight.click();
     const sheet = page.getByRole('dialog', {
       name: zh ? '接入指引与调用前预检' : 'Client setup & preflight check',
     });
@@ -425,6 +427,20 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(select).toHaveValue('embeddings');
     await expect(example).toContainText('/v1/embeddings');
     await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(preflight).toBeFocused();
+
+    const search = page.locator('.models-workspace input[type="search"]').first();
+    await search.fill('my');
+    await search.press('Enter');
+    await expect(page).toHaveURL(/[?&]q=my(&|$)/);
+    await preflight.click();
+    await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+    await page.goBack();
+    await expect(search).toHaveValue('');
+    await expect(sheet).toHaveCount(0);
+    await page.goForward();
+    await expect(search).toHaveValue('my');
     await expect(sheet).toHaveCount(0);
     expect(state.posts).toBe(0);
   });

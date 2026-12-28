@@ -188,9 +188,16 @@ export function useStationDrawer() {
 // A switch can replace the editor in the same commit that closes a dialog.
 // Resolve the current destination only after the overlay releases the page.
 export function focusPanelStart(ref?: RefObject<HTMLElement | null>) {
+  return focusReturnTarget(ref, 'start');
+}
+
+export function focusReturnTarget(
+  ref: RefObject<HTMLElement | null> | undefined,
+  block: 'start' | 'nearest',
+) {
   const target = ref?.current;
   if (!target?.isConnected) return false;
   target.focus({ preventScroll: true });
-  target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  target.scrollIntoView?.({ block, behavior: 'instant' });
   return true;
 }
