@@ -140,6 +140,29 @@
     font-size: clamp(min(1rem, 20px), 13cqi, 1.5rem);
   }
 }
+/* A page zoom can put container units and the rendered line width on different scales. */
+@container (width < 220px) {
+  .nb-page-header h1:lang(zh) {
+    font-size: min(1.5rem, 25px);
+  }
+  .nb-page-header h1:lang(en) {
+    font-size: min(1.5rem, 19px);
+  }
+  .nb-page-header__description:lang(en) {
+    font-size: min(1rem, 16px);
+  }
+}
+@container (width < 184px) {
+  .nb-page-header h1:lang(zh) {
+    font-size: min(1.5rem, 20px);
+  }
+  .nb-page-header h1:lang(en) {
+    font-size: min(1.5rem, 16px);
+  }
+  .nb-page-header__description:lang(en) {
+    font-size: min(1rem, 15px);
+  }
+}
 @container (width < 8rem) {
   .nb-page-header__actions > .nb-btn,
   .nb-section-head__actions > .nb-btn {

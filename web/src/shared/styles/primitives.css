@@ -282,6 +282,23 @@
   }
 }
 
+@container (width < 220px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 17px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 15px);
+  }
+}
+@container (width < 184px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 15px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 14px);
+  }
+}
+
 .error-state.nb-state {
   display: flex;
   flex-wrap: wrap;
