@@ -1,4 +1,5 @@
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
 import { numberedResponse } from './numbered-fixtures';
@@ -51,6 +52,16 @@ for (const locale of ['zh', 'en'] as const) {
           parseFloat(getComputedStyle(node).lineHeight),
         );
         expect(descriptionBox.height).toBeLessThan(lineHeight * 1.5);
+      }
+      if (path === '/models') {
+        const add = page.locator('.core-state__actions a');
+        await expect(add).toHaveAttribute('href', '/endpoints?quickstart=1');
+        for (const mode of ['text', 'page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectControlsInFrame(add, '.core-state');
+            await expectWholeWords(add, '[a-zA-Z]{3,}|添加|服务');
+          });
+        }
       }
       if (process.env.NONBIRI_VISUAL_DIR && path === '/models') {
         await page.screenshot({

@@ -310,6 +310,39 @@
   }
 }
 
+@container user-shell (width < 14rem) {
+  .core-card:has(> .core-state--empty) {
+    padding-inline: 3%;
+  }
+  .core-state--empty {
+    padding-inline: 3%;
+  }
+  .core-state--empty > div {
+    max-inline-size: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .core-state--empty .core-state__art svg {
+    max-inline-size: 100%;
+  }
+  .core-state--empty p {
+    text-wrap: balance;
+  }
+  .core-state__actions {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .core-state__actions .nb-btn {
+    padding-inline: min(0.5rem, 8px);
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 9rem) {
+  .core-state__actions .nb-btn {
+    font-size: min(1rem, 24px);
+  }
+}
+
 .core-state--error {
   border-color: color-mix(in srgb, var(--nb-color-danger) 42%, var(--nb-color-border));
   background: var(--nb-color-danger-soft);
