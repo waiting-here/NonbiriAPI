@@ -49,6 +49,7 @@ import {
   PanelBody,
   SaveBar,
   Tabs,
+  WrappingSelect,
 } from './ui';
 import './EndpointPolicies.css';
 
@@ -481,20 +482,17 @@ function NewEndpoint({
               <Fields>
                 <Field label={t('common.endpointPolicies.connector')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={connector}
                       required
                       disabled={reading}
                       onChange={(event) => setConnector(event.target.value)}
-                    >
-                      <option value="">{t('common.endpointPolicies.chooseConnector')}</option>
-                      {options.data.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('common.endpointPolicies.chooseConnector') },
+                        ...options.data.map((type) => ({ value: type, label: type })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
@@ -686,16 +684,17 @@ function PolicyEditor({
                     label={t('common.endpointPolicies.kindLabel', { number: index + 1 })}
                   >
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={rule.kind}
                         onChange={(event) =>
                           change(index, { kind: event.target.value as EndpointBackoffRule['kind'] })
                         }
-                      >
-                        <option value="code">{t('common.endpointPolicies.code')}</option>
-                        <option value="message">{t('common.endpointPolicies.message')}</option>
-                      </select>
+                        options={[
+                          { value: 'code', label: t('common.endpointPolicies.code') },
+                          { value: 'message', label: t('common.endpointPolicies.message') },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field
@@ -720,7 +719,7 @@ function PolicyEditor({
                     label={t('common.endpointPolicies.periodLabel', { number: index + 1 })}
                   >
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={rule.period}
                         onChange={(event) =>
@@ -728,13 +727,11 @@ function PolicyEditor({
                             period: event.target.value as EndpointBackoffRule['period'],
                           })
                         }
-                      >
-                        {BACKOFF_PERIODS.map((period) => (
-                          <option key={period} value={period}>
-                            {t(periodKeys[period])}
-                          </option>
-                        ))}
-                      </select>
+                        options={BACKOFF_PERIODS.map((period) => ({
+                          value: period,
+                          label: t(periodKeys[period]),
+                        }))}
+                      />
                     )}
                   </Field>
                 </Fields>
