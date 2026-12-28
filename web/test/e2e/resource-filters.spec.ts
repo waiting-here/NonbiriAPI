@@ -8,7 +8,7 @@ import {
   mockPublicConfig,
   mockRoleSession,
 } from './support';
-import { expect, test } from './test';
+import { expect, test, type Locator } from './test';
 
 const endpoints = Array.from({ length: 23 }, (_, index) => ({
   ...endpointScope,
@@ -152,7 +152,17 @@ for (const locale of ['en', 'zh'] as const) {
       locale === 'en'
         ? 'Search service names, endpoint URLs or notes'
         : '搜索服务名称、端点地址或备注';
+    const checkShortSearch = async (field: Locator) => {
+      await withEnlargedView(page, 320, 'both', async () => {
+        await field.fill(locale === 'en' ? 'Sky' : '天空');
+        await expect(field).toBeFocused();
+        await expect
+          .poll(() => field.evaluate((el) => el.scrollWidth - el.clientWidth))
+          .toBeLessThanOrEqual(1);
+      });
+    };
     const serviceInput = connectionList.getByRole('searchbox', { name: serviceScope, exact: true });
+    await checkShortSearch(serviceInput);
     await serviceInput.fill(' Needle ');
     const serviceLabel = connectionList.locator('label').filter({ hasText: serviceScope });
     await expect(serviceLabel).toBeVisible();
@@ -281,6 +291,7 @@ for (const locale of ['en', 'zh'] as const) {
         ? 'Search by key name, note, visible prefix or suffix'
         : '搜索密钥名称、备注或可见的首尾字符';
     const keyInput = keyFilters.getByRole('searchbox', { name: keyScope, exact: true });
+    await checkShortSearch(keyInput);
     await keyInput.fill('masked-tail');
     const keyLabel = keyFilters.locator('label').filter({ hasText: keyScope });
     await expect(keyLabel).toBeVisible();

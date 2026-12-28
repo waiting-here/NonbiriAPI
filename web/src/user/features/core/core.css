@@ -20,8 +20,13 @@
 /* At high zoom lend some of the page gutter to long headings and actions,
  * without losing room for the keyboard focus ring. */
 @container user-shell (width < 12rem) {
-  .user-main:has(> :is(.home-page, .account-workspace, .api-access-page)) {
+  .user-main:has(
+    > :is(.home-page, .account-workspace, .api-access-page, .services-page, .services-detail, .models-workspace)
+  ) {
     padding-inline: clamp(2.5%, 50% - 4.55rem, 5%);
+  }
+  :is(.services-page, .models-workspace) :is(.nb-panel__body, .core-card):has(> .nb-filter) {
+    padding-inline: min(var(--nb-space-2), 4%);
   }
 }
 
@@ -1098,7 +1103,14 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* Leave room for both the typed text and the native clear control. */
+@container nb-filter (width < 8rem) {
+  .nb-filter__search:has(.resource-search-scope) input[type='search'] {
+    padding-inline: min(0.75rem, 4%);
+  }
+}
 @container nb-filter (width < 6rem) {
+  .nb-filter__search:has(.resource-search-scope) .nb-field__help,
   .resource-search-scope:lang(en) {
     font-size: max(0.75rem, 14px);
   }
