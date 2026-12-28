@@ -16,7 +16,7 @@ import { PolicyAuditHistory } from './PolicyAuditHistory';
 import { PolicyRunHistory } from './PolicyRunHistory';
 import './inactivity.css';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Button, Fold, Toggle } from '@shared/components/ui';
+import { Button, Fold, Toggle, WrappingSelect } from '@shared/components/ui';
 import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { AmountInput } from './AmountInput';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -52,7 +52,7 @@ function AssetEditor({
         <>
           <Field label={zh ? '计算方式' : 'Calculation'} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={rule.mode}
                 onChange={(e) =>
@@ -62,10 +62,11 @@ function AssetEditor({
                     value: '',
                   })
                 }
-              >
-                <option value="percent">{zh ? '余额百分比' : 'Balance percentage'}</option>
-                <option value="fixed">{zh ? '固定数量' : 'Fixed amount'}</option>
-              </select>
+                options={[
+                  { value: 'percent', label: zh ? '余额百分比' : 'Balance percentage' },
+                  { value: 'fixed', label: zh ? '固定数量' : 'Fixed amount' },
+                ]}
+              />
             )}
           </Field>
           <AmountInput

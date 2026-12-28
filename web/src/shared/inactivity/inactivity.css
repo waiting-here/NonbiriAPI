@@ -77,6 +77,13 @@
   overflow-wrap: anywhere;
 }
 @container inactivity (width < 14rem) {
+  .inactivity-asset .nb-wrapping-select__label {
+    flex-wrap: wrap;
+    font-size: min(1rem, 15px);
+  }
+  .inactivity-asset .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
   .inactivity-sidebar .nb-fold__body,
   .inactivity-sidebar .nb-fold > summary {
     padding-inline: 3%;
