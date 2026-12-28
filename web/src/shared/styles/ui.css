@@ -1364,6 +1364,31 @@
     padding-inline: min(var(--nb-space-3), 5%);
   }
 }
+/* Leave room for both the typed text and the native clear control. */
+@container nb-filter (width < 8rem) {
+  .nb-filter__search input[type='search'] {
+    padding-inline: min(0.75rem, 4%);
+  }
+}
+@container nb-filter (width < 6rem) {
+  .nb-filter__search .nb-field__help,
+  .nb-filter > .nb-small[role='status'] {
+    font-size: max(0.75rem, 14px);
+    overflow-wrap: anywhere;
+  }
+}
+@container nb-filter (width < 4rem) {
+  .nb-filter__search .nb-filter__actions > .nb-btn:lang(en) {
+    flex-basis: 100%;
+    padding-inline: 2%;
+  }
+  .nb-filter__search .nb-filter__actions > .nb-btn:lang(en),
+  .nb-filter__search .nb-field__label:lang(en),
+  .nb-filter__search .nb-field__help:lang(en),
+  .nb-filter > .nb-small[role='status']:lang(en) {
+    font-size: max(0.625rem, 14px);
+  }
+}
 
 .nb-table-wrap {
   width: 100%;

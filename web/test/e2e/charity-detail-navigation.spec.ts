@@ -1526,7 +1526,15 @@ for (const locale of ['zh', 'en'] as const) {
       const queue = page.locator('.charity-donations__list');
       const label =
         locale === 'zh' ? '搜索公开说明或捐赠 ID' : 'Search public description or donation ID';
-      await expect(queue.getByRole('searchbox', { name: label, exact: true })).toBeVisible();
+      const search = queue.getByRole('searchbox', { name: label, exact: true });
+      const term = locale === 'zh' ? '天空' : 'Sky';
+      await search.fill(term);
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue(term);
+      await expect
+        .poll(() => search.evaluate((field) => field.scrollWidth - field.clientWidth))
+        .toBeLessThanOrEqual(1);
+      await search.fill('');
       const controls = queue.locator(
         '.nb-toolbar .nb-seg label > span:last-child, .charity-batch-menu button, .nb-filter__search label, .nb-filter__actions button, td[data-cell="action"] button',
       );

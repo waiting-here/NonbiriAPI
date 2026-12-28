@@ -1103,14 +1103,7 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-/* Leave room for both the typed text and the native clear control. */
-@container nb-filter (width < 8rem) {
-  .nb-filter__search:has(.resource-search-scope) input[type='search'] {
-    padding-inline: min(0.75rem, 4%);
-  }
-}
 @container nb-filter (width < 6rem) {
-  .nb-filter__search:has(.resource-search-scope) .nb-field__help,
   .resource-search-scope:lang(en) {
     font-size: max(0.75rem, 14px);
   }
@@ -1120,11 +1113,6 @@
     font-size: max(0.75rem, 14px);
   }
   .resource-search-scope:lang(en) {
-    font-size: max(0.625rem, 14px);
-  }
-  .nb-filter__search:has(.resource-search-scope) .nb-filter__actions > .nb-btn:lang(en) {
-    flex-basis: 100%;
-    padding-inline: 2%;
     font-size: max(0.625rem, 14px);
   }
 }
