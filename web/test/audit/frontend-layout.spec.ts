@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { assertReadablePlaceholder, assertReadableSelection } from '../e2e/support';
 import {
   expectControlsInFrame,
   expectWholeWords,
@@ -672,6 +673,508 @@ test('Chinese shared task forms remain readable in both stations', async ({ brow
   } finally {
     await admin.close();
     await owner.close();
+  }
+});
+
+for (const language of ['zh', 'en'] as const) {
+  test(`overview queue names, counts and actions do not overlap in ${language}`, async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, 'admin', language);
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/');
+      const links = page.locator('.overview-attention__card');
+      await expect(links).toHaveCount(3);
+      await expect(links.first().locator('.overview-attention__count')).toHaveText(/\d/);
+      const path = await links.first().getAttribute('href');
+      const check = async () => {
+        await expectControlsInFrame(links, '.overview-attention__grid');
+        await expectControlsInFrame(
+          page.locator('.overview-attention__card > *'),
+          '.overview-attention__card',
+        );
+        const intersections = await links.evaluateAll((rows) =>
+          rows.flatMap((row) => {
+            const parts = Array.from(row.children);
+            const boxes = parts.map((p) => {
+              const range = document.createRange();
+              range.selectNodeContents(p);
+              return [p.getBoundingClientRect(), ...Array.from(range.getClientRects())];
+            });
+            return boxes.flatMap((rects, i) =>
+              boxes
+                .slice(i + 1)
+                .some((rest) =>
+                  rects.some((a) =>
+                    rest.some(
+                      (b) =>
+                        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+                        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1,
+                    ),
+                  ),
+                )
+                ? [parts[i].className]
+                : [],
+            );
+          }),
+        );
+        expect(intersections).toEqual([]);
+      };
+      await page.setViewportSize({ width: 320, height: 844 });
+      await check();
+      for (const mode of ['text', 'page', 'both'] as const)
+        await withEnlargedView(page, 320, mode, check);
+      await links.first().click();
+      await expect(page).toHaveURL(new URL(path!, fixture().admin_url).href);
+      await page.goBack();
+      await expect(links.first()).toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+test('account review lookup keeps the input usable and returns from the matching record', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/abuse-audit');
+    const form = page.locator('.review-lookup');
+    const search = form.getByRole('textbox');
+    await expect(search).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(search, '.review-lookup');
+      await expectControlsInFrame(form.getByRole('button'), '.review-lookup');
+      await search.fill('invalid');
+      await search.press('Enter');
+      await expect(form.getByRole('alert')).toBeVisible();
+      const id = fixture().users[0].id;
+      await search.fill(id);
+      await expect(form.getByRole('alert')).toBeHidden();
+      await form.getByRole('button').click();
+      await expect(page.locator('.review-user-title')).toBeVisible();
+      expect(new URL(page.url()).searchParams.get('audit_user')).toBe(id);
+      await page.goBack();
+      await expect(search).toBeVisible();
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('account activity shares and filters stay inside the panel at high zoom', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/activity-stats');
+    const meter = page.locator('.activity-share meter').first();
+    await expect(meter).toBeVisible();
+    const initial = await meter.evaluate((el: HTMLMeterElement) => [el.value, el.max]);
+    for (const mode of ['page', 'text', 'both'] as const) {
+      await withEnlargedView(page, 320, mode, async () => {
+        await expectControlsInFrame(meter, '.activity-share');
+        await expectControlsInFrame(
+          page.locator('.activity-facet > span:first-child'),
+          '.activity-facet',
+        );
+        await expectControlsInFrame(
+          page.locator('.activity-actions .nb-btn:visible'),
+          '.activity-actions',
+        );
+        expect(await meter.evaluate((el: HTMLMeterElement) => [el.value, el.max])).toEqual(initial);
+        await expectControlsInFrame(
+          page.locator('.activity-ticks > span:visible'),
+          '.activity-graph',
+        );
+        await expectControlsInFrame(page.locator('.activity-stats'), 'main');
+      });
+    }
+    const cursor = page.locator('.activity-plot input[type=range]').first();
+    await cursor.press('End');
+    const last = await cursor.inputValue();
+    await cursor.press('ArrowLeft');
+    expect(Number(await cursor.inputValue())).toBe(Number(last) - 1);
+    await cursor.press('ArrowRight');
+    await expect(cursor).toHaveValue(last);
+    await page.locator('.activity-intervals > summary').first().click();
+    await expect(page.locator('.activity-intervals table').first()).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('API setup keeps key confirmation, model selection and copy controls available', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 1);
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().user_url + '/keys');
+    const swap = page.locator('.api-key-summary > button');
+    const metadata = page.locator('.api-key-facts code');
+    await expect(metadata).toBeVisible();
+    const saved = await metadata.textContent();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(swap, '.api-key-summary');
+      await expectWholeWords(swap);
+      await swap.click();
+      await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toBeHidden();
+      await expect(metadata).toHaveText(saved!);
+      const pick = page.locator(
+        '.api-client-row__value .nb-actions > button[aria-haspopup="dialog"]',
+      );
+      await expectControlsInFrame(pick, '.nb-actions');
+      await expectWholeWords(pick);
+      await pick.click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(pick).toBeFocused();
+      await page.locator('.api-reference > details > summary').click();
+      const copy = page.locator('.api-access-check .nb-copy-value');
+      await expectControlsInFrame(copy.locator('button'), '.nb-copy-value');
+      await expect(copy).toContainText('Bearer $NONBIRI_KEY');
+      await page.locator('.personal-automation-guide > details > summary').click();
+      const example = page.locator('.personal-automation-guide .core-copy-value').first();
+      await expectControlsInFrame(example.locator('code,button'), '.core-copy-value');
+      await expect(example.locator('code')).toContainText('YOUR_CALLER_KEY');
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const language of ['zh', 'en'] as const) {
+  test(`redemption hint and claim stay readable in ${language}`, async ({ browser }) => {
+    const ctx = await session(browser, 1, language);
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().user_url + '/rewards');
+      const fields = page.locator('.reward-form__controls');
+      const code = fields.locator('input');
+      const claim = fields.getByRole('button');
+      await expect(claim).toBeDisabled();
+      for (const mode of ['text', 'page', 'both'] as const)
+        await withEnlargedView(page, 320, mode, async () => {
+          await expectControlsInFrame(claim, '.reward-form__controls');
+          await expectWholeWords(claim, '[A-Za-z]{3,}|领取|奖励');
+          await assertReadablePlaceholder(code);
+          await code.fill('Sample-Case');
+          await expect(claim).toBeEnabled();
+          await code.clear();
+          await expect(claim).toBeDisabled();
+        });
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+test('reward editor preserves the first quantity when adding and removing another item', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/rewards');
+    const first = page
+      .locator('.reward-stack')
+      .filter({ has: page.locator(':scope > .reward-item') })
+      .first();
+    const rows = first.locator(':scope > .reward-item');
+    await expect(rows).toHaveCount(1);
+    const quantity = rows.first().locator('input[inputmode]');
+    const add = page.locator('.reward-stack > div:not(.reward-item) > .nb-btn').first();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(add, '.reward-stack');
+      await quantity.fill('3');
+      await add.click();
+      await expect(rows).toHaveCount(2);
+      await expectControlsInFrame(rows.locator(':scope > button'), '.reward-item');
+      await expectControlsInFrame(rows.locator('input[inputmode]'), '.reward-item');
+      await rows.last().locator(':scope > button').click();
+      await expect(rows).toHaveCount(1);
+      await expect(quantity).toHaveValue('3');
+      await expect(rows.locator(':scope > button')).toBeDisabled();
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('donation history keeps the amount and the route back from management', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 1, 'zh');
+  try {
+    const page = await ctx.newPage();
+    const start = fixture().user_url + '/charity?tab=donations&donation_view=history';
+    await page.goto(start);
+    const manage = page.locator('.donation-summary-actions > a').first();
+    await expect(manage).toBeVisible();
+    const href = await manage.getAttribute('href');
+    const balance = page.locator('.economy-donation-credit-bar strong');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(balance, '.economy-donation-credit-bar');
+      await expectControlsInFrame(
+        page.locator('.donation-summary-actions > .nb-btn'),
+        '.donation-summary-actions',
+      );
+      await expectWholeWords(manage, '管理');
+      await manage.click();
+      await expect(page).toHaveURL(new URL(href!, start).href);
+      await page.goBack();
+      await expect(manage).toHaveAttribute('href', href!);
+      expect(new URL(page.url()).searchParams.get('donation_view')).toBe('history');
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const role of ['admin', 6] as const) {
+  test(`charity source address and counts stay with the selected endpoint for ${role}`, async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, role, 'zh');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(
+        role === 'admin'
+          ? fixture().admin_url + '/charity?charity_section=sources'
+          : fixture().user_url + '/steward?tab=charity&charity_section=sources',
+      );
+      const row = page.locator('.charity-source-browser__source-button').first();
+      await expect(row).toBeVisible();
+      const heading = row.locator('.charity-source-browser__source-heading');
+      const origin = await heading.textContent();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(row, '.charity-source-browser__source');
+        await expectControlsInFrame(
+          row.locator(':scope > *'),
+          '.charity-source-browser__source-button',
+        );
+        await row.click();
+        const header = page.locator('.charity-source-browser__keys-header');
+        await expect(header).toBeVisible();
+        await header.getByRole('button').click();
+        await expect(heading).toHaveText(origin!);
+        await expect(row).toBeVisible();
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+for (const [role, path] of [
+  ['admin', '/charity/channel-presets'],
+  [6, '/steward/ai'],
+  [6, '/endpoint-policies'],
+] as const) {
+  test(`return link fits and leads back from ${path}`, async ({ browser }) => {
+    const ctx = await session(browser, role);
+    try {
+      const page = await ctx.newPage();
+      const start = (role === 'admin' ? fixture().admin_url : fixture().user_url) + path;
+      await page.goto(start);
+      const link = page.locator('.nb-page-header__back > a').first();
+      await expect(link).toBeVisible();
+      const to = await link.getAttribute('href');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(link, '.nb-page-header__back');
+        await expectWholeWords(link);
+        await link.click();
+        await expect(page).toHaveURL(new URL(to!, start).href);
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+test('fund and management history refresh controls remain reachable', async ({ browser }) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    for (const [path, frame, selector] of [
+      ['/credit-fund', '.fund-toolbar', '.fund-toolbar .nb-btn'],
+      [
+        '/management-operations',
+        '.management-history__toolbar',
+        '.management-history__toolbar > .nb-btn',
+      ],
+    ]) {
+      await page.goto(fixture().admin_url + path);
+      const refresh = page.locator(selector).first();
+      await expect(refresh).toBeEnabled();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(refresh, frame);
+        await expectWholeWords(refresh);
+        if (path === '/credit-fund') {
+          await expectControlsInFrame(page.locator('.fund-toolbar .nb-small'), frame);
+          await expectWholeWords(page.locator('.fund-columns .nb-panel__body > a'));
+        }
+        const before = page.url();
+        await refresh.click();
+        await expect(refresh).toBeEnabled();
+        await expect(page).toHaveURL(before);
+      });
+    }
+    await page.goto(fixture().admin_url + '/economy-audit');
+    const heading = page.locator('.audit-driver-group h4').first();
+    await expect(heading).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(heading);
+      await expectControlsInFrame(heading, '.audit-driver-group');
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('alert filters, time zone and page selection stay readable in narrow cards', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/alerts');
+    const bar = page.locator('.alerts-bulk-bar');
+    const zone = bar.locator('.time-context-notice');
+    await expect(zone).toContainText('UTC');
+    const all = page.locator('th.is-select .nb-table-check');
+    const status = bar.getByRole('combobox').first();
+    for (const mode of ['page', 'both'] as const)
+      await withEnlargedView(page, 320, mode, async () => {
+        await expectControlsInFrame(zone, '.alerts-bulk-bar');
+        await expectControlsInFrame(all, 'th.is-select');
+        await expectWholeWords(all);
+        await setControlChecked(all.locator('input'), true);
+        await setControlChecked(all.locator('input'), false);
+        // Return from the table as a keyboard user would. Programmatic selection
+        // alone leaves the focus and scroll position on the table checkbox.
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Shift+Tab');
+        await expect(status).toBeFocused();
+        await assertReadableSelection(status);
+        await status.press('ArrowDown');
+        await expect(status).toHaveValue('true');
+        await assertReadableSelection(status);
+        expect(new URL(page.url()).searchParams.get('resolved')).toBe('true');
+        await status.press('ArrowDown');
+        await expect(status).toHaveValue('all');
+        await assertReadableSelection(status);
+        expect(new URL(page.url()).searchParams.get('resolved')).toBe('all');
+        await status.press('Home');
+        await status.click();
+        await page.keyboard.press('Escape');
+        await expect(status).toBeFocused();
+        await expect(status).toHaveValue('false');
+        await assertReadableSelection(status);
+        await expect(all.locator('input')).not.toBeChecked();
+      });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('settings and activity legends reflow after resizing a populated form', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    for (const [path, selector] of [
+      ['/settings', '.settings-composite'],
+      ['/activities', '.activity-tiers'],
+    ]) {
+      await page.goto(fixture().admin_url + path);
+      const headings = page.locator(selector + ' > legend:visible');
+      await expect(headings.first()).toBeVisible();
+      const before = await headings.allTextContents();
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectControlsInFrame(headings, 'fieldset');
+        await withEnlargedView(page, width, 'page', async () => {
+          await expectControlsInFrame(headings, 'fieldset');
+        });
+      }
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(headings, 'fieldset');
+        await expectWholeWords(headings, 'allocation|display');
+      });
+      await expect(headings).toHaveText(before);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('database space opens and folds without resetting the alert filters or splitting amounts', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/alerts?resolved=all');
+    const toggle = page.locator('.alerts-storage-toggle');
+    const details = page.locator('.alerts-storage');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const label = await toggle.locator('span').first().textContent();
+    for (const mode of ['page', 'both'] as const)
+      await withEnlargedView(page, 320, mode, async () => {
+        await expectControlsInFrame(toggle, '.nb-page-header__actions');
+        await expectWholeWords(toggle);
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(details).toBeVisible();
+        await expectControlsInFrame(details, '.alerts-page');
+        await expectControlsInFrame(
+          details.locator('dd, .alerts-space-totals > strong'),
+          '.alerts-storage',
+        );
+        await expectWholeWords(details.locator('dd, strong'), '[0-9]+(?:[.][0-9]+)? [kMGT]?B');
+        await expect(toggle).toContainText(label!);
+        await expect(toggle).toContainText(/[0-9]+(?:[.][0-9]+)? [kMGTP]?B/);
+        await toggle.click();
+        await expect(details).toBeHidden();
+        expect(new URL(page.url()).searchParams.get('resolved')).toBe('all');
+      });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('official companion heading and program controls fit without cropping', async ({
+  browser,
+}) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/games/companions');
+    const section = page.locator('.companion-program-settings');
+    const title = section.locator('.duel-actions h3').first();
+    await expect(title).toBeVisible();
+    const before = await title.textContent();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(title, '.duel-actions');
+      await expectWholeWords(title);
+      await expectControlsInFrame(
+        section.locator('.nb-btn:visible'),
+        '.companion-program-settings',
+      );
+    });
+    await expect(title).toHaveText(before!);
+  } finally {
+    await ctx.close();
   }
 });
 
