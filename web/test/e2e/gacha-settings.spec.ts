@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
-import { expectReadableNumbers, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import {
   assertReadableSelection,
   collectConsoleViolations,
@@ -130,6 +135,47 @@ async function setup(
     .getByRole('tab', { name: language === 'zh' ? '配置模板' : 'Templates', exact: true })
     .click();
   return writes;
+}
+
+for (const language of ['zh', 'en'] as const) {
+  test(`pool controls and the activity entry fit the panel in ${language}`, async ({ page }) => {
+    const zh = language === 'zh';
+    const writes = await setup(
+      page,
+      'light',
+      false,
+      (config) => {
+        config.entry_enabled = zh;
+      },
+      language,
+    );
+    const pools = page.getByRole('tab', { name: zh ? '限定奖池' : 'Limited pools', exact: true });
+    await pools.click();
+    const entry = page.getByRole('button', {
+      name: zh ? '活动入口已显示 · 调整' : 'Entry hidden · Change',
+    });
+    const actions = page.locator('.gacha-admin-page .nb-panel__head .gacha-admin-actions > button');
+    await expect(actions).toHaveCount(2);
+    for (const mode of ['page', 'text', 'both'] as const) {
+      await withEnlargedView(page, mode === 'page' ? 390 : 320, mode, async () => {
+        await expectControlsInFrame(entry, '.nb-panel__body');
+        await expectControlsInFrame(actions, '.nb-panel__head');
+        await expectWholeWords(entry, '[A-Za-z]{3,}|活动|入口|调整');
+        await expectWholeWords(actions, '[A-Za-z]{3,}|配置|模板|新建|奖池');
+      });
+    }
+    await entry.click();
+    await expect(
+      page.getByRole('tab', { name: zh ? '规则与商店' : 'Rules and shop', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await pools.click();
+    await expect(entry).toBeVisible();
+    await actions.first().click();
+    await expect(
+      page.getByRole('tab', { name: zh ? '配置模板' : 'Templates', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(writes).toHaveLength(0);
+  });
 }
 
 async function expectNoSubmit(page: Page) {

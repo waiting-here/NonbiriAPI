@@ -688,3 +688,36 @@ html:has(.gacha-admin-dialog[open]) {
     width: auto;
   }
 }
+
+.gacha-admin-page :is(.gacha-admin-actions, .gacha-admin-line) > .nb-btn {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.gacha-admin-page .nb-panel__head > .nb-inline {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+@container admin-frame (width < 14rem) {
+  .nb-admin-content:has(> .gacha-admin-page) {
+    padding-inline: 2%;
+  }
+  .gacha-admin-page :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 3%;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+
+  .gacha-admin-page :is(.gacha-admin-actions, .gacha-admin-line) > .nb-btn {
+    padding-inline: min(0.65rem, 7px);
+  }
+}
+@container admin-frame (width < 9rem) {
+  .gacha-admin-page .gacha-admin-line > .nb-small,
+  .gacha-admin-page :is(.gacha-admin-actions, .gacha-admin-line) > .nb-btn {
+    text-wrap: balance;
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+}
