@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Fold, Note } from '@shared/components/ui';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
 import { actionLabel } from '@shared/components/actionLabel';
+import { decimal, invalidResponse, record } from '@shared/operations/wire';
 import { getBindings } from '../api';
 import { coreKeys } from '../queries';
 import type { Binding, Model } from '../types';
@@ -58,13 +59,35 @@ export function BindingTargetEditor({
     'PUT',
     (signal) => getBindings(model.id, signal),
     () => onSaved?.(),
-    (saved) => setExpectedRevision(saved.binding_revision),
+    undefined,
+    {
+      // A later GET may already contain another editor's update. Only the
+      // revision acknowledged for this write belongs to our current draft.
+      onReceipt(value, input) {
+        const receipt = record(value, ['binding_revision', 'binding_id'], 'binding receipt', [
+          'binding_revision',
+        ]);
+        const revision = decimal(receipt.binding_revision, 'binding revision', { positive: true });
+        if (
+          (receipt.binding_id !== undefined && receipt.binding_id !== binding?.id) ||
+          BigInt(revision) !==
+            BigInt(decimal(input.expected_binding_revision, 'expected binding revision')) + 1n
+        )
+          invalidResponse('binding receipt');
+        setExpectedRevision(revision);
+      },
+    },
   );
   const operation = binding ? replace : create;
   const locked =
     operation.isPending ||
     operation.outcome === 'unknown' ||
     operation.outcome === 'refresh-failed';
+  const needsReview =
+    operation.outcome === 'conflict' ||
+    (binding &&
+      operation.outcome === 'confirmed' &&
+      BigInt(model.binding_revision) > BigInt(expectedRevision));
   const ready =
     targets.length > 0 &&
     targets.every((row) => row.native_services.length > 0 && row.capabilities?.can_bind !== false);
@@ -100,8 +123,8 @@ export function BindingTargetEditor({
         disabled={locked}
         bound={boundIdentities(bindings.filter((row) => row.id !== binding?.id))}
       />
-      <ConnectionOperationNotice operation={operation} />
-      {operation.outcome === 'conflict' ? (
+      <ConnectionOperationNotice operation={operation} showSaved={!needsReview} />
+      {needsReview ? (
         <Note tone="warn">
           <p>{t('common.connections.conflictDraft')}</p>
           <button
@@ -120,7 +143,7 @@ export function BindingTargetEditor({
       <button
         type="button"
         className="nb-btn nb-btn--primary"
-        disabled={locked || !ready || operation.outcome === 'conflict'}
+        disabled={locked || !ready || needsReview}
         onClick={save}
       >
         {actionLabel(binding ? copy.saveCombination : copy.addCombination)}

@@ -13,13 +13,17 @@ export function useMetadataOperation<T extends object>(
   read: (signal: AbortSignal) => Promise<T>,
   onSaved: () => void,
   onConfirmedRead?: (saved: T) => void,
-  projection?: {
-    key: QueryKey;
-    id: string;
-    decode: (value: unknown) => T & { id: string };
-  },
+  result?:
+    | {
+        key: QueryKey;
+        id: string;
+        decode: (value: unknown) => T & { id: string };
+      }
+    | { onReceipt: (value: unknown, input: Record<string, unknown>) => void },
 ) {
   const client = useQueryClient();
+  const projection = result && 'key' in result ? result : undefined;
+  const onReceipt = result && 'onReceipt' in result ? result.onReceipt : undefined;
   const cacheKey = projection?.key;
   const isDeletion = method === 'DELETE' || path.endsWith('/purge');
   const operation = useRetainedOperation<Record<string, unknown>, void>(
@@ -29,7 +33,10 @@ export function useMetadataOperation<T extends object>(
         method,
         input,
         key,
-        (value) => projection?.decode(value),
+        (value) => {
+          if (onReceipt) context.commit(() => onReceipt(value, input));
+          return projection?.decode(value);
+        },
         context.signal,
       );
       if (saved && projection && cacheKey) {
@@ -49,7 +56,9 @@ export function useMetadataOperation<T extends object>(
             method,
             input,
             context.operationKey,
-            () => undefined,
+            (value) => {
+              if (onReceipt) context.commit(() => onReceipt(value, input));
+            },
             context.signal,
           );
           confirmed = true;
@@ -64,7 +73,7 @@ export function useMetadataOperation<T extends object>(
         }
       }
       const saved =
-        confirmed && !isDeletion && (error || (onConfirmedRead && !projection))
+        confirmed && !isDeletion && !onReceipt && (error || (onConfirmedRead && !projection))
           ? await read(context.signal)
           : undefined;
       context.assertCurrent();
