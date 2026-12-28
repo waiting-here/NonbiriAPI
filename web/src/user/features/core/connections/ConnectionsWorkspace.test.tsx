@@ -256,6 +256,7 @@ describe('connection identification', () => {
           });
           if (calls.length < 3) throw new TypeError('offline');
           done = true;
+          if (mode === 'disable') return json({ ...credential, revision: '2', enabled: false });
           return new Response(null, { status: 204 });
         }
         if (done && url.pathname === '/api/credentials/7') {
