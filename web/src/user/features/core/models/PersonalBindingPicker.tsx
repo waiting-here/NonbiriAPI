@@ -24,6 +24,7 @@ import { useNumberedEndpointKeys } from '../numberedQueries';
 import { listEndpointsPage } from '../pageApi';
 import { coreKeys } from '../queries';
 import type { BindingCandidate, CatalogSourceType, Endpoint, EndpointKey } from '../types';
+import { BindingKeyLabel } from './BindingKeyLabel';
 import { candidateIdentity } from './bindingIdentity';
 import { useBindingCopy } from './bindingCopy';
 import { isAccessLoss } from './feedback';
@@ -324,8 +325,14 @@ export function PersonalBindingPicker({
     };
   }, [entryKey, keysFilter.ready, keysFilter.query, keys.data, keys.isPlaceholderData, chooseKey]);
 
-  const keyLabel = (key: EndpointKey) =>
-    `${key.credential_note || key.note ? (key.credential_note || key.note) + ' · ' : ''}${key.display_head}…${key.display_tail}`;
+  const keyLabel = (key: EndpointKey) => (
+    <BindingKeyLabel
+      id={key.id}
+      note={key.credential_note || key.note}
+      head={key.display_head}
+      tail={key.display_tail}
+    />
+  );
   const renderError = (result: { error: Error | null; refetch: () => unknown }) =>
     result.error ? (
       <CoreErrorPanel compact error={result.error} onRetry={() => void result.refetch()} />
@@ -423,8 +430,10 @@ export function PersonalBindingPicker({
             disabled={locked}
             onClick={() => setStep('keys')}
           >
-            {copy.keys}
-            {entryKey ? ` · ${keyLabel(entryKey)}` : ''}
+            <span>
+              {copy.keys}
+              {entryKey ? <> · {keyLabel(entryKey)}</> : null}
+            </span>
           </button>
         ) : null}
         {entryKey ? (

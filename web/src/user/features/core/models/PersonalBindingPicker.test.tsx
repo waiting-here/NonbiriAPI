@@ -150,7 +150,7 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
   expect(getBindingCandidatesPage).not.toHaveBeenCalled();
   await view.user.click(await screen.findByRole('button', { name: /Endpoint 11/ }));
   expect(getBindingCandidatesPage).not.toHaveBeenCalled();
-  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111' }));
+  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111 #111' }));
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   const models = screen.getByRole('region', { name: 'Models' });
   await view.user.click(within(models).getByRole('button', { name: 'Next' }));
@@ -158,7 +158,7 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
   expect(within(models).getByRole('group', { name: 'Models' })).toHaveFocus();
   expect(document.activeElement).toContainElement(later);
   await view.user.click(later);
-  await view.user.click(screen.getByRole('button', { name: 'Key 112 · sk-…112' }));
+  await view.user.click(screen.getByRole('button', { name: 'Key 112 · sk-…112 #112' }));
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   await view.user.selectOptions(screen.getByRole('combobox', { name: 'Filter by service' }), '52');
   // This service's only endpoint and key are selected without extra steps.
@@ -173,7 +173,7 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
   );
   expect(screen.getByLabelText('Selection size')).toHaveTextContent('4');
   await view.user.selectOptions(screen.getByRole('combobox', { name: 'Filter by service' }), '51');
-  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111' }));
+  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111 #111' }));
   expect(await screen.findByRole('checkbox', { name: /shared-model/ })).toBeChecked();
   expect(
     vi
@@ -199,7 +199,7 @@ it('keeps invalid or pending searches out of the choices and preserves earlier s
   expect(screen.queryByRole('button', { name: /Endpoint 11/ })).toBeNull();
   type(endpoints, '');
   await view.user.click(await screen.findByRole('button', { name: /Endpoint 11/ }));
-  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111' }));
+  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111 #111' }));
   await view.user.click(await screen.findByRole('checkbox', { name: 'shared-model' }));
   const keys = screen.getByRole('searchbox', { name: 'Keys' });
   type(keys, 'from\tsheet');
@@ -252,7 +252,7 @@ it('marks every target of an existing multi-target binding as bound', async () =
     role: 'user',
   });
   await view.user.click(await screen.findByRole('button', { name: /Endpoint 11/ }));
-  await view.user.click(await screen.findByRole('button', { name: 'Key 112 · sk-…112' }));
+  await view.user.click(await screen.findByRole('button', { name: 'Key 112 · sk-…112 #112' }));
   const boundTarget = await screen.findByRole('checkbox', { name: 'shared-model' });
   expect(boundTarget).toBeDisabled();
   expect(boundTarget).toHaveAccessibleDescription(/Already bound/);

@@ -120,7 +120,7 @@ describe('ordered native target matrix', () => {
         page: '1',
         page_size: '20',
       });
-      const added = screen.getByRole('group', { name: '3. Entry C' });
+      const added = screen.getByRole('group', { name: '3. Entry C · key note · head…tail #13' });
       const chat = within(added).getByRole('checkbox', { name: 'Chat completions' });
       if (defaults.length) expect(chat).toBeChecked();
       else expect(chat).not.toBeChecked();
@@ -160,7 +160,7 @@ describe('ordered native target matrix', () => {
     );
     let rows = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
     expect(rows.map((row) => row.native_services)).toEqual([['responses'], ['chat_completions']]);
-    const second = screen.getByRole('group', { name: '2. Entry B' });
+    const second = screen.getByRole('group', { name: '2. Entry B · #12' });
     await view.user.click(within(second).getByRole('button', { name: 'Move up' }));
     rows = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
     expect(rows.map((row) => row.upstream_model_id)).toEqual(['vendor/b', 'vendor/a']);

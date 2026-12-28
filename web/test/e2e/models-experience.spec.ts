@@ -686,11 +686,19 @@ test('call combination controls fit an expanded source list and preserve API cho
     name: 'Apply to targets without selected APIs',
   });
   const save = combinations.getByRole('button', { name: 'Add call combination', exact: true });
-  const first = combinations.getByRole('group', { name: '1. Service A', exact: true });
-  const second = combinations.getByRole('group', { name: '2. Service A', exact: true });
+  const first = combinations.getByRole('group', {
+    name: '1. Service A · Primary key · sk-test…tail #111',
+    exact: true,
+  });
+  const second = combinations.getByRole('group', {
+    name: '2. Service A · Primary key · sk-test…tail #111',
+    exact: true,
+  });
   const down = first.getByRole('button', { name: 'Move down' });
   const remove = first.getByRole('button', { name: 'Remove target' });
+  const keyPath = picker.getByRole('button', { name: /^Keys · Primary key · sk-test…tail #111$/ });
   for (const [width, size] of [
+    [320, 16],
     [390, 16],
     [320, 32],
   ] as const) {
@@ -698,6 +706,9 @@ test('call combination controls fit an expanded source list and preserve API cho
     await page.evaluate((px) => {
       document.documentElement.style.fontSize = px + 'px';
     }, size);
+    const pathLines = await keyPath.evaluate(paintedLines);
+    for (const word of ['Keys', 'Primary', 'key', '#111'])
+      expect(pathLines.some((line) => line.includes(word))).toBe(true);
     for (const button of [apply, save, down, remove]) {
       await expect(button).toBeVisible();
       expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

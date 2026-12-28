@@ -7,6 +7,7 @@ import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
 import { actionLabel } from '@shared/components/actionLabel';
 import { decimal, invalidResponse, record } from '@shared/operations/wire';
 import { getBindings } from '../api';
+import { BindingKeyLabel } from '../models/BindingKeyLabel';
 import { coreKeys } from '../queries';
 import type { Binding, Model } from '../types';
 import { TargetMatrix, type MatrixTarget } from './TargetMatrix';
@@ -44,6 +45,9 @@ export function BindingTargetEditor({
         capabilities: row.capabilities,
         options: row.available_native_services ?? row.native_services,
         label: row.base_url,
+        key_note: row.credential_note || row.key_note,
+        display_head: row.display_head,
+        display_tail: row.display_tail,
       })) ?? [],
   );
   const [expectedRevision, setExpectedRevision] = useState(model.binding_revision);
@@ -185,7 +189,14 @@ export function BindingTargets({ accountId, model }: { accountId: string; model:
           {binding.targets.map((target) => (
             <div key={target.id}>
               <strong>
-                {target.base_url} · {target.upstream_model_id}
+                <bdi>{target.base_url}</bdi> ·{' '}
+                <BindingKeyLabel
+                  id={target.endpoint_key_id}
+                  note={target.credential_note || target.key_note}
+                  head={target.display_head}
+                  tail={target.display_tail}
+                />{' '}
+                · <bdi>{target.upstream_model_id}</bdi>
               </strong>
               <ServiceRoutesSummary value={target.service_routes} />
             </div>

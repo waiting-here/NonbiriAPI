@@ -8,12 +8,16 @@ import { actionLabel } from '@shared/components/actionLabel';
 import type { NativeService } from '@shared/nativeServices';
 import type { ModelType } from '@shared/modelTypes';
 import type { BindingCandidate, BindingTargetInput } from '../types';
+import { BindingKeyLabel } from '../models/BindingKeyLabel';
 import { PersonalBindingPicker } from '../models/PersonalBindingPicker';
 import { useBindingCopy } from '../models/bindingCopy';
 
 export interface MatrixTarget
   extends BindingTargetInput, Partial<Omit<ServiceProjection, 'native_services'>> {
   label: string;
+  key_note?: string;
+  display_head?: string;
+  display_tail?: string;
   options: NativeService[];
 }
 export function TargetMatrix({
@@ -48,6 +52,9 @@ export function TargetMatrix({
         native_services: defaultModelBindingServices(candidate, modelTypes),
         options: candidate.native_services ?? [],
         label: candidate.endpoint_note || candidate.endpoint_base_url,
+        key_note: candidate.endpoint_key_note,
+        display_head: candidate.endpoint_key_display_head,
+        display_tail: candidate.endpoint_key_display_tail,
         service_routes: candidate.service_routes,
         capabilities: candidate.capabilities,
       },
@@ -96,9 +103,17 @@ export function TargetMatrix({
       {value.map((row, index) => (
         <fieldset key={identity(row)} className="nb-stack" disabled={disabled}>
           <legend>
-            {index + 1}. {row.label}
+            {index + 1}. <bdi>{row.label}</bdi> ·{' '}
+            <BindingKeyLabel
+              id={row.endpoint_key_id}
+              note={row.key_note}
+              head={row.display_head}
+              tail={row.display_tail}
+            />
           </legend>
-          <strong className="nb-mono">{row.upstream_model_id}</strong>
+          <strong className="nb-mono">
+            <bdi>{row.upstream_model_id}</bdi>
+          </strong>
           <NativeServicesField
             options={row.options}
             value={row.native_services}
