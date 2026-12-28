@@ -2,6 +2,24 @@
 html:has(.whale-haven .ocean-frame) {
   scroll-padding-block-start: calc(var(--nb-header-height, 4rem) + 4px);
 }
+/* Let the wallets share the title row when both fit at their natural width. */
+@media (width < 40rem) {
+  .whale-page > .nb-page-header {
+    flex-flow: row wrap;
+    align-items: flex-end;
+  }
+  .whale-page .nb-page-header__lead {
+    flex-basis: max-content;
+  }
+  .whale-page .nb-page-header__actions {
+    width: auto;
+  }
+  .whale-page .nb-page-header .nb-page-header__actions > .game-wallets {
+    flex-basis: auto;
+    width: auto;
+    container-type: normal;
+  }
+}
 .whale-haven {
   container: whale-host / inline-size;
   position: relative;
@@ -611,6 +629,20 @@ html:has(.whale-haven .ocean-frame) {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+@container whale-stage (width < 536px) {
+  .whale-haven .home-room {
+    padding-block: 4px;
+    gap: 6px;
+  }
+}
+@container whale-stage (18rem <= width < 536px) {
+  /* Keep the bed beside the host if there is room for both and the full walk. */
+  .whale-haven
+    .home-party:has(.whale-actor):not(:has(.guest-actor))
+    .cabin-bed-anchor:not(.is-sleeping) {
+    width: clamp(7rem, 100% - var(--whale-actor-width) - 2 * var(--whale-roam) - 8px, 40%);
+  }
 }
 @container whale-stage (width >= 536px) {
   .whale-haven .home-party:has(.guest-actor) .cabin-bed-anchor {

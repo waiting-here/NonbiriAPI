@@ -1905,14 +1905,31 @@ for (const width of [1440, 390]) {
             (url) => url.includes('/whale-maid/') && !/sleeping|worker|waving|jumping/.test(url),
           ),
         ).toBe(true);
+        const dock = page.getByRole('navigation', { name: '海湾功能菜单栏' });
         await expect(page.getByRole('button', { name: '设置', exact: true })).toBeInViewport({
           ratio: 1,
         });
+        if (width === 390) {
+          await page.setViewportSize({ width: 375, height: 812 });
+          const actions = dock.getByRole('button');
+          await expect(actions).toHaveCount(7);
+          await expect(dock).toBeInViewport({ ratio: 1 });
+          for (const button of await actions.all()) {
+            expect(
+              await button.evaluate((el) => {
+                const r = el.getBoundingClientRect();
+                return el.contains(
+                  document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+                );
+              }),
+            ).toBe(true);
+          }
+          await page.setViewportSize({ width, height: 844 });
+        }
         const sceneWallet = page.getByRole('group', { name: '资源栏' });
         await expect(sceneWallet).toContainText('游戏积分100');
         await expect(sceneWallet).toContainText('通用积分1');
         await capture('cabin');
-        const dock = page.getByRole('navigation', { name: '海湾功能菜单栏' });
         await dock.getByRole('button', { name: '背包' }).click();
         const servings = page.getByRole('spinbutton', { name: /购买份数/ });
         const buyFeed = page.getByRole('button', { name: '购买口粮' });
