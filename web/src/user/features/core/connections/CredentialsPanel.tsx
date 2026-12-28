@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { Link } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
@@ -556,7 +557,7 @@ export function CredentialDetail({
   const { t } = useTranslation();
   const back = onBack && (
     <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-      {t('common.connections.backToCredentials')}
+      {actionLabel(t('common.connections.backToCredentials'))}
     </button>
   );
   const query = useQuery({
@@ -565,14 +566,14 @@ export function CredentialDetail({
   });
   if (query.isPending)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreLoading />
       </div>
     );
   if (query.error || !query.data)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       </div>
@@ -648,17 +649,17 @@ function CredentialDetails({
     actionFor(kind).reset();
     review.begin({ kind, key: credential });
   };
-  const actionLabel =
+  const dangerLabel =
     danger?.kind === 'purge'
       ? t('user.services.deleteKeyAndEntries')
       : danger?.kind === 'delete'
         ? t('common.connections.deleteCredential')
         : t('common.connections.disableCredential');
   return (
-    <div className="nb-stack">
+    <div className="nb-stack connection-resource-detail">
       {onBack && (
         <button type="button" className="nb-btn nb-btn--ghost" onClick={onBack}>
-          {t('common.connections.backToCredentials')}
+          {actionLabel(t('common.connections.backToCredentials'))}
         </button>
       )}
       <Panel>
@@ -680,7 +681,7 @@ function CredentialDetails({
                 disabled={working || waiting}
                 onClick={() => setRotating((value) => (value ? null : credential.revision))}
               >
-                {t('common.connections.rotate')}
+                {actionLabel(t('common.connections.rotate'))}
               </button>
             </>
           }
@@ -704,7 +705,7 @@ function CredentialDetails({
                   disabled={working}
                   onClick={review.reopen}
                 >
-                  {actionLabel}
+                  {actionLabel(dangerLabel)}
                 </button>
               </Note>
             )
@@ -725,7 +726,7 @@ function CredentialDetails({
                 }}
               >
                 {credential.enabled
-                  ? t('common.connections.disableCredential')
+                  ? actionLabel(t('common.connections.disableCredential'))
                   : t('common.connections.enable')}
               </button>
               <button
@@ -734,7 +735,7 @@ function CredentialDetails({
                 disabled={working || waiting}
                 onClick={() => beginReview('delete')}
               >
-                {t('common.connections.deleteCredential')}
+                {actionLabel(t('common.connections.deleteCredential'))}
               </button>
               <button
                 type="button"
@@ -742,7 +743,7 @@ function CredentialDetails({
                 disabled={working || waiting}
                 onClick={() => beginReview('purge')}
               >
-                {t('user.services.deleteKeyAndEntries')}
+                {actionLabel(t('user.services.deleteKeyAndEntries'))}
               </button>
             </div>
           )}
@@ -775,7 +776,7 @@ function CredentialDetails({
         <ExpandablePanel
           open
           onClose={() => setRotating(null)}
-          title={t('common.connections.rotate')}
+          title={actionLabel(t('common.connections.rotate'))}
           closeLabel={t('common.connections.close')}
         >
           <CredentialImpactPanel
@@ -793,7 +794,7 @@ function CredentialDetails({
                 disabled={readyRevision !== credential.revision}
                 onClick={() => setRotating(credential.revision)}
               >
-                {t('common.connections.useCurrentRevision')}
+                {actionLabel(t('common.connections.useCurrentRevision'))}
               </button>
             </div>
           ) : null}
@@ -812,7 +813,13 @@ function CredentialDetails({
       </Fold>
       <ConfirmDialog
         open={review.open}
-        title={danger?.kind === 'purge' ? t('user.services.purgeKeyTitle') : actionLabel}
+        title={
+          danger?.kind === 'purge' ? (
+            t('user.services.purgeKeyTitle')
+          ) : (
+            <span className="connection-review-title">{actionLabel(dangerLabel)}</span>
+          )
+        }
         description={
           danger && (
             <div className="nb-stack nb-stack--sm">
@@ -832,7 +839,7 @@ function CredentialDetails({
             ? t('user.core.common.retrySame')
             : danger?.kind === 'disable'
               ? t('common.connections.disable')
-              : actionLabel
+              : dangerLabel
         }
         danger
         busy={working}
@@ -929,7 +936,7 @@ function CredentialNoteForm({
               operation.reset();
             }}
           >
-            {t('common.connections.useCurrentRevision')}
+            {actionLabel(t('common.connections.useCurrentRevision'))}
           </button>
         </Note>
       ) : null}

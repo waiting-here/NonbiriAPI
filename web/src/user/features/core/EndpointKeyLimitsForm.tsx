@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { KeyLimitFields } from '@shared/components/KeyRoutingLimits';
 import { KeyLimitReview } from '@shared/components/KeyLimitReview';
@@ -129,7 +130,7 @@ export function EndpointKeyLimitsForm({
           {t('common.save')}
         </Button>
         <Button type="button" variant="secondary" disabled={busy} onClick={() => void reread()}>
-          {text('common.keyLimits.refreshKeepDraft')}
+          {actionLabel(text('common.keyLimits.refreshKeepDraft'))}
         </Button>
         <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           {t('common.cancel')}

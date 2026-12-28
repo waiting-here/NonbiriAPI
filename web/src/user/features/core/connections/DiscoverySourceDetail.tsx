@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -40,19 +41,19 @@ export function DiscoverySourceDetail({
   });
   const back = (
     <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-      {t('common.connections.backToSources')}
+      {actionLabel(t('common.connections.backToSources'))}
     </button>
   );
   if (source.isPending)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreLoading />
       </div>
     );
   if (!source.data || (source.error && !isTemporaryReadError(source.error)))
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreErrorPanel error={source.error} onRetry={() => void source.refetch()} />
       </div>
@@ -133,18 +134,18 @@ function SourceDetails({
   ) : null;
   const back = (
     <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-      {t('common.connections.backToSources')}
+      {actionLabel(t('common.connections.backToSources'))}
     </button>
   );
   if (readback.error)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         {editor ?? <CoreErrorPanel error={readback.error} onRetry={onCheck} />}
       </div>
     );
   return (
-    <div className="nb-stack">
+    <div className="nb-stack connection-resource-detail">
       {back}
       <Panel>
         <PanelHead
@@ -248,7 +249,7 @@ function SourceDetails({
         </PanelBody>
       </Panel>
       {editor}
-      <Fold title={t('common.connections.associateEntries')}>
+      <Fold title={actionLabel(t('common.connections.associateEntries'))}>
         <SourceAssociations accountId={accountId} source={source} />
       </Fold>
       <SourceModelMapping accountId={accountId} source={source} />

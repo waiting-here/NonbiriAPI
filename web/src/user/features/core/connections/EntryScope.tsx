@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useQuery } from '@tanstack/react-query';
 import { isTemporaryReadError } from '@shared/query/http';
 import { CoreErrorPanel, CoreLoading } from '../components';
@@ -166,8 +167,8 @@ export function KeyCredentialScope({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="nb-stack">
-      <Fold lazy title={t('user.services.manageServiceKey')}>
+    <div className="nb-stack connection-key-settings">
+      <Fold lazy title={actionLabel(t('user.services.manageServiceKey'))}>
         <Note>{t('user.services.serviceKeyImpact')}</Note>
         {entryKey.credential_id ? (
           <CredentialDetail
@@ -182,7 +183,7 @@ export function KeyCredentialScope({
       <Fold
         key={revealCatalog}
         lazy
-        title={t('user.services.modelListSettings')}
+        title={actionLabel(t('user.services.modelListSettings'))}
         defaultOpen={defaultOpen || revealCatalog > 0}
       >
         <Note>{t('user.services.pairListSettings')}</Note>

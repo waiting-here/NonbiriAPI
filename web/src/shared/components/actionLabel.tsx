@@ -5,14 +5,17 @@ import { Fragment, type ReactNode } from 'react';
 export function actionLabel(label: ReactNode) {
   if (
     typeof label !== 'string' ||
-    !/^\p{Script=Han}{5,}$/u.test(label) ||
+    label.length < 5 ||
+    !/^\p{Script=Han}+(?:，\p{Script=Han}+)*$/u.test(label) ||
     typeof Intl.Segmenter !== 'function'
   )
     return label;
   const words = new Intl.Segmenter('zh', { granularity: 'word' }).segment(label);
   // Some browser dictionaries split these common terms into individual characters.
   const canBreak = (index: number) =>
-    index > 0 && !/^(密钥|手动)$/u.test(label.slice(index - 1, index + 1));
+    index > 0 &&
+    label[index] !== '，' &&
+    !/^(密钥|手动|整把|端点)$/u.test(label.slice(index - 1, index + 1));
   return (
     <span>
       {Array.from(words, ({ segment, index }) => (

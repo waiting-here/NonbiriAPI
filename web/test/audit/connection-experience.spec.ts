@@ -1,5 +1,6 @@
 import {
   expectControlsInFrame,
+  expectSingleLineActions,
   expectWholeWords,
   submitPendingReview,
   withEnlargedView,
@@ -14,6 +15,8 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
+import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
+import userZh from '../../src/user/i18n/zh.json' with { type: 'json' };
 import adminEn from '../../src/admin/i18n/en.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import bindingCopy from '../../src/user/features/core/models/binding-copy/en.json' with { type: 'json' };
@@ -2476,6 +2479,108 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
   }
 });
 
+async function closeTestConnection(owner: BrowserContext, group?: Identity) {
+  try {
+    if (!group) return;
+    const path = '/api/connections/' + group.id;
+    const current = await userAPI<Identity>(owner, path);
+    await userAPI(owner, path, 'DELETE', { expected_revision: current.revision }, 204);
+  } finally {
+    await owner.close();
+  }
+}
+
+test('key and catalog details leave room for the actual actions in each table', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = 'Details ' + randomUUID().slice(0, 8);
+  let group: Identity | undefined;
+  try {
+    group = await connection(owner, tag);
+    const saved = await credential(owner, group, tag, 'synthetic-details');
+    const value = await entry(
+      owner,
+      group,
+      saved,
+      await baseURL(owner),
+      tag,
+      ['chat_completions'],
+      true,
+    );
+    expect(value.key.discovery_source_id).toBeTruthy();
+    const base = fixture().user_url + '/endpoints';
+    const direct = await owner.newPage();
+    const button = (scope: Page | Locator, name: string) =>
+      scope.getByRole('button', { name, exact: true });
+    await direct.goto(base + '?discovery_source_id=' + value.key.discovery_source_id);
+    const picker = await openFold(direct, c.associateEntries);
+    const endpoints = picker.getByRole('table', { name: c.chooseEntry, exact: true });
+    await button(endpoints, c.select).first().click();
+    await expectSingleLineActions(button(picker, c.detachSource));
+    await withEnlargedView(direct, 320, 'text', async () => {
+      await expectControlsInFrame(button(direct, c.backToSources), 'main');
+      await expectWholeWords(button(picker, c.detachSource));
+      await button(picker, c.changeEntry).click();
+      await expect(button(endpoints, c.select).first()).toBeVisible();
+    });
+    await direct.goto(base + '?connection_id=' + group.id + '&credential_id=' + saved.id);
+    await withEnlargedView(direct, 320, 'text', async () => {
+      for (const label of [
+        c.backToCredentials,
+        c.rotate,
+        c.disableCredential,
+        c.deleteCredential,
+        services.deleteKeyAndEntries,
+      ]) {
+        const action = button(direct, label);
+        await expectControlsInFrame(action, 'main');
+        await expectWholeWords(action);
+      }
+    });
+    const page = await owner.newPage();
+    const copy = commonZh.common.connections;
+    const keys = userZh.user.services;
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+    await page.goto(base + '/' + value.endpoint.id);
+    await button(page, keys.more + ' · ' + tag).click();
+    await page.getByRole('menuitem', { name: keys.editKey, exact: true }).click();
+    const detail = await openFold(
+      page.getByRole('region', { name: keys.editKey, exact: true }),
+      keys.manageServiceKey,
+    );
+    const scope = detail.getByRole('link', { name: copy.viewScope, exact: true });
+    await expectSingleLineActions(scope);
+    const history = await openFold(detail, copy.versionHistory);
+    const disable = button(history, copy.disable);
+    await expectSingleLineActions(disable);
+    await disable.press('Enter');
+    const review = page.getByRole('alertdialog', { name: copy.disableVersion, exact: true });
+    await button(review, commonZh.common.cancel).click();
+    await expect(review).toBeHidden();
+    await expect(disable).toBeFocused();
+    await button(detail, copy.editName).click();
+    const note = detail.getByRole('region', { name: copy.editName, exact: true });
+    await withEnlargedView(page, 1024, 'text', () =>
+      expectSingleLineActions(button(note, copy.save)),
+    );
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectSingleLineActions(disable);
+      await expectWholeWords(scope, '查看|使用|范围');
+      const remove = button(detail, copy.deleteCredential);
+      await expectWholeWords(remove, '密钥|保留|端点|记录');
+      await remove.press('Enter');
+      const prompt = page.getByRole('alertdialog', { name: copy.deleteCredential, exact: true });
+      await expectWholeWords(prompt.getByRole('heading'), '密钥|保留|端点|记录');
+      await expectWholeWords(button(prompt, copy.deleteCredential), '密钥|保留|端点|记录');
+      await button(prompt, commonZh.common.cancel).click();
+      await expect(remove).toBeFocused();
+    });
+  } finally {
+    await closeTestConnection(owner, group);
+  }
+});
+
 test('catalog edits in two tabs retain the address and format until explicit review', async ({
   browser,
 }) => {
@@ -2550,20 +2655,7 @@ test('catalog edits in two tabs retain the address and format until explicit rev
       revision: String(BigInt(before.revision) + 2n),
     });
   } finally {
-    try {
-      if (group) {
-        const current = await userAPI<Identity>(owner, '/api/connections/' + group.id);
-        await userAPI(
-          owner,
-          '/api/connections/' + group.id,
-          'DELETE',
-          { expected_revision: current.revision },
-          204,
-        );
-      }
-    } finally {
-      await owner.close();
-    }
+    await closeTestConnection(owner, group);
   }
 });
 

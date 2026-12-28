@@ -1,4 +1,5 @@
 import { defaultBindingServices, isOpenAIConnector } from '@shared/nativeServices';
+import { actionLabel } from '@shared/components/actionLabel';
 import { personalNameError, catalogTextError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
@@ -816,7 +817,7 @@ export function PresetModelRow({
           disabled={locked || !ready}
           onClick={() => void save()}
         >
-          {t('common.connections.saveMapping')}
+          {actionLabel(t('common.connections.saveMapping'))}
         </button>
       ) : null}
     </div>

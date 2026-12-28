@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
@@ -25,7 +26,10 @@ export function SourceAssociations({
   return (
     <div className="nb-stack">
       <Note>{t('common.connections.sourceAssociationNote')}</Note>
-      <Fold title={t('common.connections.chooseOtherConnection')} defaultOpen={!connectionId}>
+      <Fold
+        title={actionLabel(t('common.connections.chooseOtherConnection'))}
+        defaultOpen={!connectionId}
+      >
         <ConnectionResourceList
           embedded
           accountId={accountId}
@@ -98,7 +102,7 @@ export function SourceAssociations({
       ) : entry ? (
         <>
           <button type="button" className="nb-btn nb-btn--secondary" onClick={() => setEntry(null)}>
-            {t('common.connections.changeEntry')}
+            {actionLabel(t('common.connections.changeEntry'))}
           </button>
           <ConnectionResourceList
             embedded
@@ -177,11 +181,13 @@ function AssociateKey({
             .catch(() => undefined)
         }
       >
-        {associated
-          ? t('common.connections.detachSource')
-          : !compatible
-            ? t('common.connections.differentVersion')
-            : t('common.connections.useSource')}
+        {actionLabel(
+          associated
+            ? t('common.connections.detachSource')
+            : !compatible
+              ? t('common.connections.differentVersion')
+              : t('common.connections.useSource'),
+        )}
       </button>
       <ConnectionOperationNotice operation={operation} />
     </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { listEndpointsPage, listEndpointKeysPage } from '../pageApi';
@@ -82,7 +83,7 @@ export function ManualCatalog({
           setEntryKey(null);
         }}
       >
-        {t('common.connections.changeEntry')}
+        {actionLabel(t('common.connections.changeEntry'))}
       </button>
       {!entryKey ? (
         <ConnectionResourceList

@@ -1,4 +1,5 @@
 import { NativeServicesField } from '@shared/components/NativeServicesField';
+import { actionLabel } from '@shared/components/actionLabel';
 import type { NativeService } from '@shared/nativeServices';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateConnectionResources } from '../queries';
@@ -358,7 +359,7 @@ function BatchDefaults({
         }
         onClick={() => onApply({ provider, types, services })}
       >
-        {t('common.connections.applyToUnedited')}
+        {actionLabel(t('common.connections.applyToUnedited'))}
       </button>
     </Fold>
   );

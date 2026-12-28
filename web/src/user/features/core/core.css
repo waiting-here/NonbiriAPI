@@ -1273,6 +1273,7 @@
     padding-inline: min(var(--nb-space-2), 2.5dvw);
   }
 }
+.connection-resource-detail .nb-btn,
 .model-list-form > .nb-note > .nb-btn,
 .model-list-form > .nb-form-actions .nb-btn {
   min-width: 0;
@@ -1282,13 +1283,52 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.connection-review-title,
+.connection-key-settings .nb-fold__title strong,
+.connection-resource-detail .nb-fold__title strong,
+.core-key-limits .nb-form-actions .nb-btn,
 .model-list-form > .nb-note strong {
   word-break: keep-all;
   text-wrap: balance;
 }
 @container nb-card-table (width < 32rem) {
+  .connection-key-settings :is(.nb-fold__body, .nb-panel__body, .nb-panel__head),
+  .connection-key-settings .nb-fold > summary,
   .core-key-panels .nb-fold__body:has(.model-list-form) {
     padding-inline: min(var(--nb-space-2), 3%);
+  }
+  .connection-key-settings .connection-resource-detail .nb-btn {
+    padding-inline: min(var(--nb-space-2), 2dvw);
+  }
+}
+.connection-resource-detail > .nb-fold {
+  container: connection-fold / inline-size;
+}
+@container connection-fold (width < 30rem) {
+  .connection-resource-detail :is(.nb-fold__body, .nb-panel__body, .nb-panel__head) {
+    padding-inline: min(var(--nb-space-2), 3%);
+  }
+}
+.connection-resource-detail > .nb-panel .nb-actions .nb-btn {
+  padding-inline: min(1rem, 2dvw);
+}
+/* A one-percent action column needs the full label until its table becomes cards. */
+.connection-resource-detail [data-page-results]:has(> .nb-table-wrap) {
+  container: connection-table / inline-size;
+}
+@container connection-table (width < 42rem) {
+  .connection-resource-detail [data-page-results] > .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
+@container connection-table (width >= 42rem) {
+  .connection-resource-detail td[data-cell='action'] > .nb-stack {
+    grid-template-columns: auto;
+    white-space: normal;
+  }
+  .connection-resource-detail td[data-cell='action'] .nb-btn {
+    min-inline-size: max-content;
+    white-space: nowrap;
   }
 }
 .service-key-models__head {
