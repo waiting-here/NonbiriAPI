@@ -17,10 +17,42 @@
   align-self: center;
 }
 .endpoint-batch-bar__controls {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--nb-space-2);
+}
+@container (width < 16rem) {
+  .endpoint-batch-bar {
+    padding-inline: 3%;
+  }
+  .endpoint-batch-bar__controls > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 4%;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .endpoint-batch-bar__controls > .nb-field {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@container (width < 9rem) {
+  .endpoint-batch-bar .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+  }
+  .endpoint-batch-bar .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .endpoint-batch-bar__controls > .nb-btn {
+    font-size: min(1rem, 18px);
+  }
 }
 .endpoint-management-url {
   overflow-wrap: anywhere;

@@ -26,7 +26,7 @@ import { isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SectionHead } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { Button, DataTable, Field, Fold, Note, Panel, PanelBody } from './ui';
+import { Button, DataTable, Field, Fold, Note, Panel, PanelBody, WrappingSelect } from './ui';
 import { AsyncLeaveDialog } from './AsyncLeaveDialog';
 import { EndpointTagResult, type EndpointTagChange } from './EndpointTagResult';
 import { EndpointTagRules } from './EndpointTagRules';
@@ -473,19 +473,17 @@ export function EndpointManagement({
               <div className="endpoint-batch-bar__controls">
                 <Field label={t('management.endpoints.tags')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={editTag}
+                      options={ENDPOINT_TAGS.map((value) => ({
+                        value,
+                        label: t(endpointTagKeys[value]),
+                      }))}
                       onChange={(event) =>
                         setEditTag(event.target.value as EndpointTagChange['tag'])
                       }
-                    >
-                      {ENDPOINT_TAGS.map((value) => (
-                        <option key={value} value={value}>
-                          {t(endpointTagKeys[value])}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   )}
                 </Field>
                 <Button type="button" disabled={selected.length === 0} onClick={() => batch(true)}>

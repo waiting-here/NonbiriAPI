@@ -276,6 +276,47 @@ test('locked companion settings stay readable when reopened at high zoom', async
   }
 });
 
+for (const role of ['admin', 6] as const) {
+  test(`endpoint batch tags and actions fit before and after selection for ${role}`, async ({
+    browser,
+  }) => {
+    const actor = await session(browser, role, true, 'en');
+    try {
+      const page = await actor.newPage();
+      await page.goto(
+        role === 'admin'
+          ? fixture().admin_url + '/endpoints'
+          : fixture().user_url + '/steward/endpoints',
+      );
+      const bar = page.locator('.endpoint-batch-bar');
+      const choice = bar.getByRole('combobox');
+      const buttons = bar.getByRole('button');
+      await expect(buttons).toHaveCount(2);
+      await expect(buttons.first()).toBeDisabled();
+      const check = async () => {
+        await expectControlsInFrame(choice, '.endpoint-batch-bar');
+        await expectControlsInFrame(buttons, '.endpoint-batch-bar');
+        await expectWholeWords(buttons);
+        await expectWholeWords(bar.locator('.nb-wrapping-select__label'));
+        await assertReadableSelection(choice);
+      };
+      await withEnlargedView(page, 320, 'page', check);
+      const rows = page.locator('main tbody').getByRole('checkbox').filter({ visible: true });
+      await rows.nth(0).check();
+      await rows.nth(1).check();
+      await expect(buttons.last()).toBeEnabled();
+      await choice.selectOption('other_third_party');
+      for (const mode of ['text', 'both'] as const) await withEnlargedView(page, 320, mode, check);
+      await expect(choice).toHaveValue('other_third_party');
+      await rows.nth(0).uncheck();
+      await rows.nth(1).uncheck();
+      await expect(buttons.last()).toBeDisabled();
+    } finally {
+      await actor.close();
+    }
+  });
+}
+
 test('date filters fit their fields across desktop and narrow containers', async ({ browser }) => {
   const state = fixture();
   const context = await session(browser, 'admin');
