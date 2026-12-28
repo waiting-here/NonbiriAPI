@@ -38,8 +38,11 @@ export function BindingTargetEditor({
   const [targets, setTargets] = useState<MatrixTarget[]>(
     () =>
       binding?.targets?.map((row) => ({
-        ...row,
-        options: row.native_services,
+        endpoint_key_id: row.endpoint_key_id,
+        upstream_model_id: row.upstream_model_id,
+        native_services: row.native_services,
+        capabilities: row.capabilities,
+        options: row.available_native_services ?? row.native_services,
         label: row.base_url,
       })) ?? [],
   );

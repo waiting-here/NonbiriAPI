@@ -147,6 +147,10 @@ type BindingTarget struct {
 	ModelTypes        []contract.Operation     `json:"model_types"`
 	ServiceRoutes     []BindingServiceRoute    `json:"service_routes"`
 	Capabilities      BindingCapabilities      `json:"capabilities"`
+
+	// Read-only choices for the owner when more services can be selected.
+	// NativeServices and ServiceRoutes still describe the saved target.
+	AvailableNativeServices []contract.NativeService `json:"available_native_services,omitempty"`
 }
 
 type ConnectionInput struct {

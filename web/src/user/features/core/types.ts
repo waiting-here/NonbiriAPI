@@ -324,6 +324,7 @@ export interface BindingTargetInput {
   native_services: NativeService[];
 }
 export interface BindingTarget extends BindingTargetInput, ServiceProjection {
+  available_native_services?: NativeService[];
   connection_name?: string;
   credential_note?: string;
   endpoint_note?: string;

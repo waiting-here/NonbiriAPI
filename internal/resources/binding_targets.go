@@ -24,29 +24,48 @@ func listBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64) ([]B
 	return readBindingsTx(ctx, tx, userID, modelID, false)
 }
 
-func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, includeLabels bool) ([]Binding, error) {
-	labels := "'',''"
-	if includeLabels {
-		labels = ownedBindingLabels
+// A saved target may remain routable after its catalogue entry disappears.
+// Expanding it requires a current candidate as well as an authorized grant.
+const eligibleBindingCandidate = `e.enabled=1 AND k.enabled=1
+AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id)
+AND (p.manual_supports>0 OR (p.automatic_supports>0 AND d.state='succeeded' AND d.revision=p.automatic_revision))`
+
+// Skip catalog lookups if the key grants no additional service. The key mask
+// is only a bound. LoadSelfGrantsTx supplies the effective set for this owner.
+const targetCanExpand = `CASE WHEN (k.native_service_mask & ~t.native_service_mask)<>0 THEN EXISTS(
+ SELECT 1 FROM model_pair_catalog p JOIN model_discovery_evidence d ON d.endpoint_key_id=p.endpoint_key_id
+ WHERE p.endpoint_key_id=k.id AND p.normalized_model_id=t.upstream_model_id AND ` + eligibleBindingCandidate + `
+) ELSE 0 END`
+
+func bindingListQuery(details bool) string {
+	fields := "'','',0"
+	if details {
+		fields = ownedBindingLabels + "," + targetCanExpand
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT b.id,b.ord,t.id,t.revision,t.endpoint_key_id,t.upstream_model_id,t.native_service_mask,
- e.id,e.connector_type,e.base_url,e.note,k.note,k.display_head,k.display_tail,k.credential_id,k.credential_version,k.grant_revision,`+labels+`
+	return `SELECT b.id,b.ord,t.id,t.revision,t.endpoint_key_id,t.upstream_model_id,t.native_service_mask,
+ e.id,e.connector_type,e.base_url,e.note,k.note,k.display_head,k.display_tail,k.credential_id,k.credential_version,k.grant_revision,` + fields + `
  FROM model_bindings b JOIN models m ON m.id=b.model_id JOIN model_binding_targets t ON t.binding_id=b.id
  JOIN endpoint_key_current_credentials k ON k.id=t.endpoint_key_id JOIN endpoints e ON e.id=k.endpoint_id
- WHERE m.user_id=? AND m.id=? AND e.user_id=? ORDER BY b.ord,b.id,t.ord,t.id`, userID, modelID, userID)
+ WHERE m.user_id=? AND m.id=? AND e.user_id=? ORDER BY b.ord,b.id,t.ord,t.id`
+}
+
+func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, details bool) ([]Binding, error) {
+	rows, err := tx.QueryContext(ctx, bindingListQuery(details), userID, modelID, userID)
 	if err != nil {
 		return nil, err
 	}
 	items := []Binding{}
 	keyIDs := []int64{}
 	keySeen := map[int64]bool{}
+	expandable := map[string]bool{}
 	byID := map[int64]int{}
 	for rows.Next() {
 		var bindingID, targetID, revision, keyID, mask, endpointID, credentialID, version, grantRevision int64
 		var ord int
 		var target BindingTarget
+		var canExpand bool
 		var endpointNote, keyNote, head, tail string
-		if err := rows.Scan(&bindingID, &ord, &targetID, &revision, &keyID, &target.UpstreamModelID, &mask, &endpointID, &target.ConnectorType, &target.BaseURL, &endpointNote, &keyNote, &head, &tail, &credentialID, &version, &grantRevision, &target.ConnectionName, &target.CredentialNote); err != nil {
+		if err := rows.Scan(&bindingID, &ord, &targetID, &revision, &keyID, &target.UpstreamModelID, &mask, &endpointID, &target.ConnectorType, &target.BaseURL, &endpointNote, &keyNote, &head, &tail, &credentialID, &version, &grantRevision, &target.ConnectionName, &target.CredentialNote, &canExpand); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -57,7 +76,10 @@ func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, incl
 		}
 		target.ID, target.Revision = strconv.FormatInt(targetID, 10), strconv.FormatInt(revision, 10)
 		target.EndpointID, target.EndpointKeyID = strconv.FormatInt(endpointID, 10), strconv.FormatInt(keyID, 10)
-		if includeLabels {
+		if canExpand {
+			expandable[target.ID] = true
+		}
+		if details {
 			target.EndpointNote, target.KeyNote, target.DisplayHead, target.DisplayTail = endpointNote, keyNote, head, tail
 		}
 		target.CredentialID, target.CredentialVersion, target.GrantRevision = strconv.FormatInt(credentialID, 10), strconv.FormatInt(version, 10), strconv.FormatInt(grantRevision, 10)
@@ -100,6 +122,9 @@ func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, incl
 				effective := selected.Intersect(grant.EffectiveServices)
 				target.ModelTypes, target.ServiceRoutes = bindingServiceProjection(grant.ConfiguredType, effective, grant.RerankFormat)
 				target.Capabilities.CanBind = !effective.Empty() && selected.IsSubsetOf(grant.EffectiveServices)
+				if expandable[target.ID] && target.Capabilities.CanBind && selected.Mask() != grant.EffectiveServices.Mask() {
+					target.AvailableNativeServices = grant.EffectiveServices.Services()
+				}
 			}
 			if !target.Capabilities.CanBind {
 				reason := "resource_unavailable"

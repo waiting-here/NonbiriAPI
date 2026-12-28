@@ -1385,6 +1385,169 @@ async function exerciseTargets(
   ).toEqual([[names[1]], [names[2]], [names[3]]]);
 }
 
+test('two tabs keep the grant choices and review a newer call combination before saving', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = randomUUID().slice(0, 8);
+  const name = 'source-' + tag;
+  let group: Identity | undefined;
+  let model: Identity | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    group = await connection(owner, 'Editable ' + tag);
+    const saved = await credential(owner, group, 'Key ' + tag, 'local-test-' + randomUUID());
+    const upstream = await entry(owner, group, saved, await baseURL(owner), 'Entry ' + tag, [
+      'chat_completions',
+      'responses',
+    ]);
+    await userAPI(
+      owner,
+      '/api/endpoints/' + upstream.endpoint.id + '/keys/' + upstream.key.id + '/models/manual',
+      'POST',
+      { entries: [{ upstream_model_id: name, provider: 'synthetic' }] },
+    );
+    model = await userAPI<Identity>(owner, '/api/models', 'POST', {
+      provider: 'synthetic',
+      model: 'choice-' + tag,
+      model_types: ['chat_completions'],
+      route_strategy: 'ordered',
+      silent_retry: false,
+      flatten_tool_calls: false,
+    });
+    const path = '/api/models/' + model.id + '/bindings';
+    const url = fixture().user_url + '/models?model_id=' + model.id;
+    const read = () => userAPI<Bindings>(owner, path);
+    const all = ['chat_completions', 'responses'];
+    await userAPI(owner, path + '/batch-receipt', 'POST', {
+      expected_binding_revision: (await read()).binding_revision,
+      selections: [
+        {
+          targets: [
+            { endpoint_key_id: upstream.key.id, upstream_model_id: name, native_services: all },
+          ],
+        },
+      ],
+    });
+    const initial = (await read()).bindings[0]!;
+    const resource = path + '/' + initial.id + '/targets';
+    const writes: string[] = [];
+    let candidateReads = 0;
+    const inspect = async () => {
+      const state = await read();
+      expect(state.bindings).toHaveLength(1);
+      expect(state.bindings[0]!.id).toBe(initial.id);
+      expect(state.bindings[0]!.targets).toHaveLength(1);
+      const target = state.bindings[0]!.targets[0]!;
+      expect(target.upstream_model_id).toBe(name);
+      return target.native_services;
+    };
+    const open = async (p: Page, width: number) => {
+      await p.setViewportSize({ width, height: 860 });
+      await p.goto(url);
+      await p.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const editor = await openTargetEditor(p, bindingCopy.combination + ' 1', false);
+      const response = editor.getByRole('checkbox', { name: 'Responses', exact: true });
+      await expect(response).toBeVisible();
+      await expect(
+        editor.getByRole('checkbox', { name: 'Chat completions', exact: true }),
+      ).toBeChecked();
+      const save = editor.getByRole('button', { name: bindingCopy.saveCombination, exact: true });
+      const update = editor.getByRole('button', { name: c.useCurrentRevision, exact: true });
+      await expect(save).toBeEnabled();
+      return { response, save, update };
+    };
+    const a = await owner.newPage();
+    const b = await owner.newPage();
+    for (const p of [a, b])
+      p.on('request', (req) => {
+        const url = new URL(req.url());
+        if (req.method() === 'PUT' && url.pathname === resource)
+          writes.push(req.postDataJSON().expected_binding_revision);
+        if (url.pathname.endsWith('/binding-candidates')) candidateReads++;
+      });
+    const first = await open(a, 320);
+    await expect(first.response).toBeChecked();
+    await first.response.uncheck();
+    let held = false;
+    // Keep the first tab's refresh behind the other tab's real write.
+    // Both requests and responses still go through the local server.
+    await a.route('**' + path, async (route) => {
+      if (route.request().method() === 'GET' && writes.length > 0) {
+        held = true;
+        await gate;
+      }
+      await route.continue();
+    });
+    const one = responseFor(a, 'PUT', resource);
+    await first.save.click();
+    expect((await one).status()).toBe(200);
+    await expect.poll(() => held).toBe(true);
+    expect(await inspect()).toEqual(['chat_completions']);
+    const second = await open(b, 390);
+    await expect(second.response).not.toBeChecked();
+    await second.response.check();
+    expect(await inspect()).toEqual(['chat_completions']);
+    const two = responseFor(b, 'PUT', resource);
+    await second.save.click();
+    expect((await two).status()).toBe(200);
+    expect(await inspect()).toEqual(all);
+    release();
+    await a.bringToFront();
+    await expect(first.update).toBeEnabled();
+    await expect(first.save).toBeDisabled();
+    await expect(first.response).not.toBeChecked();
+    expect(writes).toEqual(['1', '2']);
+    await first.update.click();
+    await expect(first.save).toBeEnabled();
+    expect(await inspect()).toEqual(all);
+    const three = responseFor(a, 'PUT', resource);
+    await first.save.click();
+    expect((await three).status()).toBe(200);
+    expect(writes).toEqual(['1', '2', '3']);
+    expect(await inspect()).toEqual(['chat_completions']);
+    const final = await open(b, 390);
+    await expect(final.response).not.toBeChecked();
+    expect(candidateReads).toBe(0);
+    await a.close();
+    await b.close();
+  } finally {
+    release();
+    try {
+      if (model) {
+        const m = await userAPI<Identity>(owner, '/api/models/' + model.id);
+        await userAPI(
+          owner,
+          '/api/models/' + m.id,
+          'DELETE',
+          { expected_revision: m.revision },
+          204,
+        );
+      }
+    } finally {
+      try {
+        if (group) {
+          const saved = await userAPI<Identity>(owner, '/api/connections/' + group.id);
+          await userAPI(
+            owner,
+            '/api/connections/' + saved.id,
+            'DELETE',
+            { expected_revision: saved.revision },
+            204,
+          );
+        }
+      } finally {
+        await owner.close();
+      }
+    }
+  }
+});
+
 test('self and charity target groups save repeatedly and preserve drafts across a real conflict', async ({
   browser,
 }, info) => {

@@ -18,6 +18,7 @@ import { normalizeSessionHeaders } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
 import { normalizeModelTypes } from '@shared/modelTypes';
+import { NATIVE_SERVICES } from '@shared/nativeServices';
 import { automaticRestrictions } from '@shared/operations/restrictions';
 import { cursor as wireCursor, oneOf } from '@shared/operations/wire';
 import { ApiError } from '@shared/query/http';
@@ -1841,10 +1842,24 @@ export function normalizeAuthorizationURL(value: unknown): string {
   return httpsURL(record.authorization_url, 'elevation authorization URL');
 }
 
+// Options are a read-only editing hint. A malformed hint must not hide the
+// stored selection or let an unchecked service become selected.
+function bindingServiceOptions(value: unknown, selected: BindingTarget['native_services']) {
+  if (!Array.isArray(value) || value.length > NATIVE_SERVICES.length) return;
+  const options = NATIVE_SERVICES.filter((service) => value.includes(service));
+  if (options.length === value.length && selected.every((service) => options.includes(service)))
+    return options;
+}
+
 export function normalizeBindingTarget(value: unknown): BindingTarget {
   const source = asRecord(value, 'binding target');
+  const projection = normalizeServiceProjection(value);
+  const options = projection.capabilities.can_bind
+    ? bindingServiceOptions(source.available_native_services, projection.native_services)
+    : undefined;
   return {
-    ...normalizeServiceProjection(value),
+    ...projection,
+    ...(options ? { available_native_services: options } : {}),
     connection_name:
       typeof source.connection_name === 'string' ? source.connection_name : undefined,
     endpoint_note: typeof source.endpoint_note === 'string' ? source.endpoint_note : undefined,

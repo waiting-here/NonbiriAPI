@@ -167,9 +167,7 @@ CASE WHEN p.manual_supports>0 THEN 1 ELSE 0 END,a.effective_native_service_mask,
 FROM model_pair_catalog p JOIN endpoint_key_current_credentials k ON k.id=p.endpoint_key_id
 JOIN endpoint_grant_authorizations a ON a.grant_revision_id=k.current_grant_revision_id AND a.available=1 AND a.relationship_valid=1 AND a.effective_native_service_mask>0
 JOIN endpoints e ON e.id=k.endpoint_id JOIN model_discovery_evidence d ON d.endpoint_key_id=k.id
-WHERE e.user_id=? AND e.enabled=1 AND k.enabled=1
-AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id)
-AND (p.manual_supports>0 OR (p.automatic_supports>0 AND d.state='succeeded' AND d.revision=p.automatic_revision))
+WHERE e.user_id=? AND ` + eligibleBindingCandidate + `
 AND (?=0 OR e.id=?) AND (?=0 OR k.id=?)
 AND (?='' OR instr(p.normalized_model_id,?)>0)
 AND (?='' OR (?='automatic' AND p.automatic_supports>0 AND d.state='succeeded' AND d.revision=p.automatic_revision) OR (?='manual' AND p.manual_supports>0))`
