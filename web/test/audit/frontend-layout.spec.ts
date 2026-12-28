@@ -1827,6 +1827,39 @@ test.describe('narrow navigation', () => {
     });
   });
 
+  test('the waiting table has room for its title on a short portrait phone', async ({
+    browser,
+  }) => {
+    await visitNarrow(browser, 1, '/games/blackjack', async (page) => {
+      const idle = page.locator('.bj-idle');
+      await expect(idle).toBeVisible();
+      for (const [width, height] of [
+        [320, 568],
+        [375, 667],
+        [568, 320],
+        [320, 568],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expectWholeWords(idle.locator('h2'));
+        await expectControlsInFrame(idle.locator(':scope > span, h2'), '.bj-idle');
+        if (height > width) await expectWholeWords(idle.locator('p'));
+      }
+    });
+  });
+
+  for (const game of ['blackjack', 'bidding', 'likes']) {
+    test(`the ${game} heading keeps its words together with enlarged type`, async ({ browser }) => {
+      await visitNarrow(browser, 1, '/games/' + game, async (page) => {
+        const heading = page.locator('main h1');
+        await expect(heading).toBeVisible();
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expectWholeWords(heading);
+          await expectControlsInFrame(heading, 'header');
+        });
+      });
+    });
+  }
+
   test('all three gacha tabs are readable and can return to the pool', async ({ browser }) => {
     await visitNarrow(browser, 1, '/activities/gacha', async (page) => {
       const tabs = page.locator('main .gacha-topbar [role=tab]');
