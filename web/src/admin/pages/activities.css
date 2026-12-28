@@ -173,6 +173,18 @@
     white-space: nowrap;
   }
 }
+@container activities (width < 15rem) {
+  .activity-index {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-index a {
+    padding-inline: min(var(--nb-space-2), 4%);
+    font-size: min(1rem, 18px);
+  }
+  .activity-index a span {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+}
 @container activities (width < 14rem) {
   .activity-tiers .nb-field__help .nb-amount {
     white-space: normal;
