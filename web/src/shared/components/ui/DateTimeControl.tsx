@@ -20,7 +20,10 @@ export function DateTimeControl({ type, value, ...props }: Props) {
     if (!input || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       const font = Number.parseFloat(getComputedStyle(input).fontSize);
-      setCompact(input.clientWidth < width * font);
+      const narrow = input.clientWidth < width * font;
+      // Size the readout without changing the input's intrinsic width or its font.
+      if (narrow) frame.current?.style.setProperty('--nb-date-width', input.offsetWidth + 'px');
+      setCompact(narrow);
     });
     observer.observe(input);
     return () => observer.disconnect();

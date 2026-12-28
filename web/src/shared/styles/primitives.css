@@ -818,7 +818,11 @@
   display: block;
   margin-top: var(--nb-space-1);
   color: var(--nb-color-text-muted);
-  font-size: var(--nb-font-size-sm);
+  /* Keep a complete local date or clock together beside the calendar button. */
+  font-size: min(
+    var(--nb-font-size-sm),
+    max(14px, calc((var(--nb-date-width, 24rem) - var(--nb-date-gutter, 0px)) / 6.7))
+  );
   font-variant-numeric: tabular-nums;
   font-weight: var(--nb-font-weight-regular);
   line-height: 1.4;
@@ -838,11 +842,14 @@
     opacity: 0;
   }
   .nb-date-control[data-compact] > time {
+    --nb-date-inset: min(var(--nb-date-width, 24rem) * 0.03, var(--nb-space-2));
+    --nb-date-button: 1.5rem;
+    --nb-date-gutter: calc(var(--nb-date-button) + var(--nb-date-inset));
     grid-area: 1 / 1;
     align-self: center;
     z-index: 1;
     margin: 0;
-    padding: 0.375rem 1.65rem 0.375rem min(3%, var(--nb-space-2));
+    padding: 0.375rem var(--nb-date-button) 0.375rem var(--nb-date-inset);
     color: var(--nb-color-text);
     line-height: 1.3;
     pointer-events: none;

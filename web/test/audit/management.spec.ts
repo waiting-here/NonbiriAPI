@@ -375,6 +375,7 @@ test('date filters fit their fields across desktop and narrow containers', async
         await expect(preview).toHaveText(value.replace('T', ' '));
         await expectControlsInFrame(preview, '.nb-date-control');
         await expect(preview).toHaveCSS('opacity', '1');
+        await expectWholeWords(preview, '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}(:[0-9]{2})?');
         const next = await dates.last().boundingBox();
         await date.focus();
         expect(await dates.last().boundingBox()).toEqual(next);

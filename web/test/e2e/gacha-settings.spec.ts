@@ -699,6 +699,29 @@ test('server revision changes retain only edited shop values and a confirmed sav
   ]);
 });
 
+test('narrow pool schedule previews keep dates and clocks whole without changing the draft', async ({
+  page,
+}) => {
+  const writes = await setup(page, 'light', false, undefined, 'en');
+  await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+  await dialog.getByRole('button', { name: 'Start tomorrow at midnight' }).click();
+  const dates = dialog.locator('.nb-date-control');
+  const values = ['2027-01-16 00:00:00', '2027-02-15 00:00:00'];
+  await withEnlargedView(page, 320, 'both', async () => {
+    const previews = dates.locator('time');
+    await expect(previews).toHaveText(values);
+    await expectControlsInFrame(previews, '.nb-date-control');
+    await expectWholeWords(previews, '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}');
+    const end = dates.last().locator('input');
+    await end.focus();
+    await expect(end).toBeFocused();
+    await end.blur();
+    await expect(previews).toHaveText(values);
+  });
+  expect(writes).toHaveLength(0);
+});
+
 test('enlarged pool navigation reaches the visible section and leaves the draft unsaved', async ({
   page,
 }) => {
