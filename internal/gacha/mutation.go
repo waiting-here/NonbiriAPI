@@ -51,7 +51,24 @@ func (a Action) validate() error {
 	}
 	return nil
 }
-func (s *Service) Act(ctx context.Context, user int64, key string, input Action) (_ Outcome, resultErr error) {
+func drawDecision(out *Outcome, err error, replay bool) observability.DrawDecision {
+	switch {
+	case errors.Is(err, ErrTickets):
+		return observability.DrawTickets
+	case errors.Is(err, ErrClosed):
+		return observability.DrawClosed
+	case err != nil:
+		return observability.DrawOther
+	case replay && (out.Draw != nil || out.Message == "receipt-expired"):
+		return observability.DrawReplayed
+	case out.Draw != nil:
+		return observability.DrawCommitted
+	default:
+		return observability.DrawOther
+	}
+}
+
+func (s *Service) Act(ctx context.Context, user int64, key string, input Action) (result Outcome, resultErr error) {
 	var out Outcome
 	if err := input.validate(); err != nil {
 		return out, err
@@ -59,6 +76,14 @@ func (s *Service) Act(ctx context.Context, user int64, key string, input Action)
 	keyHash, err := idempotency.KeyHash(key)
 	if err != nil {
 		return out, ErrInvalid
+	}
+	var previousAction string
+	if input.Action == "draw" {
+		// A receipt may already be populated when a later write or commit fails.
+		// Observe only the final service result, including expired receipt replays.
+		defer func() {
+			observability.MarkGachaDraw(ctx, input.Quantity, drawDecision(&result, resultErr, previousAction == "draw"))
+		}()
 	}
 	digest, err := s.digest(input)
 	if err != nil {
@@ -76,7 +101,7 @@ func (s *Service) Act(ctx context.Context, user int64, key string, input Action)
 	if err = s.authorize(ctx, tx, user, at); err != nil {
 		return out, err
 	}
-	var previousID, previousAction string
+	var previousID string
 	var previousHash []byte
 	err = tx.QueryRowContext(ctx, "SELECT id,request_hash,action FROM gacha_operations WHERE user_id=? AND key_hash=?", user, keyHash[:]).Scan(&previousID, &previousHash, &previousAction)
 	if err == nil {

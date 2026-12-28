@@ -36,6 +36,7 @@ type performanceSeries struct {
 	lake                                             *LakeCheckpointPerformance
 	inference                                        *InferencePerformance
 	discord503                                       map[string]int64
+	gachaDraws                                       map[string]int64
 	retention                                        *RetentionPerformance
 	riskMinutes                                      *RiskMinutePerformance
 	total, first                                     latencyHistogram
@@ -106,6 +107,7 @@ type PerformanceRow struct {
 	Embeddings           *InferencePerformance      `json:"embeddings,omitempty"`
 	ImageGenerations     *InferencePerformance      `json:"image_generations,omitempty"`
 	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
+	GachaDraws           map[string]int64           `json:"gacha_draws,omitempty"`
 	Retention            *RetentionPerformance      `json:"retention,omitempty"`
 	RiskMinutes          *RiskMinutePerformance     `json:"risk_minutes,omitempty"`
 	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
@@ -162,6 +164,7 @@ type performanceResult struct {
 	status                     int
 	checkpoint                 *checkpointSample
 	discord                    *discordCallbackSample
+	draw                       *drawSample
 	retention                  *RetentionBatch
 	riskMinutes                *RiskMinutePerformance
 	failed, canceled, deadline bool
@@ -211,6 +214,14 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)
 		}
+		if result.draw != nil {
+			if decision := result.draw.bucket.Load(); decision != nil {
+				if s.gachaDraws == nil {
+					s.gachaDraws = make(map[string]int64)
+				}
+				s.gachaDraws[*decision]++
+			}
+		}
 		if result.discord != nil && result.status == http.StatusServiceUnavailable {
 			if s.discord503 == nil {
 				s.discord503 = make(map[string]int64)
@@ -250,6 +261,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 		key := performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)}
 		finish := p.beginSample(key)
 		var checkpoint *checkpointSample
+		var draw *drawSample
 		writer := &performanceWriter{ResponseWriter: w, started: started}
 		returned := false
 		defer func() {
@@ -267,7 +279,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 				deadline: ctxErr == context.DeadlineExceeded,
 				status:   writer.status, checkpoint: checkpoint,
 				inference: writer.inference, origin: writer.origin,
-				discord: writer.discord,
+				discord: writer.discord, draw: draw,
 			})
 		}()
 		root := "http." + key.method + "." + key.route
@@ -279,6 +291,10 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 		if key.method == http.MethodGet && key.route == "/api/auth/discord/callback" {
 			writer.discord = &discordCallbackSample{}
 			ctx = context.WithValue(ctx, discordCallbackKey{}, writer.discord)
+		}
+		if key.method == http.MethodPost && key.route == "/api/gacha/actions" {
+			draw = &drawSample{}
+			ctx = context.WithValue(ctx, drawKey{}, draw)
 		}
 		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
 			checkpoint = &checkpointSample{}
@@ -334,6 +350,7 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			Retention:          s.retention,
 			RiskMinutes:        s.riskMinutes,
 			DiscordCallback503: s.discord503,
+			GachaDraws:         s.gachaDraws,
 		}
 		switch key.route {
 		case chatPath:

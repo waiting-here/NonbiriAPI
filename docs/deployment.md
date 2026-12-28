@@ -316,6 +316,16 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   overlap with `canceled` and `server_errors`. Use `canceled_server_errors`
   for the intersection of those last two counts. A slow response alone
   cannot identify the source of the delay.
+- On POST `/api/gacha/actions`, `gacha_draws` counts draw requests reaching the
+  service with a valid action shape and idempotency key. Each contributes one
+  `single.*` or `ten.*` count in the HTTP completion window. `committed` means a
+  new draw transaction committed. `replayed` includes expired receipts. Both
+  `tickets` (insufficient tickets) and `closed` (pool unavailable) can return
+  HTTP 200. `other` includes conflicts and failures. A ten-pull counts once.
+  Use only the two committed counts to estimate new draws. Neither a commit
+  nor an HTTP 200 proves that the client received the result. Actions other
+  than draws, requests rejected before validation and taps that never sent a
+  request are outside these counts. Unused buckets are omitted.
 - For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
   `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
   windows and sum counts before dividing. Each conflict has one entry in
