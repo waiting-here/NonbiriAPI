@@ -1,6 +1,7 @@
 import { imageUrl } from '../imageUrl';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { actionLabel } from '@shared/components/actionLabel';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { FilterBar } from '@shared/components/ui/FilterBar';
@@ -50,6 +51,7 @@ export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolea
   const selected =
     appearance.state.selected === 'heart-moment' && appearance.state.moment === choice;
   const name = (item: typeof current) => (english ? item.nameEN : item.name);
+  const searchLabel = t('user.appearance.moments.searchHint');
   const filtered = options.filter(
     (item) =>
       (kind === 'all' || item.kind === kind) &&
@@ -141,12 +143,12 @@ export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolea
               setKind('all');
             }}
             search={
-              <Field label={t('user.appearance.moments.search')}>
+              <Field label={actionLabel(searchLabel)}>
                 {(props) => (
                   <input
                     {...props}
+                    aria-label={searchLabel}
                     value={search}
-                    placeholder={t('user.appearance.moments.searchHint')}
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 )}

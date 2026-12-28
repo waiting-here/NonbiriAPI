@@ -7,6 +7,11 @@
   min-width: 0;
   max-width: 100%;
 }
+.nb-moment-picker .nb-filter__search .nb-field__label {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .nb-moment-picker .nb-panel__body,
 .nb-moment-picker__copy,
 .nb-moment-option {

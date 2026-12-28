@@ -126,6 +126,7 @@ async function checkCollectionFilters(page: Page) {
 async function checkEnlargedPicker(page: Page, frame: string) {
   const picker = page.locator('.nb-moment-picker');
   const search = picker.getByRole('textbox');
+  await expect(search).toHaveAccessibleName('搜索主题或角色');
   const selected = picker.getByRole('radio', { checked: true });
   const choice = await selected.inputValue();
   const ready = await picker.getByRole('radio').count();
@@ -149,6 +150,7 @@ async function checkEnlargedPicker(page: Page, frame: string) {
       await inspect();
       if (width === 320) {
         await search.fill('unmatched item');
+        await expectWholeWords(picker.locator('.nb-filter label'), '搜索|主题|角色');
         await expect(picker.getByRole('radio')).toHaveCount(0);
         await expect(picker.locator('.empty-state')).toBeVisible();
         await inspect();
