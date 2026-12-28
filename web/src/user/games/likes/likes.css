@@ -233,6 +233,9 @@
     letter-spacing: normal;
     text-wrap: balance;
   }
+  .likes-game .likes-heading h1:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 27px);
+  }
 }
 
 /* 4-step loadout panels */

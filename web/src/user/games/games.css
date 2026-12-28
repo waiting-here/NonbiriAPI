@@ -1060,6 +1060,12 @@ p.game-privacy-control > a {
   font-size: var(--nb-font-size-2xl);
   letter-spacing: normal;
 }
+@container bidding (width < 228px) {
+  .bidding-game .bid-heading h1:lang(en) {
+    font-size: min(var(--nb-font-size-2xl), 27px);
+    text-wrap: balance;
+  }
+}
 .likes-game .likes-heading p,
 .bidding-game .bid-heading p {
   display: none;
