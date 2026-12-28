@@ -17,7 +17,7 @@
 /* The action is conditional on wrapping. If it contributes to an auto-sized
    column's intrinsic width, inserting it can undo the wrapping it depends on. */
 .nb-text-summary-action {
-  contain: inline-size;
+  container-type: inline-size;
   inline-size: 100%;
   min-inline-size: 0;
 }

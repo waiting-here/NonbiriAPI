@@ -140,6 +140,7 @@
   font-size: var(--nb-font-size-md);
 }
 .nb-fold__title > span {
+  text-wrap: balance;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
@@ -223,6 +224,35 @@
   }
   .nb-fold--inline:not([open]) > .nb-fold__body {
     display: none;
+  }
+}
+
+@container (width < 12rem) {
+  .nb-fold:not(.nb-fold--plain) > summary {
+    gap: 3%;
+    padding-inline: 3%;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary .nb-fold__title strong {
+    font-size: min(1rem, 16px);
+  }
+  .nb-fold > summary > .nb-fold__title > span {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+@container (width < 11rem) {
+  /* A second row for the arrow leaves the whole width for the label. */
+  .nb-fold:not(.nb-fold--inline) > summary:not(:has(> .nb-fold__heading)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    margin-inline: 0;
+    padding-inline: min(2%, 2px);
+  }
+  .nb-fold:not(.nb-fold--inline) > summary:not(:has(> .nb-fold__heading))::after {
+    margin: 0 auto 4px;
+  }
+  .nb-fold--plain > summary > .nb-fold__title strong {
+    font-size: min(1rem, 16px);
   }
 }
 
@@ -2154,6 +2184,12 @@ button.nb-row:hover {
     text-wrap: balance;
     min-height: 2.5rem;
     align-content: center;
+  }
+}
+@container (width < 12rem) {
+  .nb-tabs-root > .nb-tabs > [role='tab'] {
+    font-size: min(var(--nb-font-size-md), 18px);
+    padding-inline: 2%;
   }
 }
 @container (width < 8rem) {
