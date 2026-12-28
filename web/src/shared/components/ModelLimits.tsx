@@ -1,5 +1,5 @@
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import {
@@ -17,6 +17,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { displayQuotaAmount, quotaInput, validQuotaInput } from '@shared/utils/quotaAmounts';
+import { exceedsSearchLimit } from '@shared/utils/textLimits';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { QuotaAmountField } from './QuotaAmountField';
 import { UpstreamModelID } from './UpstreamModelID';
@@ -33,6 +34,8 @@ import { Fold } from './ui/Fold';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import './modelLimits.css';
 
+// The model filter accepts exact whitespace and up to 2048 UTF-8 bytes.
+const searchBytes = 2048;
 const primaryMetrics = ['credits', 'calls', 'tokens'] as const;
 const splitMetrics = ['input_tokens', 'output_tokens'] as const;
 const metrics: readonly ModelMetric[] = [...primaryMetrics, ...splitMetrics];
@@ -84,8 +87,13 @@ function ModelLimitList(props: RecurringLimitsProps) {
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState('');
+  const tooLong = exceedsSearchLimit(search, { bytes: searchBytes });
+  const [selection, setSelection] = useState({ model: '', editing: false });
+  const selected = selection.editing ? selection.model : '';
   const returnButton = useRef<HTMLButtonElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const resultGroup = useRef<HTMLDivElement>(null);
+  const restore = useRef<'back' | 'waiting' | null>(null);
   const [opened, setOpened] = useState<ModelLimitView[]>([]);
   const root = [
     props.role === 'admin' ? 'admin' : 'user',
@@ -112,9 +120,29 @@ function ModelLimitList(props: RecurringLimitsProps) {
       ),
     retry: false,
   });
-  useEffect(() => {
-    if (!selected) returnButton.current?.focus();
-  }, [selected]);
+  // A failed refresh replaces the entire table. Resolve the original model's
+  // button again after Retry, unless the reader has moved away in the meantime.
+  useLayoutEffect(() => {
+    const group = resultGroup.current;
+    if (!group || selected || !restore.current) return;
+    if (restore.current === 'waiting' && group.ownerDocument.activeElement !== group) {
+      restore.current = null;
+      return;
+    }
+    if (list.isFetching) {
+      restore.current = 'waiting';
+      group.focus({ preventScroll: true });
+      return;
+    }
+    restore.current = null;
+    const target = retry.current ?? returnButton.current ?? group;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({
+      block: target === group ? 'start' : 'center',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+  }, [selected, list.isFetching, list.data, list.error]);
   return (
     <div className="nb-stack">
       <p className="field-help">{t('common.modelLimits.scope')}</p>
@@ -123,7 +151,15 @@ function ModelLimitList(props: RecurringLimitsProps) {
           <FilterBar
             query={list}
             search={
-              <Field label={t('common.modelLimits.model')}>
+              <Field
+                label={t('common.modelLimits.model')}
+                error={tooLong ? t('common.searchTooManyBytes', { limit: searchBytes }) : undefined}
+                help={
+                  !tooLong && search !== query ? (
+                    <span role="status">{t('common.searchNotApplied')}</span>
+                  ) : undefined
+                }
+              >
                 {(field) => (
                   <input
                     {...field}
@@ -135,6 +171,7 @@ function ModelLimitList(props: RecurringLimitsProps) {
               </Field>
             }
             activeCount={query ? 1 : 0}
+            submitDisabled={tooLong}
             onSubmit={() => {
               setQuery(search);
               setPage('1');
@@ -146,15 +183,23 @@ function ModelLimitList(props: RecurringLimitsProps) {
             }}
             submitLabel={t('common.modelLimits.searchAction')}
           />
-          <div {...results} className="nb-stack">
+          <div {...results} ref={resultGroup} className="nb-stack">
             {list.isPending ? (
               <LoadingState />
             ) : list.error ? (
-              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              <ErrorState
+                error={list.error}
+                retryRef={retry}
+                onRetry={() => {
+                  restore.current = 'waiting';
+                  resultGroup.current?.focus({ preventScroll: true });
+                  void list.refetch();
+                }}
+              />
             ) : list.data.data.length === 0 ? (
               <EmptyState
                 title={t('common.modelLimits.empty')}
-                body={t('common.modelLimits.emptyHelp')}
+                body={t(query ? 'common.modelLimits.filteredHelp' : 'common.modelLimits.emptyHelp')}
               />
             ) : (
               <>
@@ -202,9 +247,11 @@ function ModelLimitList(props: RecurringLimitsProps) {
                       render: (item) => (
                         <Button
                           size="sm"
-                          onClick={(event) => {
-                            returnButton.current = event.currentTarget;
-                            setSelected(item.upstream_model_id);
+                          ref={
+                            selection.model === item.upstream_model_id ? returnButton : undefined
+                          }
+                          onClick={() => {
+                            setSelection({ model: item.upstream_model_id, editing: true });
                             setOpened((current) =>
                               current.some(
                                 (entry) => entry.upstream_model_id === item.upstream_model_id,
@@ -247,7 +294,10 @@ function ModelLimitList(props: RecurringLimitsProps) {
             {...props}
             initial={item}
             active={selected === item.upstream_model_id}
-            onBack={() => setSelected('')}
+            onBack={() => {
+              restore.current = 'back';
+              setSelection({ model: item.upstream_model_id, editing: false });
+            }}
           />
         </div>
       ))}

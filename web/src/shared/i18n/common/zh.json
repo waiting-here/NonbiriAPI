@@ -3834,6 +3834,7 @@
       "output_tokens": "输出 Token",
       "empty": "没有匹配的模型",
       "emptyHelp": "先发现或手动添加上游模型，再配置额度。",
+      "filteredHelp": "请换个名称搜索，或点「重置」查看这把密钥上的全部模型。",
       "trackingNew": "首次保存累计额度或首次调用时开始统计模型用量。",
       "trackingSince": "Token 用量自 {{time}} 起累计。",
       "unattributed": "总用量中有 {{tokens}} Token 未区分输入与输出。",

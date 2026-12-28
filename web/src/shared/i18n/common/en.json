@@ -3834,6 +3834,7 @@
       "output_tokens": "Output tokens",
       "empty": "No matching models",
       "emptyHelp": "Discover or manually add upstream models before configuring quotas.",
+      "filteredHelp": "Try another name or select Reset to see all models on this key.",
       "trackingNew": "Model tracking starts with the first cumulative limit save or the first call.",
       "trackingSince": "Token usage has been tracked since {{time}}.",
       "unattributed": "{{tokens}} tokens are included in total usage without an input/output breakdown.",
