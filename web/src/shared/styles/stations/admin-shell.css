@@ -407,7 +407,8 @@
     inset: 0 auto auto 0;
     height: 100%;
     z-index: var(--nb-z-drawer);
-    width: min(20rem, calc(100% - clamp(44px, 14vw, 56px)));
+    container: admin-drawer / inline-size;
+    width: min(20rem, calc(100% - clamp(24px, 14%, 56px)));
     transform: translateX(-110%);
     visibility: hidden;
     backdrop-filter: none;
@@ -436,24 +437,6 @@
   .nb-admin-sidebar__link,
   .nb-admin-sidebar__group-title > button {
     min-height: 2.5rem;
-  }
-}
-
-/* Prefer a full navigation label to a decorative icon on narrow drawers. */
-@container admin-nav (width < 9.25rem) {
-  .nb-nav-lookup__input > svg,
-  .nb-admin-sidebar__link > svg {
-    display: none;
-  }
-
-  .nb-admin-sidebar__link[data-first-match] {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .nb-admin-sidebar__group-title > button {
-    gap: 4px;
-    padding-inline: min(0.75rem, 2vw);
   }
 }
 
@@ -593,5 +576,80 @@
 @media (pointer: coarse), (height <= 26rem), (width < 28rem) {
   .nb-nav-lookup kbd {
     display: none;
+  }
+}
+
+/* Reserve space for a tap outside the drawer and for the search clear button. */
+@container admin-drawer (width < 11rem) {
+  .nb-admin-sidebar__nav {
+    padding-inline: 2.5%;
+  }
+  .nb-drawer-heading {
+    gap: 2%;
+    padding-inline: 3% 1%;
+  }
+}
+@container admin-nav (width < 10.25rem) {
+  .nb-nav-lookup {
+    padding-inline: 1%;
+  }
+  .nb-nav-lookup__input > svg,
+  .nb-admin-sidebar__link > svg,
+  .nb-nav-lookup kbd {
+    display: none;
+  }
+  .nb-admin-sidebar__link {
+    padding-inline: 2%;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .nb-admin-sidebar__group-title > :is(span, button) {
+    gap: 4px;
+    padding-inline: 2%;
+    text-wrap: balance;
+  }
+}
+@container admin-drawer (width < 7.5rem) {
+  .nb-drawer-heading {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+  .nb-drawer-heading .nb-drawer-close,
+  .nb-nav-lookup__input button {
+    width: 44px;
+  }
+  .nb-nav-lookup label,
+  .nb-nav-lookup__empty {
+    font-size: min(var(--nb-font-size-sm), 19px);
+    text-wrap: balance;
+  }
+  .nb-nav-lookup__input {
+    padding-inline-start: 3%;
+  }
+  .nb-nav-lookup__input input {
+    font-size: min(1rem, 24px);
+  }
+  .nb-nav-lookup__input input::placeholder {
+    font-size: min(1em, 18px);
+  }
+  .nb-admin-sidebar__link {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .nb-admin-sidebar__link:lang(zh) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .nb-admin-sidebar__label:lang(zh) {
+    word-break: keep-all;
+  }
+  .nb-admin-sidebar__group-title {
+    font-size: min(var(--nb-font-size-xs), 15px);
+  }
+  .nb-admin-sidebar__group-title > button > svg {
+    width: 1em;
+    height: 1em;
+  }
+}
+@container admin-nav (width < 6.75rem) {
+  .nb-admin-sidebar__link:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 14px);
   }
 }

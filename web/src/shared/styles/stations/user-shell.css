@@ -234,6 +234,7 @@
   }
 
   .nb-user-header .nb-user-header__nav {
+    container: user-menu / inline-size;
     display: block;
     position: fixed;
     top: 0;
@@ -306,6 +307,38 @@
   .nb-user-header__actions--anonymous {
     grid-column: 2;
     flex-wrap: wrap;
+  }
+}
+
+/* Keep the outside tap target while giving short drawer links room to fit. */
+@container user-menu (width < 11rem) {
+  .nb-user-header .nb-user-header__nav .nb-user-header__nav-list {
+    padding-inline: 3%;
+  }
+  .nb-user-header .nb-user-header__nav .nb-user-header__subnav {
+    margin-inline-start: 4%;
+    padding-inline-start: 2%;
+  }
+  .nb-user-header .nb-user-header__nav-link > .nb-icon {
+    display: none;
+  }
+  .nb-user-header .nb-user-header__nav-link,
+  .nb-user-header .nb-user-header__subnav-link {
+    padding-inline: 3%;
+    text-wrap: balance;
+  }
+  .nb-user-header .nb-drawer-heading {
+    gap: 2%;
+    padding-inline: 3% 1%;
+  }
+}
+@container user-menu (width < 5.5rem) {
+  .nb-user-header .nb-user-header__nav-link,
+  .nb-user-header .nb-user-header__subnav-link {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .nb-user-header .nb-drawer-heading {
+    font-size: min(var(--nb-font-size-sm), 15px);
   }
 }
 

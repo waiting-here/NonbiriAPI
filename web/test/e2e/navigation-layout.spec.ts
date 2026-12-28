@@ -293,6 +293,66 @@ test('admin navigation gives the current page room when just text or zoom change
   guard.assertNone();
 });
 
+for (const lang of ['en', 'zh'] as const) {
+  test(`admin drawer keeps search and action names readable at large zoom in ${lang}`, async ({
+    page,
+  }) => {
+    const guard = collectConsoleViolations(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((locale) => localStorage.setItem('nb.lang', locale), lang);
+    await mockPublicConfig(page, 'admin');
+    await mockRoleSession(page, 'admin', 'admin');
+    await page.goto(ADMIN_ORIGIN + '/alerts');
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/announcements?page=1&page_size=20',
+      body: numberedResponse([], '1', 20),
+    });
+    const drawer = page.locator('#admin-navigation');
+    const input = drawer.getByRole('textbox', {
+      name: lang === 'zh' ? '查找管理页面' : 'Find a page',
+    });
+    const term = lang === 'zh' ? '用户' : 'User';
+    const labels = drawer.locator(
+      '.nb-drawer-heading strong, .nb-nav-lookup label, .nb-admin-sidebar__label, .nb-admin-sidebar__group-title',
+    );
+    const terms =
+      '[A-Za-z]{3,}|查找|管理|页面|导航|用户|模型|端点|公益|日志|审计|统计|公告|设置|授权|黑名单|记录|专款|兑换码';
+    for (const mode of ['page', 'both'] as const) {
+      await withEnlargedView(page, 320, mode, async () => {
+        const toggle = page.locator('.nb-menu-button');
+        await toggle.click();
+        await expectWholeWords(labels, terms);
+        await assertReadablePlaceholder(input);
+        await input.fill(term);
+        await expect(input).toBeFocused();
+        await expectControlsInFrame(input, '.nb-nav-lookup');
+        await expectWholeWords(labels, terms);
+        await input.press('ArrowDown');
+        await expect(drawer.getByRole('link').first()).toBeFocused();
+        const clear = drawer.locator('.nb-nav-lookup__input button');
+        await clear.click();
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue('');
+        await page.keyboard.press('Escape');
+        await expect(toggle).toBeFocused();
+      });
+    }
+    await withEnlargedView(page, 320, 'both', async () => {
+      await page.keyboard.press('Control+k');
+      await expect(input).toBeFocused();
+      await input.fill('/announcements');
+      await expect(drawer.getByRole('link')).toHaveCount(1);
+      await expectWholeWords(labels, terms);
+      await input.press('Enter');
+      await expect(page).toHaveURL(ADMIN_ORIGIN + '/announcements');
+      await expect(drawer).toBeHidden();
+    });
+    guard.assertNone();
+  });
+}
+
 test('the longest navigation word fits the narrow admin drawer with enlarged text', async ({
   page,
 }) => {
@@ -418,6 +478,9 @@ async function checkZoomedMenus(page: Page) {
     await expectHeaderControls(page);
   }
   await checkDrawerMenus(page, 320, 844);
+  if (await page.locator('#user-navigation').count()) {
+    await withEnlargedView(page, 320, 'both', async () => checkDrawerMenus(page, 320, 844));
+  }
   await page.evaluate((font) => {
     document.documentElement.style.removeProperty('zoom');
     document.documentElement.style.fontSize = font;
@@ -435,6 +498,12 @@ async function checkDrawerMenus(page: Page, width = 568, height = 320) {
   const first = drawer.getByRole('link').first();
   await expect(first).toBeFocused();
   await expect(first).toBeInViewport({ ratio: 1 });
+  if ((await drawer.getAttribute('id')) === 'user-navigation') {
+    await expectWholeWords(
+      drawer.locator('.nb-drawer-heading strong, a'),
+      '[A-Za-z]{2,}|导航|首页|接入|公益|我的|服务|模型|记录|活动|游戏|协管|中心|积分|兑换码|问题|调试',
+    );
+  }
   expect(
     await first.evaluate((el) => {
       const rect = el.getBoundingClientRect();
