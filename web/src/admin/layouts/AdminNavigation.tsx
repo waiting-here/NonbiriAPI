@@ -8,6 +8,7 @@ import { NavLink, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
 import { Icon } from '@shared/components/Icon';
+import { revealDrawerControl } from '@shared/components/overlayBehavior';
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PRIMARY_NAV,
@@ -30,9 +31,11 @@ function searchable(value: string) {
 }
 
 function revealResults(input: HTMLInputElement) {
-  // The search box stays visible even when the first result is off-screen.
   const sidebar = input.closest('aside');
-  if (sidebar) sidebar.scrollTop = 0;
+  if (!sidebar) return;
+  sidebar.scrollTop = 0;
+  // On short screens the search box scrolls with its results.
+  if (sidebar.classList.contains('is-open')) revealDrawerControl(sidebar, input);
 }
 
 function labelFor(item: SearchNavItem, t: TFunction) {

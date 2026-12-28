@@ -25,6 +25,15 @@ export function overlayState(open: boolean, onClose: () => void) {
   };
 }
 
+// Do not scroll the page behind a modal drawer. Some engines also scroll
+// the station's size container when scrollIntoView is used on a link.
+export function revealDrawerControl(drawer: HTMLElement, control: Element) {
+  const bounds = drawer.getBoundingClientRect();
+  const clipped = control.getBoundingClientRect().bottom - bounds.bottom;
+  if (bounds.height && clipped > 0.5)
+    drawer.scrollTop += Math.ceil((clipped * drawer.offsetHeight) / bounds.height) + 4;
+}
+
 function useDrawerOverlay(
   open: boolean,
   onClose: () => void,
@@ -51,15 +60,26 @@ function useDrawerOverlay(
       if (Math.abs(drawer.offsetHeight * zoom - height) > 1)
         drawer.style.height = `${height / zoom}px`;
     };
+    const showFocus = () => {
+      const active = drawer.ownerDocument.activeElement;
+      if (active && drawer.contains(active) && active.matches(':focus-visible'))
+        revealDrawerControl(drawer, active);
+    };
+    const resize = () => {
+      fit();
+      showFocus();
+    };
     fit();
-    view.addEventListener('resize', fit);
+    drawer.addEventListener('focusin', showFocus);
+    view.addEventListener('resize', resize);
     view.addEventListener('scroll', fit);
-    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('resize', resize);
     viewport?.addEventListener('scroll', fit);
     return () => {
-      view.removeEventListener('resize', fit);
+      drawer.removeEventListener('focusin', showFocus);
+      view.removeEventListener('resize', resize);
       view.removeEventListener('scroll', fit);
-      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('resize', resize);
       viewport?.removeEventListener('scroll', fit);
       drawer.style.removeProperty('top');
       drawer.style.removeProperty('height');

@@ -277,7 +277,7 @@
   .nb-user-header .nb-user-header__nav-link {
     justify-content: flex-start;
     width: 100%;
-    min-height: 2.9rem;
+    min-height: min(2.9rem, 80px);
     border-radius: var(--nb-radius-control);
     padding-inline: min(var(--nb-space-3), 3vw);
     white-space: normal;

@@ -108,6 +108,48 @@ for (const station of ['admin', 'user'] as const)
   });
 
 for (const station of ['admin', 'user'] as const)
+  test(`the ${station} landscape drawer reveals keyboard focus at double zoom`, async ({
+    page,
+  }) => {
+    const guard = collectConsoleViolations(page);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+    await mockPublicConfig(page, station);
+    await mockRoleSession(page, station, station);
+    if (station === 'user') await mockConnectionResources(page);
+    await page.goto(station === 'user' ? USER_ORIGIN + '/endpoints' : ADMIN_ORIGIN + '/alerts');
+    const toggle = page.locator('.nb-menu-button');
+    const drawer = page.locator('#' + station + '-navigation');
+    const first = drawer.getByRole('link').first();
+    for (const size of [16, 32]) {
+      await page.evaluate((font) => {
+        document.documentElement.style.zoom = '2';
+        document.documentElement.style.fontSize = font + 'px';
+      }, size);
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(first).toBeFocused();
+      await expect(first).toBeInViewport({ ratio: 1 });
+      await expect(drawer.locator('.nb-drawer-close')).toBeInViewport({ ratio: 1 });
+      if (station === 'admin') {
+        const input = drawer.getByRole('textbox');
+        await page.keyboard.press('Control+k');
+        await expect(input).toBeFocused();
+        await expect(input).toBeInViewport({ ratio: 1 });
+        await page.keyboard.type('a');
+        await expect(input).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Escape');
+        await expect(input).toHaveValue('');
+      }
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+      await expect(toggle).toBeFocused();
+    }
+    guard.assertNone();
+  });
+
+for (const station of ['admin', 'user'] as const)
   test(`opening the ${station} drawer halfway down a long page keeps both ends reachable`, async ({
     page,
   }) => {
