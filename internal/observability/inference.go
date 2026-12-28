@@ -17,6 +17,7 @@ import (
 type InferencePerformance struct {
 	Attempts          int64                             `json:"connector_attempts"`
 	AttemptedRequests int64                             `json:"attempted_requests"`
+	LongChats         *LongChatCounts                   `json:"elapsed_ge_20m,omitempty"`
 	Retries           *InferenceRetries                 `json:"retries,omitempty"`
 	NoStatus          int64                             `json:"no_status,omitempty"`
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
@@ -106,6 +107,43 @@ func (window *InferencePerformance) addRetry(result performanceResult, attempts 
 	}
 }
 
+// LongChatCounts describes chat POSTs whose handler ran at least 20 minutes.
+// The first HTTP status, execution deadline, committed logical result and
+// outer cancellation are sampled at different times and can overlap.
+type LongChatCounts struct {
+	Total int64 `json:"total"`
+	InferenceStatuses
+	RecordedSuccess int64 `json:"recorded_success,omitempty"`
+	RecordedAfterOK int64 `json:"recorded_after_200,omitempty"`
+	Canceled        int64 `json:"canceled,omitempty"`
+	AttemptDeadline int64 `json:"attempt_deadline,omitempty"`
+	DeadlineWithOK  int64 `json:"deadline_with_200,omitempty"`
+}
+
+func (window *InferencePerformance) addLongChat(result performanceResult, recorded int) {
+	if window.LongChats == nil {
+		window.LongChats = &LongChatCounts{}
+	}
+	counts := window.LongChats
+	counts.Total++
+	counts.InferenceStatuses.add(result.status)
+	if result.inference.succeeded.Load() {
+		counts.RecordedSuccess++
+	}
+	if recorded != 0 && result.status == http.StatusOK {
+		counts.RecordedAfterOK++
+	}
+	if result.canceled {
+		counts.Canceled++
+	}
+	if result.inference.attemptDeadline.Load() {
+		counts.AttemptDeadline++
+		if result.status == http.StatusOK {
+			counts.DeadlineWithOK++
+		}
+	}
+}
+
 // SlowEmbeddingCounts describes completed POSTs in one elapsed-time range.
 // Each request belongs to one range, but its individual flags can overlap.
 // FirstResponseAtLeast20s uses the site's first final status, including
@@ -187,10 +225,12 @@ type InferenceFailureDelivery struct {
 
 type inferenceKey struct{}
 type inferenceSample struct {
-	authenticated atomic.Bool
-	attempts      atomic.Int64
-	pending       atomic.Pointer[inferenceOrigin]
-	recorded      atomic.Int32
+	authenticated   atomic.Bool
+	succeeded       atomic.Bool
+	attemptDeadline atomic.Bool
+	attempts        atomic.Int64
+	pending         atomic.Pointer[inferenceOrigin]
+	recorded        atomic.Int32
 }
 type inferenceOrigin struct {
 	status   int
@@ -209,6 +249,21 @@ func MarkInferenceIdentity(ctx context.Context) {
 func MarkInferenceAttempt(ctx context.Context) {
 	if sample, ok := ctx.Value(inferenceKey{}).(*inferenceSample); ok {
 		sample.attempts.Add(1)
+	}
+}
+
+// MarkInferenceAttemptDeadline samples an unsuccessful connector return
+// before detached settlement. It does not attribute the failure to a provider.
+func MarkInferenceAttemptDeadline(ctx context.Context) {
+	if sample, ok := ctx.Value(inferenceKey{}).(*inferenceSample); ok {
+		sample.attemptDeadline.Store(true)
+	}
+}
+
+// MarkInferenceSuccess runs only after a successful logical completion.
+func MarkInferenceSuccess(ctx context.Context) {
+	if sample, ok := ctx.Value(inferenceKey{}).(*inferenceSample); ok {
+		sample.succeeded.Store(true)
 	}
 }
 
@@ -306,6 +361,9 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 		window.NoStatus++
 	}
 	recorded := int(result.inference.recorded.Load())
+	if key.route == chatPath && key.method == http.MethodPost && elapsed >= 20*time.Minute {
+		window.addLongChat(result, recorded)
+	}
 	if recorded != 0 {
 		window.addFailure(recorded, result.status)
 	}

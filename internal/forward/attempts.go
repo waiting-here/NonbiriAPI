@@ -383,8 +383,13 @@ func (service *Service) runAttempts(
 		if responseStart != nil && responseStart.started {
 			run.responseStarted = true
 		}
-		if executionContext.Err() != nil && !result.Success && !result.Committed && !run.responseStarted && !connectorcontract.ValidOutcome(result.StreakDisposition, result.FailureOrigin) {
-			result = endedExecutionResult(parent, executionContext)
+		if ctxErr := executionContext.Err(); ctxErr != nil && !result.Success {
+			if ctxErr == context.DeadlineExceeded && parent.Err() == nil {
+				observability.MarkInferenceAttemptDeadline(parent)
+			}
+			if !result.Committed && !run.responseStarted && !connectorcontract.ValidOutcome(result.StreakDisposition, result.FailureOrigin) {
+				result = endedExecutionResult(parent, executionContext)
+			}
 		}
 		if !validAttemptResult(result) {
 			result = connectorcontract.AttemptResult{Failure: connectorcontract.FailureInternal, Diagnostic: "invalid connector result"}
