@@ -486,6 +486,19 @@
   padding: 0;
   border: 0;
 }
+/* WebKit can leave a grid fieldset's legend at its previous width after resizing.
+   The controls are already laid out by the nested grid. */
+fieldset.nb-fields {
+  display: block;
+}
+fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
+  margin-block-start: var(--nb-space-3);
+}
+@container (width < 14rem) {
+  fieldset.nb-fields > .nb-fields__legend {
+    font-size: min(var(--nb-font-size-md), 18px);
+  }
+}
 .nb-fields__legend {
   padding: 0;
   margin-bottom: var(--nb-space-2);
@@ -631,6 +644,10 @@
   grid-area: 1 / 1;
   min-width: 0;
   height: 100%;
+}
+/* Keep the native appearance as a fallback when the current value has no label. */
+.nb-wrapping-select > select:has(+ .nb-wrapping-select__label) {
+  appearance: none;
 }
 .nb-wrapping-select__label {
   grid-area: 1 / 1;
@@ -1713,6 +1730,21 @@
     padding-inline: min(var(--nb-space-3), 4cqi);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+@container nb-card-table (width < 14rem) {
+  .nb-table th.is-select .nb-table-check {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    gap: 0.35em;
+    flex-wrap: wrap;
+  }
+  .nb-table th.is-select .nb-table-check > span {
+    flex: 1 1 min-content;
+  }
+}
+@container nb-card-table (width < 10rem) {
+  .nb-table th.is-select .nb-table-check > span {
+    flex-basis: 100%;
   }
 }
 
@@ -2815,6 +2847,9 @@ span.nb-inline {
   }
   [data-density='compact'] .nb-fields {
     row-gap: var(--nb-space-2);
+  }
+  [data-density='compact'] fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
+    margin-block-start: var(--nb-space-2);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
