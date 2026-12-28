@@ -483,6 +483,14 @@ function ModelLimitEditor({
   ) : null;
   const busy = props.disabled || save.isPending || uncertain;
   const budgets = { ...value.limits, ...draft?.changes };
+  // Preserve the exact input while typing. A prefix such as "1.0" can be
+  // equal to a saved quota even though the user is entering "1.05".
+  const limits = { ...value.limits };
+  for (const metric of metrics) {
+    const input = draft?.changes[metric];
+    if (input !== undefined) limits[metric] = input === null ? null : quotaInput(input, metric);
+  }
+  const dirty = metrics.some((metric) => limits[metric] !== value.limits[metric]);
   const invalid = (metric: ModelMetric) => {
     const amount = budgets[metric];
     return amount != null && !validQuotaInput(amount, metric);
@@ -526,7 +534,7 @@ function ModelLimitEditor({
           setDraft((previous) => {
             const original = previous?.original ?? value.limits;
             const changes = { ...previous?.changes, [metric]: text || null };
-            if ((text ? quotaInput(text, metric) : null) === original[metric])
+            if (changes[metric] === original[metric] && original[metric] === value.limits[metric])
               delete changes[metric];
             return Object.keys(changes).length
               ? { revision: previous?.revision ?? revision, original, changes }
@@ -540,7 +548,7 @@ function ModelLimitEditor({
 
   return (
     <section ref={panel} tabIndex={-1} className="nb-stack model-limits__editor" aria-label={model}>
-      <DraftLeaveGuard dirty={!!draft && Object.keys(draft.changes).length > 0} />
+      <DraftLeaveGuard dirty={dirty} />
       <Button variant="ghost" type="button" onClick={onBack}>
         {t('common.modelLimits.back')}
       </Button>
@@ -581,19 +589,13 @@ function ModelLimitEditor({
                 className="nb-stack"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!read.data || !current || !draft || busy || conflict || metrics.some(invalid))
+                  if (!read.data || !current || !dirty || busy || conflict || metrics.some(invalid))
                     return;
-                  const payload: ModelLimitPayload = {
-                    ...current.limits,
+                  submit({
+                    ...limits,
                     upstream_model_id: model,
                     expected_revision: read.data.donation_revision,
-                  };
-                  for (const metric of metrics) {
-                    const input = draft.changes[metric];
-                    if (input !== undefined)
-                      payload[metric] = input === null ? null : quotaInput(input, metric);
-                  }
-                  submit(payload);
+                  });
                 }}
               >
                 <Fields
@@ -626,7 +628,7 @@ function ModelLimitEditor({
                   <Button
                     type="submit"
                     variant="primary"
-                    disabled={busy || !current || !draft || conflict || metrics.some(invalid)}
+                    disabled={busy || !current || !dirty || conflict || metrics.some(invalid)}
                   >
                     {t('common.modelLimits.save')}
                   </Button>

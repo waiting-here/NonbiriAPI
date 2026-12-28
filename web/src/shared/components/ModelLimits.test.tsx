@@ -45,9 +45,11 @@ async function editor(
   write: (body: Record<string, unknown>, key: string) => Response,
   reloadList?: () => Response | Promise<Response> | undefined,
   reloadModel?: () => Response | Promise<Response> | undefined,
+  credits = amountLimit,
 ) {
   let revision = 1;
   const view = modelView(partial);
+  view.limits.credits = credits;
   const requests: { body: Record<string, unknown>; key: string }[] = [];
   vi.stubGlobal(
     'fetch',
@@ -454,6 +456,62 @@ it('keeps a second field edited during review separate from the first confirmati
   expect(calls).toHaveFocus();
   expect(save).toBeDisabled();
   expect(requests).toHaveLength(1);
+});
+
+it('keeps the fractional zero in an unfinished credit edit without saving a no-op', async () => {
+  const { user, requests, save } = await editor(
+    false,
+    () => json({ donation_id: '7', key_id: '8', donation_revision: '2' }),
+    undefined,
+    undefined,
+    '1',
+  );
+  const credit = screen.getByLabelText('Credits');
+  await user.type(credit, '.0');
+  expect(credit).toHaveValue('1.0');
+  expect(save).toBeDisabled();
+  fireEvent.submit(save.closest('form')!);
+  expect(requests).toHaveLength(0);
+  await user.keyboard('50');
+  expect(credit).toHaveValue('1.050');
+  await user.click(save);
+  await screen.findByText(en.common.modelLimits.saved);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.body).toMatchObject({ credits: '1.05', expected_revision: '1' });
+});
+
+it('keeps typed digits and a blank limit when they match the pre-conflict values', async () => {
+  let writes = 0;
+  const copy = en.common.modelLimits;
+  const { user, requests, save } = await editor(
+    false,
+    () =>
+      ++writes === 1
+        ? json({ error: { code: 'conflict' } }, 409)
+        : json({ donation_id: '7', key_id: '8', donation_revision: '4' }),
+    undefined,
+    () => refreshedModel('80', '6'),
+  );
+  const total = screen.getByLabelText(copy.tokens);
+  const calls = screen.getByLabelText(copy.calls);
+  fireEvent.change(total, { target: { value: '42' } });
+  await user.type(calls, '7');
+  await user.click(save);
+  await screen.findByText('Current Total tokens limit · 80');
+  await screen.findByText('Current Calls limit · 6');
+  await user.clear(total);
+  await user.type(total, '900');
+  expect(total).toHaveValue('900');
+  await user.clear(calls);
+  expect(calls).toHaveValue('');
+  expect(save).toBeDisabled();
+  expect(requests).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: copy.reload }));
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await screen.findByText(copy.saved);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]?.body).toMatchObject({ tokens: '900', calls: null, expected_revision: '3' });
 });
 
 it('replaces a stale comparison with a local read retry when rechecking fails', async () => {
