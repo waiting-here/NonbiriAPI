@@ -183,6 +183,41 @@ for (const width of [1440, 390])
       await page.keyboard.press('Home');
       await expect(settings).toBeFocused();
 
+      // The current choice must stay visible after keyboard focus moves elsewhere.
+      await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      await settings.press('End');
+      const enabled = sheet.getByRole('switch', { name: 'Enabled' });
+      await enabled.press('Space');
+      await expect(enabled).toBeChecked();
+      const track = sheet.locator('.nb-toggle__indicator');
+      await expect(track).toHaveCSS('outline-style', 'solid');
+      const thumb = () =>
+        track.evaluate((node) => {
+          const style = getComputedStyle(node, '::after');
+          return { edge: style.borderTopStyle, position: style.transform };
+        });
+      const on = await thumb();
+      expect(on.edge).toBe('solid');
+      await enabled.press('Space');
+      await expect(enabled).not.toBeChecked();
+      expect((await thumb()).position).not.toBe(on.position);
+      const add = sheet.getByRole('radio', { name: 'Add', exact: true });
+      await add.press('ArrowRight');
+      await draft.focus();
+      await expect(history).toHaveCSS('text-decoration-line', 'underline');
+      await expect(settings).not.toHaveCSS('text-decoration-line', 'underline');
+      await expect(sheet.getByText('Clear', { exact: true })).toHaveCSS(
+        'text-decoration-line',
+        'underline',
+      );
+      await expect(sheet.getByText('Add', { exact: true })).not.toHaveCSS(
+        'text-decoration-line',
+        'underline',
+      );
+      await sheet.getByRole('radio', { name: 'Clear', exact: true }).press('ArrowLeft');
+      await history.press('Home');
+      await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+
       // A background read locks the same visible controls and any already-open suggestion portal.
       await sheet.getByRole('button', { name: 'Load configuration' }).click();
       await combo.fill('a');

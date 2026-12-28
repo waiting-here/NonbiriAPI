@@ -2292,6 +2292,16 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
     const mainstreamMode = form.getByRole('radio', { name: c.mainstream, exact: true });
     await mainstreamMode.locator('xpath=ancestor::label[1]').click();
     await expect(mainstreamMode).toBeChecked();
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(form.locator('.nb-option[data-selected] strong')).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(form.locator('.nb-option:not([data-selected]) strong')).not.toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await page.emulateMedia({ forcedColors: 'none' });
     await form.getByRole('combobox', { name: c.mainstream, exact: true }).selectOption(channel.id);
     const filter = form.getByLabel(services.filterChannels, { exact: true });
     if (await filter.count()) {

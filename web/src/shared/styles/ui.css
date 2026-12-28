@@ -2682,6 +2682,29 @@ span.nb-inline {
 }
 
 @media (forced-colors: active) {
+  /* Keep the selection visible when the palette replaces backgrounds and shadows. */
+  .nb-toggle__indicator,
+  .nb-toggle[data-focus-visible] .nb-toggle__indicator {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .nb-toggle__indicator::after {
+    border: 0.375rem solid ButtonText;
+  }
+  .nb-toggle[data-disabled] .nb-toggle__indicator {
+    outline-color: GrayText;
+  }
+  .nb-toggle[data-disabled] .nb-toggle__indicator::after {
+    border-color: GrayText;
+  }
+  .nb-seg label[data-selected] > span,
+  .nb-option[data-selected] > strong,
+  .nb-tabs [role='tab'][aria-selected='true'] {
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.13em;
+    text-underline-offset: 0.16em;
+  }
+
   /* Forced colors suppress the box shadows used for component focus rings. */
   :focus-visible,
   [data-focus-visible] {
