@@ -201,7 +201,7 @@ test('administrator selects a smaller group of large documents without losing th
       scope.getByRole('button', { name, exact: true });
     const editor = (key: string) => page.locator('#site-setting-' + key + ' textarea');
     await page.goto(origin + '/settings?group=legal');
-    await page.getByRole('searchbox', { name: common.common.search, exact: true }).fill('legal_');
+    await page.getByRole('searchbox', { name: copy.searchHelp, exact: true }).fill('legal_');
     for (const key of keys) await editor(key).fill(docs[key]!);
     await button(page, copy.batchChoose).click();
     const dialog = page.getByRole('alertdialog');
@@ -326,7 +326,7 @@ test('administrator compares conflicting changes across tabs before saving indiv
     await expect(draftHeavy.getByRole('spinbutton')).toHaveValue('9');
     await expect(save(first)).toBeDisabled();
     await first
-      .getByRole('searchbox', { name: 'Search', exact: true })
+      .getByRole('searchbox', { name: admin.admin.settings.searchHelp, exact: true })
       .fill('no-matches-in-this-group');
     await expect(draftLight).toHaveCount(0);
     await first
