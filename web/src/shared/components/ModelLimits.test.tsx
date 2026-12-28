@@ -304,8 +304,10 @@ it.each(['saved', 'conflict'])(
     expect(field).toHaveValue(result === 'saved' ? '41' : '43');
     expect(details).toBe(1);
     expect(requests).toHaveLength(1);
-    if (result === 'conflict')
+    if (result === 'conflict') {
       expect(screen.getByRole('button', { name: copy.reload })).toBeEnabled();
+      expect(screen.getByText(copy.conflict).closest('[role="status"]')).toHaveFocus();
+    }
   },
 );
 

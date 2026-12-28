@@ -398,6 +398,7 @@ function ModelLimitEditor({
   );
   const listRetry = useRef<HTMLButtonElement>(null);
   const modelRetry = useRef<HTMLButtonElement>(null);
+  const conflictNotice = useRef<HTMLDivElement>(null);
   const saved = useRef<HTMLParagraphElement>(null);
   const retrying = useRef<'model' | 'list' | null>(null);
   function retry(source: 'model' | 'list') {
@@ -419,6 +420,7 @@ function ModelLimitEditor({
       (source === 'model' ? modelRetry.current : listRetry.current) ??
       modelRetry.current ??
       listRetry.current ??
+      conflictNotice.current ??
       saved.current ??
       heading.current;
     target?.focus({ preventScroll: true });
@@ -621,7 +623,12 @@ function ModelLimitEditor({
                   />
                 ) : null}
                 {conflict && draft ? (
-                  <div className="nb-stack nb-stack--sm" role="status">
+                  <div
+                    className="nb-stack nb-stack--sm"
+                    ref={conflictNotice}
+                    role="status"
+                    tabIndex={-1}
+                  >
                     <p>{t('common.modelLimits.conflict')}</p>
                     {metrics
                       .filter((metric) => metric in draft.changes)
