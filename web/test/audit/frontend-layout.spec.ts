@@ -675,6 +675,220 @@ test('Chinese shared task forms remain readable in both stations', async ({ brow
   }
 });
 
+for (const role of ['admin', 6] as const) {
+  test(`user cards keep the balance and status with the selected account for ${role}`, async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, role, role === 'admin' ? 'en' : 'zh');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(
+        role === 'admin'
+          ? fixture().admin_url + '/users'
+          : fixture().user_url + '/steward?tab=users',
+      );
+      const table = page.locator('.user-list-table');
+      const amounts = table.locator('.user-list-balance .credit-number');
+      await expect(amounts.first()).toBeVisible();
+      const before = await amounts.allTextContents();
+      expect(before[0]).toMatch(/\d/);
+      const choices = table.locator('.user-list-selection').getByRole('checkbox');
+      for (const mode of ['page', 'text', 'both'] as const) {
+        await withEnlargedView(page, 320, mode, async () => {
+          await expectControlsInFrame(
+            table.locator('.user-list-level, .status-badge, .user-list-balance'),
+            'tr',
+          );
+          await expectControlsInFrame(amounts, '.user-list-balance');
+          await expectWholeWords(table.locator('.status-badge'), '[A-Za-z]{3,}|正常|封禁');
+          expect(await amounts.allTextContents()).toEqual(before);
+          if (mode === 'page' && role === 'admin') {
+            for (const index of [0, 1]) await setControlChecked(choices.nth(index), true);
+            for (const index of [1, 0]) await setControlChecked(choices.nth(index), false);
+          }
+        });
+      }
+      await withEnlargedView(page, 320, 'page', async () => {
+        const name = table.locator('.user-list-name').first();
+        const selected = await name.innerText();
+        await name.click();
+        const heading = page.locator('.user-authority__head');
+        await expect(heading.getByRole('heading')).toHaveText(selected);
+        await heading
+          .getByRole('button', {
+            name: (role === 'admin' ? common : commonZh).management.users.backToList,
+            exact: true,
+          })
+          .click();
+        await expect(name).toHaveText(selected);
+        await expect(amounts.first()).toBeVisible();
+        expect(await amounts.allTextContents()).toEqual(before);
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+for (const [role, path, scope] of [
+  [1, '/account', '.account-activity__heading'],
+  [6, '/steward?tab=maintenance', '.nb-panel__head'],
+  ['admin', '/settings', '.nb-setting__metadata'],
+] as const) {
+  test(`enlarged account and configuration labels fit the panel for ${role}`, async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, role);
+    try {
+      const page = await ctx.newPage();
+      await page.goto((role === 'admin' ? fixture().admin_url : fixture().user_url) + path);
+      const label = page
+        .locator(scope + ' .nb-badge')
+        .filter({ visible: true })
+        .first();
+      await expect(label).toBeVisible();
+      const initial = await label.textContent();
+      for (const mode of ['page', 'both'] as const) {
+        await withEnlargedView(page, 320, mode, async () => {
+          await expectControlsInFrame(label, scope);
+          await expectWholeWords(label);
+          await expect(label).toHaveText(initial!);
+          if (role === 'admin') {
+            const toggle = page
+              .locator('.nb-setting .nb-toggle__text')
+              .filter({ visible: true })
+              .first();
+            await expectControlsInFrame(toggle, '.nb-toggle');
+          }
+        });
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+test('inactivity policy notes stay readable when opened at high zoom', async ({ browser }) => {
+  const ctx = await session(browser, 'admin');
+  try {
+    const page = await ctx.newPage();
+    await page.goto(fixture().admin_url + '/inactivity-policy');
+    const summary = page.locator('.inactivity-sidebar details > summary').first();
+    await expect(summary).toBeVisible();
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectControlsInFrame(summary, '.inactivity-sidebar');
+      await summary.click();
+      const text = page.locator('.inactivity-sidebar .nb-fold__body').first();
+      await expect(text).toBeVisible();
+      await expectControlsInFrame(text, '.inactivity-sidebar');
+      await expectControlsInFrame(page.locator('.inactivity-sidebar'), '.inactivity-panel');
+      await summary.click();
+      await expect(text).toBeHidden();
+    });
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const language of ['zh', 'en'] as const) {
+  test(`administrative records keep full timestamps on a small screen in ${language}`, async ({
+    browser,
+  }) => {
+    const context = await session(browser, 'admin', language);
+    try {
+      const page = await context.newPage();
+      await page.goto(fixture().admin_url + '/management-operations');
+      for (const view of ['groups', 'operations']) {
+        if (view === 'operations') {
+          await page.locator('#management-history-tab-operations').click();
+          await expect(page).toHaveURL(/mh_view=operations/);
+        }
+        // The URL changes before the requested rows replace the previous tab.
+        const dates = page.locator(
+          `#management-history-results[aria-labelledby="management-history-tab-${view}"] tbody td[data-column="time"] .agent-number`,
+        );
+        await expect(dates.first()).toBeVisible();
+        const values = await dates.allTextContents();
+        expect(values[0]).toMatch(/\d:\d\d/);
+        for (const mode of ['page', 'text', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectControlsInFrame(dates, 'td');
+            const refresh = page.locator('.management-history__toolbar > button');
+            await expectControlsInFrame(refresh, '.management-history__toolbar');
+            await expectWholeWords(refresh, 'Refresh|刷新');
+            await expectWholeWords(
+              page.locator('#management-history-results tbody td[data-cell="status"] .nb-badge'),
+              '成功|拒绝|失败|Succeeded|Rejected|Failed',
+            );
+            await expectWholeWords(dates, '\\d{1,4}/\\d{1,2}/\\d{1,4}|\\d{2}:\\d{2}');
+            expect(await dates.allTextContents()).toEqual(values);
+          });
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`both game records keep download and filter hints visible in ${language}`, async ({
+    browser,
+  }) => {
+    const context = await session(browser, 'admin', language);
+    try {
+      const page = await context.newPage();
+      for (const path of ['/games/history', '/games/blackjack/history']) {
+        await page.goto(fixture().admin_url + path);
+        const download = page.locator('.admin-duel-export .nb-actions > a');
+        await expect(download).toBeVisible();
+        const address = await download.getAttribute('href');
+        expect(address).toBeTruthy();
+        for (const mode of ['page', 'both'] as const)
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectControlsInFrame(download, '.nb-panel__body');
+            await expectWholeWords(download, '[A-Za-z]{3,}|下载');
+            await expect(download).toHaveAttribute('href', address!);
+          });
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`activity amounts keep the full deduction and its unit in ${language}`, async ({
+    browser,
+  }) => {
+    const context = await session(browser, 'admin', language);
+    try {
+      const page = await context.newPage();
+      await page.goto(fixture().admin_url + '/activities');
+      const help = page
+        .locator('.nb-field__help')
+        .filter({ has: page.locator('.nb-amount__unit') })
+        .first();
+      await help.waitFor({ state: 'attached' });
+      const fold = page
+        .locator('details:not([open])')
+        .filter({ has: page.locator('.nb-field__help .nb-amount__unit') })
+        .first();
+      if (await fold.count()) await fold.locator(':scope > summary').click();
+      await expect(help).toBeVisible();
+      const initial = await help.textContent();
+      for (const mode of ['page', 'text', 'both'] as const)
+        await withEnlargedView(page, 320, mode, async () => {
+          await expectControlsInFrame(help, '.nb-field');
+          await expectControlsInFrame(help.locator('.credit-number,.nb-amount__unit'), '.nb-field');
+          await expectWholeWords(
+            help.locator('.nb-amount__unit'),
+            '[A-Za-z]{3,}|通用积分|游戏积分',
+          );
+          expect(await help.textContent()).toBe(initial);
+        });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 for (const language of ['zh', 'en'] as const) {
   test(`limited activity links fit the header and both lists in ${language}`, async ({
     browser,
