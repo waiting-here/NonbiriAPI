@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import copy from '@shared/i18n/common/en.json';
 import { ActivitiesPage } from './ActivitiesPage';
 import { EndpointsPage } from './EndpointsPage';
 import { UsersPage } from './UsersPage';
@@ -419,7 +420,8 @@ describe('administrator paged operation pages', () => {
     await waitFor(() =>
       expect(requests.some((url) => url.searchParams.get('tag') === tag)).toBe(true),
     );
-    await view.user.type(screen.getByRole('textbox', { name: 'User ID' }), '42');
+    const byUser = () => screen.getByRole('textbox', { name: copy.management.endpoints.userLabel });
+    await view.user.type(byUser(), '42');
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() =>
       expect(
@@ -434,7 +436,7 @@ describe('administrator paged operation pages', () => {
     expect(screen.getByRole('button', { name: 'Add tag' })).toBeDisabled();
     await view.user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getAllByRole('combobox', { name: 'Tags' })[0]).toHaveValue('');
-    expect(screen.getByRole('textbox', { name: 'User ID' })).toHaveValue('');
+    expect(byUser()).toHaveValue('');
   });
 
   it('keeps pool filters and page size in URL page mode', async () => {
