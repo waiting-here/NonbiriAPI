@@ -351,6 +351,90 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
+for (const [locale, width, fontSize] of [
+  ['en', 390, 16],
+  ['zh', 320, 32],
+] as const) {
+  test(`catalog offers a readable manual copy after clipboard denial (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const fixture = createCatalogFixture();
+    const { consoleGuard } = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      locale,
+      'light',
+      width,
+      'catalog-manual-copy',
+    );
+    await page.addInitScript(() => {
+      let denied = true;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          async writeText() {
+            if (denied) {
+              denied = false;
+              throw new Error('synthetic clipboard denial');
+            }
+          },
+        },
+      });
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
+    });
+    await page.goto(USER_ORIGIN + '/charity?allowed_for_me=all&currently_available=all');
+    const actions = page.locator('.economy-catalog-results td[data-cell="action"]').first();
+    const copy = actions.getByRole('button').first();
+    await expect(copy).toBeVisible();
+    await page.evaluate((px) => {
+      document.documentElement.style.fontSize = px + 'px';
+    }, fontSize);
+    await copy.click();
+    const status = actions.getByRole('status');
+    await expect(status).toContainText(locale === 'zh' ? '复制失败' : 'Copy failed');
+    const manual = actions.getByRole('textbox');
+    await expect(manual).toHaveValue(fixture.models[0]!.full_name);
+    await expect(manual).toHaveAttribute('readonly', '');
+    await assertNoHorizontalOverflow(page);
+    const laidOut = await actions.evaluate((cell) => {
+      const bounds = cell.getBoundingClientRect();
+      const notice = cell.querySelector('[role="status"]')!.getBoundingClientRect();
+      const field = cell.querySelector('textarea')!.getBoundingClientRect();
+      return (
+        [...cell.querySelectorAll('button')].every(
+          (button) => button.getBoundingClientRect().bottom <= notice.top,
+        ) &&
+        notice.height > 0 &&
+        notice.bottom <= field.top &&
+        [notice, field].every(
+          (box) =>
+            box.left >= bounds.left - 1 &&
+            box.right <= bounds.right + 1 &&
+            box.bottom <= bounds.bottom + 1,
+        )
+      );
+    });
+    expect(laidOut).toBe(true);
+    const selection = () =>
+      manual.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      );
+    await manual.click();
+    await expect.poll(selection).toBe(fixture.models[0]!.full_name);
+    await copy.focus();
+    await page.keyboard.press('Tab');
+    await expect(manual).toBeFocused();
+    await expect.poll(selection).toBe(fixture.models[0]!.full_name);
+    await copy.click();
+    await expect(status).toContainText(locale === 'zh' ? '已复制' : 'Copied');
+    await expect(manual).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+    consoleGuard.assertNone();
+  });
+}
+
 test('showing the full description action cannot repeatedly resize its own column', async ({
   context,
   page,

@@ -1,7 +1,7 @@
 import { Button } from '@shared/components/ui/Button';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CopyStatus } from '@shared/components/CopyValue';
+import { CopyStatus, ManualCopy } from '@shared/components/CopyValue';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import { Fold } from '@shared/components/ui/Fold';
 import './logs.css';
@@ -43,14 +43,7 @@ export function LogDetailPanel({ fields, diagnostics, result, headers }: LogDeta
             </Button>
             <CopyStatus copied={copied} failed={failed} />
             {failed && (
-              <textarea
-                readOnly
-                rows={5}
-                className="nb-textarea"
-                aria-label={t('logs.copyVisibleSummary')}
-                value={diagnostics.text}
-                onFocus={(event) => event.currentTarget.select()}
-              />
+              <ManualCopy label={t('logs.copyVisibleSummary')} value={diagnostics.text} rows={5} />
             )}
           </>
         )}

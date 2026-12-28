@@ -587,7 +587,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
           >
             <ModelCallName value={model.full_name} />
           </button>
-          <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
+          <CopyValue value={model.full_name} label={model.full_name} showValue="on-failure" />
           <ModelTypesSummary value={model.model_types} />
           <SamplingPolicySummary
             enabled={model.auto_ignore_unsupported_parameters}

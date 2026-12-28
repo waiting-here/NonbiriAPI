@@ -636,6 +636,10 @@
   overflow-wrap: anywhere;
 }
 
+.nb-copy-value > textarea.nb-textarea {
+  word-break: break-all;
+}
+
 .nb-choice-list {
   display: grid;
   gap: var(--nb-space-3);

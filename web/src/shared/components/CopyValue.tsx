@@ -11,6 +11,40 @@ export function CopyStatus({ copied, failed }: { copied: boolean; failed: boolea
   );
 }
 
+export function ManualCopy({
+  value,
+  label,
+  rows = 2,
+}: {
+  value: string;
+  label: string;
+  rows?: number;
+}) {
+  return (
+    <textarea
+      readOnly
+      rows={rows}
+      className="nb-textarea"
+      aria-label={label}
+      value={value}
+      onFocus={(event) => {
+        const field = event.currentTarget;
+        field.select();
+        // WebKit can collapse the selection after a pointer focus. Preserve any
+        // partial selection the reader made and never take focus back.
+        requestAnimationFrame(() => {
+          if (
+            field.ownerDocument.activeElement === field &&
+            field.selectionStart === field.selectionEnd
+          ) {
+            field.select();
+          }
+        });
+      }}
+    />
+  );
+}
+
 export function CopyValue({
   value,
   label,
@@ -19,7 +53,8 @@ export function CopyValue({
 }: {
   value: string;
   label: string;
-  showValue?: boolean;
+  /** Use 'on-failure' only for public text that cannot otherwise be selected. */
+  showValue?: boolean | 'on-failure';
   /** `secondary` for a row's main action, such as copying a model name. */
   variant?: 'ghost' | 'secondary';
 }) {
@@ -27,7 +62,7 @@ export function CopyValue({
   const { copy, copied, failed } = useCopyFeedback(value);
   return (
     <span className="nb-copy-value">
-      {showValue ? <code>{value}</code> : null}
+      {showValue === true ? <code>{value}</code> : null}
       <Button
         type="button"
         variant={variant}
@@ -37,6 +72,7 @@ export function CopyValue({
         {copied ? t('common.copied') : t('common.copy')}
       </Button>
       <CopyStatus copied={copied} failed={failed} />
+      {failed && showValue === 'on-failure' ? <ManualCopy label={label} value={value} /> : null}
     </span>
   );
 }

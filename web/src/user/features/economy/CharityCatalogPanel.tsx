@@ -629,7 +629,7 @@ export function CharityCatalogPanel({
                     render: (model) => (
                       <div className="nb-actions">
                         <CopyValue
-                          showValue={false}
+                          showValue="on-failure"
                           variant="secondary"
                           value={model.fullName}
                           label={t('user.charity.modelName')}

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CopyValue } from './CopyValue';
+import { CopyValue, ManualCopy } from './CopyValue';
 import { LogDetailPanel } from './log/LogDetailPanel';
 import { RawErrorViewer } from '@shared/observability/RequestDiagnostics';
 import type { ErrorBody } from '@shared/observability/api';
@@ -76,6 +76,57 @@ it('never runs a late fallback over the copy from a different control', async ()
   await act(async () => first.reject());
   expect(fallback).not.toHaveBeenCalled();
   expect(b).toHaveTextContent('common.copied');
+});
+
+it('offers selectable text only on opt-in failure and clears it on retry or value change', async () => {
+  const { write } = clipboard();
+  write.mockRejectedValueOnce(new Error('denied'));
+  const value = '[公益]provider/model-a';
+  const view = render(<CopyValue label="Model" value={value} showValue="on-failure" />);
+  const button = screen.getByRole('button');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  button.focus();
+  await click(button);
+  expect(button).toHaveFocus();
+  const manual = screen.getByRole('textbox', { name: 'Model' });
+  expect(manual).toHaveAttribute('readonly');
+  expect(manual).toHaveValue(value);
+  await click(button);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(write.mock.calls).toEqual([[value], [value]]);
+
+  write.mockRejectedValue(new Error('denied'));
+  await click(button);
+  expect(screen.getByRole('textbox')).toHaveValue(value);
+  view.rerender(<CopyValue label="Model" value="other" showValue="on-failure" />);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  view.rerender(<CopyValue label="Hidden" value="private" showValue={false} />);
+  await click(button);
+  expect(screen.getByRole('status')).toHaveTextContent('common.copyFailed');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(view.container.textContent).not.toContain('private');
+});
+
+it('restores a collapsed selection on first focus without overriding a new selection or focus', () => {
+  vi.useFakeTimers();
+  render(<ManualCopy value="provider/model" label="Model" />);
+  const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const focusAt = (end: number) => {
+    field.blur();
+    field.focus();
+    field.setSelectionRange(2, end);
+  };
+  focusAt(2);
+  act(() => vi.advanceTimersToNextFrame());
+  expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+  focusAt(5);
+  act(() => vi.advanceTimersToNextFrame());
+  expect([field.selectionStart, field.selectionEnd]).toEqual([2, 5]);
+  focusAt(2);
+  field.blur();
+  act(() => vi.advanceTimersToNextFrame());
+  expect(field).not.toHaveFocus();
+  expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2]);
 });
 
 it('offers the same summary on failure, keeps keyboard focus and retires it on success', async () => {
