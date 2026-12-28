@@ -1690,6 +1690,26 @@ test.describe('narrow navigation', () => {
     test(`announcement title and empty results for ${role}`, async ({ browser }) => {
       await visitNarrow(browser, role, '/announcements', async (page) => {
         const heading = page.locator('main .nb-page-header');
+        if (role === 'admin') {
+          // A previous task may have left an unpublished draft in this fixture.
+          const title = randomUUID();
+          const search = page.getByRole('searchbox', {
+            name: common.common.announcementTitleSearch,
+            exact: true,
+          });
+          await search.fill(title);
+          const request = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              url.pathname === '/admin/api/announcements' && url.searchParams.get('title') === title
+            );
+          });
+          await search.press('Enter');
+          const result = await request;
+          expect(result.status()).toBe(200);
+          expect((await result.json()).data).toEqual([]);
+          await expect(search).toHaveValue(title);
+        }
         const empty = page.locator('main .empty-state');
         await expect(empty).toBeVisible();
         for (const mode of ['page', 'both'] as const) {
