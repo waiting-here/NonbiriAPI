@@ -121,6 +121,15 @@ form.nb-toolbar > label {
   text-wrap: balance;
 }
 
+@container (width < 14rem) {
+  .announcement-records.card {
+    padding-inline: 3%;
+  }
+  .announcement-records .empty-state.nb-state {
+    padding-inline: 0;
+  }
+}
+
 /* Keep each title with its body. Focusing the second language must not
    shrink the first and move the active line under the pointer. */
 .announcement-body-editors {

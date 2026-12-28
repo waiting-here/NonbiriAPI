@@ -270,6 +270,18 @@
   }
 }
 
+@container (width < 14rem) {
+  .empty-state.nb-state:lang(en) {
+    padding-inline: 3%;
+  }
+  .empty-state.nb-state h2:lang(en) {
+    font-size: clamp(min(1rem, 15px), 9.25cqi, var(--nb-font-size-lg));
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: clamp(min(0.875rem, 14px), 8.75cqi, 1rem);
+  }
+}
+
 .error-state.nb-state {
   display: flex;
   flex-wrap: wrap;

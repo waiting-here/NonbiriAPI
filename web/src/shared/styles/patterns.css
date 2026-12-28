@@ -127,10 +127,20 @@
 }
 
 /* Keep the full type scale until the nearest panel gets very narrow. */
-@container (width < 8rem) {
+@container (width < 14rem) {
   .nb-page-header h1:lang(en) {
-    font-size: clamp(1rem, 19cqi, 1.5rem);
+    font-size: clamp(min(1rem, 16px), 10cqi, 1.5rem);
   }
+  .nb-page-header__description:lang(en) {
+    font-size: clamp(min(1rem, 15px), 9.25cqi, 1rem);
+  }
+}
+@container (width < 9rem) {
+  .nb-page-header h1:lang(zh) {
+    font-size: clamp(min(1rem, 20px), 13cqi, 1.5rem);
+  }
+}
+@container (width < 8rem) {
   .nb-page-header__actions > .nb-btn,
   .nb-section-head__actions > .nb-btn {
     padding-inline: 2%;

@@ -402,7 +402,7 @@ export function AnnouncementManagement({
           )}
         </Card>
       ) : null}
-      <Card>
+      <Card className="announcement-records">
         <FilterBar
           query={list}
           activeCount={[state, severity, titleQuery].filter(Boolean).length}
