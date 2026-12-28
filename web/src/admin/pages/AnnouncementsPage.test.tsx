@@ -152,7 +152,7 @@ it('can create a blank private draft and locks all edits through an uncertain sa
 it('counts code points without truncating either titles or searches and requires both language fields', async () => {
   const { user, submitted, fail, searched, submit, title, body } = await creator();
   const whole = '🌊'.repeat(159) + '字';
-  const search = screen.getByRole('searchbox', { name: 'Search announcement titles' });
+  const search = screen.getByRole('searchbox', { name: 'Search by title' });
   fireEvent.change(search, { target: { value: whole + 'x' } });
   const find = screen.getByRole('button', { name: 'Search' });
   expect(find).toBeDisabled();

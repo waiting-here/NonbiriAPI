@@ -1761,8 +1761,7 @@
       "actorAutomatic": "系统自动",
       "actorUnknown": "未知",
       "all": "全部",
-      "close": "关闭",
-      "searchPlaceholder": "ID 或说明"
+      "close": "关闭"
     },
     "diagnostics": {
       "sourceDetailsAreUnavailable": "来源详情暂不可用。",

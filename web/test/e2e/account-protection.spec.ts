@@ -406,9 +406,14 @@ test('blacklist searches keep complete filters and follow a full Discord ID into
   await expect(link).toBeVisible();
   const bar = page.locator('.blacklist-management .nb-filter');
   const search = bar.getByLabel('Search Discord ID or first note');
-  await withEnlargedView(page, 320, 'text', async () => {
-    await assertReadablePlaceholder(search);
-  });
+  const scope = bar.getByText('Search Discord ID or first note', { exact: true });
+  for (const mode of ['text', 'page', 'both'] as const) {
+    await withEnlargedView(page, 320, mode, async () => {
+      await expectControlsInFrame(scope, '.nb-field');
+      await expectWholeWords(scope);
+      await expect(search).not.toHaveAttribute('placeholder');
+    });
+  }
   const submit = bar.getByRole('button', { name: 'Search', exact: true });
   const limit = '查'.repeat(170) + 'ab';
   const initial = reads.length;

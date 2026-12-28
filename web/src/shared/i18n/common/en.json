@@ -102,7 +102,7 @@
     "logAdjacentPrevious": "Previous record",
     "logAdjacentNext": "Next record",
     "logRolling": "{{range}} (updates on refresh)",
-    "announcementTitleSearch": "Search announcement titles",
+    "announcementTitleSearch": "Search by title",
     "cloudflareProxy": {
       "label": "Cloudflare forwarding",
       "off": "Off. Requests connect directly to upstreams.",
@@ -1761,8 +1761,7 @@
       "actorAutomatic": "Automatic",
       "actorUnknown": "Unknown",
       "all": "All",
-      "close": "Close",
-      "searchPlaceholder": "ID or note"
+      "close": "Close"
     },
     "diagnostics": {
       "sourceDetailsAreUnavailable": "Source details are unavailable.",
