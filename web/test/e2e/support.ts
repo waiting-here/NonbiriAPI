@@ -62,10 +62,34 @@ export async function assertReadablePlaceholder(control: Locator) {
     const box = getComputedStyle(input);
     const context = document.createElement('canvas').getContext('2d')!;
     context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    // Chromium already excludes padding from some text fields' clientWidth.
+    const content =
+      input.offsetWidth -
+      parseFloat(box.borderLeftWidth) -
+      parseFloat(box.borderRightWidth) -
+      parseFloat(box.paddingLeft) -
+      parseFloat(box.paddingRight);
+    let reserved = 0;
+    if (input.type === 'search' || input.type === 'number') {
+      // Measure the native clear button or stepper without changing the real input.
+      const probe = document.createElement('input');
+      probe.style.cssText = 'position:fixed;inset:0 auto auto 0;visibility:hidden;width:4em';
+      probe.style.font = [box.fontStyle, box.fontWeight, box.fontSize, box.fontFamily].join(' ');
+      probe.style.appearance = box.appearance;
+      probe.value = '12345678901234567890';
+      document.body.append(probe);
+      try {
+        const plain = probe.scrollWidth;
+        probe.type = input.type;
+        reserved = Math.max(0, probe.scrollWidth - plain);
+      } finally {
+        probe.remove();
+      }
+    }
     return {
       text: input.placeholder,
       width: context.measureText(input.placeholder).width,
-      available: input.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight),
+      available: Math.min(input.clientWidth, content) - reserved,
     };
   });
   expect(hint.text).not.toBe('');
