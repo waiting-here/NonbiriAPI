@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertVisibleTabRoundTrip,
@@ -816,7 +817,17 @@ test('complete header lists fetch lazily and remain usable in light and dark des
   await expect(response.getByRole('heading', { name: 'Response 2' })).toBeVisible();
   await expect(response.getByText('/wD+', { exact: true })).toBeVisible();
   const headerSearch = request.getByRole('searchbox');
+  const responseSearch = response.getByRole('searchbox');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await responseSearch.fill('wD+');
+    await expect(responseSearch).toHaveAccessibleDescription(/Base64/);
+    await expectControlsInFrame(responseSearch, '.nb-filter');
+    await expectSingleLineActions(response.locator('.nb-filter__actions button'), 2);
+    await expect(response.getByText('/wD+', { exact: true })).toBeVisible();
+    await responseSearch.fill('');
+  });
   await headerSearch.fill('full-tail');
+  await expect(headerSearch).toHaveAccessibleDescription(/Base64/);
   await headerSearch.focus();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });

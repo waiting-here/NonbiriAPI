@@ -15,6 +15,7 @@ import {
   userSession,
 } from './support';
 import { expect, test, type Page } from './test';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
 type Locale = 'en' | 'zh';
 const NOW = 1_800_000_000;
@@ -1696,6 +1697,24 @@ for (const locale of ['en', 'zh'] as const)
       .getByRole('button', { name: locale === 'en' ? 'Show users' : '展开用户', exact: true })
       .click();
     await expect(page.locator('.nb-table .nb-table')).toHaveCount(1);
+    const search = page.getByRole('searchbox', {
+      name: locale === 'en' ? /part of a base URL/ : /基础 URL 或其中一段/,
+    });
+    await expect(search).toBeVisible();
+    const filters = page.locator('.nb-filter').filter({ has: search });
+    await expect(
+      filters.getByRole('textbox', { name: locale === 'en' ? 'Site user ID' : '站内用户 ID' }),
+    ).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await search.fill(locale === 'en' ? 'Sky' : '天空');
+      await expectControlsInFrame(search, '.nb-filter');
+      await expectControlsInFrame(
+        filters.getByRole('status').filter({ hasText: /Search|搜索/ }),
+        '.nb-filter',
+      );
+      await expectSingleLineActions(filters.locator('.nb-filter__actions button'), 2);
+      await search.fill('');
+    });
     const original = page.viewportSize();
     const tags = page.locator('.endpoint-tag-cell summary').first();
     await page.evaluate(() => document.fonts.ready);

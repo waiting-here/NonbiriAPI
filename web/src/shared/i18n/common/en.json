@@ -127,7 +127,7 @@
       "value": "Complete value",
       "list": "Saved header entries",
       "search": "Search headers",
-      "searchPlaceholder": "Search complete names or values, including Base64 text",
+      "searchHelp": "Find text anywhere in a name or value, including Base64.",
       "noMatch": "No matching headers",
       "noMatchBody": "Change or clear the search to view the saved entries.",
       "state": {
@@ -4947,8 +4947,7 @@
       "enabledCount": "Enabled endpoints",
       "showUsers": "Show users",
       "hideUsers": "Hide users",
-      "searchPlaceholder": "Filter by base URL substring",
-      "searchAria": "Filter endpoints by base URL",
+      "searchAria": "All or part of a base URL",
       "userFilterHint": "This user filter selects addresses. Counts, user lists and tag changes apply to everyone who uses each address.",
       "noProbeNotice": "This surface never sends ping, HEAD, empty, paid, or background health-check requests.",
       "tags": "Tags",
@@ -4969,7 +4968,7 @@
       "tagConflict": "One or more addresses may now follow a domain rule. Check the current tags before making another change.",
       "tagMissing": "An address is no longer on the list. Check your selection before trying again.",
       "selectForBatch": "Select services below to change their tags.",
-      "userPlaceholder": "Site user ID",
+      "userLabel": "Site user ID",
       "readOnly": "You can view endpoints. Editing tags requires a separate permission.",
       "backManagement": "Back to steward workspace",
       "rules": {

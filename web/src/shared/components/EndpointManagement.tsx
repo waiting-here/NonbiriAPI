@@ -384,7 +384,6 @@ export function EndpointManagement({
           <TextFilterBar
             query={showResults ? result : undefined}
             label={t('management.endpoints.searchAria')}
-            placeholder={t('management.endpoints.searchPlaceholder')}
             value={draft}
             appliedValue={query}
             onChange={setDraft}
@@ -401,7 +400,7 @@ export function EndpointManagement({
             onReset={() => commitFilter('', '', '')}
           >
             <Field
-              label={t('common.userId')}
+              label={t('management.endpoints.userLabel')}
               size="short"
               error={
                 repeatedUser ? (
@@ -418,7 +417,6 @@ export function EndpointManagement({
                   inputMode="numeric"
                   aria-invalid={userInvalid || repeatedUser}
                   value={userDraft}
-                  placeholder={t('management.endpoints.userPlaceholder')}
                   onChange={(event) => setUserDraft(event.target.value)}
                 />
               )}

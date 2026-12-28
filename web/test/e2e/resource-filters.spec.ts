@@ -547,7 +547,10 @@ test('enlarged personal model search keeps Chinese names together', async ({ pag
         form.locator('label').filter({ hasText: '搜索调用名' }),
         '搜索|调用名|上游|模型名',
       );
-      await expectWholeWords(form.locator('.nb-field__help').filter({ hasText: '搜索' }), '搜索');
+      await expectWholeWords(
+        form.locator('.nb-field__help').filter({ hasText: '搜索' }),
+        '搜索|生效',
+      );
       await expect(field).toHaveValue('天空');
     });
   }
