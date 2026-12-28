@@ -124,9 +124,24 @@
   flex: 1 1 10rem;
   overflow-wrap: anywhere;
 }
-@container (width < 160px) {
+@container (width < 16rem) {
+  .economy-charity-sidebar > .progression-ranking.card {
+    padding-inline: 3%;
+  }
+  .rank-empty {
+    padding-inline: 3%;
+  }
+  .progression-ranking .rank-heading__top h2 {
+    font-size: min(1.25rem, 19px);
+  }
+  .progression-ranking .rank-heading__top .nb-btn,
+  .progression-ranking .rank-empty__title,
   .rank-privacy .nb-toggle__text strong {
-    font-size: min(1rem, 15px);
+    font-size: min(1rem, 16px);
+  }
+  .progression-ranking .rank-empty .nb-small,
+  .rank-privacy .nb-toggle__text > span {
+    font-size: min(var(--nb-font-size-sm), 14px);
   }
 }
 
