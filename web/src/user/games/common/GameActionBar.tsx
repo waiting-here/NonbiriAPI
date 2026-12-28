@@ -1,4 +1,4 @@
-import { keepFocusVisible } from '@shared/components/ui/observeStickyActions';
+import { keepFocusVisible, spansViewportBottom } from '@shared/components/ui/observeStickyActions';
 import { watchGameMedia } from './media';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,7 +21,8 @@ export function GameActionBar({ cost, children }: { cost: ReactNode; children: R
   );
   const [host, setHost] = useState<Element | null>(null);
   const [floatingHeight, setFloatingHeight] = useState(0);
-  const inline = floatingHeight > 0;
+  const [captured, setCaptured] = useState(false);
+  const inline = floatingHeight > 0 || (mobile && captured);
   const restoreAction = useRef(false);
   useLayoutEffect(() => {
     const bar = ref.current;
@@ -53,13 +54,24 @@ export function GameActionBar({ cost, children }: { cost: ReactNode; children: R
       const height = Math.min(window.innerHeight, viewport?.height || Infinity);
       // Compare in viewport pixels, but reserve layout pixels under page zoom.
       const rect = bar.getBoundingClientRect();
+      // Keep a captured mobile bar with its choices for the rest of this
+      // mount. Moving it out again would make it jump back below the rankings.
+      if (
+        mobile &&
+        !inline &&
+        getComputedStyle(bar).position === 'fixed' &&
+        !spansViewportBottom(bar, rect)
+      ) {
+        setCaptured(true);
+        return;
+      }
       const required =
         inCard && rect.width === inCard.width && rect.height === inCard.height
           ? floatingHeight
           : rect.height;
       const tooTall = required > height / 3;
       setFloatingHeight(tooTall ? required : 0);
-      if (tooTall) root.style.removeProperty('--game-actionbar-h');
+      if (tooTall || (mobile && captured)) root.style.removeProperty('--game-actionbar-h');
       else root.style.setProperty('--game-actionbar-h', `${bar.offsetHeight}px`);
       if (bar.contains(doc.activeElement) && !bar.matches(':active')) {
         keepFocusVisible(bar, null);
@@ -76,7 +88,7 @@ export function GameActionBar({ cost, children }: { cost: ReactNode; children: R
       observer?.disconnect();
       root.style.removeProperty('--game-actionbar-h');
     };
-  }, [floatingHeight, host, inline, mobile]);
+  }, [captured, floatingHeight, host, inline, mobile]);
   const bar = (
     <div ref={ref} className="game-actionbar nb-actionbar" data-inline={inline || undefined}>
       <span className="game-actionbar__cost">

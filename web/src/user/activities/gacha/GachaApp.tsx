@@ -4,6 +4,7 @@ import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { spansViewportBottom } from '@shared/components/ui/observeStickyActions';
 import { Button } from '@shared/components/ui/Button';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { Field } from '@shared/components/ui/Field';
@@ -117,14 +118,7 @@ export function GachaApp({
     const measure = () => {
       let height = 0;
       if (getComputedStyle(bar).position === 'fixed') {
-        const rect = bar.getBoundingClientRect();
-        // Some engines anchor fixed descendants to the size query container.
-        // Keep the same buttons in flow if the bar misses the viewport edges.
-        if (
-          Math.abs(rect.left) > 1 ||
-          Math.abs(rect.right - root.clientWidth) > 1 ||
-          Math.abs(rect.bottom - root.clientHeight) > 1
-        ) {
+        if (!spansViewportBottom(bar)) {
           bar.dataset.inline = '';
         } else {
           height = bar.offsetHeight;

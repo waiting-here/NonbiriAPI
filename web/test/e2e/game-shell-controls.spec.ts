@@ -626,6 +626,16 @@ for (const width of [1440, 768, 390])
             await expect(note.getByRole('link')).toBeVisible();
             await expect(note).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
           }
+          // A size container can capture a fixed bar below the rankings.
+          await page.addStyleTag({
+            content: '.nb-user-shell { contain: layout; min-height: 2200px }',
+          });
+          await page.setViewportSize({ width: 375, height: 812 });
+          await expect(bar).toHaveCSS('position', 'static');
+          await bar.locator('button').scrollIntoViewIfNeeded();
+          await expect(bar.locator('button')).toBeInViewport({ ratio: 1 });
+          await expect(bar.locator('.game-actionbar__cost')).toBeInViewport({ ratio: 1 });
+          await page.setViewportSize({ width, height: 900 });
         }
       }
       if (width === 390) {

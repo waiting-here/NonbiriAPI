@@ -1,3 +1,14 @@
+// Some engines anchor fixed descendants to a size container instead of
+// the viewport. A bottom action bar must meet all three viewport edges.
+export function spansViewportBottom(bar: HTMLElement, rect = bar.getBoundingClientRect()) {
+  const root = bar.ownerDocument.documentElement;
+  return (
+    Math.abs(rect.left) <= 1 &&
+    Math.abs(rect.right - root.clientWidth) <= 1 &&
+    Math.abs(rect.bottom - root.clientHeight) <= 1
+  );
+}
+
 // Sticky actions appear on the first edit and can wrap onto additional lines.
 // Browsers scroll a focused input into the viewport, including the area behind
 // a sticky bar. Resizing a dialog or changing text size can also leave
