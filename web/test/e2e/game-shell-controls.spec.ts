@@ -47,7 +47,18 @@ async function checkGameConfirmation(
       '[a-zA-Z]{3,}|取消|开始|进入|生死斗',
     );
     if (game === 'linklink') await expectGameAmounts(dialog.locator('.game-money'), '1,234.125');
-    else await expect(confirm).toHaveAccessibleName(/进入生死斗|join deathmatch/i);
+    else {
+      await expect(confirm).toHaveAccessibleName(
+        locale === 'zh' ? '我已了解，进入生死斗' : 'I accept the risk and join Deathmatch',
+      );
+      await expectWholeWords(
+        dialog.locator('h2, .dialog-description, .nb-dialog-actions button'),
+        '[A-Za-z]{3,}|了解|进入|生死斗|钱包|余额',
+      );
+      expect(
+        await confirm.evaluate((button) => button.scrollWidth - button.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
     expect(
       await dialog.evaluate((el) => {
         const body = el.querySelector<HTMLElement>('.nb-dialog__scroll')!;

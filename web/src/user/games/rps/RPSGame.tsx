@@ -212,16 +212,7 @@ function LobbyText({
 function LobbyModeName({ mode }: { mode: RPSMode }) {
   const { text } = useGameCopy();
   const name = text(`rps.mode.${mode}`);
-  const boundary = name.search(/match$/i);
-  return boundary > 0 ? (
-    <>
-      {name.slice(0, boundary)}
-      <wbr />
-      {name.slice(boundary)}
-    </>
-  ) : (
-    <span className="rps-lobby-term">{name}</span>
-  );
+  return <span className="rps-lobby-term rps-mode-name">{name}</span>;
 }
 
 function queueCommitment(mode: RPSMode, base: string, balance: string): string {
@@ -1685,7 +1676,7 @@ export function RPSGame() {
           />
         }
         confirmLabel={
-          <span>
+          <span className="rps-confirm-action">
             <Trans
               i18nKey={gameCopyKeys['rps.deathmatchConfirm']}
               components={{ term: lobbyTerm, mode: <LobbyModeName mode="deathmatch" /> }}

@@ -637,6 +637,44 @@
   }
 }
 
+@container rps-modes (width < 202px) {
+  .rps-modes > button > strong:lang(en) {
+    font-size: min(1em, 23px);
+  }
+  .rps-modes > button > span:lang(en):not(.status-badge, .nb-badge) {
+    font-size: min(var(--nb-font-size-sm), 21px);
+  }
+}
+
+/* Keep a mode name together when balancing the words around it. */
+.rps-mode-name:lang(en) {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  hyphens: manual;
+}
+.rps-confirm-action {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  word-break: normal;
+}
+@container user-shell (width < 218px) {
+  .rps-page .game-actionbar > button:lang(en) {
+    font-size: min(1rem, 22px);
+  }
+}
+@container nb-confirm (width < 242px) {
+  .nb-dialog:has(.rps-confirm-action) .dialog-title-row h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 21px);
+  }
+  .nb-dialog:has(.rps-confirm-action) .dialog-description:lang(en) {
+    font-size: min(1rem, 19px);
+  }
+  .rps-confirm-action:lang(en) {
+    font-size: min(1em, 20px);
+  }
+}
+
 .duel-dialog.rps-tutorial-dialog {
   width: min(34rem, calc(100vw - 2rem));
   --duel-dialog-height: calc(100dvh - 2rem);
