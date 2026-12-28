@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './test';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { clickDisclosure, expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
 import type { AgentJob, AgentMessage, AgentPlan, Conversation } from '../../src/shared/agent/api';
@@ -346,9 +346,9 @@ for (const scenario of [
     await expect(presetPlan).toContainText(copy.operationNames.applyPreset);
     await expect(presetPlan).toContainText(copy.targetDonation.replace('{{id}}', '42'));
     await expect(presetPlan).toContainText(copy.presetSkips);
-    await presetPlan
-      .getByText(copy.presetMappings.replace('{{count}}', '1'), { exact: true })
-      .click();
+    await clickDisclosure(
+      presetPlan.getByText(copy.presetMappings.replace('{{count}}', '1'), { exact: true }),
+    );
     expect(await presetPlan.innerText()).toContain(upstreamID);
     for (const width of [1440, 390]) {
       for (const theme of ['light', 'dark']) {
@@ -490,9 +490,9 @@ for (const scenario of [
       const key = dialog.getByLabel(copy.approvalInput.api_key);
       await expect(key).toHaveAttribute('type', 'password');
       await expect(dialog.getByText('https://example.invalid/v1', { exact: true })).toBeVisible();
-      await dialog.getByText(copy.reviewRequest).click();
+      await clickDisclosure(dialog.getByText(copy.reviewRequest));
       await expect(dialog.locator('pre')).toContainText(input.route);
-      await dialog.getByText(copy.reviewRequest).click();
+      await clickDisclosure(dialog.getByText(copy.reviewRequest));
       await key.fill('synthetic-private-value');
       for (const width of [1440, 390]) {
         for (const theme of ['light', 'dark']) {
@@ -593,7 +593,7 @@ for (const scenario of [
       const challenge = page.getByText(copy.codex.showCode, { exact: true });
       await expect(challenge).toBeVisible();
       expect(statusReads).toBe(0);
-      await challenge.click();
+      await clickDisclosure(challenge);
       const code = page.getByLabel(copy.codex.code, { exact: true }).and(page.locator('input'));
       await expect(code).toHaveValue('SAMPLE-CODE');
       await expect(page.getByRole('link', { name: copy.codex.openOfficial })).toHaveAttribute(
@@ -604,10 +604,10 @@ for (const scenario of [
       await fits();
       await evidence('device');
       await checkMagnified();
-      await challenge.click();
+      await clickDisclosure(challenge);
       await expect(code).toHaveCount(0);
       attempt = 'other';
-      await challenge.click();
+      await clickDisclosure(challenge);
       await expect(page.getByText(copy.codex.attemptEnded)).toBeVisible();
       await expect(code).toHaveCount(0);
     }

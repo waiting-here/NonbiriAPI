@@ -1,4 +1,4 @@
-import { setControlChecked, withEnlargedView } from '../controls';
+import { clickDisclosure, setControlChecked, withEnlargedView } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
@@ -561,7 +561,9 @@ test('administrator confirms one automatic client-rule consequence and removes t
     await page.getByRole('combobox', { name: 'Ban duration', exact: true }).selectOption('hours');
     await page.getByLabel('Automatic ban enabled', { exact: true }).check();
     await page.getByLabel('Ban duration (Hours)', { exact: true }).fill('2');
-    await page.getByText('Risk classification and supporting evidence', { exact: true }).click();
+    await clickDisclosure(
+      page.getByText('Risk classification and supporting evidence', { exact: true }),
+    );
     await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const dialog = page.getByRole('alertdialog', {

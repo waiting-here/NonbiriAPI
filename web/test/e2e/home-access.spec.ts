@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -606,9 +607,9 @@ for (const locale of ['en', 'zh'] as const) {
     const preflightReads = () =>
       state.reads.slice(readCount).filter((path) => path.startsWith('/api/model-preflight?'));
     expect(preflightReads()).toHaveLength(0);
-    await page
-      .getByText(locale === 'zh' ? '支持的接口' : 'Supported APIs', { exact: true })
-      .click();
+    await clickDisclosure(
+      page.getByText(locale === 'zh' ? '支持的接口' : 'Supported APIs', { exact: true }),
+    );
     await expect(page.getByText('/v1/embeddings', { exact: true })).toBeVisible();
     const checks = page.getByRole('region', {
       name: locale === 'zh' ? '调用前检查' : 'Before you call',
@@ -623,23 +624,23 @@ for (const locale of ['en', 'zh'] as const) {
     await expect.poll(() => preflightReads().length).toBe(2);
     await expect(checks).toHaveAttribute('aria-busy', 'false');
     await expect(page.getByText('GET /v1/models', { exact: false })).toBeVisible();
-    await page
-      .getByText(locale === 'zh' ? '检查 API 接入' : 'Check API access', { exact: true })
-      .click();
+    await clickDisclosure(
+      page.getByText(locale === 'zh' ? '检查 API 接入' : 'Check API access', { exact: true }),
+    );
     const check = page.locator('.api-access-check');
     await expect(check).toContainText('$NONBIRI_KEY');
     await expect(check).toContainText(`${USER_ORIGIN}/v1/models`);
     await expect(check).not.toContainText('my/model');
     await expect(check).not.toContainText(secret);
     await capture(page, 'api-curl', locale, metrics);
-    await page
-      .getByText(
+    await clickDisclosure(
+      page.getByText(
         locale === 'zh'
           ? '用脚本批量导入密钥和模型（进阶）'
           : 'Import keys and models with scripts (advanced)',
         { exact: true },
-      )
-      .click();
+      ),
+    );
     await expect(page.locator('.personal-automation-guide details')).toHaveAttribute('open', '');
     await capture(page, 'api-automation', locale, metrics);
     await withEnlargedView(page, 320, 'page', async () => {

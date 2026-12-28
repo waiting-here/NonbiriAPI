@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync } from 'node:fs';
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Browser } from '@playwright/test';
@@ -49,7 +50,7 @@ test('real authenticator enrollment, challenge, policy and administrator reset',
     const page = await user.newPage();
     await page.goto(state.user_url + '/account');
     await page.getByRole('button', { name: copy.mfa.enable, exact: true }).click();
-    await page.getByText(copy.mfa.manualKey, { exact: true }).click();
+    await clickDisclosure(page.getByText(copy.mfa.manualKey, { exact: true }));
     const secret = await page.getByLabel(copy.mfa.setupKey, { exact: true }).inputValue();
     await page.getByLabel(copy.mfa.code, { exact: true }).fill(code(secret, Math.floor(Date.now() / 30000) - 1));
     await page.getByRole('button', { name: copy.mfa.confirmSetup, exact: true }).click();

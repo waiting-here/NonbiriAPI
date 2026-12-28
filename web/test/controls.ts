@@ -195,6 +195,12 @@ export async function setControlChecked(control: Locator, checked: boolean) {
   await expect(control).toBeChecked({ checked });
 }
 
+/** Resolve the exact visible label, then click the native disclosure that owns it. */
+export async function clickDisclosure(label: Locator) {
+  await expect(label).toBeVisible();
+  await label.locator('xpath=ancestor-or-self::summary[1]').click();
+}
+
 export async function expectStableDisclosure(summary: Locator) {
   const body = summary.locator('..').locator(':scope > .nb-fold__body');
   await expect(summary).toBeVisible();

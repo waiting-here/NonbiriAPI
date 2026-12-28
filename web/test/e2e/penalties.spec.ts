@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { withEnlargedView, expectControlsInFrame } from '../controls';
+import { clickDisclosure, withEnlargedView, expectControlsInFrame } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -128,9 +128,9 @@ for (const scenario of [
     await expect
       .poll(() => queries.some((q) => q.includes('/evidence?page=2&page_size=20')))
       .toBe(true);
-    await dialog
-      .getByText(zh ? '查看当时完整规则' : 'View all rules at the time', { exact: true })
-      .click();
+    await clickDisclosure(
+      dialog.getByText(zh ? '查看当时完整规则' : 'View all rules at the time', { exact: true }),
+    );
     await expect(
       dialog.getByText(zh ? '频率违规封禁阈值（次）' : 'Rate ban threshold (requests)'),
     ).toBeVisible();

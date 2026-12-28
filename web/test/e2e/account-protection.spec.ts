@@ -1,5 +1,6 @@
 import { expect, test } from './test';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -549,10 +550,10 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
   const table = page.locator('.blacklist-management .nb-table-wrap');
   await expect(table.locator('[data-column="time"]').last()).toBeVisible();
   const more = table.getByText('Full reason', { exact: true });
-  await more.click();
+  await clickDisclosure(more);
   await expect(table.locator('.nb-text-summary-full')).toHaveText(reason);
   await expect(table.locator('.nb-text-summary-full')).toHaveCSS('white-space', 'pre-wrap');
-  await more.click();
+  await clickDisclosure(more);
   await expect(table.locator('.nb-text-summary-full')).toBeHidden();
   await page.getByRole('button', { name: 'Action: 123456789012345678', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Events', exact: true }).click();

@@ -1,6 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectControlsInFrame, expectWholeWords } from '../controls';
+import { clickDisclosure, expectControlsInFrame, expectWholeWords } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -567,9 +567,9 @@ for (const scenario of scenarios) {
     await row.getByRole('button', { name: /Manage|管理/ }).click();
     await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
     const editor = await expectCharityModelSettings(page, MODEL_NAME);
-    await editor
-      .getByText(chinese ? '高级请求设置' : 'Advanced request settings', { exact: true })
-      .click();
+    await clickDisclosure(
+      editor.getByText(chinese ? '高级请求设置' : 'Advanced request settings', { exact: true }),
+    );
     const transport = editor.getByRole('radiogroup', { name: ruleLabel });
     await expect(transport.getByRole('radio', { name: options[0], exact: true })).toBeChecked();
     await expect(transport.locator('label')).toHaveText(options);

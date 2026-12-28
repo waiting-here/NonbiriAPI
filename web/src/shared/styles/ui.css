@@ -96,6 +96,26 @@
   border-radius: var(--nb-radius-card);
   transition: background-color var(--nb-motion-micro) var(--nb-motion-ease);
 }
+/* A click on a child of summary can leave Tab and Shift+Tab stuck on the
+   same disclosure in WebKit. Let its passive text hit the summary itself. */
+.nb-fold
+  > summary
+  > :is(.nb-fold__title, .nb-fold__heading):not(
+    :has(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      label,
+      [tabindex],
+      [title],
+      [contenteditable],
+      [role='button']
+    )
+  ) {
+  pointer-events: none;
+}
 .nb-fold > summary::-webkit-details-marker {
   display: none;
 }

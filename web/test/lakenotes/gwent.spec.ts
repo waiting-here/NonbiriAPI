@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { expect, test, type BrowserContext, type FrameLocator, type Page } from '@playwright/test';
 import type { Action, View } from '../../src/user/games/gwent/types';
 import type { Match as CompanionMatch } from '../../src/user/games/companion/api';
@@ -181,7 +182,7 @@ for (const game of ['bidding', 'likes'] as const) {
           0,
         );
         if (game === 'likes') {
-          await page.getByText('Set opponent loadout', { exact: true }).click();
+          await clickDisclosure(page.getByText('Set opponent loadout', { exact: true }));
           await page.getByLabel('Opponent character', { exact: true }).selectOption({ index: 1 });
         }
         const [created] = await Promise.all([

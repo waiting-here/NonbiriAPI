@@ -412,7 +412,20 @@ test('keyboard focus follows both site key switches across a rotation before any
       .locator('.perm-pair details')
       .filter({ has: read })
       .locator(':scope > summary');
-    await summary.focus();
+    // Click the actual title text. A click on the surrounding space hides a WebKit Tab loop.
+    await summary.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    const title = summary.locator('strong');
+    await expect(title).toBeVisible();
+    const bounds = (await title.boundingBox())!;
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await expect(read).toBeVisible();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(read.locator('input')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(read).toBeHidden();
     await page.keyboard.press('Enter');
     await expect(read).toBeVisible();
     await withEnlargedView(page, 320, 'both', async () => {

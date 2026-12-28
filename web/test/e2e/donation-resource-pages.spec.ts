@@ -2,7 +2,12 @@ import { endpointScope } from '../fixtures/resourceScopes';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test, type Locator } from './test';
-import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  withEnlargedView,
+} from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import en from '../../src/user/i18n/en.json' with { type: 'json' };
@@ -347,11 +352,12 @@ test.describe('donation resource submission', () => {
       await expect(picker).toBeHidden();
 
       const composer = page.getByRole('region', { name: copy.submitDonation, exact: true });
-      await composer
-        .getByRole('listitem')
-        .filter({ hasText: 'Source 1 · Key 101' })
-        .getByText(workflows.donationOptions, { exact: true })
-        .click();
+      await clickDisclosure(
+        composer
+          .getByRole('listitem')
+          .filter({ hasText: 'Source 1 · Key 101' })
+          .getByText(workflows.donationOptions, { exact: true }),
+      );
       const expiry = composer.getByLabel(copy.keyExpiryFor.replace('{{key}}', 'head101…tail'), {
         exact: true,
       });

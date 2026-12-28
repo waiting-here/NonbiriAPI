@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -792,7 +793,7 @@ test('custom donations select matching or other channel templates without changi
             ? '/charity?charity_section=donations'
             : '/steward?tab=charity&charity_section=donations';
         await page.goto(`${origin}${route}&donation_id=${data.custom_binding_donation_id}`);
-        await page.getByText(presets.applyTitle, { exact: true }).click();
+        await clickDisclosure(page.getByText(presets.applyTitle, { exact: true }));
         const picker = page.getByRole('region', { name: presets.choosePreset });
         await expect(picker.getByText(presets.recommended, { exact: true })).toBeVisible();
         await expect(picker.getByRole('row').nth(1)).toContainText('Custom preset browser service');

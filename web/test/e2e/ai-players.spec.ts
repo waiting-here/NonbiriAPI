@@ -1,5 +1,10 @@
 import { expect, test } from './test';
-import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -114,7 +119,7 @@ for (const width of [390, 1440])
         await expect(
           page.getByText(/private programs|old private opponent|upload|compiler diagnostics/i),
         ).toHaveCount(0);
-        await page.getByText('Memory and sharing', { exact: true }).click();
+        await clickDisclosure(page.getByText('Memory and sharing', { exact: true }));
         if (width === 390) {
           await withEnlargedView(page, 320, 'page', async () => {
             const memory = page.getByLabel('Personal match memory', { exact: true });

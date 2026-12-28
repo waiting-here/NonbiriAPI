@@ -1,4 +1,5 @@
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -63,7 +64,7 @@ for (const width of [1440, 390])
           await expectSingleLineActions(summary.locator('strong'));
         });
       }
-      await page.getByText(copy.manualKey, { exact: true }).click();
+      await clickDisclosure(page.getByText(copy.manualKey, { exact: true }));
       await expect(page.getByLabel(copy.setupKey, { exact: true })).toHaveValue(MFA_FIXTURE_SECRET);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

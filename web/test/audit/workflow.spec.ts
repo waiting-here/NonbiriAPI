@@ -1,4 +1,4 @@
-import { setControlChecked, submitPendingReview } from '../controls';
+import { clickDisclosure, setControlChecked, submitPendingReview } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -440,7 +440,9 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     await expect(page.getByLabel(batch.searchSelected, { exact: true })).toBeFocused();
     await choices.getByRole('checkbox').check();
     const selected = page.getByRole('region', { name: batch.selected, exact: true });
-    await selected.getByText(common.common.bindingGuide.editServices, { exact: true }).click();
+    await clickDisclosure(
+      selected.getByText(common.common.bindingGuide.editServices, { exact: true }),
+    );
     const services = selected.getByRole('group', {
       name: common.common.nativeServices.title,
       exact: true,

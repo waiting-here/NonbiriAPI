@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -1845,7 +1846,7 @@ test('charity settings keep grouped controls, readable model sources, and action
       await expect(key).toHaveCount(1);
       const details = key.locator('.donation-key-details');
       await expect(details).toHaveJSProperty('open', false);
-      await details.getByText(copy.operations.charity.keyDetails, { exact: true }).click();
+      await clickDisclosure(details.getByText(copy.operations.charity.keyDetails, { exact: true }));
       const disclosure = details.locator('.recurring-limits-disclosure');
       await disclosure.locator(':scope > summary').click();
       const limits = disclosure.locator('.recurring-limits');

@@ -5,6 +5,7 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import userZh from '../../src/user/i18n/zh.json' with { type: 'json' };
+import { clickDisclosure } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
@@ -211,9 +212,11 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         await nameEditor
           .getByLabel(personal ? core['models.model'] : user.user.steward.model, { exact: true })
           .fill('example');
-        await page
-          .getByText(personal ? user.user.models.advanced : copy.advancedRequests, { exact: true })
-          .click();
+        await clickDisclosure(
+          page.getByText(personal ? user.user.models.advanced : copy.advancedRequests, {
+            exact: true,
+          }),
+        );
         const sessionFold = page.locator('summary').filter({ hasText: headers.title });
         await sessionFold.click();
         const formats = [

@@ -1,4 +1,4 @@
-import { expectWholeWords, setControlChecked } from '../controls';
+import { clickDisclosure, expectWholeWords, setControlChecked } from '../controls';
 import { fillService, selectCustomService, submitService } from '../service-onboarding';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -958,7 +958,7 @@ test('matching presets remain suggestions until an entry is explicitly selected'
         .locator('details')
         .filter({ has: adminPage.getByLabel(c.entryURL, { exact: true }) });
       await group.getByLabel(c.name, { exact: true }).fill('Matching entry ' + index);
-      await group.getByText(c.protocolSettings, { exact: true }).click();
+      await clickDisclosure(group.getByText(c.protocolSettings, { exact: true }));
       await group
         .getByLabel(c.protocol, { exact: true })
         .selectOption({ label: channels.connector.openaiCompatible });

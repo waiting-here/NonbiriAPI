@@ -16,6 +16,7 @@ import {
 } from './support';
 import { expect, test, type Page } from './test';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -1566,7 +1567,7 @@ test.describe('donation selection expiry in UTC', () => {
     const firstKey = composer.getByRole('listitem').filter({ hasText: 'Endpoint 20 —' });
     const options = userCopy.user.workflows.donationOptions;
     const sharing = commonCopy.common.connections.shareExactVersion.replace('{{version}}', '1');
-    await firstKey.getByText(options, { exact: true }).click();
+    await clickDisclosure(firstKey.getByText(options, { exact: true }));
     await expect(firstKey.getByText(sharing, { exact: true })).toBeVisible();
     const expiry = firstKey.getByLabel('Expiry for head…0001', { exact: true });
     await expiry.fill('2027-02-01T12:00');
@@ -1598,7 +1599,7 @@ test.describe('donation selection expiry in UTC', () => {
     await done.click();
     await expect(expiry).toHaveValue('2027-02-01T12:00');
     const secondKey = composer.getByRole('listitem').filter({ hasText: 'Endpoint 1 —' });
-    await secondKey.getByText(options, { exact: true }).click();
+    await clickDisclosure(secondKey.getByText(options, { exact: true }));
     await expect(secondKey.getByText(sharing, { exact: true })).toBeVisible();
     await page
       .getByRole('textbox', { name: 'Donation description', exact: true })

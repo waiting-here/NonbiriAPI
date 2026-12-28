@@ -1,4 +1,4 @@
-import { expectWholeWords, setControlChecked } from '../controls';
+import { clickDisclosure, expectWholeWords, setControlChecked } from '../controls';
 import { contentHash, seedCommitForVersion } from '../../src/shared/fatfish/engine/canonical';
 import type { Level } from '../../src/shared/fatfish/engine/types';
 import { expect, test } from './test';
@@ -78,7 +78,7 @@ for (const language of ['en', 'zh'] as const) {
       await page
         .getByRole('button', { name: text.add + ' ' + text.fixed_obstacle, exact: true })
         .click();
-      await page.getByText(text.advanced_contours_and_holes, { exact: true }).click();
+      await clickDisclosure(page.getByText(text.advanced_contours_and_holes, { exact: true }));
       const contour = page.getByRole('group', { name: text.outer_contour, exact: true });
       for (const [index, point] of [
         [216, 260],
@@ -102,7 +102,7 @@ for (const language of ['en', 'zh'] as const) {
       await page.mouse.up();
       await expect(contour.getByLabel('X', { exact: true }).first()).not.toHaveValue('216.015625');
       await page.getByRole('button', { name: text.undo, exact: true }).click();
-      await page.getByText(text.advanced_contours_and_holes, { exact: true }).click();
+      await clickDisclosure(page.getByText(text.advanced_contours_and_holes, { exact: true }));
       await expect(contour.getByLabel('X', { exact: true }).first()).toHaveValue('216.015625');
       await page.getByRole('button', { name: text.draw_hole, exact: true }).click();
       const stage = page.locator('.fatfish-level-map');
@@ -173,7 +173,7 @@ for (const language of ['en', 'zh'] as const) {
       await expect(hole.getByLabel('X', { exact: true }).first()).toHaveValue('224');
       await expect(hole.getByLabel('X', { exact: true }).nth(1)).toHaveValue('248');
       await page.getByRole('button', { name: text.undo, exact: true }).click();
-      await page.getByText(text.advanced_contours_and_holes, { exact: true }).click();
+      await clickDisclosure(page.getByText(text.advanced_contours_and_holes, { exact: true }));
       await expect(hole.getByLabel('X', { exact: true }).first()).toHaveValue('232');
 
       await page.getByRole('button', { name: text.draw_outer_contour, exact: true }).click();

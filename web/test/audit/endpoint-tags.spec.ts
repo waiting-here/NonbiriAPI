@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -141,7 +142,7 @@ async function endpoint(actor: Session, url: string) {
 }
 async function openRules(page: Page, actor: Session) {
   await page.goto(actor.origin + actor.path + '?q=example.test&page_size=100');
-  await page.getByText(labels.rules, { exact: true }).click();
+  await clickDisclosure(page.getByText(labels.rules, { exact: true }));
   const panel = page.locator('.endpoint-rules');
   await expect(panel.getByRole('table', { name: labels.rules, exact: true })).toBeVisible();
   return panel;
@@ -204,10 +205,10 @@ test('rule sources explain effective tags and lock manual editing without approv
       await expect(row).toContainText('Managed by');
     }
     await expect(endpointRow(page, data.addresses.unmatched).getByRole('checkbox')).toBeEnabled();
-    await root.getByText(labels.sources, { exact: true }).click();
+    await clickDisclosure(root.getByText(labels.sources, { exact: true }));
     await expect(root).toContainText('Original manual tags: ' + labels.mysterious);
     await expect(root.locator('.endpoint-rule-sources')).toContainText(broad.pattern);
-    await removed.getByText(labels.sources, { exact: true }).click();
+    await clickDisclosure(removed.getByText(labels.sources, { exact: true }));
     await expect(removed.locator('.endpoint-rule-sources')).toContainText(narrow.pattern);
     expect(await endpoint(actor, data.addresses.root)).toMatchObject({
       tags: ['mainstream', 'mysterious'],

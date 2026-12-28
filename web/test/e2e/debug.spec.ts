@@ -1,6 +1,7 @@
 import { expect, test } from './test';
 import { resolve } from 'node:path';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -252,7 +253,7 @@ async function confirmSessionAction(page: Page, trigger: string, confirm: string
 async function revealTraceMarker(page: Page, summary: RegExp) {
   const trace = page.locator('.debug-v2-trace').first();
   await trace.locator('details').first().locator('summary').first().click();
-  await trace.getByText(summary).click();
+  await clickDisclosure(trace.getByText(summary));
   await expect(trace.locator('pre.debug-v2-json')).toContainText(TRACE_MARKER);
 }
 
@@ -270,14 +271,14 @@ for (const locale of ['en', 'zh'] as const)
         const guard = await prepareDebug(context, page, locale, theme, fixture);
         await page.setViewportSize({ width, height: 900 });
         await page.goto(`${USER_ORIGIN}/debug`);
-        await page
-          .getByText(
+        await clickDisclosure(
+          page.getByText(
             locale === 'zh'
               ? '调试时客户端会收到什么？'
               : 'What does the client receive during debugging?',
             { exact: true },
-          )
-          .click();
+          ),
+        );
         await expect(page.locator('td').filter({ hasText: 'debug_live_cancelled' })).toContainText(
           '(409)',
         );

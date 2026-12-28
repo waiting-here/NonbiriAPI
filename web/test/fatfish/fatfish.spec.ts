@@ -1,4 +1,5 @@
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectWholeWords,
   setControlChecked,
@@ -516,7 +517,7 @@ test('two level editors combine independent edits and preserve incompatible boar
     if (!(await overlap.isVisible())) await save(b).click();
     await expect(overlap).toBeVisible();
     await expect(merge).toHaveCount(0);
-    await b.getByText('View latest layout and description', { exact: true }).click();
+    await clickDisclosure(b.getByText('View latest layout and description', { exact: true }));
     await capture(b, '16-conflicting-level');
     await b.locator('.ff-level-review').getByRole('button', { name: 'Save as new level' }).click();
     const dialog = b.getByRole('alertdialog');

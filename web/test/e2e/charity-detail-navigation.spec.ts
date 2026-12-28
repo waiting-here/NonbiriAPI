@@ -18,6 +18,7 @@ import {
 import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
 import { expect, test, type Page } from './test';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
   expectWholeWords,
@@ -1325,7 +1326,7 @@ for (const station of ['admin', 'user'] as const) {
     expect(starts[2]).toContain('/donations/20/keys/1019/');
     const batchResults = page.getByText('Recent results (up to 100)', { exact: true });
     await expect(batchResults).toHaveCount(1);
-    await batchResults.click();
+    await clickDisclosure(batchResults);
     await expect(
       page.getByRole('listitem').filter({ hasText: 'Models fetched (0)' }),
     ).toBeVisible();

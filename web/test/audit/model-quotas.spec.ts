@@ -12,7 +12,12 @@ import {
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import type { ModelLimitView } from '../../src/shared/operations/modelLimits';
-import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  withEnlargedView,
+} from '../controls';
 
 interface Cookie {
   Name: string;
@@ -96,7 +101,7 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward', labels = co
           data.donation_id
         : `${state.user_url}/charity/donations/${data.donation_id}`,
   );
-  await page.getByText(labels.title, { exact: true }).click();
+  await clickDisclosure(page.getByText(labels.title, { exact: true }));
   const fold = page
     .locator('details')
     .filter({ has: page.locator('summary').filter({ hasText: labels.title }) })
@@ -410,7 +415,7 @@ test('model quotas preserve another upstream and show the owner read-only amount
       await expect(editor.getByText(copy.saved, { exact: true })).toBeVisible();
       if (index === 0) {
         await visuals(page, editor, info, 'model-quota-admin');
-        await editor.getByText(copy.recurring, { exact: true }).click();
+        await clickDisclosure(editor.getByText(copy.recurring, { exact: true }));
         const rules = editor.getByRole('region', { name: copy.recurringTitle });
         for (const [metric, mode, interval, limit] of [
           ['credits', 'reset', 'day', '3.500'],
@@ -502,7 +507,7 @@ test('model quotas preserve another upstream and show the owner read-only amount
     }
     await expect(details.getByRole('button', { name: copy.save, exact: true })).toHaveCount(0);
     await visuals(ownerPage, details, info, 'model-quota-owner');
-    await details.getByText(copy.recurring, { exact: true }).click();
+    await clickDisclosure(details.getByText(copy.recurring, { exact: true }));
     const rules = details.getByRole('region', { name: copy.recurringTitle });
     await expect(rules.locator('.recurring-limits__rule')).toHaveCount(2);
     await expect(rules.getByRole('button', { name: 'Add recurring rule' })).toHaveCount(0);

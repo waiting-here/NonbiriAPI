@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { protocolServices } from '../service-onboarding';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -178,7 +179,7 @@ test('owner submits with automatic recovery and edits its threshold through the 
       .getByRole('button', { name: charity.presentation.selectionDone, exact: true })
       .click();
     const selected = page.locator('.donation-review-key').filter({ hasText: source.label });
-    await selected.getByText(user.user.workflows.donationOptions, { exact: true }).click();
+    await clickDisclosure(selected.getByText(user.user.workflows.donationOptions, { exact: true }));
     await selected.getByLabel(policy.label, { exact: true }).fill('13');
     await page
       .getByLabel(charity.donationDescription, { exact: true })
@@ -357,7 +358,7 @@ async function openManagement(
         ? state.admin_url + '/charity?donation_id='
         : state.user_url + '/steward?tab=charity&donation_id=') + data.donationID,
     );
-  await page.getByText('Failure strategy', { exact: true }).click();
+  await clickDisclosure(page.getByText('Failure strategy', { exact: true }));
   return page.locator('.failure-policy-control').first();
 }
 

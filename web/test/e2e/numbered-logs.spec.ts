@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import {
+  clickDisclosure,
   expectControlsInFrame,
   expectWholeWords,
   expectSingleLineActions,
@@ -506,7 +507,7 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await lookup.press('Enter');
       const dialog = page.getByRole('dialog');
       const choose = dialog.getByRole('button', { name: 'Filter by this value' });
-      await dialog.getByText('Technical information', { exact: true }).click();
+      await clickDisclosure(dialog.getByText('Technical information', { exact: true }));
       await choose.click();
       await expect(dialog).toHaveCount(0);
       await expect(code).toHaveValue('invalid_request');
@@ -523,7 +524,7 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await other.fill(role === 'user' ? 'unsubmitted' : '17');
       await code.fill('pending');
       await page.locator('.log-table [data-inspect-id]').click();
-      await dialog.getByText('Technical information', { exact: true }).click();
+      await clickDisclosure(dialog.getByText('Technical information', { exact: true }));
       await choose.click();
       await expect(dialog).toHaveCount(0);
       await expect(code).toHaveValue('pending');

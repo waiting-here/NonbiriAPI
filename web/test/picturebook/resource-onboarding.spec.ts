@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -170,7 +171,7 @@ async function associateSource(page: Page) {
   ).toBeEnabled();
 
   await page.goto(fixture().user_url + '/endpoints?discovery_source_id=' + meta.sourceId);
-  await page.getByText(c.associateEntries, { exact: true }).click();
+  await clickDisclosure(page.getByText(c.associateEntries, { exact: true }));
   await page
     .getByRole('table', { name: c.chooseEntry, exact: true })
     .getByRole('row')

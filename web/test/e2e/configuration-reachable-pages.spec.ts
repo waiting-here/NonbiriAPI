@@ -1,4 +1,5 @@
 import {
+  clickDisclosure,
   expectStableDisclosure,
   expectControlsInFrame,
   expectSingleLineActions,
@@ -981,7 +982,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   await modelRow.getByRole('button', { name: 'Manage' }).click();
   await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
   const editor = await expectCharityModelSettings(page, currentCharityModel.full_name);
-  await editor.getByText('Advanced request settings', { exact: true }).click();
+  await clickDisclosure(editor.getByText('Advanced request settings', { exact: true }));
   const flatten = editor.getByRole('switch', {
     name: 'Convert tool calls to plain text (experimental, chat only)',
   });
