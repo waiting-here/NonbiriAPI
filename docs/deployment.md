@@ -288,6 +288,18 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   confirmed after an initial 200. `canceled` counts retried requests whose
   outer context had ended at handler exit. These flags can overlap.
   A 200 alone cannot confirm successful stream completion.
+- For chat only, `chat.elapsed_ge_20m` appears in v1.6.3 when at least one
+  completed POST took 20 minutes or longer from HTTP handler entry to exit.
+  Each request contributes once to `total` in its completion window. The
+  first status uses the same five categories as `retries`. `recorded_success`
+  counts confirmed logical successes. `recorded_after_200` and `canceled`
+  use the definitions above. A late disconnect can overlap with success.
+  `attempt_deadline` counts requests with an unsuccessful connector return
+  where the execution deadline had expired while the outer request was
+  still active. This check runs after any response conversion and before
+  attempt settlement. It excludes deadlines reached only during admission,
+  retry backoff or settlement. `deadline_with_200` is the subset with an
+  initial HTTP 200. Elapsed time alone cannot establish a timeout.
 - For embeddings only, `slow_by_elapsed` counts completed requests taking
   at least 20 seconds. The ranges `20s-30s`, `30s-60s`, `60s-120s` and
   `120s+` include their lower bound. Sum their `total` counts to get the
