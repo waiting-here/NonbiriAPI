@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@shared/query/http';
 import { idempotentOptions, responseOutcomeUnknown } from '@shared/operations/api';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import {
+  useRetainedOperation,
+  type OperationContext,
+} from '@shared/operations/useRetainedOperation';
+import { savedBindingRevision } from '@shared/operations/bindingReceipt';
+import { actionLabel } from '../actionLabel';
 import {
   charityKeys,
   suggestedBindingServices,
@@ -17,7 +22,7 @@ import {
 import { getManagedBindingCandidatesPage } from '@shared/operations/charityPages';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
-import type { NativeService } from '@shared/nativeServices';
+import { NATIVE_SERVICE_LABEL_KEYS, type NativeService } from '@shared/nativeServices';
 import { BindingRouteGuide, BindingServiceEditor } from './BindingRouteGuide';
 import { ServiceRoutesSummary } from '../ServiceRoutesSummary';
 import { DataTable, Field, Fold, Note } from '../ui';
@@ -51,21 +56,29 @@ export function CharityTargets({
     queryFn: ({ signal }) => getManagedBindings(role, model.id, signal),
   });
   const binding = bindingId ? query.data?.bindings.find((row) => row.id === bindingId) : undefined;
-  const editor = query.error ? (
+  const readFailure = query.error ? (
     <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-  ) : !query.data ? (
-    <LoadingState />
-  ) : bindingId && !binding ? (
-    <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
-  ) : (
-    <TargetEditor
-      role={role}
-      accountId={accountId}
-      model={model}
-      binding={binding}
-      revision={query.data.binding_revision}
-    />
-  );
+  ) : null;
+  // Keep an existing draft through a transient read failure. Access loss
+  // and permanent errors still remove the editor.
+  const editor =
+    query.error && (!query.data || !responseOutcomeUnknown(query.error)) ? (
+      readFailure
+    ) : !query.data ? (
+      <LoadingState />
+    ) : bindingId && !binding ? (
+      <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
+    ) : (
+      <TargetEditor
+        role={role}
+        accountId={accountId}
+        model={model}
+        binding={binding}
+        revision={query.data.binding_revision}
+        readFailure={readFailure}
+        refreshing={query.isFetching}
+      />
+    );
   return inline ? (
     editor
   ) : (
@@ -80,12 +93,16 @@ function TargetEditor({
   model,
   binding,
   revision,
+  readFailure,
+  refreshing,
 }: {
   role: CharityRole;
   accountId: string;
   model: CharityModel;
   binding?: CharityBinding;
   revision: string;
+  readFailure: ReactNode;
+  refreshing: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -140,13 +157,13 @@ function TargetEditor({
       native_services: NativeService[];
     }[];
   };
-  const execute = async (input: Intent, key: string, signal: AbortSignal) => {
+  const execute = async (input: Intent, key: string, context: OperationContext) => {
     const base =
       (role === 'admin' ? '/admin/api' : '/api/steward') +
       '/charity-models/' +
       encodeURIComponent(model.id) +
       '/bindings';
-    await apiFetch<unknown>(
+    const receipt = await apiFetch<unknown>(
       base + (binding ? '/' + encodeURIComponent(binding.id) + '/targets' : '/batch-receipt'),
       idempotentOptions(key, {
         method: binding ? 'PUT' : 'POST',
@@ -156,16 +173,20 @@ function TargetEditor({
               expected_binding_revision: input.expected_binding_revision,
               selections: [{ targets: input.targets }],
             },
-        signal,
+        signal: context.signal,
       }),
     );
+    if (binding) {
+      const next = savedBindingRevision(receipt, binding.id, input.expected_binding_revision);
+      context.commit(() => setExpected(next));
+    }
   };
   const operation = useRetainedOperation<Intent, void>(
-    async (input, key, context) => execute(input, key, context.signal),
+    execute,
     async (input, error, context) => {
       let confirmed = !error;
       if (error && responseOutcomeUnknown(error) && context.operationKey) {
-        await execute(input, context.operationKey, context.signal);
+        await execute(input, context.operationKey, context);
         confirmed = true;
       }
       const saved = confirmed
@@ -185,10 +206,12 @@ function TargetEditor({
         { throwOnError: true },
       );
       if (saved) {
-        context.commit(() => {
-          setExpected(saved.binding_revision);
-          if (!binding) setTargets([]);
-        });
+        if (!binding) {
+          context.commit(() => {
+            setExpected(saved.binding_revision);
+            setTargets([]);
+          });
+        }
         if (error) return { operationConfirmed: true };
       }
     },
@@ -196,8 +219,13 @@ function TargetEditor({
   );
   const locked =
     operation.isPending ||
+    operation.isChecking ||
     operation.outcome === 'unknown' ||
     operation.outcome === 'refresh-failed';
+  const needsReview =
+    operation.outcome === 'conflict' ||
+    (binding && operation.outcome === 'confirmed' && BigInt(revision) > BigInt(expected));
+  const canReview = !locked && !readFailure && !refreshing;
   const identity = (row: { donation_key_id: string; upstream_model_id: string }) =>
     row.donation_key_id + '\u0000' + row.upstream_model_id;
   const add = (row: CharityBindingCandidate) =>
@@ -373,8 +401,17 @@ function TargetEditor({
           </>
         ) : null}
       </div>
-      {operation.error ? <ErrorState error={operation.error} /> : null}
-      {operation.refreshError ? (
+      {readFailure}
+      {operation.error ? (
+        <ErrorState
+          error={
+            operation.outcome === 'unknown'
+              ? (operation.refreshError ?? operation.error)
+              : operation.error
+          }
+        />
+      ) : null}
+      {operation.outcome === 'refresh-failed' && operation.refreshError ? (
         <ErrorState
           error={operation.refreshError}
           onRetry={() => void operation.refresh().catch(() => undefined)}
@@ -384,28 +421,50 @@ function TargetEditor({
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
-          disabled={operation.isPending}
+          disabled={operation.isPending || operation.isChecking}
           onClick={() => void operation.check().catch(() => undefined)}
         >
           {t('common.connections.checkResult')}
         </button>
       ) : null}
-      {operation.outcome === 'conflict' ? (
-        <Note tone="warn">
+      {needsReview ? (
+        <Note
+          tone="warn"
+          action={
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={!canReview}
+              onClick={() => {
+                if (!canReview) return;
+                setExpected(revision);
+                operation.reset();
+              }}
+            >
+              {actionLabel(t('common.connections.useCurrentRevision'))}
+            </button>
+          }
+        >
           <p>{t('common.connections.conflictDraft')}</p>
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              setExpected(revision);
-              operation.reset();
-            }}
-          >
-            {t('common.connections.useCurrentRevision')}
-          </button>
+          {binding && canReview ? (
+            <>
+              <strong>{t('common.connections.savedTargetOrder', { revision })}</strong>
+              <ol className="charity-target-order">
+                {binding.targets.map((target) => (
+                  <li key={target.id}>
+                    {t('common.bindingBatch.keyNumber', { id: target.donation_key_id })} ·{' '}
+                    <bdi>{target.upstream_model_id}</bdi> ·{' '}
+                    {target.native_services
+                      .map((service) => t(NATIVE_SERVICE_LABEL_KEYS[service]))
+                      .join(' · ')}
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : null}
         </Note>
       ) : null}
-      {operation.outcome === 'confirmed' ? (
+      {operation.outcome === 'confirmed' && !needsReview ? (
         <Note tone="ok">{t('common.connections.saved')}</Note>
       ) : null}
       <button
@@ -413,7 +472,8 @@ function TargetEditor({
         className="nb-btn nb-btn--primary"
         disabled={
           locked ||
-          operation.outcome === 'conflict' ||
+          Boolean(readFailure) ||
+          Boolean(needsReview) ||
           !targets.length ||
           targets.some((row) => !row.native_services.length)
         }

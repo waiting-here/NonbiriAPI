@@ -78,6 +78,8 @@ function fixture(
     conflict?: boolean;
     candidate?: CharityBindingCandidate;
     currentTargets?: CharityTarget[];
+    receipt?: 'confirmed' | 'wrong binding' | 'wrong revision';
+    laterEdit?: boolean;
   } = {},
 ) {
   let rows = [{ ...binding('41', 0), targets: options.currentTargets ?? [] }, binding('42', 1)];
@@ -119,7 +121,18 @@ function fixture(
         revision = '2';
         return json({ error: { code: 'conflict', message: 'Changed.' } }, 409);
       }
+      if (url.pathname.endsWith('/targets') && writes.length <= 2) {
+        if (options.receipt === 'wrong binding')
+          return json({ binding_id: '42', binding_revision: '2' });
+        if (options.receipt === 'wrong revision')
+          return json({ binding_id: '41', binding_revision: '3' });
+      }
       revision = String(Number(revision) + 1);
+      if (url.pathname.endsWith('/targets')) {
+        const receipt = { binding_id: '41', binding_revision: revision };
+        if (options.laterEdit && revision === '2') revision = '3';
+        return json(receipt);
+      }
       if (url.pathname.endsWith('/order'))
         rows = (body.order as string[]).map((id, ord) => binding(id, ord));
       else if (method === 'DELETE')
@@ -207,37 +220,25 @@ it.each(['order', 'delete'] as const)(
   },
 );
 
-it('keeps saved services and adds only selected services to an existing target group', async () => {
-  const f = fixture({
-    candidate: {
-      ...candidate,
-      source: { ...candidate.source, connector_type: 'openai-chat-completions' },
-      native_services: ['chat_completions', 'responses'],
-      model_types: ['chat_completions', 'responses'],
-      service_routes: [
-        { operation: 'chat_completions', native_service: 'chat_completions', mode: 'native' },
-        { operation: 'responses', native_service: 'responses', mode: 'native' },
-      ],
-    },
-    currentTargets: [
-      {
-        id: '51',
-        revision: '1',
-        donation_id: '7',
-        donation_key_id: '21',
-        endpoint_id: '11',
-        connector_type: 'openai-compatible',
-        configuration_type: 'openai-compatible',
-        base_url: 'https://example.test/v1',
-        upstream_model_id: 'saved-upstream',
-        native_services: ['responses'],
-        model_types: ['responses'],
-        service_routes: [{ operation: 'responses', native_service: 'responses', mode: 'native' }],
-        capabilities: { can_bind: true, unavailable_reason: null },
-        uses: [],
-      },
-    ],
-  });
+const savedTarget: CharityTarget = {
+  id: '51',
+  revision: '1',
+  donation_id: '7',
+  donation_key_id: '21',
+  endpoint_id: '11',
+  connector_type: 'openai-compatible',
+  configuration_type: 'openai-compatible',
+  base_url: 'https://example.test/v1',
+  upstream_model_id: 'saved-upstream',
+  native_services: ['responses'],
+  model_types: ['responses'],
+  service_routes: [{ operation: 'responses', native_service: 'responses', mode: 'native' }],
+  capabilities: { can_bind: true, unavailable_reason: null },
+  uses: [],
+};
+const twoTargets = [savedTarget, { ...savedTarget, id: '52', donation_key_id: '22' }];
+
+async function openSavedTargets() {
   const view = await renderWithProviders(
     <CharityTargets
       role="admin"
@@ -252,6 +253,99 @@ it('keeps saved services and adds only selected services to an existing target g
     { station: 'admin', role: 'admin' },
   );
   view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic-admin' } });
+  return view;
+}
+
+async function removeFirstSource() {
+  const view = await openSavedTargets();
+  const first = await screen.findByRole('group', { name: /Donated key 21/ });
+  await view.user.click(within(first).getByRole('button', { name: 'Remove target' }));
+  const save = screen.getByRole('button', { name: 'Save targets' });
+  await view.user.click(save);
+  return { ...view, save };
+}
+
+it.each(['confirmed', 'wrong binding', 'wrong revision'] as const)(
+  'reviews a newer order without adopting it on the next save (%s)',
+  async (receipt) => {
+    const f = fixture({ currentTargets: twoTargets, laterEdit: true, receipt });
+    const { user, save } = await removeFirstSource();
+    const replay = receipt !== 'confirmed';
+    if (replay) {
+      const check = await screen.findByRole('button', { name: 'Check saved result' });
+      await waitFor(() => expect(f.writes).toHaveLength(2));
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      expect(save).toBeDisabled();
+      expect(f.reads()).toBe(1);
+      await user.click(check);
+    }
+    const adopt = await screen.findByRole('button', { name: 'Continue with current revision' });
+    await waitFor(() => expect(adopt).toBeEnabled());
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(save).toBeDisabled();
+    const comparison = within(screen.getByRole('alert'));
+    expect(comparison.getByText('Saved order and APIs (revision 3)')).toBeVisible();
+    expect(comparison.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Donated key 21 · saved-upstream · Responses',
+      'Donated key 22 · saved-upstream · Responses',
+    ]);
+    expect(screen.queryByRole('group', { name: /Donated key 21/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Donated key 22/ })).toBeVisible();
+    expect(f.writes).toHaveLength(replay ? 3 : 1);
+    expect(new Set(f.writes.map((write) => write.key)).size).toBe(1);
+    expect(
+      f.writes.every((write) => JSON.stringify(write.body) === JSON.stringify(f.writes[0]!.body)),
+    ).toBe(true);
+    await user.click(adopt);
+    expect(f.writes).toHaveLength(replay ? 3 : 1);
+    await user.click(save);
+    await screen.findByText('Saved');
+    expect(f.writes.at(-1)!.key).not.toEqual(f.writes[0]!.key);
+    expect(f.writes.at(-1)!.body).toMatchObject({
+      expected_binding_revision: '3',
+      targets: [{ donation_key_id: '22', upstream_model_id: 'saved-upstream' }],
+    });
+  },
+);
+
+it('keeps a one-source draft when the read after a revision conflict fails', async () => {
+  const f = fixture({ currentTargets: twoTargets, conflict: true, refreshFailure: true });
+  const { user, save } = await removeFirstSource();
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  const adopt = screen.getByRole('button', { name: 'Continue with current revision' });
+  expect(adopt).toBeDisabled();
+  expect(save).toBeDisabled();
+  expect(screen.queryByRole('group', { name: /Donated key 21/ })).not.toBeInTheDocument();
+  await user.click(retry);
+  await waitFor(() => expect(adopt).toBeEnabled());
+  expect(screen.queryByRole('group', { name: /Donated key 21/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('group', { name: /Donated key 22/ })).toBeVisible();
+  expect(save).toBeDisabled();
+  await user.click(adopt);
+  expect(f.writes).toHaveLength(1);
+  await user.click(save);
+  await screen.findByText('Saved');
+  expect(f.writes[1]!.body).toMatchObject({
+    expected_binding_revision: '2',
+    targets: [{ donation_key_id: '22', upstream_model_id: 'saved-upstream' }],
+  });
+});
+
+it('keeps saved services and adds only selected services to an existing target group', async () => {
+  const f = fixture({
+    candidate: {
+      ...candidate,
+      source: { ...candidate.source, connector_type: 'openai-chat-completions' },
+      native_services: ['chat_completions', 'responses'],
+      model_types: ['chat_completions', 'responses'],
+      service_routes: [
+        { operation: 'chat_completions', native_service: 'chat_completions', mode: 'native' },
+        { operation: 'responses', native_service: 'responses', mode: 'native' },
+      ],
+    },
+    currentTargets: [savedTarget],
+  });
+  const view = await openSavedTargets();
   const saved = await screen.findByRole('group', { name: /saved-upstream/ });
   expect(saved).toHaveAccessibleName(/Donated key 21/);
   const candidateRow = await screen.findByRole('row', { name: /new-upstream/ });
@@ -324,6 +418,7 @@ it('retries an uncertain target write with the same body and key before one auth
   const retry = await within(group).findByRole('button', { name: 'Check saved result' });
   expect(f.writes).toHaveLength(2);
   expect(f.reads()).toBe(before);
+  expect(within(group).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   await view.user.click(retry);
   await within(group).findByText('Saved');
   expect(f.writes).toHaveLength(3);

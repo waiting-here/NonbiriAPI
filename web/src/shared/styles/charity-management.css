@@ -520,6 +520,17 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.charity-target-editor > .nb-note > .nb-btn {
+  word-break: keep-all;
+}
+.charity-target-order {
+  margin-block: var(--nb-space-2) 0;
+  padding-inline-start: 0;
+  list-style-position: inside;
+}
+.charity-target-order > li + li {
+  margin-top: var(--nb-space-1);
+}
 .charity-binding-source {
   margin: 0;
   overflow-wrap: anywhere;

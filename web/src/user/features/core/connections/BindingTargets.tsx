@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Fold, Note } from '@shared/components/ui';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
 import { actionLabel } from '@shared/components/actionLabel';
-import { decimal, invalidResponse, record } from '@shared/operations/wire';
+import { savedBindingRevision } from '@shared/operations/bindingReceipt';
 import { getBindings } from '../api';
 import { BindingKeyLabel } from '../models/BindingKeyLabel';
 import { coreKeys } from '../queries';
@@ -68,20 +68,10 @@ export function BindingTargetEditor({
     () => onSaved?.(),
     undefined,
     {
-      // A later GET may already contain another editor's update. Only the
-      // revision acknowledged for this write belongs to our current draft.
       onReceipt(value, input) {
-        const receipt = record(value, ['binding_revision', 'binding_id'], 'binding receipt', [
-          'binding_revision',
-        ]);
-        const revision = decimal(receipt.binding_revision, 'binding revision', { positive: true });
-        if (
-          (receipt.binding_id !== undefined && receipt.binding_id !== binding?.id) ||
-          BigInt(revision) !==
-            BigInt(decimal(input.expected_binding_revision, 'expected binding revision')) + 1n
-        )
-          invalidResponse('binding receipt');
-        setExpectedRevision(revision);
+        setExpectedRevision(
+          savedBindingRevision(value, binding?.id, input.expected_binding_revision),
+        );
       },
     },
   );
