@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Field } from '@shared/components/ui';
+import { Button, Field, WrappingSelect } from '@shared/components/ui';
 import { TimeInput } from '@shared/components/TimeInput';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
 import { logicLabels, fieldLabels, comparisonLabels } from './copy';
@@ -110,17 +110,16 @@ export function ConditionEditor({
       <legend>{t('common.rewards.conditionGroup')}</legend>
       <Field label={t('common.rewards.logic')}>
         {(props) => (
-          <select
+          <WrappingSelect
             {...props}
             value={value.op}
             onChange={(event) => switchLogic(event.target.value as Condition['op'])}
-          >
-            {(['all', 'and', 'or', 'not', 'compare'] as const).map((op) => (
-              <option key={op} value={op} disabled={depth >= 8 && op !== 'all' && op !== 'compare'}>
-                {t(logicLabels[op])}
-              </option>
-            ))}
-          </select>
+            options={(['all', 'and', 'or', 'not', 'compare'] as const).map((op) => ({
+              value: op,
+              label: t(logicLabels[op]),
+              disabled: depth >= 8 && op !== 'all' && op !== 'compare',
+            }))}
+          />
         )}
       </Field>
       {previous && (
@@ -140,9 +139,9 @@ export function ConditionEditor({
         <div className="reward-condition-fields">
           <Field label={t('common.rewards.field')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
-                value={value.field}
+                value={value.field ?? 'level'}
                 onChange={(e) =>
                   onChange({
                     op: 'compare',
@@ -159,13 +158,8 @@ export function ConditionEditor({
                     ...(e.target.value === 'asset' ? { asset: 'general' } : {}),
                   })
                 }
-              >
-                {fields.map((f) => (
-                  <option key={f} value={f}>
-                    {t(fieldLabels[f ?? 'level'])}
-                  </option>
-                ))}
-              </select>
+                options={fields.map((field) => ({ value: field, label: t(fieldLabels[field]) }))}
+              />
             )}
           </Field>
           {value.field === 'asset' && (
@@ -177,17 +171,15 @@ export function ConditionEditor({
           )}
           <Field label={t('common.rewards.compare')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
-                value={value.compare}
+                value={value.compare ?? (value.field === 'banned' ? 'eq' : 'gte')}
                 onChange={(e) => onChange({ ...value, compare: e.target.value })}
-              >
-                {(value.field === 'banned' ? ['eq', 'ne'] : comparisons).map((c) => (
-                  <option key={c} value={c}>
-                    {t(comparisonLabels[c ?? 'gte'])}
-                  </option>
-                ))}
-              </select>
+                options={(value.field === 'banned' ? ['eq', 'ne'] : comparisons).map((op) => ({
+                  value: op,
+                  label: t(comparisonLabels[op]),
+                }))}
+              />
             )}
           </Field>
           {value.field === 'registered_at' ? (
@@ -200,14 +192,15 @@ export function ConditionEditor({
             <Field label={t('common.rewards.threshold')} error={issue}>
               {(props) =>
                 value.field === 'banned' ? (
-                  <select
+                  <WrappingSelect
                     {...props}
-                    value={value.value}
+                    value={value.value ?? 'false'}
                     onChange={(e) => onChange({ ...value, value: e.target.value })}
-                  >
-                    <option value="false">{t('common.rewards.notBanned')}</option>
-                    <option value="true">{t('common.rewards.banned')}</option>
-                  </select>
+                    options={[
+                      { value: 'false', label: t('common.rewards.notBanned') },
+                      { value: 'true', label: t('common.rewards.banned') },
+                    ]}
+                  />
                 ) : (
                   <input
                     {...props}

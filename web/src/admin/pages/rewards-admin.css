@@ -125,6 +125,78 @@
   }
 }
 
+/* The editor permits eight subgroups below the root. Keep their outlines
+   visible without spending a full field's width on indentation. */
+@container compose (width < 300px) {
+  .reward-admin .reward-condition {
+    /* A grid fieldset can retain a wider legend after a resize in WebKit. */
+    display: block;
+    padding-inline: 3px 0;
+  }
+  .reward-admin .reward-condition > :not(legend) + * {
+    margin-block-start: min(var(--nb-space-3), 12px);
+  }
+  .reward-admin .reward-condition > legend {
+    max-width: 100%;
+    font-size: min(var(--nb-font-size-sm), 17px);
+    padding-inline: 2px;
+  }
+  .reward-condition .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    text-wrap: balance;
+  }
+  .reward-condition .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+    gap: 2px;
+  }
+  .reward-condition .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .reward-condition .nb-btn {
+    padding-inline: 4px;
+    max-width: 100%;
+    font-size: min(1rem, 16px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .reward-condition input {
+    padding-inline: 4%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .reward-condition .time-input-hint,
+  .reward-condition .time-input-field > label,
+  .reward-condition .nb-date-control input {
+    font-size: min(1rem, 16px);
+  }
+  .reward-condition .time-input-hint {
+    text-wrap: balance;
+  }
+  .reward-condition .nb-date-control[data-compact] > time {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+  @supports selector(input::-webkit-datetime-edit) and
+    selector(input::-webkit-calendar-picker-indicator) and selector(input:has(+ time)) {
+    .reward-condition .nb-date-control[data-compact] > time {
+      padding-inline: 2% 1.5em;
+    }
+  }
+}
+@container compose (width < 200px) {
+  .reward-admin .reward-condition {
+    border-inline-start-width: 1px;
+    padding-inline: 1px 0;
+  }
+  .reward-condition .nb-wrapping-select__label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+}
 .reward-admin .reward-condition-child > .nb-btn {
   justify-self: end;
 }

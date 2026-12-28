@@ -1,5 +1,6 @@
 .reward-picker-trigger {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   width: 100%;
   min-width: 0;
@@ -11,6 +12,8 @@
   overflow-wrap: anywhere;
 }
 .reward-picker-trigger span:last-child {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-accent);
 }
@@ -74,4 +77,13 @@
 }
 .reward-condition {
   overflow-wrap: anywhere;
+}
+@container compose (width < 12rem) {
+  .reward-picker-trigger {
+    padding-inline: 4%;
+    font-size: min(1rem, 17px);
+  }
+  .reward-picker-trigger span:last-child {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
 }
