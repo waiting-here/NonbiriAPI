@@ -8,9 +8,16 @@ export function observeStationHeader(header: HTMLElement | null) {
     // Keep at least two thirds for the page, even when account actions wrap.
     // Compare visual pixels, but reserve space in unzoomed CSS pixels.
     const height = Math.min(view?.innerHeight || Infinity, viewport?.height || Infinity);
-    const inline = header.getBoundingClientRect().height > height / 3;
+    const rectHeight = header.getBoundingClientRect().height;
+    const layoutHeight = header.offsetHeight;
+    // Older WebKit returns unscaled rectangles even under root CSS zoom.
+    const zoom =
+      view && !header.currentCSSZoom && Math.abs(rectHeight - layoutHeight) < 1
+        ? parseFloat(view.getComputedStyle(header.ownerDocument.documentElement).zoom) || 1
+        : 1;
+    const inline = rectHeight * zoom > height / 3;
     header.toggleAttribute('data-inline', inline);
-    root.setProperty('--nb-header-height', inline ? '0px' : `${header.offsetHeight}px`);
+    root.setProperty('--nb-header-height', inline ? '0px' : `${layoutHeight}px`);
   };
   measure();
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
