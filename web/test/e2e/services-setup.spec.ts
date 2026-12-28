@@ -710,7 +710,12 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(page.getByText('Browser connection', { exact: true })).toBeVisible();
     await shot('list');
     await page.getByRole('searchbox').fill('Browser');
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page
+      .getByRole('button', {
+        name: (locale === 'zh' ? zhCommon : enCommon).common.search,
+        exact: true,
+      })
+      .click();
     await shot('filter');
     empty = true;
     await page.reload();

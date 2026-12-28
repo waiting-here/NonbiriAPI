@@ -152,7 +152,6 @@ describe('connection identification', () => {
     fireEvent.change(
       screen.getByRole('searchbox', {
         name: 'Search service names, endpoint URLs or notes',
-        exact: true,
       }),
       {
         target: { value: 'api.example' },
@@ -708,7 +707,6 @@ describe('connection identification', () => {
     expect(
       screen.getByRole('searchbox', {
         name: 'Search by key name, visible prefix or suffix',
-        exact: true,
       }),
     ).toHaveValue('Project');
   });

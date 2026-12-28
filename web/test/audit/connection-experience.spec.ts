@@ -135,7 +135,7 @@ test('connection search exposes entry context and separate System One setup', as
         url.searchParams.get('q') === marker
       );
     });
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     const result = await searchResponse;
     expect(result.status()).toBe(200);
     await result.finished();
@@ -1801,7 +1801,7 @@ test('connection lists return to the requested page and mainstream mappings use 
         url.searchParams.get('q') === tag
       );
     });
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     expect((await filteredResponse).status()).toBe(200);
     await expect(page).toHaveURL((url) => url.searchParams.get('connections_q') === tag);
     await expect(table.getByRole('row')).toHaveCount(12);
@@ -1848,13 +1848,13 @@ test('connection lists return to the requested page and mainstream mappings use 
     await page.getByLabel(common.common.pageControls.size, { exact: true }).selectOption('20');
     await expectList('1', '20', 12);
     await search.fill(tag + ' no match');
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     await expect(page).toHaveURL(
       (url) => url.searchParams.get('connections_q') === tag + ' no match',
     );
     await expect(page.getByText(c.noMatches, { exact: true })).toBeVisible();
     await search.fill(tag);
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     await expectList('1', '20', 12);
     const missing = responseFor(page, 'GET', '/api/connections/9223372036854775807');
     await page.goto(
