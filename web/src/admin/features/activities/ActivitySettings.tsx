@@ -407,12 +407,14 @@ export function ActivitySettings({
                             {text('到账', 'Receive')}{' '}
                             <Amount
                               value={BigInt(value) * loanMilli(normalized.loan_a)}
+                              wrapThousands
                               unit={gameCredits}
                             />
                             <br />
                             {text('扣除', 'Deduct')}{' '}
                             <Amount
                               value={BigInt(value) * loanMilli(normalized.loan_b)}
+                              wrapThousands
                               unit={text('通用积分', 'general credits')}
                             />
                           </>
