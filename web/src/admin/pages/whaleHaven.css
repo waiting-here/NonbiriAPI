@@ -71,6 +71,10 @@
   align-content: start;
   overflow-wrap: anywhere;
 }
+.whale-admin-fields .nb-field__label:lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .whale-admin-fields input {
   font-variant-numeric: tabular-nums;
   scroll-margin-block: 9rem;

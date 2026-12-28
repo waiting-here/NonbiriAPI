@@ -632,7 +632,21 @@
     padding-inline: var(--nb-space-2);
   }
   .review-section-line > .nb-btn:lang(zh) {
-    padding-inline: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+}
+@container audit-results (width < 200px) {
+  .review-section-line > h2 {
+    font-size: min(var(--nb-font-size-lg), 18px);
+    text-wrap: balance;
+  }
+  .review-controls .nb-field__label:lang(zh) {
+    font-size: min(var(--nb-font-size-sm), 15px);
+    text-wrap: balance;
+  }
+  .review-section-line > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
   }
 }
 @container audit-results (width < 38rem) {
