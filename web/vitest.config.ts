@@ -14,6 +14,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Wide and compact steward tabs share markup. Only the visible label names the tab.
+    css: { include: [/\/user\/components\/section-tabs\.css$/] },
     environmentOptions: {
       jsdom: { url: 'http://user.test/' },
     },

@@ -2832,6 +2832,7 @@ describe('experimental policy and charity controls', () => {
       role: 'level5',
     });
     await screen.findByText('No logs');
+    expect(screen.getByRole('tab', { name: 'Charity management' })).toBeVisible();
     revoke = true;
     await rendered.queryClient.invalidateQueries({ queryKey: roleLogKeys.root('steward') });
     await waitFor(() =>
@@ -2843,6 +2844,7 @@ describe('experimental policy and charity controls', () => {
       expect(screen.queryByText(/don't have steward access on this account/i)).toBeNull(),
     );
     await expect(screen.findByText('No logs')).resolves.toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Charity management' })).toBeVisible();
   });
 
   test('preserves a steward model draft across session refresh but clears it for another account', async () => {
