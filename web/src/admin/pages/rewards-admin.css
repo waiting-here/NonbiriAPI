@@ -98,6 +98,24 @@
     grid-column: 1/-1;
   }
 }
+
+@container compose (width < 16rem) {
+  .reward-admin .reward-form,
+  .reward-admin .reward-stack,
+  .reward-admin .reward-item {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reward-admin .reward-stack .nb-btn {
+    padding-inline: 4%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media (width >= 84rem) {
   .reward-admin:has(> .nb-panel) {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
