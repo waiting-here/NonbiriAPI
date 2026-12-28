@@ -484,6 +484,9 @@
 /* Text can grow independently of the viewport. Keep the whole sign-in
  * action together on a second row when the two switches fill the first. */
 @container user-shell (width < 14rem) {
+  .user-main {
+    overflow-wrap: anywhere;
+  }
   .nb-user-header {
     padding-inline: 4px;
   }

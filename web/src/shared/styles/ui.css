@@ -2445,6 +2445,70 @@ span.nb-inline {
   display: inline-flex;
   vertical-align: middle;
 }
+@container (width < 14rem) {
+  .nb-panel__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-panel__head,
+  .nb-panel__body:not(.nb-panel__body--flush),
+  .nb-panel__foot {
+    padding-inline: 3%;
+  }
+  .nb-panel__head > :is(.nb-inline, .nb-actions),
+  .nb-toggle__text {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .nb-toggle__text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-panel__head > .nb-btn,
+  .nb-panel__head > .nb-inline > .nb-btn,
+  .nb-actions > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: min(6%, 8px);
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .nb-badge {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    /* Percentage padding is omitted when a status cell sizes itself to the label. */
+    padding-inline: min(0.32em, 6px);
+  }
+}
+@container (width < 9rem) {
+  .nb-panel__head > .nb-btn,
+  .nb-panel__head > .nb-inline > .nb-btn,
+  .nb-actions > .nb-btn {
+    font-size: min(var(--nb-font-size-md), 18px);
+  }
+  .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 14px);
+    gap: 0.32em;
+  }
+  .nb-badge::before {
+    width: 0.6em;
+    height: 0.6em;
+  }
+  .nb-toggle {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nb-space-1);
+  }
+  .nb-toggle__text {
+    font-size: min(1rem, 20px);
+  }
+  .nb-toggle__text span {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+}
 .nb-between {
   display: flex;
   justify-content: space-between;

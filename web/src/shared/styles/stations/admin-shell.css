@@ -471,6 +471,12 @@
     display: none;
   }
 }
+@container admin-frame (width < 14rem) {
+  .nb-admin-content {
+    padding-inline: max(0.5rem, 3%);
+    overflow-wrap: anywhere;
+  }
+}
 @container admin-frame (width < max(320px, 18rem)) {
   .nb-admin-header:has(.nb-menu-button) {
     display: flex;

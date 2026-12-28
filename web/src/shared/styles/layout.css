@@ -132,6 +132,13 @@
   text-transform: uppercase;
 }
 
+@container (width < 14rem) {
+  .nb-page-header__back {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
 .nb-page-header__back a:not(.game-back-link) {
   display: inline-flex;
   align-items: center;
@@ -140,6 +147,12 @@
   color: var(--nb-color-text-muted);
   text-decoration: none;
   min-height: 32px;
+}
+@container (width < 9rem) {
+  .nb-page-header__back a:not(.game-back-link) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    gap: 0.2em;
+  }
 }
 .nb-page-header__back a:not(.game-back-link)::before {
   content: '←' / '';
