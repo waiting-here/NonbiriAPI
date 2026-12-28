@@ -1466,7 +1466,7 @@ describe('key model operation feedback', () => {
 });
 
 const catalogSource = {
-  id: '17',
+  id: '51',
   connection_id: '9',
   name: 'Exact catalog',
   base_url: 'https://catalog.example/models',
