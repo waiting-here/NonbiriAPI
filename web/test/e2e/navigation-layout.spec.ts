@@ -326,15 +326,18 @@ async function expectHeaderControls(page: Page) {
   expect(overlaps).toEqual([]);
 }
 
-async function checkLargeUserHeader(page: Page) {
+async function checkLargeStationHeader(page: Page) {
   const original = await page.evaluate(() => {
     const style = document.documentElement.style;
     return { fontSize: style.fontSize, zoom: style.zoom };
   });
   try {
     for (const [width, size, zoom] of [
+      [305, 16, 2],
       [320, 16, 2],
       [320, 24, 2],
+      [535, 24, 2],
+      [568, 32, 2],
       [530, 16, 1.5],
       [572, 18, 1.5],
       [768, 24, 1.5],
@@ -350,7 +353,7 @@ async function checkLargeUserHeader(page: Page) {
         [size, zoom],
       );
       await expectHeaderControls(page);
-      const header = page.locator('.nb-user-header');
+      const header = page.locator('.nb-user-header, .nb-admin-header');
       expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
   } finally {
@@ -691,7 +694,7 @@ for (const locale of ['en', 'zh'] as const) {
         });
       }
       await checkZoomedMenus(page);
-      await checkLargeUserHeader(page);
+      await checkLargeStationHeader(page);
       for (const width of [1920, 1441, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: width < 1024 ? 1024 : 900 });
         await expect
@@ -1043,6 +1046,7 @@ for (const locale of ['en', 'zh'] as const) {
           }
         }
       }
+      await checkLargeStationHeader(page);
       if (role === 'admin') {
         await checkZoomedMenus(page);
         await checkDrawerMenus(page);
@@ -1071,7 +1075,7 @@ for (const locale of ['en', 'zh'] as const) {
     const language = (await page.locator('.nb-user-header .lang-switcher').boundingBox())!;
     expect(mark.x + mark.width).toBeLessThan(language.x);
     expect(language.height).toBeLessThanOrEqual(48);
-    await checkLargeUserHeader(page);
+    await checkLargeStationHeader(page);
     for (const font of ['22px', '24px', '32px']) {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;

@@ -488,15 +488,23 @@
     display: none;
   }
 }
-@container admin-header (width < 244px) {
+@container admin-frame (width < max(320px, 18rem)) {
+  .nb-admin-header:has(.nb-menu-button) {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
-    grid-column: 2 / -1;
-    justify-content: flex-end;
+    flex: 1 0 2.375rem;
   }
   .nb-admin-header:has(.nb-menu-button) .site-actions {
-    grid-column: 1 / -1;
+    flex: none;
+    margin-left: auto;
+    max-width: 100%;
     flex-wrap: wrap;
-    justify-content: space-between;
+  }
+  .nb-admin-header .theme-select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 }
 @container admin-header (width < 14rem) {
@@ -508,7 +516,9 @@
     flex: none;
   }
 }
-@container admin-header (width < 8rem) {
+/* Leave room for native theme controls with a minimum pixel width, but
+ * keep the language switch beside the station label at larger type sizes. */
+@container admin-header (width < clamp(8rem, 240px, 10rem)) {
   .auth-shell .nb-admin-header .site-actions {
     grid-column: 1/-1;
     width: 100%;
@@ -521,6 +531,12 @@
   }
 }
 @container admin-header (width < 11rem) {
+  .nb-admin-header:has(.nb-menu-button) .theme-select {
+    padding-inline: 2px;
+  }
+  .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
+    flex-basis: calc(1.5rem + 6px);
+  }
   .nb-admin-header .nb-menu-button,
   .nb-admin-header .nb-account-trigger {
     inline-size: 44px;
