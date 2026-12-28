@@ -81,7 +81,14 @@
   border-radius: var(--nb-radius-sm);
 }
 .user-list-identity.is-deleted .user-list-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
+}
+@container (width < 200px) {
+  .user-list-identity.is-deleted .user-list-name {
+    font-size: min(1em, 17px);
+  }
 }
 .user-authority > [hidden] {
   display: none;
