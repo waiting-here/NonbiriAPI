@@ -473,6 +473,131 @@
     overflow-wrap: anywhere;
   }
 }
+.log-storage .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.log-storage .nb-fold__body > .nb-btn,
+.log-storage .independent-diagnostics .nb-btn {
+  white-space: normal;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.log-storage .independent-diagnostics {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (width < 14rem) {
+  .card.log-panel {
+    padding-inline: 3%;
+  }
+}
+@container admin-frame (width < 14rem) {
+  .nb-admin-content:has(.log-panel) {
+    padding-inline: 2%;
+  }
+}
+@container user-shell (width < 14rem) {
+  .user-main:has(.log-panel) {
+    padding-inline: 2%;
+  }
+  .user-main:has(.log-panel--steward) {
+    padding-inline: max(2%, 0.35rem);
+  }
+}
+@container inspection-list (width < 13rem) {
+  .log-storage .nb-fold__body {
+    padding-inline: 2%;
+  }
+  .log-storage .nb-fold__body > .nb-btn,
+  .log-panel .nb-stack--sm > .nb-inline > .nb-btn {
+    padding-inline: 1%;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .log-storage .independent-diagnostics {
+    padding-inline: 2%;
+    font-size: min(1rem, 18px);
+  }
+}
+@container inspection-list (width < 7.5rem) {
+  .log-storage .nb-fold__body > .nb-btn,
+  .log-panel .nb-stack--sm > .nb-inline > .nb-btn {
+    font-size: min(1rem, 16px);
+  }
+}
+@container log-tools (width < 13rem) {
+  .log-search-feedback {
+    padding-inline: 4%;
+    overflow-wrap: anywhere;
+  }
+  .log-search-feedback__status {
+    flex-wrap: wrap;
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .log-results-actions > .nb-btn,
+  .log-export,
+  .log-export > summary,
+  .log-search-feedback .nb-btn {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: min(1rem, 17px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .log-results-actions > .nb-btn,
+  .log-export > summary,
+  .log-search-feedback .nb-btn {
+    padding-inline: 5px;
+  }
+  .log-export .nb-more__menu :is(a, button, .log-export__scope) {
+    padding-inline: 2%;
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .log-export[open] .nb-more__menu {
+    padding-inline: 1%;
+  }
+}
+/* Size the dropdown against the full action row. Container units can scale twice in WebKit. */
+@container log-tools (width < 22rem) {
+  .log-results-actions {
+    position: relative;
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .log-export {
+    position: static;
+  }
+  .log-export[open] .nb-more__menu {
+    min-width: min(12rem, 100%);
+    max-width: 100%;
+  }
+}
+
+/* Older WebKit paints the card table above sibling query containers. */
+.log-results-tools:has(.log-export[open]) {
+  position: relative;
+  z-index: 1;
+}
+@media (height <= 24rem) {
+  .log-export[open] .nb-more__menu {
+    max-height: calc(100dvh - var(--nb-header-height, 3.85rem) - 8px);
+    scroll-margin-block: 4px;
+    padding-block: 2px;
+  }
+  .log-export[open] .nb-more__menu .log-export__scope {
+    line-height: 1.25;
+    padding-block: 2px;
+  }
+  .log-export[open] .nb-more__menu :is(a, button) {
+    min-height: 40px;
+    line-height: 1.3;
+    padding-block: 3px;
+  }
+}
+
 .log-route {
   min-width: 0;
 }

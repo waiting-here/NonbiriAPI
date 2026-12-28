@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
-import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectWholeWords,
+  expectSingleLineActions,
+  withEnlargedView,
+} from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertVisibleTabRoundTrip,
@@ -184,6 +189,63 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
 }
 
 for (const role of ['user', 'admin', 'steward'] as const) {
+  if (role !== 'user') {
+    test(role + ' can read and close missing log records inside the panel', async ({ page }) => {
+      const { origin, guard } = await prepare(page, role, role === 'steward' ? 'zh' : 'en', 390);
+      const api = role === 'admin' ? '/admin/api' : '/api/steward';
+      await page.route(origin + api + '/logs?*', (route) =>
+        route.fulfill({
+          headers: { 'X-Nonbiri-Log-Window': '1799999101,1800000001' },
+          json: { data: [row(role, 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+        }),
+      );
+      await mockJson(page, {
+        origin,
+        method: 'GET',
+        path: api + '/logs/diagnostic-capacity',
+        body: {
+          budget_bytes: 2097152,
+          used_bytes: 1000,
+          capacity_omissions: 2,
+          unavailable: 0,
+          current_missing: 1,
+        },
+      });
+      const reads: string[] = [];
+      await page.route(origin + api + '/diagnostics?*', (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params.get('storage') + ' ' + params.get('lookback_hours'));
+        return route.fulfill({
+          json: { data: [], next_before: null, from: 1800000001 - 30 * 86400, to: 1800000001 },
+        });
+      });
+      await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
+      const fold = page.locator('.log-storage');
+      await fold.locator('details > summary').first().click();
+      const toggle = fold.locator('.nb-fold__body > button').first();
+      const check = async () => {
+        await expectControlsInFrame(toggle, '.log-storage');
+        await expectWholeWords(toggle, '[A-Za-z]{3,}|查看|收起|保存|记录');
+      };
+      await withEnlargedView(page, 390, 'page', async () => {
+        await check();
+        expect(reads).toHaveLength(0);
+        await toggle.click();
+        await expect(fold.locator('.independent-diagnostics')).toBeVisible();
+        await expect.poll(() => reads).toEqual(['missing 720']);
+        await check();
+      });
+      await withEnlargedView(page, 320, 'both', async () => {
+        await check();
+        await expectControlsInFrame(fold.locator('.independent-diagnostics'), '.log-storage');
+        await toggle.click();
+        await expect(fold.locator('.independent-diagnostics')).toHaveCount(0);
+        await check();
+      });
+      guard.assertNone();
+    });
+  }
+
   test(
     role + ' keeps log downloads inside a narrow screen at large text sizes',
     async ({ page }) => {
@@ -208,6 +270,41 @@ for (const role of ['user', 'admin', 'steward'] as const) {
             return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
           }),
         );
+      for (const mode of ['page', 'both'] as const) {
+        await withEnlargedView(page, 568, mode, async () => {
+          await page.setViewportSize({ width: 568, height: 320 });
+          await trigger.evaluate((node) =>
+            node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+          );
+          await trigger.click();
+          expect(await visibleTargets()).toEqual([true, true]);
+          expect(
+            await panel.evaluate((el) => el.scrollHeight - el.clientHeight),
+          ).toBeLessThanOrEqual(1);
+          await page.keyboard.press('Escape');
+          await expect(trigger).toBeFocused();
+          await expect(panel).toBeHidden();
+        });
+      }
+      await withEnlargedView(page, 320, 'both', async () => {
+        const tools = page.locator('.log-results-tools');
+        await expectControlsInFrame(
+          tools.locator('.log-results-actions > button, summary'),
+          '.log-results-tools',
+        );
+        await trigger.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        );
+        await trigger.press('Enter');
+        expect(await visibleTargets()).toEqual([true, true]);
+        const formats = panel.locator('button, a[download]');
+        await expect(formats).toHaveCount(2);
+        await expectControlsInFrame(formats, '.log-panel');
+        await expectWholeWords(formats);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+        await expect(panel).toBeHidden();
+      });
       await page.evaluate(() => document.fonts.ready);
       for (const [width, height, font] of [
         [320, 568, 28],

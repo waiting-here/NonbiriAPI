@@ -162,15 +162,21 @@ const downloadAction = 'a[download], button[data-download]';
 
 function placeDisclosure(node: HTMLDetailsElement, menu: HTMLElement) {
   const { top, bottom } = node.getBoundingClientRect();
-  const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const header = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0);
   const above = top - header;
   const below = window.innerHeight - bottom;
-  const required = menu.offsetHeight + 12;
+  // Use the same coordinate space as the trigger, including CSS zoom.
+  const required = menu.getBoundingClientRect().height + 12;
   node.toggleAttribute('data-above', above >= required || above > below);
   // The trigger itself can be outside the viewport after a rotation.
   const box = menu.getBoundingClientRect();
   if (box.top < header || box.bottom > window.innerHeight)
-    menu.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    menu.scrollIntoView({
+      // Keep the downloads in view even when the scope text fills the screen.
+      block: box.height > window.innerHeight - header ? 'end' : 'nearest',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
 }
 
 function returnToSummary(node: HTMLDetailsElement) {
@@ -180,7 +186,7 @@ function returnToSummary(node: HTMLDetailsElement) {
   trigger.focus({ preventScroll: true });
   // Opening a tall menu can move the trigger behind the sticky header.
   const { top, bottom } = trigger.getBoundingClientRect();
-  const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const header = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0);
   if (top < header || bottom > window.innerHeight)
     trigger.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
