@@ -199,7 +199,10 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
     options.onConnecting?.();
     const controller = new AbortController();
     activeController = controller;
-    const challenge = captureSessionChallenge(options.path);
+    const challenge = captureSessionChallenge(
+      options.path,
+      options.path === '/api/events' ? options.account : undefined,
+    );
     const headers = stationHeaders({ 'X-Expected-User-ID': options.account }, 'text/event-stream');
     if (lastEventId) headers.set('Last-Event-ID', lastEventId);
     void fetchStream(options.path, {
@@ -213,11 +216,17 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
         if (closed || controller.signal.aborted) return;
         if (
           response.status === 409 ||
+          (options.path === '/api/events' && response.status === 401) ||
           (options.onDenied && [401, 403, 404].includes(response.status))
         ) {
           const detail = await parseErrorBody(response);
           if (closed || controller.signal.aborted) return;
-          if (detail?.code === 'account_changed' || options.onDenied) {
+          // A proxy error page does not establish that the station login expired.
+          if (
+            (response.status === 409 && detail?.code === 'account_changed') ||
+            (response.status === 401 && detail?.code === 'unauthorized') ||
+            options.onDenied
+          ) {
             close();
             challenge(response.status, detail?.code);
             options.onDenied?.(

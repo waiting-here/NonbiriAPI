@@ -62,7 +62,7 @@ function ActivitiesContent() {
   const accountID = session.data?.user.id;
   const stream = useActivityAccountEvents(
     Boolean(activities.data && accountID),
-    `${accountID ?? ''}:${session.data?.user.effective_level ?? ''}`,
+    `${accountID ?? ''}:${session.data?.user.effective_level ?? ''}:${session.data?.mfaSession ?? ''}`,
   );
 
   return (

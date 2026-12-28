@@ -114,6 +114,73 @@ describe('activities account events', () => {
       remove();
     }
   });
+  it('stops reconnecting when the account has signed out during an outage', async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const remove = observeSessionChallenge(() => notify);
+    const fetchStream = vi
+      .fn()
+      .mockResolvedValueOnce(streamResponse(': connected\n\n'))
+      .mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: 'unauthorized', message: 'Authentication required.' },
+            }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } },
+          ),
+      );
+    const onResync = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      onReplace: vi.fn(),
+      onResync,
+      fetchStream,
+      random: () => 1,
+    });
+    try {
+      await flushAsyncWork();
+      await vi.advanceTimersByTimeAsync(1000);
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(fetchStream).toHaveBeenCalledTimes(2);
+      expect(notify).toHaveBeenCalledExactlyOnceWith('unauthorized');
+      expect(onResync).toHaveBeenCalledExactlyOnceWith('disconnect');
+    } finally {
+      stop();
+      remove();
+    }
+  });
+
+  it('can recover from an unrelated proxy denial without signing out', async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const remove = observeSessionChallenge(() => notify);
+    const fetchStream = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html>Unavailable</html>', { status: 401 }))
+      .mockResolvedValueOnce(streamResponse(sseRecord('snapshot', EVENT_ID)));
+    const onReplace = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      onReplace,
+      onResync: vi.fn(),
+      fetchStream,
+      random: () => 1,
+    });
+    try {
+      await flushAsyncWork();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetchStream).toHaveBeenCalledTimes(2);
+      expect(notify).not.toHaveBeenCalled();
+      expect(onReplace).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      remove();
+    }
+  });
+
   it('backs off handshake-only EOFs without treating the HTTP response as healthy', async () => {
     vi.useFakeTimers();
     const fetchStream = vi.fn(async () => streamResponse(': connected\n\n'));

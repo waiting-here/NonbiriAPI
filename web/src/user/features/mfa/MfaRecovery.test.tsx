@@ -8,6 +8,7 @@ import {
   beginManagementSessionRequest,
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
+import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 import { apiFetch } from '@shared/query/http';
 import { coreRawRequest } from '../core/request';
 import { MfaRecovery } from './MfaRecovery';
@@ -140,6 +141,47 @@ describe('account MFA recovery', () => {
       expect(screen.queryByLabelText('Draft')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /reload/i })).toBeEnabled();
       expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('closes only the current account after its event stream loses authorization', async () => {
+    const { queryClient } = await setup();
+    const key = ['user', 'session'];
+    const saved = queryClient.getQueryData(key);
+    queryClient.setQueryData(['user', 'activities'], { private: true });
+    act(() => {
+      captureSessionChallenge('/api/draft')(401, 'unauthorized');
+      captureSessionChallenge('/api/debug/events')(401, 'unauthorized');
+      captureSessionChallenge('/api/events', '876')(401, 'unauthorized');
+      captureSessionChallenge('/api/events', envelope.user.id)(503, 'unauthorized');
+    });
+    expect(queryClient.getQueryData(key)).toBe(saved);
+    act(() => {
+      captureSessionChallenge('/api/events', envelope.user.id)(401, 'unauthorized');
+    });
+    expect(queryClient.getQueryData(key)).toBeNull();
+    expect(queryClient.getQueryData(['user', 'activities'])).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'ignores an event stream denial after another login, same account=%s',
+    async (sameAccount) => {
+      const { queryClient } = await setup();
+      const notify = captureSessionChallenge('/api/events', envelope.user.id);
+      const next = sameAccount
+        ? { ...envelope, mfaSession: 'c'.repeat(43) }
+        : { user: { ...envelope.user, id: '876', username: 'next-fixture' }, mfaSession: check };
+      act(() => {
+        noteManagementSessionSuccess(
+          queryClient,
+          'steward',
+          next,
+          beginManagementSessionRequest(queryClient, 'steward'),
+        );
+        queryClient.setQueryData(['user', 'session'], next);
+        notify(401, 'unauthorized');
+      });
+      expect(queryClient.getQueryData(['user', 'session'])).toEqual(next);
     },
   );
 

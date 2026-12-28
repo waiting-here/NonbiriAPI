@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   captureStationSession,
+  clearStationSession,
   stationSessionMatches,
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
@@ -31,20 +32,27 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [accountChanged, setAccountChanged] = useState(false);
   const [recovered, setRecovered] = useState<LoginSnapshot | null>(null);
-  useEffect(
+  // Subscribe before a child starts an account stream in its mount effect.
+  useLayoutEffect(
     () =>
-      observeSessionChallenge(() => {
+      observeSessionChallenge((account) => {
         let snapshot: LoginSnapshot;
         try {
+          const login = client.getQueryData<UserSessionResponse>(userKeys.session);
+          if (account !== undefined && login?.user.id !== account) return;
           snapshot = {
             ...captureStationSession(client, 'steward'),
-            mfaSession: client.getQueryData<UserSessionResponse>(userKeys.session)?.mfaSession,
+            mfaSession: login?.mfaSession,
           };
         } catch {
           return;
         }
         return (code) => {
           if (!currentLogin(client, snapshot)) return;
+          if (code === 'unauthorized') {
+            clearStationSession(client, 'steward');
+            return;
+          }
           if (code === 'account_changed') {
             // Do not remount a live claim button under the next account.
             setAccountChanged(true);

@@ -1049,7 +1049,8 @@ export function RPSGame() {
     setOperationError(null);
   }
   const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
-  const account = useUserSession(false).data?.user.id;
+  const login = useUserSession(false).data;
+  const account = login?.user.id;
   const canStream = supportsAccountStream();
   const [stream, setStream] = useState<
     'connecting' | 'connected' | 'disconnected' | 'gap' | 'polling'
@@ -1173,7 +1174,7 @@ export function RPSGame() {
         setStream('connected');
       },
     });
-  }, [account, canStream, replaceHome, reconcile, streamEnabled]);
+  }, [account, login?.mfaSession, canStream, replaceHome, reconcile, streamEnabled]);
   useEffect(() => {
     if (
       !streamEnabled ||
