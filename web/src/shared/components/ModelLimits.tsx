@@ -433,6 +433,13 @@ function ModelLimitEditor({
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
   }, [active, list.error, list.isFetching, read.error, read.isFetching]);
+  useLayoutEffect(() => {
+    const button = modelRetry.current;
+    if (!read.error || !review.current || !button || !active) return;
+    if (button.ownerDocument.activeElement !== conflictNotice.current) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [active, read.error]);
   const denied = [read.error, save.error].some(
     (error) => isForbidden(error) || isUnauthorized(error),
   );
@@ -463,6 +470,17 @@ function ModelLimitEditor({
         (metric) => metric in draft.changes && draft.original[metric] !== value.limits[metric],
       ),
     );
+  const staleComparison = Boolean(
+    read.error && current && editable && draft && conflict && section === 'total',
+  );
+  const readFailure = read.error ? (
+    <ErrorState
+      error={read.error}
+      retryLabel={t('common.modelLimits.retryModel')}
+      retryRef={modelRetry}
+      onRetry={() => retry('model')}
+    />
+  ) : null;
   const busy = props.disabled || save.isPending || uncertain;
   const budgets = { ...value.limits, ...draft?.changes };
   const invalid = (metric: ModelMetric) => {
@@ -530,14 +548,7 @@ function ModelLimitEditor({
         <UpstreamModelID value={model} />
       </h3>
       <p className="nb-small nb-muted">{t('common.modelLimits.keyScope', { key: props.keyId })}</p>
-      {read.error ? (
-        <ErrorState
-          error={read.error}
-          retryLabel={t('common.modelLimits.retryModel')}
-          retryRef={modelRetry}
-          onRetry={() => retry('model')}
-        />
-      ) : null}
+      {staleComparison ? null : readFailure}
       {read.data && !current ? (
         <EmptyState
           title={t('common.modelLimits.empty')}
@@ -620,7 +631,9 @@ function ModelLimitEditor({
                     {t('common.modelLimits.save')}
                   </Button>
                 </FormActions>
-                {save.error ? <ErrorState error={save.error} /> : null}
+                {save.error && !(draft && save.outcome === 'conflict') ? (
+                  <ErrorState error={save.error} />
+                ) : null}
                 {list.error ? (
                   <ErrorState
                     error={list.error}
@@ -629,7 +642,12 @@ function ModelLimitEditor({
                     onRetry={() => retry('list')}
                   />
                 ) : null}
-                {conflict && draft ? (
+                {staleComparison ? (
+                  <div className="nb-stack nb-stack--sm" ref={conflictNotice} tabIndex={-1}>
+                    <p role="status">{t('common.modelLimits.stale')}</p>
+                    {readFailure}
+                  </div>
+                ) : conflict && draft ? (
                   <div
                     className="nb-stack nb-stack--sm"
                     ref={conflictNotice}
@@ -652,9 +670,10 @@ function ModelLimitEditor({
                       ))}
                     <Button
                       type="button"
-                      disabled={read.isFetching || Boolean(read.error)}
+                      disabled={read.isFetching}
                       onClick={async () => {
                         review.current = draft;
+                        conflictNotice.current?.focus({ preventScroll: true });
                         const latest = await read.refetch({ cancelRefetch: false });
                         if (review.current !== draft || !latest.isSuccess || !latest.data.data[0])
                           return;

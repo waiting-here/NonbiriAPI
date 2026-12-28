@@ -3848,6 +3848,7 @@
       "retry": "Retry the same save",
       "retryList": "Reload model list",
       "retryModel": "Reload quotas for this model",
+      "stale": "Could not check the current quotas. The amounts shown may be out of date. Your edits are still here.",
       "saved": "Model quotas saved.",
       "credits": "Credits",
       "calls": "Calls",

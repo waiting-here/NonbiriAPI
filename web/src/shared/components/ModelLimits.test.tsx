@@ -455,3 +455,38 @@ it('keeps a second field edited during review separate from the first confirmati
   expect(save).toBeDisabled();
   expect(requests).toHaveLength(1);
 });
+
+it('replaces a stale comparison with a local read retry when rechecking fails', async () => {
+  let details = 0;
+  const copy = en.common.modelLimits;
+  const { user, requests, save } = await editor(
+    false,
+    () => json({ error: { code: 'conflict' } }, 409),
+    undefined,
+    () => {
+      details++;
+      if (details === 1) return undefined;
+      return details === 2 ? json({}, 503) : refreshedModel('70', null);
+    },
+  );
+  const total = screen.getByLabelText(copy.tokens);
+  fireEvent.change(total, { target: { value: '43' } });
+  await user.click(save);
+  await screen.findByText('Current Total tokens limit · 80');
+  await user.click(await screen.findByRole('button', { name: copy.reload }));
+  const retry = await screen.findByRole('button', { name: copy.retryModel });
+  expect(screen.queryByText('Current Total tokens limit · 80')).toBeNull();
+  expect(screen.queryByRole('button', { name: copy.reload })).toBeNull();
+  expect(retry.closest('form')).toBe(save.closest('form'));
+  expect(screen.getByText(copy.stale)).toBeVisible();
+  expect(total).toHaveValue('43');
+  expect(save).toBeDisabled();
+  expect(retry).toHaveFocus();
+  await user.keyboard('{Enter}');
+  const fresh = await screen.findByText('Current Total tokens limit · 70');
+  expect(fresh.closest('[role="status"]')).toHaveFocus();
+  expect(screen.queryByText(copy.stale)).toBeNull();
+  expect(total).toHaveValue('43');
+  expect(save).toBeDisabled();
+  expect(requests).toHaveLength(1);
+});
