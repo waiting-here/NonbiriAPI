@@ -299,6 +299,17 @@
   grid-template-columns: repeat(auto-fill, minmax(min(4rem, 100%), 1fr));
   gap: 0.35rem;
 }
+.fatfish-admin .fatfish-tool-palette:lang(zh) {
+  grid-template-columns: repeat(auto-fill, minmax(min(4.125rem, 100%), 1fr));
+}
+.fatfish-admin .fatfish-tool-palette:lang(zh) button.ff-palette-piece {
+  padding-inline: 0;
+}
+.fatfish-admin .ff-targets .nb-field__label {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .fatfish-admin .fatfish-palette button.ff-palette-piece {
   border-color: var(--nb-color-border);
   min-width: 0;

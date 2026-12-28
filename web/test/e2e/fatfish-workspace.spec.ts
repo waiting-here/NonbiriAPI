@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { expectWholeWords, setControlChecked } from '../controls';
 import { contentHash, seedCommitForVersion } from '../../src/shared/fatfish/engine/canonical';
 import type { Level } from '../../src/shared/fatfish/engine/types';
 import { expect, test } from './test';
@@ -70,6 +70,11 @@ for (const language of ['en', 'zh'] as const) {
         body: { items: [], page: 1, page_size: 20, has_more: false },
       });
       await page.goto(ADMIN_ORIGIN + '/limited-activities/fat-fish');
+      if (language === 'zh') {
+        const card = page.getByRole('button', { name: text.tool_fan, exact: true });
+        await expectWholeWords(card, text.tool_fan);
+        await expectWholeWords(page.locator('.ff-targets .nb-field__label'), '所需小鱼');
+      }
       await page
         .getByRole('button', { name: text.add + ' ' + text.fixed_obstacle, exact: true })
         .click();
