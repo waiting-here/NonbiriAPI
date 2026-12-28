@@ -12,3 +12,11 @@
   background: radial-gradient(circle, currentColor 0.065em, transparent 0.09em) left center / 1ch
     100% repeat-x;
 }
+
+/* Forced colors remove gradients. Keep only the space markers in the system text color. */
+@media (forced-colors: active) {
+  .nb-upstream-model__spaces {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+}

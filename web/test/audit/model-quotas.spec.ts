@@ -186,6 +186,11 @@ test('zoomed model quotas keep the model name and return button clear of the sta
       const page = await context.newPage();
       const fold = await open(page, role, labels);
       const table = fold.getByRole('table', { name: labels.title, exact: true });
+      const spaces = table.locator('tbody .nb-upstream-model__spaces');
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(spaces).toHaveJSProperty('textContent', '  ');
+      await expect(spaces).not.toHaveCSS('background-image', 'none');
+      await page.emulateMedia({ forcedColors: 'none' });
       const launch = table
         .getByRole('button', {
           name: role === 'owner' ? labels.view : labels.edit,
