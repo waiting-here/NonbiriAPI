@@ -2281,7 +2281,8 @@ button.nb-row:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .nb-pager__stepper > button {
-    min-width: min(2.5rem, 100%);
+    /* Let the grid size both hit areas even under zoom in WebKit. */
+    min-width: 0;
   }
   .nb-pager__mobile,
   .nb-pager__indices {

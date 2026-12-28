@@ -606,6 +606,24 @@ test('model source controls fit their panel when text is enlarged', async ({ pag
     ).toEqual([]);
     await expect(selected).toBeChecked();
     if (width === 320) {
+      const arrows = results.locator('.nb-pager__stepper > button');
+      await expect(arrows).toHaveCount(2);
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      const prev = (await arrows.first().boundingBox())!;
+      const next = (await arrows.last().boundingBox())!;
+      expect(prev.x + prev.width).toBeLessThanOrEqual(next.x);
+      expect(prev.width).toBeGreaterThanOrEqual(40);
+      expect(next.width).toBeGreaterThanOrEqual(40);
+      expect(next.x + next.width).toBeLessThanOrEqual(width);
+      await arrows.last().click();
+      await expect(results.getByRole('checkbox', { name: /gpt-source-21\b/ })).toBeVisible();
+      await arrows.first().click();
+      await expect(selected).toBeChecked();
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '';
+      });
       const selection = page.locator('.core-selection-list > li');
       const details = selection.locator('summary');
       await details.click();
