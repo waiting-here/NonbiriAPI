@@ -17,6 +17,7 @@ import (
 type InferencePerformance struct {
 	Attempts          int64                             `json:"connector_attempts"`
 	AttemptedRequests int64                             `json:"attempted_requests"`
+	Retries           *InferenceRetries                 `json:"retries,omitempty"`
 	NoStatus          int64                             `json:"no_status,omitempty"`
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
 	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
@@ -52,20 +53,69 @@ func (window *InferencePerformance) addCancellation(elapsed time.Duration, attem
 	window.CanceledByElapsed[bucket] = counts
 }
 
+// InferenceStatuses partitions requests by the first non-informational HTTP
+// status, even when the handler fails or the caller disconnects later.
+type InferenceStatuses struct {
+	Status200   int64 `json:"status_200,omitempty"`
+	Status4xx   int64 `json:"status_4xx,omitempty"`
+	Status5xx   int64 `json:"status_5xx,omitempty"`
+	OtherStatus int64 `json:"other_status,omitempty"`
+	NoStatus    int64 `json:"no_status,omitempty"`
+}
+
+func (counts *InferenceStatuses) add(status int) {
+	switch {
+	case status == 0:
+		counts.NoStatus++
+	case status == http.StatusOK:
+		counts.Status200++
+	case status >= 400 && status < 500:
+		counts.Status4xx++
+	case status >= 500 && status < 600:
+		counts.Status5xx++
+	default:
+		counts.OtherStatus++
+	}
+}
+
+// InferenceRetries counts completed requests with at least two connector
+// entries. The first status, recorded failure and cancellation may overlap.
+type InferenceRetries struct {
+	Total       int64 `json:"total"`
+	ThreeOrMore int64 `json:"three_or_more,omitempty"`
+	InferenceStatuses
+	RecordedAfterOK int64 `json:"recorded_after_200,omitempty"`
+	Canceled        int64 `json:"canceled,omitempty"`
+}
+
+func (window *InferencePerformance) addRetry(result performanceResult, attempts int64, recorded int) {
+	if window.Retries == nil {
+		window.Retries = &InferenceRetries{}
+	}
+	counts := window.Retries
+	counts.Total++
+	if attempts >= 3 {
+		counts.ThreeOrMore++
+	}
+	counts.InferenceStatuses.add(result.status)
+	if recorded != 0 && result.status == http.StatusOK {
+		counts.RecordedAfterOK++
+	}
+	if result.canceled {
+		counts.Canceled++
+	}
+}
+
 // SlowEmbeddingCounts describes completed POSTs in one elapsed-time range.
 // Each request belongs to one range, but its individual flags can overlap.
 // FirstResponseAtLeast20s uses the site's first final status, including
 // locally generated responses. A request without a status has no such sample.
 type SlowEmbeddingCounts struct {
-	Total                   int64 `json:"total"`
-	Attempts                int64 `json:"connector_attempts"`
-	Retried                 int64 `json:"retried_requests,omitempty"`
-	Status200               int64 `json:"status_200,omitempty"`
-	Status4xx               int64 `json:"status_4xx,omitempty"`
-	Status5xx               int64 `json:"status_5xx,omitempty"`
-	OtherStatus             int64 `json:"other_status,omitempty"`
+	Total    int64 `json:"total"`
+	Attempts int64 `json:"connector_attempts"`
+	Retried  int64 `json:"retried_requests,omitempty"`
+	InferenceStatuses
 	BeforeAttempt           int64 `json:"before_attempt,omitempty"`
-	NoStatus                int64 `json:"no_status,omitempty"`
 	FirstResponseAtLeast20s int64 `json:"first_response_ge_20s,omitempty"`
 	ServerErrors            int64 `json:"server_errors,omitempty"`
 	Canceled                int64 `json:"canceled,omitempty"`
@@ -98,19 +148,7 @@ func (window *InferencePerformance) addSlowEmbedding(result performanceResult, e
 	} else if attempts > 1 {
 		counts.Retried++
 	}
-	// The first status stays fixed even if the handler fails later.
-	switch {
-	case result.status == 0:
-		counts.NoStatus++
-	case result.status == http.StatusOK:
-		counts.Status200++
-	case result.status >= 400 && result.status < 500:
-		counts.Status4xx++
-	case result.status >= 500 && result.status < 600:
-		counts.Status5xx++
-	default:
-		counts.OtherStatus++
-	}
+	counts.InferenceStatuses.add(result.status)
 	if result.status != 0 && first >= 20*time.Second {
 		counts.FirstResponseAtLeast20s++
 	}
@@ -267,8 +305,12 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 	if result.status == 0 {
 		window.NoStatus++
 	}
-	if recorded := result.inference.recorded.Load(); recorded != 0 {
-		window.addFailure(int(recorded), result.status)
+	recorded := int(result.inference.recorded.Load())
+	if recorded != 0 {
+		window.addFailure(recorded, result.status)
+	}
+	if attempts > 1 {
+		window.addRetry(result, attempts, recorded)
 	}
 	if !trackedInferenceStatus(result.status) {
 		return

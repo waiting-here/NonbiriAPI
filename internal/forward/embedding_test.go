@@ -244,6 +244,9 @@ func TestEmbeddingFailureCountersFollowConfirmedOutcome(t *testing.T) {
 			if got == nil || got.Attempts != int64(wantAttempts) || got.AttemptedRequests != 1 || f.openAI.calls != wantAttempts || len(f.claims.requestResults) != 1 || f.claims.requestResults[0].Caller.Status != tc.status {
 				t.Fatalf("requests=%+v counters=%+v", f.claims.requestResults, got)
 			}
+			if (got.Retries != nil) != tc.retry {
+				t.Fatalf("unexpected retry counts: %+v", got.Retries)
+			}
 			if tc.recovery {
 				if len(got.RecordedFailures) != 0 {
 					t.Fatal("unconfirmed request counted as final failure")
@@ -251,6 +254,9 @@ func TestEmbeddingFailureCountersFollowConfirmedOutcome(t *testing.T) {
 				return
 			}
 			if tc.retry {
+				if got.Retries.Total != 1 || got.Retries.Status200 != 1 || got.Retries.RecordedAfterOK != 0 {
+					t.Fatalf("retry result: %+v", got.Retries)
+				}
 				if rec.Code != 200 || len(got.Responses) != 0 || len(got.RecordedFailures) != 0 {
 					t.Fatalf("intermediate failure affected final counters: status=%d counters=%+v", rec.Code, got)
 				}

@@ -178,6 +178,13 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 || summary.Other5xxResponses != nil {
 				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
 			}
+			wantRetry := observability.InferenceRetries{Total: 1, InferenceStatuses: observability.InferenceStatuses{Status200: 1}}
+			if !finalSuccess {
+				wantRetry.RecordedAfterOK = 1
+			}
+			if summary.Retries == nil || *summary.Retries != wantRetry {
+				t.Fatalf("unexpected retry counts for final status %d: %+v", lastStatus, summary.Retries)
+			}
 			wantFailure := observability.InferenceFailureDelivery{Total: 1, AfterOK: 1}
 			switch {
 			case finalSuccess:

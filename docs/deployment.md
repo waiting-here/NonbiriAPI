@@ -276,6 +276,18 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   `canceled_by_elapsed` groups canceled requests by whole elapsed seconds,
   from `0s` through `29s`, then `30s+`. Each group separates `before_attempt`
   and `after_attempt`.
+- For each of these three POST routes, `retries` is present when at least
+  one completed request entered a connector twice or more. Its `total`
+  counts these requests once each. Divide by `attempted_requests` for the
+  share of attempted requests that retried. Subtract `attempted_requests`
+  from `connector_attempts` for the number of extra entries, which can
+  exceed the number of retried requests. `three_or_more` is the subset
+  with at least three entries. The first status partitions `total` into
+  `status_200`, `status_4xx`, `status_5xx`, `other_status` and `no_status`.
+  `recorded_after_200` counts retried requests with a tracked failure
+  confirmed after an initial 200. `canceled` counts retried requests whose
+  outer context had ended at handler exit. These flags can overlap.
+  A 200 alone cannot confirm successful stream completion.
 - For embeddings only, `slow_by_elapsed` counts completed requests taking
   at least 20 seconds. The ranges `20s-30s`, `30s-60s`, `60s-120s` and
   `120s+` include their lower bound. Sum their `total` counts to get the
