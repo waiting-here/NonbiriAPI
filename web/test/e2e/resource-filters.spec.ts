@@ -1,3 +1,4 @@
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { credentialGrant, endpointScope } from '../fixtures/resourceScopes';
 import { numberedPage } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
@@ -197,6 +198,50 @@ for (const locale of ['en', 'zh'] as const) {
       page.getByRole('heading', { name: 'Needle resource 19', exact: true }),
     ).toBeVisible();
     expect(new URL(page.url()).searchParams.get('endpoint_id')).toBe('19');
+
+    // The address must still be selectable when copying is denied.
+    await page.evaluate(() => {
+      const writes: string[] = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            writes.push(value);
+            if (writes.length === 1) throw new Error('Clipboard access denied');
+          },
+          readText: async () => writes.at(-1),
+        },
+      });
+      document.execCommand = () => false;
+    });
+    const address = page.locator('.services-summary-facts .core-copy-value');
+    const copy = address.getByRole('button');
+    const feedback = address.getByRole('status');
+    await copy.click();
+    await expect(feedback).toContainText(locale === 'en' ? 'Copy failed' : '复制失败');
+    const checkAddress = async () => {
+      const value = address.locator('code');
+      await expect(value).toHaveText(endpoints[18]!.base_url);
+      const bounds = (await address.boundingBox())!;
+      const box = (await value.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(bounds.width * 0.6);
+      expect((await copy.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x - 1);
+      expect(await address.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+      await expectWholeWords(copy);
+    };
+    await checkAddress();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await checkAddress();
+      await copy.click();
+      await expect(copy).toHaveText(locale === 'en' ? 'Copied' : '已复制');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        endpoints[18]!.base_url,
+      );
+      await checkAddress();
+    });
+
     const keyFilters = page.getByRole('form', {
       name: locale === 'en' ? 'Resource filters' : '资源筛选',
     });

@@ -1096,6 +1096,34 @@
 .services-summary-facts {
   align-items: start;
 }
+/* Keep the address available for manual selection after clipboard denial. */
+.services-summary-facts .core-copy-value {
+  container: service-address / inline-size;
+  align-items: center;
+}
+.services-summary-facts .core-copy-value > .core-mono {
+  flex: 1 1 min(100%, 16rem);
+  min-width: 0;
+}
+.services-summary-facts .core-copy-value > [role='status']:not(.sr-only) {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.services-summary-facts .core-copy-value__button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container service-address (width < 8rem) {
+  .core-copy-value__button {
+    padding-inline: 3%;
+  }
+}
+@container service-address (width < 4rem) {
+  .core-copy-value__button {
+    font-size: max(0.6875rem, 14px);
+  }
+}
 
 .services-detail__panel {
   min-width: 0;
@@ -1168,12 +1196,7 @@
   .services-detail .nb-page-header {
     margin-bottom: 0;
   }
-  .services-detail .core-copy-value {
-    flex-wrap: nowrap;
-  }
-  .services-detail .core-copy-value > :first-child {
-    flex: 1 1 0;
-    min-width: 0;
+  .services-summary-facts .core-copy-value > .core-mono {
     font-size: var(--nb-font-size-xs);
   }
   .services-detail .nb-facts {
