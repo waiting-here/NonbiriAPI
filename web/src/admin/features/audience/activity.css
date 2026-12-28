@@ -781,6 +781,61 @@
     padding: 0;
   }
 }
+
+@container audience (width < 15rem) {
+  .activity-method,
+  .activity-filters,
+  .activity-counts,
+  .activity-trend,
+  .activity-breakdown,
+  .activity-cleanup .nb-panel {
+    padding-inline: 3%;
+  }
+  .activity-facet > span:first-child,
+  .activity-share meter {
+    min-width: 0;
+  }
+  .activity-actions > .nb-btn,
+  .activity-facet .nb-btn {
+    padding-inline: 4%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(var(--nb-font-size-sm), 17px);
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .activity-share b {
+    margin-inline-start: 0;
+    display: block;
+  }
+  .activity-stats
+    :is(.activity-topline dt, .activity-facet > span, .activity-share, .activity-asof) {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+}
+@container audience (width < 14rem) {
+  .activity-graph {
+    font-size: min(0.78rem, 14px);
+    column-gap: 6px;
+    margin-inline-end: 8px;
+  }
+  .activity-ticks {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .activity-ticks > span:last-child:not(:only-child) {
+    margin-inline-start: auto;
+  }
+  .activity-plot i {
+    width: 0.5em;
+    height: 0.5em;
+  }
+  .activity-plot i[data-selected='true'] {
+    width: 0.8em;
+    height: 0.8em;
+  }
+}
 @container audience (width < 12rem) {
   .activity-dates {
     padding-inline: 0;
