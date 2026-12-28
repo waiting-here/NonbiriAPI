@@ -331,6 +331,140 @@ describe('persistent entry metadata drafts', () => {
     expect(writes[1]?.native_services).toEqual(['chat_completions', 'responses', 'embeddings']);
   });
 
+  it.each(['delayed', 'unavailable', 'denied'])(
+    'preserves a catalog draft only while authorized and requires a current read (%s)',
+    async (mode) => {
+      let source = {
+        id: '51',
+        connection_id: null,
+        endpoint_key_id: '5',
+        name: 'List',
+        base_url: 'https://catalog.example/start',
+        models_url: 'https://catalog.example/start',
+        list_format: 'openai',
+        credential_id: '8',
+        credential_version: '2',
+        revision: '1',
+        discovery_source_revision: '1',
+        enabled: true,
+        state: 'unknown',
+        checked_at: null,
+        safe_class: 'none',
+        safe_diag: '',
+        created_at: 1700000000,
+        updated_at: 1700000000,
+      };
+      const writes: Record<string, unknown>[] = [];
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reread = false;
+      let failed = mode === 'unavailable';
+      const draft = 'https://catalog.example/draft';
+      const latest = 'https://catalog.example/new';
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async (url, init) => {
+          if (String(url) !== '/api/discovery-sources/51') throw Error('Unexpected ' + String(url));
+          if (init?.method === 'PATCH') {
+            const body = JSON.parse(String(init.body));
+            writes.push(body);
+            if (writes.length === 1) {
+              source = {
+                ...source,
+                base_url: latest,
+                models_url: latest,
+                list_format: 'gemini',
+                revision: '2',
+                name: 'Renamed',
+              };
+              return json({ error: { code: 'conflict', message: 'List changed' } }, 409);
+            }
+            source = {
+              ...source,
+              ...body,
+              models_url: body.base_url,
+              revision: String(writes.length + 1),
+            };
+            return json(source);
+          }
+          if (writes.length === 1) {
+            reread = true;
+            await pending;
+            if (mode === 'denied')
+              return json({ error: { code: 'forbidden', message: 'Denied' } }, 403);
+            if (failed)
+              return json({ error: { code: 'unavailable', message: 'Retry reading' } }, 503);
+          }
+          return json(source);
+        }),
+      );
+      const view = await renderWithProviders(
+        <KeyCredentialScope
+          accountId="1"
+          endpoint={normalizeEndpoint(endpointWire())}
+          entryKey={normalizeEndpointKey(keyWire())}
+          defaultOpen
+        />,
+        { station: 'user', role: 'user' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '1', username: 'fixture', effective_level: 4 },
+      });
+      const address = await screen.findByLabelText('Complete model list URL');
+      const format = screen.getByRole('combobox', { name: 'Catalog format' });
+      const save = () => screen.getByRole('button', { name: 'Save list settings' });
+      const review = () => screen.getByRole('button', { name: 'Continue with current revision' });
+      await view.user.clear(address);
+      await view.user.type(address, draft);
+      await view.user.selectOptions(format, 'anthropic');
+      await view.user.click(save());
+      try {
+        await waitFor(() => expect(reread).toBe(true));
+        expect(review()).toBeDisabled();
+        expect(save()).toBeDisabled();
+      } finally {
+        release();
+      }
+      if (mode === 'denied') {
+        await waitFor(() => expect(address).not.toBeInTheDocument());
+        expect(screen.queryByDisplayValue(draft)).toBeNull();
+        expect(writes).toHaveLength(1);
+        return;
+      }
+      if (failed) {
+        await screen.findByText('Retry reading');
+        const retry = screen.getByRole('button', { name: 'Retry' });
+        expect(review()).toBeDisabled();
+        expect(save()).toBeDisabled();
+        expect(address).toHaveValue(draft);
+        failed = false;
+        await view.user.click(retry);
+      }
+      await waitFor(() => expect(review()).toBeEnabled());
+      expect(screen.getByText(latest)).toBeVisible();
+      expect(address).toHaveValue(draft);
+      expect(format).toHaveValue('anthropic');
+      expect(save()).toBeDisabled();
+      await view.user.click(review());
+      expect(writes).toHaveLength(1);
+      await view.user.click(save());
+      await waitFor(() => expect(save()).toBeEnabled());
+      expect(writes[1]).toMatchObject({
+        base_url: draft,
+        list_format: 'anthropic',
+        expected_revision: '2',
+      });
+      expect(source.name).toBe('Renamed');
+      await view.user.type(address, '2');
+      await view.user.click(save());
+      await waitFor(() =>
+        expect(writes[2]).toMatchObject({ base_url: draft + '2', expected_revision: '3' }),
+      );
+    },
+  );
+
   it('shows the credential controls without an empty protocol save form', async () => {
     const view = await renderWithProviders(
       <KeyCredentialScope

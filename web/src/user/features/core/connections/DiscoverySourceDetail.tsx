@@ -10,7 +10,8 @@ import { connectionKeys } from './ResourceList';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
-import { SourceForm } from './SourceForm';
+import { SourceForm, type SourceReadback } from './SourceForm';
+import { isTemporaryReadError } from '@shared/query/http';
 import { SourceAssociations } from './SourceAssociations';
 import { SourceModelMapping } from './SourceModelMapping';
 import type { DiscoverySource } from './types';
@@ -49,7 +50,7 @@ export function DiscoverySourceDetail({
         <CoreLoading />
       </div>
     );
-  if (source.error || !source.data)
+  if (!source.data || (source.error && !isTemporaryReadError(source.error)))
     return (
       <div className="nb-stack">
         {back}
@@ -61,6 +62,7 @@ export function DiscoverySourceDetail({
       key={accountId + ':' + source.data.id}
       accountId={accountId}
       source={source.data}
+      readback={source}
       onBack={onBack}
       onCheck={() => void source.refetch()}
     />
@@ -71,11 +73,13 @@ function SourceDetails({
   source,
   onBack,
   onCheck,
+  readback,
 }: {
   accountId: string;
   source: DiscoverySource;
   onBack: () => void;
   onCheck: () => void;
+  readback: SourceReadback;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
@@ -110,11 +114,38 @@ function SourceDetails({
     change.outcome === 'unknown' ||
     remove.isPending ||
     remove.outcome === 'unknown';
+  const editor = editing ? (
+    <ExpandablePanel
+      key="edit"
+      open
+      title={t('common.connections.editSource')}
+      closeLabel={t('common.connections.close')}
+      onClose={() => setEditing(false)}
+    >
+      <SourceForm
+        accountId={accountId}
+        connectionId={source.connection_id ?? ''}
+        source={source}
+        readback={readback}
+        onSaved={() => setEditing(false)}
+      />
+    </ExpandablePanel>
+  ) : null;
+  const back = (
+    <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
+      {t('common.connections.backToSources')}
+    </button>
+  );
+  if (readback.error)
+    return (
+      <div className="nb-stack">
+        {back}
+        {editor ?? <CoreErrorPanel error={readback.error} onRetry={onCheck} />}
+      </div>
+    );
   return (
     <div className="nb-stack">
-      <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-        {t('common.connections.backToSources')}
-      </button>
+      {back}
       <Panel>
         <PanelHead
           title={source.name || t('common.connections.discoverySource')}
@@ -216,21 +247,7 @@ function SourceDetails({
           <ConnectionOperationNotice operation={change} />
         </PanelBody>
       </Panel>
-      {editing ? (
-        <ExpandablePanel
-          open
-          title={t('common.connections.editSource')}
-          closeLabel={t('common.connections.close')}
-          onClose={() => setEditing(false)}
-        >
-          <SourceForm
-            accountId={accountId}
-            connectionId={source.connection_id ?? ''}
-            source={source}
-            onSaved={() => setEditing(false)}
-          />
-        </ExpandablePanel>
-      ) : null}
+      {editor}
       <Fold title={t('common.connections.associateEntries')}>
         <SourceAssociations accountId={accountId} source={source} />
       </Fold>

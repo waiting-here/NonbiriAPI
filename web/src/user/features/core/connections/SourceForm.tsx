@@ -1,5 +1,8 @@
 import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { actionLabel } from '@shared/components/actionLabel';
+import { CoreErrorPanel } from '../components';
 import { useTranslation } from 'react-i18next';
 import { DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
@@ -11,10 +14,16 @@ import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
 import type { Credential, DiscoverySource } from './types';
 
+export type SourceReadback = Pick<
+  UseQueryResult<DiscoverySource>,
+  'error' | 'isFetching' | 'refetch'
+>;
+
 export function SourceForm({
   accountId,
   connectionId,
   source,
+  readback,
   preset,
   onSaved,
   pairSettings = false,
@@ -25,6 +34,7 @@ export function SourceForm({
   accountId: string;
   connectionId: string;
   source?: DiscoverySource;
+  readback?: SourceReadback;
   preset?: DiscoveryPreset;
   onSaved: (source: DiscoverySource) => void;
 }) {
@@ -47,7 +57,12 @@ export function SourceForm({
     () => {
       if (source) onSaved(source);
     },
-    undefined,
+    (saved) => {
+      setExpectedRevision(saved.revision);
+      setName(saved.name);
+      setBaseURL(saved.base_url);
+      setFormat(saved.list_format);
+    },
     source && {
       key: [...connectionKeys.root(accountId), 'source', source.id],
       id: source.id,
@@ -55,35 +70,45 @@ export function SourceForm({
     },
   );
   const operation = source ? edit : create;
-  const locked = operation.isPending || operation.outcome === 'unknown';
+  const locked =
+    operation.isPending ||
+    operation.outcome === 'unknown' ||
+    operation.outcome === 'refresh-failed';
+  const newer = source && BigInt(source.revision) > BigInt(expectedRevision);
+  const needsReview = source && (newer || edit.outcome === 'conflict');
+  const readyToReview = newer && !locked && !readback?.isFetching && !readback?.error;
+  const cannotSave =
+    locked ||
+    Boolean(needsReview) ||
+    Boolean(readback?.error) ||
+    !baseURL.trim() ||
+    (!credential && !source && !fixedCredentialId);
   return (
     <form
-      className="nb-form"
+      className="nb-form model-list-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (cannotSave) return;
         const input = {
-          name: name.trim(),
           base_url: baseURL.trim(),
           list_format: format,
-          ...(fixedCredentialId
-            ? { credential_id: fixedCredentialId }
-            : credential
-              ? { credential_id: credential.id }
-              : source
-                ? {}
-                : { credential_id: '' }),
-          enabled: source?.enabled ?? true,
         };
+        const credentialId = fixedCredentialId ?? credential?.id;
         if (source)
           void edit
-            .mutateAsync({ ...input, expected_revision: expectedRevision })
+            .mutateAsync({
+              ...input,
+              ...(!pairSettings ? { name: name.trim() } : {}),
+              ...(credentialId ? { credential_id: credentialId } : {}),
+              expected_revision: expectedRevision,
+            })
             .catch(() => undefined);
-        else
+        else if (credentialId)
           void create
             .run({
               kind: 'discovery_source',
               connectionId,
-              input: { ...input, credential_id: fixedCredentialId ?? credential!.id },
+              input: { ...input, name: name.trim(), enabled: true, credential_id: credentialId },
             })
             .catch(() => undefined);
       }}
@@ -148,29 +173,56 @@ export function SourceForm({
           onPick={setCredential}
         />
       ) : null}
-      <ConnectionOperationNotice operation={operation} />
-      {edit.outcome === 'conflict' ? (
-        <Note tone="warn">
+      {edit.outcome !== 'conflict' ? (
+        <ConnectionOperationNotice operation={operation} showSaved={!needsReview} />
+      ) : null}
+      {readback?.error ? (
+        <CoreErrorPanel error={readback.error} onRetry={() => void readback.refetch()} />
+      ) : null}
+      {source && needsReview ? (
+        <Note
+          tone="warn"
+          action={
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={!readyToReview}
+              onClick={() => {
+                if (!readyToReview) return;
+                setExpectedRevision(source.revision);
+                edit.reset();
+              }}
+            >
+              {actionLabel(t('common.connections.useCurrentRevision'))}
+            </button>
+          }
+        >
           <p>{t('common.connections.conflictDraft')}</p>
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              setExpectedRevision(source!.revision);
-              edit.reset();
-            }}
-          >
-            {t('common.connections.useCurrentRevision')}
-          </button>
+          {readyToReview ? (
+            <div className="nb-stack nb-stack--sm nb-wrap-anywhere">
+              <strong>
+                {t('common.connections.savedListSettings', { revision: source.revision })}
+              </strong>
+              {!pairSettings && source.name ? <bdi>{source.name}</bdi> : null}
+              <bdi className="nb-mono">{source.base_url}</bdi>
+              <span>{t(`common.connections.discoveryFormats.${source.list_format}`)}</span>
+              <span>
+                {t('common.connections.listCredentialVersion', {
+                  version: source.credential_version,
+                })}
+              </span>
+            </div>
+          ) : null}
+          {!newer && edit.error && readback && !readback.isFetching && !readback.error ? (
+            <CoreErrorPanel error={edit.error} onRetry={() => void readback.refetch()} />
+          ) : null}
         </Note>
       ) : null}
       <FormActions>
-        <button
-          type="submit"
-          className="nb-btn nb-btn--primary"
-          disabled={locked || !baseURL.trim() || (!credential && !source && !fixedCredentialId)}
-        >
-          {t(pairSettings ? 'user.services.saveListSettings' : 'common.connections.saveSource')}
+        <button type="submit" className="nb-btn nb-btn--primary" disabled={cannotSave}>
+          {actionLabel(
+            t(pairSettings ? 'user.services.saveListSettings' : 'common.connections.saveSource'),
+          )}
         </button>
       </FormActions>
     </form>

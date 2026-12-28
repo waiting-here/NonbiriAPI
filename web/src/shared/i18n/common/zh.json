@@ -2766,6 +2766,8 @@
       "configureModel": "设置这个模型",
       "conflictDraft": "配置刚更新过。你填写的内容还在，请对照最新配置再保存。",
       "savedTargetOrder": "已保存的顺序和接口（第 {{revision}} 版）",
+      "savedListSettings": "当前设置（第 {{revision}} 版）",
+      "listCredentialVersion": "密钥版本 {{version}}",
       "connectionSearch": "搜索服务名称、端点地址或备注",
       "convertedRoute": "有限转换",
       "create": "创建",

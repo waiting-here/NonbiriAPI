@@ -2476,6 +2476,97 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
   }
 });
 
+test('catalog edits in two tabs retain the address and format until explicit review', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = 'Catalog ' + randomUUID().slice(0, 8);
+  let group: Identity | undefined;
+  try {
+    group = await connection(owner, tag);
+    const saved = await credential(owner, group, tag, 'synthetic-catalog-edit');
+    const base = await baseURL(owner);
+    const value = await entry(owner, group, saved, base, tag, ['chat_completions'], true);
+    expect(value.key.discovery_source_id).toBeTruthy();
+    const path = '/api/discovery-sources/' + value.key.discovery_source_id;
+    const current = () => userAPI<Source & { list_format: string }>(owner, path);
+    const before = await current();
+    const first = await owner.newPage();
+    const second = await owner.newPage();
+    const destination = fixture().user_url + '/endpoints/' + value.endpoint.id;
+    await first.goto(destination);
+    await first.getByRole('button', { name: services.viewModels, exact: true }).click();
+    await first.getByRole('button', { name: services.modelListSettings, exact: true }).click();
+    const sheet = first.getByRole('dialog', { name: services.modelListSettings, exact: true });
+    const address = (target: Locator) => target.getByLabel(c.discoveryBaseURL, { exact: true });
+    const format = (target: Locator) =>
+      target.getByRole('combobox', { name: c.listFormat, exact: true });
+    const save = (target: Locator) =>
+      target.getByRole('button', { name: services.saveListSettings, exact: true });
+    const draft = base + '/draft';
+    const latest = base + '/second-' + 'list'.repeat(56);
+    await address(sheet).fill(draft);
+    await format(sheet).selectOption('anthropic');
+
+    await second.goto(destination);
+    await second.getByRole('button', { name: services.more + ' · ' + tag, exact: true }).click();
+    await second.getByRole('menuitem', { name: services.editKey, exact: true }).click();
+    const inline = await openFold(
+      second.getByRole('region', { name: services.editKey, exact: true }),
+      services.modelListSettings,
+    );
+    await address(inline).fill(latest);
+    await format(inline).selectOption('gemini');
+    const updated = responseFor(second, 'PATCH', path);
+    await save(inline).click();
+    expect((await updated).status()).toBe(200);
+
+    const conflict = responseFor(first, 'PATCH', path);
+    await save(sheet).click();
+    expect((await conflict).status()).toBe(409);
+    const review = sheet.getByRole('button', { name: c.useCurrentRevision, exact: true });
+    await expect(review).toBeEnabled();
+    await expect(save(sheet)).toBeDisabled();
+    await expect(address(sheet)).toHaveValue(draft);
+    await expect(format(sheet)).toHaveValue('anthropic');
+    const savedAddress = sheet.getByText(latest, { exact: true });
+    await expect(savedAddress).toBeVisible();
+    await expect(
+      sheet.getByText(c.discoveryFormats.gemini, { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
+    await withEnlargedView(first, 320, 'text', async () => {
+      await expectControlsInFrame(savedAddress, '.nb-sheet__body');
+      await expectControlsInFrame(review, '.nb-sheet__body');
+      await expectWholeWords(review);
+    });
+    await review.click();
+    expect((await current()).models_url).toBe(latest);
+    const result = responseFor(first, 'PATCH', path);
+    await save(sheet).click();
+    expect((await result).status()).toBe(200);
+    expect(await current()).toMatchObject({
+      models_url: draft,
+      list_format: 'anthropic',
+      revision: String(BigInt(before.revision) + 2n),
+    });
+  } finally {
+    try {
+      if (group) {
+        const current = await userAPI<Identity>(owner, '/api/connections/' + group.id);
+        await userAPI(
+          owner,
+          '/api/connections/' + group.id,
+          'DELETE',
+          { expected_revision: current.revision },
+          204,
+        );
+      }
+    } finally {
+      await owner.close();
+    }
+  }
+});
+
 test('a key without a catalog can recover, show a readable failure and load models', async ({
   browser,
 }, info) => {

@@ -475,7 +475,11 @@ export const connectionAPI = {
   source: (value: string, signal?: AbortSignal) =>
     connectionRead(
       '/api/discovery-sources/' + resourcePath(value),
-      normalizeDiscoverySource,
+      (payload) => {
+        const source = normalizeDiscoverySource(payload);
+        if (source.id !== value) invalidResponse('discovery source identity');
+        return source;
+      },
       signal,
     ),
   models: (

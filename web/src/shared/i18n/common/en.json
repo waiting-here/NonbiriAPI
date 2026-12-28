@@ -2766,6 +2766,8 @@
       "configureModel": "Configure this model",
       "conflictDraft": "These settings changed. Compare your draft with the latest settings before saving.",
       "savedTargetOrder": "Saved order and APIs (revision {{revision}})",
+      "savedListSettings": "Saved list settings (revision {{revision}})",
+      "listCredentialVersion": "Key version {{version}}",
       "connectionSearch": "Search service names, endpoint URLs or notes",
       "convertedRoute": "Limited conversion",
       "create": "Create",

@@ -1273,6 +1273,24 @@
     padding-inline: min(var(--nb-space-2), 2.5dvw);
   }
 }
+.model-list-form > .nb-note > .nb-btn,
+.model-list-form > .nb-form-actions .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.model-list-form > .nb-note strong {
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container nb-card-table (width < 32rem) {
+  .core-key-panels .nb-fold__body:has(.model-list-form) {
+    padding-inline: min(var(--nb-space-2), 3%);
+  }
+}
 .service-key-models__head {
   display: flex;
   flex-wrap: wrap;

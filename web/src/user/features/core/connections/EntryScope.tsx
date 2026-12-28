@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { isTemporaryReadError } from '@shared/query/http';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import { CredentialDetail } from './CredentialsPanel';
 import { SourceForm } from './SourceForm';
@@ -200,13 +201,17 @@ export function PairListSettings({
   entryKey: EndpointKey;
 }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
   const [created, setCreated] = useState<DiscoverySource | null>(null);
   const [expected, setExpected] = useState(entryKey.revision);
   const sourceId = entryKey.discovery_source_id;
   const source = useQuery({
-    queryKey: [...connectionKeys.root(accountId), 'pair-list-settings', sourceId],
-    queryFn: ({ signal }) => connectionAPI.source(sourceId!, signal),
+    queryKey: [...connectionKeys.root(accountId), 'pair-list-settings', entryKey.id, sourceId],
+    queryFn: async ({ signal }) => {
+      const value = await connectionAPI.source(sourceId!, signal);
+      if (value.endpoint_key_id && value.endpoint_key_id !== entryKey.id)
+        invalidResponse('paired discovery source');
+      return value;
+    },
     enabled: Boolean(sourceId),
   });
   const link = useMetadataOperation(
@@ -267,11 +272,12 @@ export function PairListSettings({
     );
   return sourceId && source.isPending ? (
     <CoreLoading />
-  ) : sourceId && (source.error || !source.data) ? (
+  ) : sourceId && (!source.data || (source.error && !isTemporaryReadError(source.error))) ? (
     <CoreErrorPanel error={source.error} onRetry={() => void source.refetch()} />
   ) : (
     <SourceForm
-      key={source.data?.revision ?? 'new'}
+      key={[accountId, endpoint.id, entryKey.id, entryKey.credential_id, sourceId].join(':')}
+      readback={sourceId ? source : undefined}
       accountId={accountId}
       connectionId={endpoint.connection_id ?? ''}
       source={source.data}
@@ -282,11 +288,9 @@ export function PairListSettings({
       }
       pairSettings
       fixedCredentialId={entryKey.credential_id ?? undefined}
-      onSaved={(saved) =>
-        sourceId
-          ? void client.invalidateQueries({ queryKey: connectionKeys.root(accountId) })
-          : attach(saved)
-      }
+      onSaved={(saved) => {
+        if (!sourceId) attach(saved);
+      }}
     />
   );
 }
