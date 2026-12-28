@@ -520,8 +520,12 @@
   --toast-side: min(var(--nb-space-4), 3vw + 0.25rem);
   container: toast-space / inline-size;
   right: var(--toast-side);
-  top: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
-  max-height: 45dvh;
+  --toast-top: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
+  top: var(--toast-top);
+  max-height: min(
+    max(45dvh, 8rem),
+    100dvh - var(--toast-top) - max(0.25rem, env(safe-area-inset-bottom))
+  );
   overflow-y: auto;
   pointer-events: none;
   z-index: var(--nb-z-toast);
@@ -560,10 +564,17 @@
 
 .nb-toast > div {
   min-width: 0;
+  text-wrap: balance;
 }
 .nb-toast > div > strong {
   display: block;
-  text-wrap: balance;
+}
+/* Move a signed amount to the next line before breaking at thousands separators. */
+.nb-toast > div > div .credit-number {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+  text-wrap: wrap;
 }
 .nb-toast > .nb-icon-button {
   align-self: start;

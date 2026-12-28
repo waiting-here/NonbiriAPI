@@ -807,7 +807,7 @@ export function FishingGame() {
           <CreditText
             wrapThousands
             i18nKey="user.games.copy.fishing.netReceived"
-            amounts={{ amount: formatCredits(result.netPayoutTotal) }}
+            amounts={{ amount: '+' + formatCredits(result.netPayoutTotal) }}
           />
         ),
       });

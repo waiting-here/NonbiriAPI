@@ -106,7 +106,7 @@ describe('Credit number display', () => {
             message: (
               <CreditText
                 i18nKey="user.games.copy.fishing.netReceived"
-                amounts={{ amount: '0.001' }}
+                amounts={{ amount: '+0.001' }}
               />
             ),
           },

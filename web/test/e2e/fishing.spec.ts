@@ -99,6 +99,7 @@ function jsonResponse(body: unknown, status = 200) {
 async function installFishingRoutes(
   page: import('@playwright/test').Page,
   fixture: FishingFixture,
+  settlement = RESULT,
 ) {
   // Keep the public avatar path exercised while satisfying the suite's
   // no-external-network boundary with one exact, synthetic image response.
@@ -126,10 +127,10 @@ async function installFishingRoutes(
       if (fixture.settlePending && fixture.state.settlement_pending) {
         fixture.settlePending = false;
         fixture.settlements += 1;
-        fixture.balance = RESULT.balance;
+        fixture.balance = settlement.balance;
         fixture.state = {
           settlement_pending: null,
-          unrevealed: RESULT,
+          unrevealed: settlement,
           has_more_unrevealed: false,
         };
       }
@@ -806,6 +807,56 @@ const ARTWORK_OUTCOMES = [...fishArtwork, ...junkArtwork, ...treasureArtwork].ma
     rake: { platform: '0', welfare: '0', thursday: '0' },
   };
 });
+
+for (const language of ['en', 'zh'] as const) {
+  test(`the ${language} fishing receipt keeps its sign and amount together at large text sizes`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await installUserShell(page, language);
+    const fixture = fixtureWith();
+    const amount = '10000.125';
+    await installFishingRoutes(page, fixture, {
+      ...RESULT,
+      balance: '5009997.625',
+      payout_total: amount,
+      net_payout_total: amount,
+      outcomes: [{ ...RESULT.outcomes[0]!, reward: amount, net_reward: amount }],
+    });
+    await page.goto(USER_ORIGIN + '/games/fishing');
+    await page
+      .getByRole('button', { name: language === 'zh' ? '开始垂钓' : 'Start fishing', exact: true })
+      .click();
+    await expect(page.locator('[data-phase="pending"]')).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      fixture.settlePending = true;
+      await page.clock.fastForward(2300);
+      const notice = page.locator('.nb-toast--success');
+      const value = notice.locator('.credit-number');
+      await expect(notice).toContainText('+10,000.125');
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expectWholeWords(notice, '通用积分|[A-Za-z]{3,}');
+      const rows = await value.evaluate((number) => {
+        const range = document.createRange();
+        range.selectNodeContents(number);
+        return new Set(
+          Array.from(range.getClientRects())
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        ).size;
+      });
+      expect(rows).toBe(1);
+      const close = notice.getByRole('button');
+      await close.focus();
+      await page.clock.fastForward(1200);
+      await expect.poll(() => fixture.acks).toBe(1);
+      await close.click();
+      await expect(notice).toHaveCount(0);
+      expect(fixture.starts).toBe(1);
+      expect(fixture.settlements).toBe(1);
+    });
+  });
+}
 
 test('Fishing pending survives reload, settles from authority, auto-ACKs, and permits a new batch', async ({
   context,

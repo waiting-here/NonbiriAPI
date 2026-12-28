@@ -1511,7 +1511,7 @@
             "welfare": "低保池抽水",
             "thursday": "星期四池抽水"
           },
-          "netReceived": "净渔获到账：+<amount>{{amount}}</amount> 通用积分",
+          "netReceived": "净渔获到账：<amount>{{amount}}</amount> 通用积分",
           "tier": {
             "small": "小型",
             "regular": "普通",

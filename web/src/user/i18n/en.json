@@ -1511,7 +1511,7 @@
             "welfare": "Welfare pool deduction",
             "thursday": "Thursday pool deduction"
           },
-          "netReceived": "Net catch: +<amount>{{amount}}</amount> general credits",
+          "netReceived": "Net catch: <amount>{{amount}}</amount> general credits",
           "tier": {
             "small": "Small",
             "regular": "Common",
