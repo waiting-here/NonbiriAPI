@@ -1618,6 +1618,219 @@ test.describe('compact choices', () => {
   });
 });
 
+test.describe('nested management controls', () => {
+  for (const role of ['admin', 6] as const) {
+    test(`template reference filters preserve the new model draft for ${role}`, async ({
+      browser,
+    }) => {
+      const ctx = await session(browser, role, 'zh');
+      try {
+        const page = await ctx.newPage();
+        const base =
+          role === 'admin'
+            ? fixture().admin_url + '/charity?'
+            : fixture().user_url + '/steward?tab=charity&';
+        await page.goto(base + 'charity_section=models&model_workspace=new');
+        const editor = page.locator('main .charity-model-editor');
+        const copy = commonZh.common.workflow;
+        const provider = editor.locator('.nb-fields input:not([type])').first();
+        await provider.fill('local-draft');
+        await editor.getByRole('button', { name: copy.openPriceReference, exact: true }).click();
+        const templates = await openFold(editor, copy.templates);
+        const status = templates.getByLabel(copy.templateState, { exact: true });
+        await withEnlargedView(page, 320, 'both', async () => {
+          await readChoice(status, 'enabled');
+          for (const value of ['disabled', 'all', 'enabled']) {
+            await status.selectOption(value);
+            await readChoice(status, value);
+            await expect(provider).toHaveValue('local-draft');
+          }
+        });
+        const search = templates.getByRole('searchbox');
+        await search.fill('no matching price');
+        await search.press('Enter');
+        await expect(status).toHaveValue('enabled');
+        await expect(provider).toHaveValue('local-draft');
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  for (const source of ['default', 'additional'] as const) {
+    test(`shows the complete output parameter on the ${source} driver`, async ({ browser }) => {
+      const ctx = await session(browser, 'admin');
+      try {
+        const page = await ctx.newPage();
+        const copy = common.common.agent;
+        await page.goto(fixture().admin_url + '/ai?ai_tab=settings');
+        const main = page.locator('main');
+        if (source === 'additional') {
+          await main.getByRole('button', { name: copy.drivers.addSource, exact: true }).click();
+          const type = main.getByLabel(copy.drivers.provider, { exact: true }).first();
+          await type.selectOption('chat_completions');
+          await withEnlargedView(page, 320, 'page', () => readChoice(type, 'chat_completions'));
+        }
+        const panel =
+          source === 'default'
+            ? await openFold(main, copy.drivers.defaultDriver)
+            : main.locator('.agent-source-editor').first();
+        const advanced = await openFold(panel, copy.advanced);
+        const param = advanced.getByLabel(copy.tokenParameter, { exact: true });
+        for (const width of [1280, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const value of ['max_completion_tokens', 'max_tokens']) {
+            await param.selectOption(value);
+            await readChoice(param, value);
+          }
+        }
+        await withEnlargedView(page, 320, 'both', async () => {
+          await param.selectOption('max_completion_tokens');
+          await readChoice(param, 'max_completion_tokens');
+          await expectControlsInFrame(param, '.nb-field');
+          await expectWholeWords(
+            advanced
+              .locator('.nb-wrapping-select__label')
+              .filter({ hasText: 'max_completion_tokens' }),
+          );
+        });
+        if (source === 'default') {
+          const effort = panel.getByLabel(copy.reasoningEffort.label, { exact: true });
+          await effort.selectOption('medium');
+          await withEnlargedView(page, 320, 'both', () => readChoice(effort, 'medium'));
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  test('the model lookup still fits when its label includes saving', async ({ browser }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      const copy = common.common.agent;
+      await page.goto(fixture().admin_url + '/ai?ai_tab=settings');
+      const driver = await openFold(page, copy.drivers.defaultDriver);
+      const row = driver.locator('.agent-template-row');
+      const model = row.locator('input:not([type=hidden])').first();
+      const initial = await model.inputValue();
+      for (const changed of [false, true]) {
+        if (changed) await model.fill('local-model-123');
+        const action = row.getByRole('button', {
+          name: changed ? copy.saveAndDiscover : copy.discoverModels,
+          exact: true,
+        });
+        await expect(action).toBeVisible();
+        await withEnlargedView(page, 320, 'page', async () => {
+          await expectControlsInFrame(action, '.agent-template-row');
+          // A long value can scroll inside its own editable field.
+          await expectControlsInFrame(row.locator('.nb-field'), '.agent-template-row');
+          await expect(model).toHaveValue(changed ? 'local-model-123' : initial);
+          await expectWholeWords(action);
+          expect(
+            await page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth),
+          ).toBeLessThanOrEqual(1);
+        });
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('message roles stay visible and follow their content when moved', async ({ browser }) => {
+    const ctx = await session(browser, 'admin', 'zh');
+    try {
+      const page = await ctx.newPage();
+      const copy = commonZh.common.agent;
+      await page.goto(fixture().admin_url + '/ai?ai_tab=settings&ai_settings=conversation');
+      const mode = page.getByLabel(copy.autoMode, { exact: true });
+      await mode.selectOption('preview');
+      await withEnlargedView(page, 320, 'both', () => readChoice(mode, 'preview'));
+      await page.setViewportSize({ width: 390, height: 844 });
+      const templates = await openFold(page, copy.templates);
+      const rows = templates.locator('.agent-template-list').first().locator(':scope > li');
+      const role = (n: number) => rows.nth(n).getByLabel(copy.messageRole, { exact: true });
+      await role(0).selectOption('assistant');
+      await readChoice(role(0), 'assistant');
+      const content = await rows.nth(0).locator('textarea').inputValue();
+      await rows
+        .nth(0)
+        .getByRole('button', { name: commonZh.common.connections.moveDown, exact: true })
+        .click();
+      await readChoice(role(1), 'assistant');
+      await expect(rows.nth(1).locator('textarea')).toHaveValue(content);
+      await rows
+        .nth(1)
+        .getByRole('button', { name: commonZh.common.connections.moveUp, exact: true })
+        .click();
+      await readChoice(role(0), 'assistant');
+      await expect(mode).toHaveValue('preview');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('request filters show their applied values alongside operator guidance', async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, 'admin');
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().admin_url + '/ai?ai_tab=requests');
+      const bar = page.locator('main .nb-filter');
+      const copy = common.common.agent;
+      const actor = bar.getByLabel(copy.actor, { exact: true });
+      const params = () => new URL(page.url()).searchParams;
+      const filters = [
+        [copy.source, 'steward_chat', 'ai_source'],
+        [copy.status, 'interrupted', 'ai_state'],
+        [copy.requestKind, 'compaction', 'ai_kind'],
+      ] as const;
+      const reveal = async () => {
+        if (!(await bar.getByLabel(copy.source, { exact: true }).isVisible()))
+          await bar.locator('summary').click();
+      };
+      await actor.fill('123');
+      await actor.press('Enter');
+      await expect.poll(() => params().get('ai_actor')).toBe('123');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expect(actor).toHaveAccessibleDescription(copy.actorHelp);
+        await expect(bar.getByText(copy.actorHelp, { exact: true })).toBeVisible();
+        await reveal();
+        for (const [label, value, param] of filters) {
+          const select = bar.getByLabel(label, { exact: true });
+          await select.selectOption(value);
+          await readChoice(select, value);
+          expect(params().get(param)).toBe(value);
+        }
+        expect(params().get('ai_actor')).toBe('123');
+      });
+      await page.reload();
+      await expect(actor).toHaveValue('123');
+      await reveal();
+      for (const [label, value] of filters)
+        await expect(bar.getByLabel(label, { exact: true })).toHaveValue(value);
+      await bar.getByRole('button', { name: common.common.resetFilter, exact: true }).click();
+      await expect(actor).toHaveValue('');
+      for (const [, , param] of filters) expect(params().has(param)).toBe(false);
+      await page.goBack();
+      await expect(actor).toHaveValue('123');
+      for (const [, value, param] of filters) expect(params().get(param)).toBe(value);
+      await actor.fill('456');
+      await reveal();
+      await bar.getByLabel(copy.source, { exact: true }).selectOption('admin_chat');
+      await expect(actor).toHaveValue('456');
+      await expect.poll(() => params().get('ai_source')).toBe('admin_chat');
+      expect(params().get('ai_actor')).toBe('123');
+      await page.reload();
+      await expect(actor).toHaveValue('123');
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+
 test.describe('narrow management filters', () => {
   test('report protocols stay readable when a longer name is selected', async ({ browser }) => {
     const ctx = await session(browser, 1);
