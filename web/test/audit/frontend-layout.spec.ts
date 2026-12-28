@@ -1618,6 +1618,179 @@ test.describe('compact choices', () => {
   });
 });
 
+test.describe('narrow navigation', () => {
+  async function visit(
+    browser: Browser,
+    role: 'admin' | 1 | 6,
+    path: string,
+    read: (page: Page) => Promise<void>,
+    language = 'en',
+  ) {
+    const ctx = await session(browser, role, language);
+    const origin = role === 'admin' ? fixture().admin_url : fixture().user_url;
+    try {
+      const page = await ctx.newPage();
+      await page.setViewportSize({ width: 320, height: 840 });
+      await page.goto(origin + path);
+      await read(page);
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  async function exerciseTabs(tabs: Locator, next: string, first: string) {
+    await expectWholeWords(tabs);
+    await expectControlsInFrame(tabs, '[role="tablist"]');
+    for (const name of [next, first]) {
+      const tab = tabs.filter({ hasText: name });
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+    }
+  }
+
+  test('game titles and first-clear units stay together beside the settings button', async ({
+    browser,
+  }) => {
+    await visit(
+      browser,
+      'admin',
+      '/games',
+      async (page) => {
+        const rows = page.locator('.admin-game-row');
+        const game = rows.filter({ hasText: '回合制' });
+        await expect(game).toBeVisible();
+        await expect(rows.locator('p').filter({ hasText: '游戏积分' }).first()).toBeVisible();
+        await expectWholeWords(rows.locator('h2, p'), '测试|游戏积分');
+        await expectControlsInFrame(rows.locator(':scope > .nb-btn'), '.admin-game-row');
+        const button = game.locator(':scope > .nb-btn');
+        await button.click();
+        await expect(button).toHaveAttribute('aria-expanded', 'true');
+      },
+      'zh',
+    );
+  });
+
+  test('activity links retain the schedule and pool destinations', async ({ browser }) => {
+    await visit(browser, 'admin', '/activities', async (page) => {
+      const links = page.locator('.activity-index a');
+      await expect(links).toHaveCount(4);
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(links);
+        await expectControlsInFrame(links, '.activity-index');
+        for (const id of ['thursday', 'pools']) {
+          await page.locator(`.activity-index a[href="#${id}"]`).click();
+          await expect(page.locator(`#${id}`)).toBeInViewport();
+        }
+      });
+    });
+  });
+
+  for (const role of [1, 'admin'] as const) {
+    test(`announcement title and empty results for ${role}`, async ({ browser }) => {
+      await visit(browser, role, '/announcements', async (page) => {
+        const heading = page.locator('main .nb-page-header');
+        const empty = page.locator('main .empty-state');
+        await expect(empty).toBeVisible();
+        for (const mode of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectWholeWords(heading.locator('h1, .nb-page-header__description'));
+            await expectWholeWords(empty.locator('h2, p'));
+            await expectControlsInFrame(empty.locator('h2, p'), '.empty-state');
+          });
+        }
+      });
+    });
+  }
+
+  test('the steward can open and close wildcard rules with the keyboard', async ({ browser }) => {
+    await visit(browser, 6, '/steward/endpoints', async (page) => {
+      const summary = page
+        .locator('main .nb-fold > summary')
+        .filter({ hasText: 'Wildcard tag rules' });
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(summary);
+        const details = summary.locator('..');
+        await expect(details).toHaveJSProperty('open', false);
+        await summary.press('Enter');
+        await expect(details).toHaveJSProperty('open', true);
+        await summary.press('Space');
+        await expect(details).toHaveJSProperty('open', false);
+        await expect(summary).toBeFocused();
+      });
+    });
+  });
+
+  test('a steward can expand a long donation note after it wraps', async ({ browser }) => {
+    await visit(browser, 6, '/steward?tab=charity', async (page) => {
+      const notes = page.locator('.charity-donation-summary .nb-text-summary-action summary');
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(notes);
+        const note = notes.first();
+        const details = note.locator('..');
+        const body = details.locator(':scope > .nb-fold__body');
+        await note.click();
+        await expect(body).toBeVisible();
+        await note.click();
+        await expect(body).toBeHidden();
+      });
+    });
+  });
+
+  test('the records links keep their labels and current page', async ({ browser }) => {
+    await visit(browser, 1, '/logs', async (page) => {
+      const links = page.locator('main .records-tabs a');
+      await expect(links).toHaveCount(4);
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(links);
+        await expectControlsInFrame(links, '.records-tabs');
+        for (const name of ['Issues', 'Calls']) {
+          const link = links.filter({ hasText: name });
+          await link.click();
+          await expect(link).toHaveAttribute('aria-current', 'page');
+        }
+      });
+    });
+  });
+
+  test('review labels and the current view survive changes of tab', async ({ browser }) => {
+    await visit(browser, 6, '/steward?tab=risk&audit_tab=rules', async (page) => {
+      await withEnlargedView(page, 320, 'both', async () => {
+        await exerciseTabs(
+          page.locator('main .review-tabs [role=tab]'),
+          'Account review',
+          'Thresholds',
+        );
+      });
+    });
+  });
+
+  test('the charity explanations and donation tabs stay readable', async ({ browser }) => {
+    await visit(browser, 1, '/charity', async (page) => {
+      const summaries = page.locator('main .economy-charity-sidebar .nb-fold > summary');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(summaries);
+        const rules = summaries.filter({ hasText: 'How ranks work' });
+        await rules.click();
+        await expect(rules.locator('..')).toHaveJSProperty('open', true);
+        await rules.click();
+        await expect(rules.locator('..')).toHaveJSProperty('open', false);
+        const tabs = page.getByRole('tablist', { name: userCopy.user.charity.sections });
+        await exerciseTabs(tabs.getByRole('tab'), 'My donations', 'Shared models');
+      });
+    });
+  });
+
+  test('all three gacha tabs are readable and can return to the pool', async ({ browser }) => {
+    await visit(browser, 1, '/activities/gacha', async (page) => {
+      const tabs = page.locator('main .gacha-topbar [role=tab]');
+      await withEnlargedView(page, 320, 'both', async () => {
+        await exerciseTabs(tabs, 'Collection', 'Summon');
+        await exerciseTabs(tabs, 'Mystery shop', 'Summon');
+      });
+    });
+  });
+});
+
 test.describe('nested management controls', () => {
   for (const role of ['admin', 6] as const) {
     test(`template reference filters preserve the new model draft for ${role}`, async ({
