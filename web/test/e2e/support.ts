@@ -1,5 +1,6 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { TestRole as UnitTestRole, TestStation } from '../unit/support';
+import { MFA_FIXTURE_SESSION } from '../fixtures/mfa';
 import { ADMIN_ORIGIN, FIXTURE_ORIGIN, USER_ORIGIN } from './ports';
 import { numberedResponse } from './numbered-fixtures';
 
@@ -586,7 +587,7 @@ export async function mockRoleSession(
     method: 'GET',
     path,
     body,
-    headers: { 'X-MFA-Session': 'a'.repeat(43) },
+    headers: { 'X-MFA-Session': MFA_FIXTURE_SESSION },
   });
   // Both endpoints return the same complete profile for the signed-in account.
   await mockJson(page, { origin, method: 'GET', path: '/api/me', body });

@@ -91,10 +91,35 @@ for (const width of [1440, 390])
           .filter((write) => write.path.endsWith('/confirm'))
           .map((write) => write.code),
       ).toEqual(['000000', '123456']);
+      expect(fixture.sessionChecks).not.toContain(false);
       await assertNoSensitiveBrowserPersistence(page, [MFA_FIXTURE_SECRET]);
       expect(errors).toEqual([]);
     });
   }
+
+test('a missing login check stops enrollment until the user reloads', async ({ page }) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const fixture = await mockAccountMfa(page, { required: true });
+  await page.route(
+    USER_ORIGIN + '/api/session',
+    (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: { code: 'mfa_required', message: 'Authenticator required.' } },
+      }),
+    { times: 1 },
+  );
+  await page.goto(USER_ORIGIN + '/account');
+  await expect(page.getByRole('alert')).toContainText(en.common.checkAccountBeforeRetry);
+  await expect(page.getByRole('img', { name: en.mfa.qrLabel })).toHaveCount(0);
+  expect(fixture.sessionChecks).toEqual([]);
+  await page.getByRole('button', { name: en.common.reload, exact: true }).click();
+  await expect(page.getByRole('img', { name: en.mfa.qrLabel })).toBeVisible();
+  expect(fixture.sessionChecks).toContain(true);
+  expect(fixture.sessionChecks).not.toContain(false);
+  expect(fixture.writes.map((write) => write.path)).toEqual(['/api/auth/mfa/setup']);
+});
 
 for (const required of [false, true]) {
   test(`large text keeps authenticator setup square and readable (required=${required})`, async ({
@@ -204,6 +229,7 @@ test('optional account enables and disables an authenticator with a new code', a
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: en.mfa.enable, exact: true })).toBeVisible();
   expect(fixture.state.enrolled).toBe(false);
+  expect(fixture.sessionChecks).not.toContain(false);
 });
 
 test('expiry preserves the announcement editor and never replays a write', async ({ page }) => {
@@ -264,6 +290,7 @@ test('expiry preserves the announcement editor and never replays a write', async
   await expect(input).toHaveValue('Keep this edited title');
   await expect(input).toHaveAttribute('data-kept-input', 'same');
   expect(writes).toBe(1);
+  expect(fixture.sessionChecks).not.toContain(false);
 });
 
 test('administrator reset requires confirmation and fresh elevation', async ({ page }) => {

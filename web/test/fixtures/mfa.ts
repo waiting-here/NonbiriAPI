@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 
+export const MFA_FIXTURE_SESSION = 'a'.repeat(43);
+
 export const MFA_FIXTURE_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
 export async function mockAccountMfa(
@@ -14,6 +16,7 @@ export async function mockAccountMfa(
     ...initial,
   };
   const writes: { path: string; code?: string }[] = [];
+  const sessionChecks: boolean[] = [];
   const status = () => ({
     enrolled: state.enrolled,
     required: state.required,
@@ -22,8 +25,10 @@ export async function mockAccountMfa(
   });
   await page.route(/\/api\/(session|me)$/, async (route) => {
     if ((state.enrolled || state.required) && !state.verified) {
+      const session = new URL(route.request().url()).pathname === '/api/session';
       await route.fulfill({
         status: 403,
+        headers: session ? { 'X-MFA-Session': MFA_FIXTURE_SESSION } : undefined,
         json: { error: { code: 'mfa_required', message: 'Authenticator required.' } },
       });
     } else await route.fallback();
@@ -31,6 +36,7 @@ export async function mockAccountMfa(
   await page.route(/\/api\/auth\/mfa(?:\/[^/?]+)?$/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    sessionChecks.push(request.headers()['x-mfa-session'] === MFA_FIXTURE_SESSION);
     if (request.method() === 'GET') {
       await route.fulfill({ json: status() });
       return;
@@ -63,5 +69,5 @@ export async function mockAccountMfa(
     }
     await route.fulfill({ json: status() });
   });
-  return { state, writes };
+  return { state, writes, sessionChecks };
 }
