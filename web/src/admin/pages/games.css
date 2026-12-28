@@ -47,7 +47,7 @@
 }
 .game-filters > select {
   width: auto;
-  min-width: 8.25rem;
+  min-width: min(8.25rem, 100%);
 }
 .game-filters > button {
   white-space: normal;
@@ -92,5 +92,49 @@
 @container game-directory (width < 16rem) {
   .admin-game-links {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+.admin-game-editor > .nb-panel > .nb-panel__body,
+.game-directory {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container admin-frame (width < 12rem) {
+  .admin-game-editor > .nb-panel > .nb-panel__body {
+    padding-inline: 3%;
+  }
+}
+@container admin-frame (width < 15rem) {
+  .admin-game-main > .nb-toggle {
+    flex-wrap: wrap;
+    margin-inline-end: 0;
+    overflow-wrap: anywhere;
+  }
+  .admin-game-main > .nb-toggle:lang(zh) .nb-toggle__text {
+    min-inline-size: min(100%, 5.1em);
+    font-size: min(0.9rem, 22px);
+  }
+}
+.admin-game-list > .nb-muted {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container game-directory (width < 10rem) {
+  .game-directory .admin-game-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nb-space-1);
+  }
+  .game-directory .admin-game-row > .nb-btn {
+    padding-inline: 3%;
+  }
+  .admin-game-links .nb-btn {
+    padding-inline: 2%;
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .game-directory .admin-game-title h2,
+  .admin-game-list > .nb-muted {
+    font-size: min(1rem, 22px);
+    text-wrap: balance;
   }
 }

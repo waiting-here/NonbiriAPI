@@ -7,6 +7,7 @@ import {
 } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
   assertVisibleTabRoundTrip,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -1058,13 +1059,58 @@ for (const width of [344, 1440]) {
       });
       await page.goto(ADMIN_ORIGIN + '/games');
       const directory = page.getByRole('searchbox');
+      await expect(page.locator('.game-search label')).toBeVisible();
+      const checkFilters = async (frame: string) => {
+        const filters = page.locator('.game-filters, .whale-field-filters');
+        await expectControlsInFrame(
+          filters.locator('input, select, button, label, .nb-field__help'),
+          frame,
+        );
+        await expectWholeWords(
+          filters.locator('label, .nb-field__help, button'),
+          '[A-Za-z]{3,}|游戏|小筑|设置|查找|首通|抽成|串门|蹭饭|工资|茶泡饭|清除|筛选',
+        );
+        await assertReadableSelection(filters.locator('select'));
+      };
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(
+          page.locator(
+            '.admin-game-row,.admin-game-row .nb-toggle__indicator,.admin-game-row .nb-btn,.admin-game-main .nb-toggle',
+          ),
+          '.nb-panel',
+        );
+        await directory.fill('zzzz');
+        await checkFilters('.nb-panel');
+        await expectWholeWords(
+          page.locator('.admin-game-main .nb-toggle strong, .admin-game-list > [role="status"]'),
+          '[A-Za-z]{3,}|游戏|总开关|清除|筛选',
+        );
+        await page.locator('.game-filters button').click();
+        await expect(directory).toHaveValue('');
+        await expect(page.locator('.admin-game-row')).toHaveCount(10);
+      });
       await directory.fill(zh ? '小筑 蹭饭' : 'forage');
+      await expect(directory).toHaveAccessibleDescription(
+        zh ? /首通.*抽成.*串门/ : /rewards.*fees.*visits/i,
+      );
       await expect(page.locator('.admin-game-row')).toHaveCount(0);
       await page.getByRole('link', { name: zh ? '鲸鱼湾小筑' : 'Whale Haven' }).click();
       const search = page.getByRole('searchbox', {
         name: zh ? '查找小筑设置' : 'Find a Whale Haven setting',
       });
       await expect(search).toHaveValue(zh ? '蹭饭' : 'forage');
+      await expect(search).toHaveAccessibleDescription(
+        zh ? /蹭饭.*工资.*茶泡饭/ : /visits.*wages.*rice bowl/i,
+      );
+      await withEnlargedView(page, 320, 'both', async () => {
+        await checkFilters('.whale-field-tools');
+        await expectControlsInFrame(
+          page.locator(
+            '.whale-switches .nb-toggle, .whale-admin-page .nb-fold--plain .nb-fold__title',
+          ),
+          '.whale-admin-page',
+        );
+      });
       const visit = page.locator('[name="forage_visit_percent"]');
       const homes = page.locator('[name="forage_host_limit"]');
       await expect(visit).toHaveValue('75');
@@ -1079,6 +1125,17 @@ for (const width of [344, 1440]) {
           '.whale-admin-group',
         );
       });
+      await search.clear();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(
+          page.locator('.whale-shortcuts .nb-btn'),
+          '[A-Za-z]{3,}|串门|招待|工资',
+        );
+      });
+      await search.fill(zh ? '工资' : 'rice bowl');
+      await expect(
+        page.locator(zh ? '[name="guest_wage_bp"]' : '[name="feed_silver_fish_base_pearls"]'),
+      ).toBeVisible();
       await search.fill(zh ? '串门' : 'automatic visits');
       await expect(visit).toBeVisible();
       await expect(homes).toBeVisible();

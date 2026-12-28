@@ -231,7 +231,7 @@ export function WhaleFields({
         <div className="whale-field-filters">
           <SettingsSearch
             label={t('查找小筑设置', 'Find a Whale Haven setting')}
-            placeholder={t('搜设置，如蹭饭、工资、茶泡饭', 'Search visits, wages, rice bowls…')}
+            examples={[t('蹭饭', 'visits'), t('工资', 'wages'), t('茶泡饭', 'rice bowl')]}
             value={search}
             onChange={changeSearch}
           />

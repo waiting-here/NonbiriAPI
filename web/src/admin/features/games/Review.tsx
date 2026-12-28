@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Button, Fold, Note } from '@shared/components/ui';
+import { Button, Field, Fold, Note } from '@shared/components/ui';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { formatCredits } from '../../../user/games/common/strict';
 import { useGameAdminText } from './copy';
@@ -107,28 +107,47 @@ export function Review({
 
 export function SettingsSearch({
   label,
-  placeholder,
+  examples,
   value,
   onChange,
 }: {
   label: string;
-  placeholder: string;
+  examples: [string, string, string];
   value: string;
   onChange: (v: string) => void;
 }) {
+  const text = useGameAdminText();
+  const [first, second, third] = examples;
+  const help = (
+    <>
+      {text('可以搜', 'Try ')}
+      <wbr />
+      {first}
+      {text('、', ', ')}
+      <wbr />
+      {second}
+      {text('或', ' or ')}
+      <wbr />
+      {third}
+      {text('。', '.')}
+    </>
+  );
   return (
-    <label className="game-search">
-      <span className="nb-sr">{label}</span>
-      <input
-        type="search"
-        className="nb-input"
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.preventDefault();
-        }}
-      />
-    </label>
+    <div className="game-search">
+      <Field label={label} help={help}>
+        {(field) => (
+          <input
+            {...field}
+            type="search"
+            className="nb-input"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+          />
+        )}
+      </Field>
+    </div>
   );
 }

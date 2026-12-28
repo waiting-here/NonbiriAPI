@@ -169,10 +169,7 @@ export function Directory({
       <div className="game-filters">
         <SettingsSearch
           label={text('查找游戏和设置', 'Find a game or setting')}
-          placeholder={text(
-            '搜游戏名或设置，如首通、抽成、串门',
-            'Search games, rewards, fees, visits…',
-          )}
+          examples={[text('首通', 'rewards'), text('抽成', 'fees'), text('串门', 'visits')]}
           value={search}
           onChange={setSearch}
         />
@@ -251,10 +248,11 @@ export function Directory({
         })}
         {!games.length && !other && (
           <p role="status" className="nb-muted">
-            {text(
-              '没有符合条件的游戏。可以换个词或清除筛选。',
-              'No games match. Try another term or clear your filters.',
-            )}
+            {text('没找到游戏。', 'No games match. ')}
+            <wbr />
+            {text('换个词或', 'Try another term or ')}
+            <wbr />
+            {text('清除筛选。', 'clear your filters.')}
           </p>
         )}
       </div>

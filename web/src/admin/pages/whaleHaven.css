@@ -133,3 +133,53 @@
     flex: 1;
   }
 }
+@container admin-frame (width < 15rem) {
+  .whale-switches .nb-toggle {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .whale-admin-page .nb-panel :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 3%;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .whale-admin-page .nb-fold--plain .nb-fold__title strong {
+    font-size: min(1rem, 24px);
+  }
+  .whale-admin-page .nb-fold--plain .nb-amount {
+    white-space: normal;
+  }
+  .whale-admin-page .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+    gap: 3%;
+    padding-inline: 2%;
+    margin: 0;
+  }
+  .whale-admin-page .nb-fold--plain > .nb-fold__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .whale-admin-page .nb-fold--plain .nb-fold__title > span,
+  .whale-admin-page .nb-fold--plain .nb-panel__head > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .whale-shortcuts .nb-btn {
+    padding-inline: 2%;
+    font-size: min(1rem, 20px);
+  }
+}
+@container whale-fields (width < 10rem) {
+  .whale-shortcuts .nb-btn:lang(zh) {
+    font-size: min(1rem, 17px);
+  }
+  .whale-admin-group .nb-fold__body {
+    padding-inline: 3%;
+  }
+  .whale-admin-section legend {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    font-size: min(1rem, 22px);
+  }
+  .whale-admin-fields .nb-input {
+    padding-inline: 4%;
+  }
+}
