@@ -144,6 +144,21 @@
   width: 100%;
   max-width: 100%;
 }
+
+@container (width < 16rem) {
+  .review-lookup > .nb-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-lookup > .nb-btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .review-lookup > .nb-btn,
+  .review-lookup input {
+    font-size: min(1rem, 18px);
+    padding-inline: 4%;
+  }
+}
 .review-controls .nb-filter__row {
   row-gap: var(--nb-space-2);
 }
