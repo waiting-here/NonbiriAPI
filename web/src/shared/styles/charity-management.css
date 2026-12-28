@@ -263,6 +263,12 @@
     display: none;
   }
 }
+@container donation-detail (width < 10rem) {
+  /* In this range the switch wraps above the title even in row layout. */
+  .charity-donations .nb-fields__grid > .nb-toggle .nb-toggle__text {
+    font-size: min(1em, 20px);
+  }
+}
 @container donation-detail (width < 8rem) {
   .nb-form-section :is(.nb-choice-row, .checkbox-label) {
     display: flex;

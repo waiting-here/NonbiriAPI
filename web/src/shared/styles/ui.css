@@ -2664,6 +2664,8 @@ span.nb-inline {
     gap: var(--nb-space-1);
   }
   .nb-toggle__text {
+    /* A horizontal label's flex basis must not become empty height when stacked. */
+    max-block-size: max-content;
     font-size: min(1rem, 20px);
   }
   .nb-toggle__text span {

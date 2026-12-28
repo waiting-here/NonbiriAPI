@@ -488,6 +488,8 @@ test('admin pending badge opens the shared queue and processing survives refresh
   const submit = review.locator('.charity-review-actions');
   await expect(submit).toHaveCSS('position', 'sticky');
   const enabled = review.locator('.nb-fields__grid > .nb-toggle').last();
+  const input = enabled.locator('input');
+  const initial = await input.isChecked();
   const previous = await page.evaluate(() => {
     const style = document.documentElement.style;
     const saved = { fontSize: style.fontSize, zoom: style.zoom };
@@ -498,10 +500,17 @@ test('admin pending badge opens the shared queue and processing survives refresh
   for (const [width, height] of [
     [320, 844],
     [540, 440],
+    [632, 320],
+    [640, 320],
+    [648, 320],
+    [320, 844],
   ]) {
     await page.setViewportSize({ width, height });
     await expect(submit).toHaveCSS('position', 'static');
-    await enabled.locator('input').focus();
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(enabled.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 0.99 });
+    await expect(enabled.locator('.nb-toggle__text')).toBeInViewport({ ratio: 0.99 });
     await expect
       .poll(() =>
         enabled.evaluate((label) => {
@@ -515,6 +524,10 @@ test('admin pending badge opens the shared queue and processing survives refresh
     expect(
       await enabled.evaluate((label) => label.scrollWidth - label.clientWidth),
     ).toBeLessThanOrEqual(1);
+    await input.press('Space');
+    await expect(input).toBeChecked({ checked: !initial });
+    await input.press('Space');
+    await expect(input).toBeChecked({ checked: initial });
     await expect(submit.getByRole('button')).toBeDisabled();
   }
   await page.evaluate((values) => {
