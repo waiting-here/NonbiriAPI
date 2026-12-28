@@ -1618,6 +1618,278 @@ test.describe('compact choices', () => {
   });
 });
 
+test.describe('narrow management filters', () => {
+  test('report protocols stay readable when a longer name is selected', async ({ browser }) => {
+    const ctx = await session(browser, 1);
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().user_url + '/report');
+      const form = page.locator('main form:has(textarea[name=secret])');
+      const protocol = form.locator('select');
+      await expect(protocol).toHaveValue('openai-compatible');
+      for (const mode of ['page', 'both'] as const) {
+        await withEnlargedView(page, 320, mode, async () => {
+          for (const value of ['openai-compatible', 'anthropic-compatible', 'google-gemini']) {
+            await protocol.selectOption(value);
+            await readChoice(protocol, value);
+            await expectWholeWords(form.locator('.nb-wrapping-select__label'));
+          }
+          await expectWholeWords(form.locator('.nb-field--span .nb-field__label'));
+          await expect(form.locator('textarea[name=secret]')).toHaveValue('');
+          const note = form.locator('textarea[name=note]');
+          await note.fill('local draft');
+          await form.locator('button[type=button].nb-btn--secondary').click();
+          await expect(note).toHaveValue('');
+          await readChoice(protocol, 'google-gemini');
+        });
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('removing one availability chip preserves the other filters and back navigation', async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, 1);
+    try {
+      const page = await ctx.newPage();
+      await page.goto(fixture().user_url + '/charity');
+      const filter = page.locator('.economy-catalog-filters .nb-filter');
+      const copy = userCopy.user.charity;
+      const actual = filter.getByLabel(copy.catalog.availabilityFilter, { exact: true });
+      const mine = filter.getByLabel(copy.catalog.mySupply, { exact: true });
+      const byLevel = filter.getByLabel(copy.catalog.accessFilter, { exact: true });
+      const remove = filter.getByRole('button', {
+        name: copy.presentation.removeAvailability,
+        exact: true,
+      });
+      const reveal = async () => {
+        if (!(await actual.isVisible())) await filter.locator('.nb-filter__more > summary').click();
+        await expect(actual).toBeVisible();
+      };
+      await expect(remove).toBeVisible();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await reveal();
+        await readChoice(actual, 'true');
+        await readChoice(mine, 'all');
+        await expectWholeWords(filter.locator('.nb-wrapping-select__label, .nb-chip'));
+        await expectWholeWords(page.locator('.rank-privacy .nb-toggle__text strong'));
+        await mine.selectOption('false');
+        await readChoice(mine, 'false');
+        await remove.click();
+        await expect(remove).toHaveCount(0);
+        await reveal();
+        await readChoice(actual, 'all');
+        await readChoice(mine, 'false');
+        await readChoice(byLevel, 'true');
+        await page.goBack();
+        await expect(remove).toBeVisible();
+        await reveal();
+        await readChoice(actual, 'true');
+        await readChoice(mine, 'false');
+        await readChoice(byLevel, 'true');
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('stewards can read endpoint tags and action labels in narrow panels', async ({
+    browser,
+  }) => {
+    const ctx = await session(browser, 6);
+    try {
+      const page = await ctx.newPage();
+      for (const [path, selector] of [
+        ['?tab=charity', '.charity-donation-summary .nb-actions .nb-badge--warn'],
+        ['/endpoints', '.endpoint-tag-badges .nb-badge--warn'],
+        ['?tab=risk&audit_tab=rules', '.review-section-line .nb-btn'],
+        ['?tab=maintenance', '.nb-form-actions__buttons .nb-btn--danger'],
+        ['?tab=announcements', '.nb-filter__search .nb-field__label'],
+      ] as const) {
+        await page.goto(fixture().user_url + '/steward' + path);
+        const item = page.locator('main ' + selector + ':visible').first();
+        await expect(item).toBeVisible();
+        for (const mode of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await expectWholeWords(item);
+            await expectControlsInFrame(item, 'main');
+          });
+        }
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  for (const role of ['admin', 6] as const) {
+    test(`enabled status stays legible with a model search for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        const start =
+          role === 'admin'
+            ? fixture().admin_url + '/charity?charity_section=models'
+            : fixture().user_url + '/steward?tab=charity&charity_section=models';
+        await page.goto(start);
+        const enabled = page.locator('main .nb-filter').getByRole('combobox', {
+          name: common.common.status,
+          exact: true,
+        });
+        const search = page.locator('main .nb-filter input[type=search]').first();
+        const params = () => new URL(page.url()).searchParams;
+        await withEnlargedView(page, 320, 'both', async () => {
+          await readChoice(enabled, '');
+          await enabled.selectOption('true');
+          await readChoice(enabled, 'true');
+          await search.fill('review');
+          await search.press('Enter');
+          await expect.poll(() => params().get('model_q')).toBe('review');
+          expect(params().get('model_enabled')).toBe('true');
+          await enabled.selectOption('false');
+          await readChoice(enabled, 'false');
+          expect(params().get('model_enabled')).toBe('false');
+          expect(params().get('model_q')).toBe('review');
+          expect(params().get('models_page')).toBe('1');
+          await enabled.selectOption('');
+          await readChoice(enabled, '');
+          expect(params().has('model_enabled')).toBe(false);
+          await expect(search).toHaveValue('review');
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`price template status displays all three choices for ${role}`, async ({ browser }) => {
+      const ctx = await session(browser, role, 'zh');
+      try {
+        const page = await ctx.newPage();
+        const url =
+          role === 'admin'
+            ? fixture().admin_url + '/charity?'
+            : fixture().user_url + '/steward?tab=charity&';
+        await page.goto(url + 'charity_section=templates');
+        const status = page.getByLabel(commonZh.common.workflow.templateState, { exact: true });
+        await withEnlargedView(page, 320, 'both', async () => {
+          await readChoice(status, 'all');
+          for (const key of ['disabled', 'enabled', 'all']) {
+            await status.selectOption(key);
+            await readChoice(status, key);
+            expect(new URL(page.url()).searchParams.get('template_state')).toBe(key);
+          }
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`source resets show the selection and the wider action separately for ${role}`, async ({
+      browser,
+    }) => {
+      const ctx = await session(browser, role);
+      try {
+        const page = await ctx.newPage();
+        await page.goto(
+          role === 'admin'
+            ? fixture().admin_url + '/charity?charity_section=sources'
+            : fixture().user_url + '/steward?tab=charity&charity_section=sources',
+        );
+        const copy = common.common.failureReset;
+        const fold = await openFold(page.locator('.charity-source-browser__sources'), copy.title);
+        const selectPage = fold.getByRole('button', { name: copy.selectPage, exact: true });
+        const clear = fold.getByRole('button', { name: copy.clear, exact: true });
+        const all = fold.getByRole('button', { name: copy.all, exact: true });
+        const available = fold.locator('input[type=checkbox]:enabled');
+        const checked = fold.locator('input[type=checkbox]:checked');
+        await expect(selectPage).toBeEnabled();
+        const list = fold.locator('.failure-reset-choices');
+        const checkRows = async () => {
+          const rows = list.locator('label.nb-choice-row');
+          const count = await available.count();
+          expect(count).toBeGreaterThan(2);
+          await expectControlsInFrame(rows, '.failure-reset-choices');
+          // The list may scroll. Its individual labels must contain the full address.
+          expect(
+            await rows.evaluateAll((nodes) =>
+              nodes
+                .filter((row) => row.scrollHeight > row.clientHeight + 1)
+                .map((row) => row.textContent),
+            ),
+          ).toEqual([]);
+          for (const index of [0, Math.floor(count / 2), count - 1]) {
+            const box = available.nth(index);
+            await box.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+            await box.click();
+            await expect(box).toBeChecked();
+            await expect(checked).toHaveCount(1);
+            await box.click();
+            await expect(checked).toHaveCount(0);
+          }
+          await list.evaluate((el) => {
+            el.scrollTop = 0;
+          });
+          await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+        };
+        await page.setViewportSize({ width: 320, height: 844 });
+        await checkRows();
+        await withEnlargedView(page, 320, 'page', async () => {
+          await checkRows();
+          await expect(clear).toBeDisabled();
+          await expectWholeWords(fold.locator('.form-actions button'));
+          await expectControlsInFrame(all, '.form-actions');
+          await selectPage.click();
+          const count = await available.count();
+          expect(count).toBeGreaterThan(0);
+          await expect(checked).toHaveCount(count);
+          await expect(clear).toBeEnabled();
+          await clear.click();
+          await expect(checked).toHaveCount(0);
+          await expect(all).toBeEnabled();
+          await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test(`blacklist search keeps its scope visible in both languages for ${role}`, async ({
+      browser,
+    }) => {
+      for (const language of ['en', 'zh'] as const) {
+        const ctx = await session(browser, role, language);
+        try {
+          const page = await ctx.newPage();
+          const title = (language === 'en' ? common : commonZh).common.blacklist.search;
+          await page.goto(
+            role === 'admin'
+              ? fixture().admin_url + '/blacklist'
+              : fixture().user_url + '/steward?tab=blacklist',
+          );
+          const bar = page.locator('.blacklist-management .nb-filter');
+          const search = bar.getByLabel(title, { exact: true });
+          const label = bar.getByText(title, { exact: true });
+          await withEnlargedView(page, 320, 'both', async () => {
+            await expectControlsInFrame(label, '.nb-field');
+            await expectWholeWords(label);
+            if (await search.getAttribute('placeholder')) await assertReadablePlaceholder(search);
+            await search.fill('sample');
+            await search.press('Enter');
+            await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('sample');
+            await expect(label).toBeVisible();
+            await expect(search).toHaveValue('sample');
+            await page.goBack();
+            await expect(search).toHaveValue('');
+          });
+        } finally {
+          await ctx.close();
+        }
+      }
+    });
+  }
+});
+
 test.describe('compact hints', () => {
   for (const role of ['admin', 6] as const) {
     test(`channel and endpoint search guidance survives typing for ${role}`, async ({
