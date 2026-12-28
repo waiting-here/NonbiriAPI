@@ -11,6 +11,11 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+@container activities (width < 10rem) {
+  .attendance-management .attendance-site-date {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
 .attendance-management__list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));

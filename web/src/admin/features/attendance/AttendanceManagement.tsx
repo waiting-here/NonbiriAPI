@@ -94,6 +94,19 @@ function keepStartedRules(saved: AttendanceInput, pending: AttendanceInput): Att
   };
 }
 
+function SiteDate({ date, offsetMinutes }: { date: string; offsetMinutes: number }) {
+  return (
+    <Trans
+      i18nKey="admin.attendance.siteDate"
+      values={{ date, zone: formatOffset(offsetMinutes * 60) }}
+      components={{
+        day: <time className="attendance-date" dateTime={date} />,
+        offset: <span className="attendance-zone" />,
+      }}
+    />
+  );
+}
+
 function AttendanceEditor({
   period,
   copy,
@@ -253,16 +266,7 @@ function AttendanceEditor({
           else close();
         }}
         busy={busy}
-        description={
-          <Trans
-            i18nKey="admin.attendance.siteDate"
-            values={{ date: siteDate, zone: formatOffset(zone * 60) }}
-            components={{
-              day: <time className="attendance-date" dateTime={siteDate} />,
-              offset: <span className="attendance-zone" />,
-            }}
-          />
-        }
+        description={<SiteDate date={siteDate} offsetMinutes={zone} />}
         footer={
           <div className="attendance-editor__save">
             <div>
@@ -895,11 +899,11 @@ export function AttendanceManagement({
           />
         )}
         {query.data && (
-          <p className="nb-small nb-muted">
-            {t('admin.attendance.siteDate', {
-              date: query.data.site_date,
-              zone: formatOffset(query.data.timezone_offset_minutes * 60),
-            })}
+          <p className="attendance-site-date nb-small nb-muted">
+            <SiteDate
+              date={query.data.site_date}
+              offsetMinutes={query.data.timezone_offset_minutes}
+            />
           </p>
         )}
         {query.data?.items.length === 0 && (

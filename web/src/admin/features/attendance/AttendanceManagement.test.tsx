@@ -286,6 +286,7 @@ it('requests active periods on the main view with a history link, and supports e
         ),
         page: Number(pageNum),
         total: 25,
+        timezone_offset_minutes: -210,
       };
     }
     return attendancePage([active]);
@@ -324,6 +325,9 @@ it('requests active periods on the main view with a history link, and supports e
   );
   expect(await screen.findByText('Summer archive')).toBeVisible();
   expect(api.list).toHaveBeenLastCalledWith('admin', '2', 20, expect.anything(), 'ended');
+  const date = screen.getByText('2026-11-03', { selector: 'time' });
+  expect(date).toHaveAttribute('datetime', '2026-11-03');
+  expect(date.parentElement).toHaveTextContent('Site date: 2026-11-03 (UTC-03:30)');
 
   await historyView.user.click(screen.getByRole('button', { name: 'View details' }));
   const detail = await screen.findByRole('dialog', { name: 'Summer archive' });
@@ -336,6 +340,7 @@ it('requests active periods on the main view with a history link, and supports e
 
   await historyView.user.click(screen.getByRole('button', { name: 'Copy as new period' }));
   const copyDialog = await screen.findByRole('dialog', { name: 'Create activity' });
+  expect(copyDialog).toHaveAccessibleDescription('Site date: 2026-11-03 (UTC-03:30)');
   expect(within(copyDialog).getByRole('textbox', { name: 'Activity title' })).toHaveValue(
     'Summer archive',
   );
