@@ -881,7 +881,9 @@ test('real linked size editors preserve drafts and quote all four modes without 
       await editor.getByLabel('Price height 1').fill('768');
       await editor.getByLabel('Size sketch paper 1').fill('7');
       await editor.getByLabel('Size brushes 1').fill('3');
-      await editor.getByText('Try parameters and prices (no charge)', { exact: true }).click();
+      await clickDisclosure(
+        editor.getByText('Try parameters and prices (no charge)', { exact: true }),
+      );
       if (capability.mode === 'resolution_ratio_grid') {
         await expect(editor.getByLabel('Aspect ratio', { exact: true })).toHaveValue('4:3');
         await expect(
