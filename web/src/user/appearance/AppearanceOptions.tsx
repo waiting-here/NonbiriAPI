@@ -109,7 +109,9 @@ export function AppearanceOptions({
             <Button
               ref={viewButton}
               className="nb-background-view-in-sheet"
-              onClick={() => {
+              onClick={(event) => {
+                // A tap does not always focus the button before the native dialog opens.
+                event.currentTarget.focus({ preventScroll: true });
                 setRequestedScene(
                   appearance.state.selected + '/' + (appearance.state.moment ?? ''),
                 );

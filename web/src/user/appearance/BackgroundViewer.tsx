@@ -155,7 +155,10 @@ export function BackgroundViewButton({
           className={cover ? 'nb-art-open' : 'nb-background-view-trigger'}
           aria-label={label}
           title={label}
-          onClick={() => setOpenedScene(id + '/' + (appearance?.state.moment ?? ''))}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setOpenedScene(id + '/' + (appearance?.state.moment ?? ''));
+          }}
         >
           <Icon name="image" />
           {!cover && <span>{t('user.appearance.viewBackground')}</span>}

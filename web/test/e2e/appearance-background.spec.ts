@@ -157,7 +157,9 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
           expect((await artwork.boundingBox())!.y).toBeLessThan(frame.y);
           await page.evaluate(() => window.scrollTo(0, 0));
           const cover = page.getByRole('button', { name: '放大封面', exact: true });
-          await cover.click();
+          if (design === 'celestial' && mode === 'light')
+            await cover.evaluate((button: HTMLButtonElement) => button.click());
+          else await cover.click();
           await expect(view).toBeVisible();
           await back.click();
           await expect(cover).toBeFocused();
@@ -211,7 +213,8 @@ test('the full painting stays in the viewport midway through a long list of serv
   const appearance = page.getByRole('button', { name: '装扮', exact: true });
   await appearance.click();
   const trigger = page.getByRole('button', { name: '欣赏背景', exact: true });
-  await trigger.click();
+  // Like a touch browser that activates a button without giving it focus.
+  await trigger.evaluate((button: HTMLButtonElement) => button.click());
   const viewer = page.getByRole('dialog', { name: '欣赏背景', exact: true });
   await expect(viewer).toBeVisible();
   const stage = page.locator('.nb-art-stage');
@@ -222,6 +225,7 @@ test('the full painting stays in the viewport midway through a long list of serv
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeHidden();
+  await expect(appearance).toBeFocused();
   await expect(last).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBeCloseTo(600, 0);
   guard.assertNone();
