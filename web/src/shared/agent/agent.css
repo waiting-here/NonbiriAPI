@@ -217,6 +217,14 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.agent-time {
+  display: inline-block;
+  max-inline-size: 100%;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .agent-state {
   display: inline-flex;
   gap: var(--nb-space-2);
@@ -409,6 +417,8 @@
 }
 
 .agent-login-steps {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   margin: 0;
   padding-inline-start: var(--nb-space-6);
   display: grid;
@@ -419,6 +429,57 @@
 }
 .agent-login-steps li > * + * {
   margin-block-start: var(--nb-space-3);
+}
+.agent-login-steps li > .nb-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline: min(var(--nb-space-4), 4%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.agent-login-steps .nb-copy-value {
+  display: flex;
+  min-inline-size: 0;
+}
+.agent-login-steps .nb-copy-value .nb-btn {
+  padding-inline: 0.5rem;
+  white-space: nowrap;
+}
+/* The field description renders the selected name in full on the next line. */
+@supports selector(input::file-selector-button) {
+  .agent-login-steps input[type='file'] {
+    font-size: 0;
+    padding-inline: 3%;
+    min-block-size: 2.5rem;
+  }
+  .agent-login-steps input[type='file']::file-selector-button {
+    max-width: 100%;
+    white-space: normal;
+    margin: 0;
+    font-family: inherit;
+    font-size: min(1rem, 14px);
+  }
+}
+.agent-login-steps .nb-field__help {
+  overflow-wrap: anywhere;
+  font-size: min(var(--nb-font-size-sm), 14px);
+}
+@container (width < 14rem) {
+  .agent-workspace .agent-time {
+    font-size: min(1em, 15px);
+  }
+  .agent-login-steps {
+    padding-inline-start: 0;
+    list-style-position: inside;
+  }
+  .agent-login-steps .nb-btn {
+    font-size: min(var(--nb-font-size-md), 16px);
+  }
+  .agent-login-steps .agent-raw {
+    padding-inline: 3%;
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
 }
 .agent-quota-progress {
   width: 100%;

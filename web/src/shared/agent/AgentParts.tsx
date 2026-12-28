@@ -55,7 +55,7 @@ export function AgentTime({ value }: { value?: number | null }) {
   const format = useDateTimeFormatter();
   const instant = value == null ? null : new Date(value);
   return (
-    <span className="agent-number">
+    <span className="agent-number agent-time">
       {instant && Number.isFinite(instant.getTime()) ? format(instant.toISOString()) : '—'}
     </span>
   );
