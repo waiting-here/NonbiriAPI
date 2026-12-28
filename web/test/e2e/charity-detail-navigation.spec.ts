@@ -1527,6 +1527,8 @@ for (const locale of ['zh', 'en'] as const) {
       const label =
         locale === 'zh' ? '搜索公开说明或捐赠 ID' : 'Search public description or donation ID';
       const search = queue.getByRole('searchbox', { name: label, exact: true });
+      await expect(search).not.toHaveAttribute('placeholder', /.+/);
+      await expect(queue.locator('.donation-search-label')).toHaveText(label);
       const term = locale === 'zh' ? '天空' : 'Sky';
       await search.fill(term);
       await expect(search).toBeFocused();

@@ -421,8 +421,7 @@
         "expired": "已到期",
         "member_removed": "全部密钥已移除",
         "account_deleted": "账号已删除"
-      },
-      "searchPlaceholder": "文字或 ID"
+      }
     },
     "pageControls": {
       "size": "每页条数",

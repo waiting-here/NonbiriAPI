@@ -253,7 +253,6 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
           }}
           activeCount={status ? 1 : 0}
           label={t('user.charity.ownerPages.search')}
-          placeholder={t('common.donationHandling.searchPlaceholder')}
           value={draft}
           onChange={setDraft}
           onSubmit={(query) => setFilter('donation_q', query)}

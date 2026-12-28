@@ -5,7 +5,6 @@ import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
-  assertReadablePlaceholder,
   assertReadableSelection,
   assertResponsiveOperationTables,
   collectConsoleViolations,
@@ -866,9 +865,12 @@ test('level-six stewardship shows the shared owner projection and caller identit
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '32px';
   });
-  await assertReadablePlaceholder(
-    page.getByRole('searchbox', { name: 'Search public description or donation ID', exact: true }),
-  );
+  const scope = 'Search public description or donation ID';
+  const donationSearch = page.getByRole('searchbox', { name: scope, exact: true });
+  await expect(donationSearch).toBeVisible();
+  await expect(donationSearch).not.toHaveAttribute('placeholder', /.+/);
+  await expect(page.locator('.donation-search-label')).toHaveText(scope);
+  await expectControlsInFrame(page.locator('.donation-search-label'), '.nb-filter');
   const limits = page.locator('.nb-key-limits select');
   await expect(limits).toHaveCount(2);
   for (const limit of await limits.all()) {

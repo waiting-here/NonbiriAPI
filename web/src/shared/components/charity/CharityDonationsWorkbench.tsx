@@ -1416,7 +1416,6 @@ export function DonationsPanel({
                     .length
                 }
                 label={<DonationSearchLabel />}
-                placeholder={t('common.donationHandling.searchPlaceholder')}
                 value={queryDraft}
                 onChange={setQueryDraft}
                 secondary={

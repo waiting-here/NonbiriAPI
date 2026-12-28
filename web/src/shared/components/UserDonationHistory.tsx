@@ -121,7 +121,6 @@ export function UserDonationHistory({
             onReset={reset}
             activeCount={[query, status].filter(Boolean).length}
             label={<DonationSearchLabel />}
-            placeholder={t('common.donationHandling.searchPlaceholder')}
             value={draft}
             onChange={setDraft}
             secondary={

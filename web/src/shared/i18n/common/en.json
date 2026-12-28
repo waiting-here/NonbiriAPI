@@ -421,8 +421,7 @@
         "expired": "expired",
         "member_removed": "all keys removed",
         "account_deleted": "account deleted"
-      },
-      "searchPlaceholder": "Text or ID"
+      }
     },
     "pageControls": {
       "size": "Items per page",
