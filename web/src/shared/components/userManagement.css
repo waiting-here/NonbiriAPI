@@ -239,13 +239,26 @@
     white-space: normal;
   }
   .user-management .nb-table td:has(.user-list-selection) {
-    grid-column: 2;
-    grid-row: 1;
     justify-self: end;
     padding: 0;
   }
   .user-management .nb-table td:has(.user-list-selection)::before {
     display: none;
+  }
+  .user-list-level {
+    white-space: normal;
+  }
+  .user-management .nb-table td[data-cell='meta']::before {
+    min-width: 0;
+  }
+  .user-management .nb-table td[data-cell='meta'] {
+    gap: var(--nb-space-1);
+  }
+}
+@container nb-card-table (width >= 14rem) {
+  .user-management .nb-table td:has(.user-list-selection) {
+    grid-column: 2;
+    grid-row: 1;
   }
   .user-management .nb-table td:has(.user-list-identity) {
     grid-column: 1;
@@ -254,9 +267,6 @@
   .user-management .nb-table td:has(.user-list-level) {
     grid-column: 1;
     grid-row: 2;
-  }
-  .user-list-level {
-    white-space: normal;
   }
   .user-management .nb-table td[data-cell='status'] {
     grid-column: 2;
@@ -267,11 +277,23 @@
     grid-column: 1 / -1;
     grid-row: 3;
   }
-  .user-management .nb-table td[data-cell='meta']::before {
-    min-width: 0;
+}
+@container users-list (width < 16rem) {
+  .user-management .nb-md__list .card {
+    padding-inline: 3%;
   }
-  .user-management .nb-table td[data-cell='meta'] {
-    gap: var(--nb-space-1);
+}
+@container nb-card-table (width < 14rem) {
+  .user-management .nb-table .user-list-balance {
+    font-size: min(1em, 17px);
+  }
+  .user-management .user-list-balance .nb-amount {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .user-management .nb-table td[data-cell='meta']::before,
+  .user-management .nb-table td .status-badge {
+    font-size: min(1em, 16px);
   }
 }
 

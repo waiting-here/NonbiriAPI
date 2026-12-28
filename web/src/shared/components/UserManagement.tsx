@@ -1746,7 +1746,7 @@ export function UserManagement({
                               accountLabels.unknown
                             ) : (
                               <span className="nb-amount">
-                                <CreditNumber value={formatCredits(balance)} />
+                                <CreditNumber value={formatCredits(balance)} wrapThousands />
                               </span>
                             )}
                           </span>
