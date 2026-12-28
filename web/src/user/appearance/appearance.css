@@ -349,6 +349,11 @@ html[data-appearance]:where(:not([data-appearance='default'])) :is(.page, .nb-pa
   backdrop-filter: blur(12px);
 }
 
+/* Older WebKit positions fixed artwork inside the full page while its
+ * hidden shell is a size container. Keep the same scene in the viewport. */
+html[data-background-view='true'] .nb-user-shell {
+  container-type: normal;
+}
 html[data-background-view='true'] .nb-user-shell,
 html[data-background-view='true'] .nb-toast-viewport {
   visibility: hidden;

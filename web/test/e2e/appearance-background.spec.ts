@@ -11,6 +11,7 @@ import {
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { appearanceFixtures } from './appearance-fixtures';
+import { connection, mockConnectionResources } from './connection-fixtures';
 
 for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopement'])
   for (const mode of ['light', 'dark'])
@@ -187,6 +188,44 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         }
         guard.assertNone();
       });
+
+test('the full painting stays in the viewport midway through a long list of services', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await appearanceFixtures(page, 'celestial', 'cover:h', 'user');
+  await mockConnectionResources(page, undefined, () =>
+    Array.from({ length: 20 }, (_, i) => ({
+      ...connection,
+      id: String(i + 1),
+      name: '测试服务 ' + (i + 1),
+    })),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(USER_ORIGIN + '/endpoints');
+  const last = page.getByText('测试服务 20', { exact: true }).first();
+  await expect(last).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+  const appearance = page.getByRole('button', { name: '装扮', exact: true });
+  await appearance.click();
+  const trigger = page.getByRole('button', { name: '欣赏背景', exact: true });
+  await trigger.click();
+  const viewer = page.getByRole('dialog', { name: '欣赏背景', exact: true });
+  await expect(viewer).toBeVisible();
+  const stage = page.locator('.nb-art-stage');
+  await expect(stage).toBeInViewport({ ratio: 1 });
+  const full = (await stage.boundingBox())!;
+  expect(full.y + full.height / 2).toBeCloseTo(844 / 2, 0);
+  await viewer.getByRole('button', { name: '返回页面', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeHidden();
+  await expect(last).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(600, 0);
+  guard.assertNone();
+});
 
 for (const lang of ['zh', 'en']) {
   test('enlarged appearance controls, locks and save in ' + lang, async ({ page }) => {
