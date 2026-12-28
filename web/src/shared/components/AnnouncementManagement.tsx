@@ -7,6 +7,7 @@ import { DataTable } from '@shared/components/ui/DataTable';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { FilterBar } from '@shared/components/ui/FilterBar';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Button } from '@shared/components/ui/Button';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import { useEffect, useRef, useState } from 'react';
@@ -232,6 +233,10 @@ export function AnnouncementManagement({
     warning: t('management.announcements.severity.warning'),
     important: t('management.announcements.severity.important'),
   };
+  const severityOptions = Object.entries(severityLabels).map(([value, label]) => ({
+    value,
+    label,
+  }));
   if (isUnauthorized(authorityError) || isForbidden(authorityError))
     return <ErrorState error={authorityError} />;
   const intro = t(
@@ -302,15 +307,12 @@ export function AnnouncementManagement({
             <Fields>
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.severity}
                     onChange={(event) => setDraft({ ...draft, severity: event.target.value })}
-                  >
-                    <option value="info">{severityLabels.info}</option>
-                    <option value="warning">{severityLabels.warning}</option>
-                    <option value="important">{severityLabels.important}</option>
-                  </select>
+                    options={severityOptions}
+                  />
                 )}
               </Field>
               <TimeInput
@@ -423,35 +425,32 @@ export function AnnouncementManagement({
               </Field>
               <Field label={t('management.announcements.stateLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={state}
                     onChange={(event) => {
                       setFilter('state', event.target.value);
                     }}
-                  >
-                    <option value="">{t('management.announcements.all')}</option>
-                    <option value="draft">{stateLabels.draft}</option>
-                    <option value="published">{stateLabels.published}</option>
-                    <option value="withdrawn">{stateLabels.withdrawn}</option>
-                    <option value="expired">{stateLabels.expired}</option>
-                  </select>
+                    options={[
+                      { value: '', label: t('management.announcements.all') },
+                      ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
+                    ]}
+                  />
                 )}
               </Field>
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={severity}
                     onChange={(event) => {
                       setFilter('severity', event.target.value);
                     }}
-                  >
-                    <option value="">{t('management.announcements.all')}</option>
-                    <option value="info">{severityLabels.info}</option>
-                    <option value="warning">{severityLabels.warning}</option>
-                    <option value="important">{severityLabels.important}</option>
-                  </select>
+                    options={[
+                      { value: '', label: t('management.announcements.all') },
+                      ...severityOptions,
+                    ]}
+                  />
                 )}
               </Field>
               {state || severity || titleQuery ? (

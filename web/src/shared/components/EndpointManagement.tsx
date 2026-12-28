@@ -427,7 +427,7 @@ export function EndpointManagement({
               error={tagInvalid ? t('common.invalidFilterChoice') : undefined}
             >
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   aria-invalid={tagInvalid}
                   value={tagDraft}
@@ -436,20 +436,15 @@ export function EndpointManagement({
                     if (canApply && validTagFilter(next)) commitFilter(draft, normalizedUser, next);
                     else setTagDraft(next);
                   }}
-                >
-                  {tagInvalid ? (
-                    <option disabled value={tagDraft}>
-                      {t('common.chooseFilter')}
-                    </option>
-                  ) : null}
-                  <option value="">{t('management.endpoints.allTags')}</option>
-                  <option value="untagged">{t('management.endpoints.untagged')}</option>
-                  {ENDPOINT_TAGS.map((value) => (
-                    <option key={value} value={value}>
-                      {t(endpointTagKeys[value])}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    ...(tagInvalid
+                      ? [{ value: tagDraft, label: t('common.chooseFilter'), disabled: true }]
+                      : []),
+                    { value: '', label: t('management.endpoints.allTags') },
+                    { value: 'untagged', label: t('management.endpoints.untagged') },
+                    ...ENDPOINT_TAGS.map((value) => ({ value, label: t(endpointTagKeys[value]) })),
+                  ]}
+                />
               )}
             </Field>
           </TextFilterBar>
