@@ -1,4 +1,6 @@
 .global-pressure {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   display: grid;
   gap: var(--nb-space-3);
   padding: var(--nb-space-1) var(--nb-space-3);
@@ -27,6 +29,7 @@
   font-variant-numeric: tabular-nums;
 }
 .global-pressure .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--nb-space-3);
 }
@@ -39,6 +42,7 @@
   gap: var(--nb-space-5);
 }
 .global-pressure__metric {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--nb-space-2);
   min-width: 0;
@@ -83,6 +87,25 @@
   flex: none;
   border-radius: 50%;
   border: 1px solid var(--nb-color-border-strong);
+}
+@container (width < 14rem) {
+  .global-pressure {
+    padding-inline: 3%;
+  }
+  .global-pressure__metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .global-pressure .global-pressure__heading,
+  .global-pressure .global-pressure__legend,
+  .global-pressure .nb-fold__title > span,
+  .global-pressure .nb-fold__title strong,
+  .global-pressure small {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .global-pressure__legend i {
+    width: 0.7em;
+    height: 0.7em;
+  }
 }
 @media (width < 48rem) {
   .global-pressure__metrics {
