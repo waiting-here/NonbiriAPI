@@ -790,7 +790,7 @@ for (const locale of ['en', 'zh'] as const) {
       }),
     ).toBeVisible();
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
-    for (const width of [320, 920]) {
+    for (const width of [305, 320, 920]) {
       await withEnlargedView(page, width, 'both', async () => {
         const panel = page.locator('.home-intro');
         const controls = panel.locator('h1, h2, .home-intro-site, .nb-btn');
@@ -800,6 +800,7 @@ for (const locale of ['en', 'zh'] as const) {
           '[A-Za-z]{3,}|大家|密钥|捐赠|公益|价格|条件|签到|领奖|收藏册|溢出港|夜班',
         );
         await expectControlsInFrame(controls, '.home-intro');
+        await expectControlsInFrame(panel.locator('p'), '.home-intro');
         await expect(panel.locator('h2').nth(1)).toHaveText(
           locale === 'zh' ? '统一调用地址' : 'One API address',
         );

@@ -553,31 +553,49 @@
   }
 }
 
-@container home-dashboard (width < 12rem) {
+/* WebKit can resolve cqi before page zoom. Size the wordmark and the
+ * nonbreaking phrases against the space left in the enlarged layout. */
+@container home-dashboard (width < 14rem) {
   .home-intro {
     padding-inline: 2%;
   }
   .home-intro h1 {
-    font-size: clamp(var(--nb-font-size-sm), 17.5cqi, 1.75rem);
     line-height: 1.3;
     letter-spacing: -0.025em;
   }
-  .home-intro-site,
-  .home-intro-points h2 {
-    font-size: clamp(var(--nb-font-size-sm), 16cqi, 1.125rem);
-  }
+}
+@container home-dashboard (width < 12rem) {
   .home-intro > .nb-btn {
     padding-inline: 2%;
     min-width: 0;
     max-width: 100%;
     white-space: normal;
   }
-  .home-intro > h1 + p,
-  .home-intro-points p {
-    font-size: clamp(var(--nb-font-size-xs), 15.5cqi, 1rem);
-  }
   .home-page .home-announcements__archive {
     padding-inline: 0.2rem;
+  }
+}
+@container home-dashboard (width < 10rem) {
+  .home-intro h1 {
+    font-size: 1.2rem;
+  }
+}
+@container home-dashboard (width < 7rem) {
+  .home-intro h1,
+  .home-intro-site,
+  .home-intro-points h2,
+  .home-intro > .nb-btn {
+    font-size: var(--nb-font-size-sm);
+  }
+  .home-intro > h1 + p,
+  .home-intro-points p {
+    font-size: var(--nb-font-size-xs);
+  }
+}
+@container home-dashboard (width < 5rem) {
+  .home-intro h1 {
+    font-size: var(--nb-font-size-xs);
+    letter-spacing: -0.045em;
   }
 }
 @container home-notices (width < 12rem) {
