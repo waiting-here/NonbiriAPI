@@ -39,6 +39,7 @@ import {
   PanelBody,
   SaveBar,
   StatusBadge,
+  WrappingSelect,
 } from '../ui';
 import { BindingModelName } from './BindingModelName';
 import { DraftLeaveGuard, DraftLeaveScope } from './DraftLeaveScope';
@@ -185,7 +186,7 @@ export function ChannelBindingPresets({
                 }}
                 onSubmit={applySearch}
                 label={t('common.bindingPresets.searchChannels')}
-                placeholder={t('common.bindingPresets.searchPlaceholder')}
+                searchHelp={t('common.bindingPresets.searchHelp')}
                 value={search}
                 onChange={setSearch}
                 trim
@@ -196,7 +197,7 @@ export function ChannelBindingPresets({
                   error={invalidState ? t('common.invalidFilterChoice') : undefined}
                 >
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={invalidState ? 'invalid' : state}
                       onChange={(event) =>
@@ -207,16 +208,15 @@ export function ChannelBindingPresets({
                           return next;
                         })
                       }
-                    >
-                      {invalidState && (
-                        <option value="invalid" disabled>
-                          {t('common.chooseFilter')}
-                        </option>
-                      )}
-                      <option value="active">{t('common.bindingPresets.active')}</option>
-                      <option value="retired">{t('common.bindingPresets.retired')}</option>
-                      <option value="all">{t('common.all')}</option>
-                    </select>
+                      options={[
+                        ...(invalidState
+                          ? [{ value: 'invalid', label: t('common.chooseFilter'), disabled: true }]
+                          : []),
+                        { value: 'active', label: t('common.bindingPresets.active') },
+                        { value: 'retired', label: t('common.bindingPresets.retired') },
+                        { value: 'all', label: t('common.all') },
+                      ]}
+                    />
                   )}
                 </Field>
               </TextFilterBar>

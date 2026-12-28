@@ -1954,7 +1954,7 @@
       "quickCurl": {
         "title": "Test request command",
         "modelLabel": "Model name",
-        "modelPlaceholder": "e.g. openai/gpt-4o",
+        "modelPlaceholder": "e.g. org/chat",
         "help": "Check a full model name and choose an API. Set NONBIRI_KEY to your site key in the terminal. Checking a model does not contact a provider or start debugging.",
         "check": "Check model",
         "back": "Back to setup",

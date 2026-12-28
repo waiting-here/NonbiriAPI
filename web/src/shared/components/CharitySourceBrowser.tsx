@@ -840,7 +840,6 @@ export function CharitySourceBrowser({
             });
           }}
           label={t('common.operations.charity.sourceBrowser.searchSources')}
-          placeholder={t('common.operations.charity.sourceBrowser.searchSources')}
           value={sourceSearchDraft}
           onChange={setSourceSearchDraft}
           onSubmit={(query) => updateSearch(SOURCE_QUERY_PARAM, query, true, true)}
@@ -1006,7 +1005,6 @@ export function CharitySourceBrowser({
                   });
                 }}
                 label={t('common.operations.charity.sourceBrowser.searchKeys')}
-                placeholder={t('common.operations.charity.sourceBrowser.searchKeys')}
                 value={keySearchDraft}
                 onChange={setKeySearchDraft}
                 onSubmit={(query) => updateSearch(KEY_QUERY_PARAM, query, false, true)}

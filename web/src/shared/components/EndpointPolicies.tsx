@@ -202,7 +202,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
                 })
               }
               label={t('common.endpointPolicies.search')}
-              placeholder={t('common.endpointPolicies.searchPlaceholder')}
+              searchHelp={t('common.endpointPolicies.searchHelp')}
               value={search}
               onChange={setSearch}
               trim

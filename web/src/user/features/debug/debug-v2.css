@@ -133,6 +133,14 @@
     margin-top: 0.25rem;
   }
 }
+@container debug-page (width < 240px) {
+  .debug-page > .nb-fold form input[type='text'] {
+    padding-inline: 3%;
+  }
+  .debug-page > .nb-fold form input[type='text']::placeholder {
+    font-size: min(1rem, 16px);
+  }
+}
 @container debug-page (width < 24rem) {
   .debug-page > .card {
     padding-inline: 4%;

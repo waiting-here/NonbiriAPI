@@ -156,7 +156,7 @@ function CustomPresetApply(props: {
           pager.reset();
         }}
         label={t('common.bindingPresets.searchChannels')}
-        placeholder={t('common.bindingPresets.searchPlaceholder')}
+        searchHelp={t('common.bindingPresets.searchHelp')}
         value={search}
         onChange={setSearch}
         trim

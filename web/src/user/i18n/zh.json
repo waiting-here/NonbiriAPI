@@ -1954,7 +1954,7 @@
       "quickCurl": {
         "title": "测试请求命令",
         "modelLabel": "测试模型名",
-        "modelPlaceholder": "例如 openai/gpt-4o",
+        "modelPlaceholder": "例如 org/chat",
         "help": "填写完整模型名，检查通过后选择接口。在终端将 NONBIRI_KEY 设为本站调用密钥。检查不会发送请求给服务商，也不会开启调试。",
         "check": "检查模型",
         "back": "返回接入页",

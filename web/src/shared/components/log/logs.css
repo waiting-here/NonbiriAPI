@@ -462,6 +462,14 @@
 .log-lookup .nb-field__error {
   grid-column: 1 / -1;
 }
+@container inspection-list (width < 200px) {
+  .log-lookup input {
+    padding-inline: 3%;
+  }
+  .log-lookup input::placeholder {
+    font-size: min(1rem, 16px);
+  }
+}
 @container inspection-list (width < 16rem) {
   .log-lookup {
     grid-template-columns: minmax(0, 1fr);
