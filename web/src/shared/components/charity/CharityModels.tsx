@@ -1454,6 +1454,15 @@ function BindingsPanel({
   );
 }
 
+function modelListParams(params: URLSearchParams) {
+  const raw = oneParam(params, 'model_enabled');
+  return {
+    model_q: oneParam(params, 'model_q').trim(),
+    model_enabled: raw === 'true' || raw === 'false' ? raw : '',
+    charity_model: selectedID(params, 'charity_model'),
+  };
+}
+
 export function ModelsPanel({
   renderScopedKeys,
   renderKeyManager,
@@ -1501,11 +1510,12 @@ export function ModelsPanel({
   const manageTriggerId = useId();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const query = oneParam(params, 'model_q').trim();
+  const {
+    model_q: query,
+    model_enabled: enabled,
+    charity_model: selectedId,
+  } = modelListParams(params);
   const queryValid = validManagementSearch(query);
-  const rawEnabled = oneParam(params, 'model_enabled');
-  const enabled = ['true', 'false'].includes(rawEnabled) ? rawEnabled : '';
-  const selectedId = selectedID(params, 'charity_model');
   const managedDonation = selectedID(params, 'managed_donation');
   const managedKey = selectedID(params, 'managed_key');
   const origin = modelOrigin(params);
@@ -1520,15 +1530,12 @@ export function ModelsPanel({
     pageParam: 'models_page',
     pageSizeParam: 'models_page_size',
   });
-  const updateFilters = (nextQuery: string, nextEnabled = enabled) => {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      for (const [name, value] of [
-        ['model_q', nextQuery],
-        ['model_enabled', nextEnabled],
-      ]) {
-        next.delete(name);
+  const updateFilters = (changes: Partial<Record<'model_q' | 'model_enabled', string>>) => {
+    setParams((next) => {
+      // The other control may have submitted a newer value before this render.
+      for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value);
+        else next.delete(name);
       }
       next.set('models_page', '1');
       return next;
@@ -1574,7 +1581,7 @@ export function ModelsPanel({
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
-        for (const [name, value] of Object.entries(desired)) {
+        for (const [name, value] of Object.entries(modelListParams(current))) {
           next.delete(name);
           if (value) next.set(name, value);
         }
@@ -1751,26 +1758,27 @@ export function ModelsPanel({
             activeCount={[query, enabled].filter(Boolean).length}
             onReset={() => {
               setQueryDraft('');
-              updateFilters('', '');
+              updateFilters({ model_q: '', model_enabled: '' });
             }}
-            onSubmit={(term) => updateFilters(term)}
+            onSubmit={(term) => updateFilters({ model_q: term })}
             label={t('common.operations.charity.searchModels')}
             searchHelp={t('common.workflow.modelSearch')}
             value={queryDraft}
             onChange={setQueryDraft}
             trim
           >
-            <Field label={t(charityCopyKey(role, 'enabled'))} size="short">
+            <Field label={t('common.status')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={enabled}
-                  onChange={(event) => updateFilters(query, event.target.value)}
-                >
-                  <option value="">{t('common.all')}</option>
-                  <option value="true">{t(charityCopyKey(role, 'enabled'))}</option>
-                  <option value="false">{t(charityCopyKey(role, 'disabled'))}</option>
-                </select>
+                  onChange={(event) => updateFilters({ model_enabled: event.target.value })}
+                  options={[
+                    { value: '', label: t('common.all') },
+                    { value: 'true', label: t(charityCopyKey(role, 'enabled')) },
+                    { value: 'false', label: t(charityCopyKey(role, 'disabled')) },
+                  ]}
+                />
               )}
             </Field>
           </TextFilterBar>

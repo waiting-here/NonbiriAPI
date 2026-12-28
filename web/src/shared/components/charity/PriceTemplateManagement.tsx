@@ -34,6 +34,7 @@ import {
   SaveBar,
   StatusBadge,
   Toggle,
+  WrappingSelect,
 } from '../ui';
 import { PriceConfigFields } from './PriceConfigFields';
 import { PriceErrorLink } from './PriceInputField';
@@ -51,6 +52,14 @@ import { oneParam, selectedID } from './managementFields';
 
 const templateRoot = (role: CharityRole) => [...charityKeys.root(role), 'price-templates'] as const;
 
+function templateFilters(params: URLSearchParams) {
+  const raw = oneParam(params, 'template_state');
+  return {
+    q: oneParam(params, 'template_q').trim(),
+    state: raw === 'enabled' || raw === 'disabled' ? raw : 'all',
+  } as const;
+}
+
 export function PriceTemplateManagement({
   accountId,
   role = 'admin',
@@ -64,10 +73,8 @@ export function PriceTemplateManagement({
   const root = templateRoot(role);
   const formatTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
-  const q = oneParam(params, 'template_q').trim();
+  const { q, state } = templateFilters(params);
   const queryValid = validManagementSearch(q);
-  const rawState = oneParam(params, 'template_state');
-  const state = rawState === 'enabled' || rawState === 'disabled' ? rawState : 'all';
   const target =
     oneParam(params, 'price_template') === 'new' ? 'new' : selectedID(params, 'price_template');
   const [searchText, setSearch] = useSearchDraft(q, 'template_q');
@@ -129,10 +136,11 @@ export function PriceTemplateManagement({
       next.delete('price_template');
       return next;
     });
-  const filter = (query: string, nextState = state) =>
+  const filter = (changes: Partial<ReturnType<typeof templateFilters>>) =>
     setParams((next) => {
-      next.set('template_q', query);
-      next.set('template_state', nextState);
+      const merged = { ...templateFilters(next), ...changes };
+      next.set('template_q', merged.q);
+      next.set('template_state', merged.state);
       next.set('templates_page', '1');
       return next;
     });
@@ -206,9 +214,9 @@ export function PriceTemplateManagement({
             activeCount={state === 'all' ? 0 : 1}
             onReset={() => {
               setSearch('');
-              filter('', 'all');
+              filter({ q: '', state: 'all' });
             }}
-            onSubmit={(term) => filter(term)}
+            onSubmit={(term) => filter({ q: term })}
             label={t('common.workflow.searchTemplates')}
             searchHelp={t('common.workflow.templateSearch')}
             value={searchText}
@@ -217,15 +225,16 @@ export function PriceTemplateManagement({
           >
             <Field label={t('common.workflow.templateState')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={state}
-                  onChange={(e) => filter(q, e.target.value as typeof state)}
-                >
-                  <option value="all">{t('common.all')}</option>
-                  <option value="enabled">{t('common.enabled')}</option>
-                  <option value="disabled">{t('common.disabled')}</option>
-                </select>
+                  onChange={(e) => filter({ state: e.target.value as typeof state })}
+                  options={[
+                    { value: 'all', label: t('common.all') },
+                    { value: 'enabled', label: t('common.enabled') },
+                    { value: 'disabled', label: t('common.disabled') },
+                  ]}
+                />
               )}
             </Field>
           </TextFilterBar>
