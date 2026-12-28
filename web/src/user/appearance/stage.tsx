@@ -23,19 +23,8 @@ export function ArtworkStage({
     const measure = () => {
       if (header) {
         const height = header.offsetHeight + 'px';
-        if (height !== stage.style.getPropertyValue('--nb-art-header-height')) {
-          // Both elements are siblings. Resizing the stage during delivery of
-          // the header measurement would queue another same-depth notification.
-          // Read the new crop below before paint, then resume watching the stage.
-          if (observer && resume === undefined) {
-            observer.unobserve(stage);
-            resume = requestAnimationFrame(() => {
-              resume = undefined;
-              observer?.observe(stage);
-            });
-          }
+        if (height !== stage.style.getPropertyValue('--nb-art-header-height'))
           stage.style.setProperty('--nb-art-header-height', height);
-        }
       }
       const rect = stage.getBoundingClientRect();
       const width = rect.width || innerWidth;
@@ -56,7 +45,19 @@ export function ArtworkStage({
     // The viewer and the workspace share the same layers. Fit them to the new
     // stage before this paint, otherwise the old landscape crop leaves a gap.
     if (typeof ResizeObserver !== 'undefined')
-      observer = new ResizeObserver(() => flushSync(measure));
+      observer = new ResizeObserver((entries) => {
+        // A change in header width alone can switch the artwork between
+        // a fixed background and a band during this synchronous render.
+        // Observe the sibling again next frame to avoid a same-depth delivery.
+        if (header && resume === undefined && entries.some(({ target }) => target === header)) {
+          observer?.unobserve(stage);
+          resume = requestAnimationFrame(() => {
+            resume = undefined;
+            observer?.observe(stage);
+          });
+        }
+        flushSync(measure);
+      });
     observer?.observe(stage);
     if (header) observer?.observe(header);
     if (!observer) window.addEventListener('resize', measure);

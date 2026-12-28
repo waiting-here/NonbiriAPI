@@ -48,6 +48,63 @@ it('releases the previous theme and switches to the static painting for reduced 
   expect(vi.mocked(renderWallpaper).mock.calls[2][3].aborted).toBe(true);
 });
 
+it('keeps a width-only header change from redelivering its sibling in the same frame', () => {
+  motionPreference(true);
+  let notify!: ResizeObserverCallback;
+  const watching = new Set<Element>();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback;
+      }
+      observe(target: Element) {
+        watching.add(target);
+      }
+      unobserve(target: Element) {
+        watching.delete(target);
+      }
+      disconnect() {
+        watching.clear();
+      }
+    },
+  );
+  let nextFrame: FrameRequestCallback | undefined;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    nextFrame = callback;
+    return 1;
+  });
+  const cancel = vi.fn();
+  vi.stubGlobal('cancelAnimationFrame', cancel);
+  const view = render(
+    <div>
+      <header className="nb-user-header" />
+      <AppearanceBackdrop selected="celestial" />
+    </div>,
+  );
+  const header = view.container.querySelector('header')!;
+  const stage = view.container.querySelector('.nb-art-stage')!;
+  const resize = (...targets: Element[]) =>
+    act(() =>
+      notify(
+        targets.map((target) => ({ target }) as ResizeObserverEntry),
+        {} as ResizeObserver,
+      ),
+    );
+  expect(watching.has(stage)).toBe(true);
+  resize(header, stage);
+  expect(watching.has(header)).toBe(true);
+  expect(watching.has(stage)).toBe(false);
+  nextFrame!(0);
+  expect(watching.has(stage)).toBe(true);
+  resize(stage);
+  expect(watching.has(stage)).toBe(true);
+  resize(header);
+  view.unmount();
+  expect(cancel).toHaveBeenCalledWith(1);
+  expect(watching.size).toBe(0);
+});
+
 it('releases a late renderer after leaving the account appearance', async () => {
   motionPreference();
   let resolve!: (stop: () => void) => void;
