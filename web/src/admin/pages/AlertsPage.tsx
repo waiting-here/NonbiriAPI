@@ -1055,17 +1055,18 @@ export function AlertsPage() {
                 <>
                   <Field size="short" label={t('admin.alerts.filterResolved')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={resolved}
                         onChange={(event) =>
                           selectResolved(event.target.value as AdminAlertResolvedFilter)
                         }
-                      >
-                        <option value="false">{t('admin.alerts.open')}</option>
-                        <option value="true">{t('admin.alerts.resolvedValue')}</option>
-                        <option value="all">{t('common.all')}</option>
-                      </select>
+                        options={[
+                          { value: 'false', label: t('admin.alerts.open') },
+                          { value: 'true', label: t('admin.alerts.resolvedValue') },
+                          { value: 'all', label: t('common.all') },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('admin.alerts.filterKind')}>

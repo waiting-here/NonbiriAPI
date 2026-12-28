@@ -46,6 +46,20 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
+
+@container (width < 14rem) {
+  .alerts-page .inspection-list > .card {
+    padding-inline: 3%;
+  }
+  .alerts-bulk-bar .nb-wrapping-select__label {
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .alerts-bulk-bar > .time-context-notice {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    overflow-wrap: anywhere;
+  }
+}
 .alerts-page .alert-actions button,
 .alerts-page summary,
 .alerts-page .checkbox-label {
@@ -183,4 +197,40 @@
 }
 .alerts-storage :is(dd, strong) {
   white-space: nowrap;
+}
+
+@container admin-frame (width < 21rem) {
+  .alerts-page .alerts-storage-toggle {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: min(0.5em, 5%);
+    gap: 0.25em;
+  }
+  .alerts-storage-toggle > span {
+    grid-column: 1;
+    text-wrap: balance;
+  }
+  .alerts-storage-toggle > span + span {
+    grid-column: 1 / -1;
+  }
+  .alerts-storage-toggle > svg {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@container admin-frame (width < 14rem) {
+  .alerts-page .alerts-storage-toggle,
+  .alerts-storage {
+    font-size: min(1rem, 17px);
+  }
+  .alerts-storage .nb-small {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .alerts-storage :is(dd, strong) {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
