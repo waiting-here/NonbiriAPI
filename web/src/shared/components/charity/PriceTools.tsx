@@ -17,7 +17,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from '../States';
-import { Button, DataTable, Field, TextFilterBar, Fold, Note } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Fold, Note, WrappingSelect } from '../ui';
 import { PriceConfigSummary } from './PriceConfigSummary';
 
 interface PriceToolsProps {
@@ -216,15 +216,16 @@ function PriceTemplates({
       {canManageTemplates ? (
         <Field label={t('common.workflow.templateState')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={state}
               onChange={(event) => setState(event.target.value as typeof state)}
-            >
-              <option value="enabled">{t('common.enabled')}</option>
-              <option value="disabled">{t('common.disabled')}</option>
-              <option value="all">{t('common.all')}</option>
-            </select>
+              options={[
+                { value: 'enabled', label: t('common.enabled') },
+                { value: 'disabled', label: t('common.disabled') },
+                { value: 'all', label: t('common.all') },
+              ]}
+            />
           )}
         </Field>
       ) : null}
