@@ -541,7 +541,7 @@
     "clearSingleFilter": "Clear this filter",
     "invalidFilterChoice": "This link has an invalid option. Choose another.",
     "chooseFilter": "Choose an option",
-    "searchNotApplied": "Your changes haven’t been applied. Select Search to use them.",
+    "searchNotApplied": "Select Search to apply your changes.",
     "resetFilter": "Reset",
     "moreFilters": "More filters",
     "all": "All",

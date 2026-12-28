@@ -541,7 +541,7 @@
     "clearSingleFilter": "清除这项",
     "invalidFilterChoice": "链接里的选项无效，请重新选择。",
     "chooseFilter": "请重新选择",
-    "searchNotApplied": "搜索条件有改动，点「搜索」后生效。",
+    "searchNotApplied": "点「搜索」应用新条件。",
     "resetFilter": "重置",
     "moreFilters": "更多筛选",
     "all": "全部",

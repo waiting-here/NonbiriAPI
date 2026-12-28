@@ -38,13 +38,35 @@ export async function expectWholeWords(controls: Locator, wordPattern = '[A-Za-z
       labels.flatMap((label) => {
         const fragments: string[] = [];
         const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-        const range = document.createRange();
+        // A word can cross several text nodes and optional <wbr> breaks.
+        // Keep independent children (for example a badge and a title) separate.
+        const runs: Node[][] = [];
         for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-          for (const match of (text.textContent ?? '').matchAll(new RegExp(pattern, 'gu'))) {
-            range.setStart(text, match.index);
-            range.setEnd(text, match.index + match[0].length);
+          const prev = text.previousSibling;
+          const before = prev?.nodeName === 'WBR' ? prev.previousSibling : prev;
+          const last = runs.at(-1);
+          if (last && last.at(-1) === before) last.push(text);
+          else runs.push([text]);
+        }
+        const range = document.createRange();
+        for (const run of runs) {
+          let value = '';
+          const parts = run.map((node) => {
+            const start = value.length;
+            value += node.textContent ?? '';
+            return { node, start, end: value.length };
+          });
+          for (const match of value.matchAll(new RegExp(pattern, 'gu'))) {
+            if (!match[0]) continue;
+            const end = match.index + match[0].length;
+            const first = parts.find((part) => part.end > match.index)!;
+            const last = parts.find((part) => part.end >= end)!;
+            range.setStart(first.node, match.index - first.start);
+            range.setEnd(last.node, end - last.start);
             const lines = new Set(
-              Array.from(range.getClientRects(), (rect) => Math.round(rect.top)),
+              Array.from(range.getClientRects())
+                .filter((rect) => rect.width > 0)
+                .map((rect) => Math.round(rect.top)),
             );
             if (lines.size > 1) fragments.push(match[0]);
           }

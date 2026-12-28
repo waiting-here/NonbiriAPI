@@ -8,7 +8,7 @@ import {
   mockPublicConfig,
   mockRoleSession,
 } from './support';
-import { expect, test, type Locator } from './test';
+import { expect, test, type Locator, type Page } from './test';
 
 const endpoints = Array.from({ length: 23 }, (_, index) => ({
   ...endpointScope,
@@ -502,9 +502,7 @@ test('an explicit return to model page one starts at the first model on a phone'
   guard.assertNone();
 });
 
-test('personal models send all filters before pagination and preserve them through details', async ({
-  page,
-}) => {
+async function openPersonalModels(page: Page) {
   const guard = collectConsoleViolations(page);
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');
@@ -534,6 +532,34 @@ test('personal models send all filters before pagination and preserve them throu
     await route.fulfill({ json: body });
   });
   await page.goto(`${USER_ORIGIN}/models`);
+  return { guard, requests };
+}
+
+test('enlarged personal model search keeps Chinese names together', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  const { guard, requests } = await openPersonalModels(page);
+  const form = page.getByRole('form', { name: '资源筛选' });
+  const field = form.getByRole('searchbox', { name: '搜索调用名或上游模型名' });
+  await field.fill('天空');
+  for (const mode of ['page', 'text', 'both'] as const) {
+    await withEnlargedView(page, 320, mode, async () => {
+      await expectWholeWords(
+        form.locator('label').filter({ hasText: '搜索调用名' }),
+        '搜索|调用名|上游|模型名',
+      );
+      await expectWholeWords(form.locator('.nb-field__help').filter({ hasText: '搜索' }), '搜索');
+      await expect(field).toHaveValue('天空');
+    });
+  }
+  await form.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect.poll(() => requests.some((params) => params.get('q') === '天空')).toBe(true);
+  guard.assertNone();
+});
+
+test('personal models send all filters before pagination and preserve them through details', async ({
+  page,
+}) => {
+  const { guard, requests } = await openPersonalModels(page);
   const form = page.getByRole('form', { name: 'Resource filters' });
   await form.getByRole('searchbox').fill('upstream-identifier');
   await form.getByRole('textbox', { name: 'Prefix', exact: true }).fill('Vendor');
