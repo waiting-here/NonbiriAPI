@@ -1397,13 +1397,20 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
     overflow-wrap: anywhere;
   }
 }
+@container nb-filter (width < 110px) {
+  .nb-filter__search .nb-field__label:lang(zh) {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
 @container nb-filter (width < 4rem) {
   .nb-filter__search .nb-filter__actions > .nb-btn:lang(en) {
     flex-basis: 100%;
     padding-inline: 2%;
   }
+  .nb-filter__search .nb-field__label:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
   .nb-filter__search .nb-filter__actions > .nb-btn:lang(en),
-  .nb-filter__search .nb-field__label:lang(en),
   .nb-filter__search .nb-field__help:lang(en),
   .nb-filter > .nb-small[role='status']:lang(en) {
     font-size: max(0.625rem, 14px);
@@ -2534,6 +2541,24 @@ span.nb-inline {
 }
 /* Use the available layout width here. WebKit can resolve cqi before page zoom. */
 @container (width < 200px) {
+  .nb-form-actions__buttons > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .nb-field > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 17px);
+    text-wrap: balance;
+  }
+  .nb-badge.nb-badge--multiline {
+    flex-direction: column;
+    font-size: min(var(--nb-font-size-xs), 12px);
+    text-align: center;
+    gap: 3px;
+    padding-inline: 3%;
+    border-radius: var(--nb-radius-control);
+    white-space: normal;
+    text-wrap: balance;
+  }
   .nb-wrapping-select__label {
     font-size: min(1rem, 17px);
   }
@@ -2542,6 +2567,24 @@ span.nb-inline {
   }
   .nb-pager .nb-pager__size select {
     font-size: min(1rem, 18px);
+  }
+}
+@container (width < 150px) {
+  .nb-wrapping-select__label {
+    flex-wrap: wrap;
+    font-size: min(1rem, 15px);
+    padding-inline: 2%;
+  }
+  .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
+  .nb-chip {
+    padding-inline: 5%;
+    text-align: center;
+    border-radius: var(--nb-radius-control);
+    font-size: min(var(--nb-font-size-sm), 15px);
+    gap: 0;
+    flex-direction: column;
   }
 }
 @container (width < 9rem) {

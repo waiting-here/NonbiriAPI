@@ -124,6 +124,11 @@
   flex: 1 1 10rem;
   overflow-wrap: anywhere;
 }
+@container (width < 160px) {
+  .rank-privacy .nb-toggle__text strong {
+    font-size: min(1rem, 15px);
+  }
+}
 
 .rank-switcher {
   min-width: 0;

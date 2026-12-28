@@ -199,7 +199,12 @@ export function CredentialReportPage() {
               </button>
             </div>
           ) : (
-            <form className="nb-stack" noValidate onSubmit={submit} aria-busy={submitting}>
+            <form
+              className="nb-stack credential-report"
+              noValidate
+              onSubmit={submit}
+              aria-busy={submitting}
+            >
               <Fields>
                 <Field label={t('user.report.connectorLabel')}>
                   {(props) => (

@@ -50,6 +50,10 @@ form.nb-toolbar > label {
   margin-bottom: 0;
 }
 
+.credential-report {
+  container-type: inline-size;
+}
+
 .credential-report-another {
   min-width: 0;
   padding-inline: min(1rem, 4%);
