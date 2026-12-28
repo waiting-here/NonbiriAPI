@@ -2260,7 +2260,7 @@
       "redeem": "Claim rewards",
       "redeeming": "Claiming…",
       "userCodeHelp": "Codes are case-insensitive. Each account can claim a code once. Repeated attempts with invalid or already claimed codes may lead to a temporary ban.",
-      "codePlaceholder": "Enter a redemption code",
+      "codePlaceholder": "Enter code",
       "received": "Rewards received",
       "alreadyClaimed": "You have already claimed this code",
       "previousReceipt": "You claimed this reward on {{time}}. The original items appear below. You can check them again in My reward history.",

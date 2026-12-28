@@ -22,6 +22,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@container (width < 14rem) {
+  .reward-form__controls > input {
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .reward-form__controls > .nb-btn {
+    padding-inline: 4%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .reward-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
