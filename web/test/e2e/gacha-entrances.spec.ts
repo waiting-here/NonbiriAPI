@@ -380,6 +380,60 @@ for (const disabled of [true, false]) {
   });
 }
 
+test('enlarged check-in receipts stay readable beside the next ticket', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  await ratedFixture(page, 'dark', false, snapshot);
+  const claims: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const { action } = route.request().postDataJSON();
+    if (action === 'enter') return route.fallback();
+    if (action === 'check-in') {
+      snapshot.checked_in = true;
+      snapshot.tickets.permanent++;
+    } else if (action === 'limited-check-in') {
+      snapshot.limited_checked_in = true;
+      snapshot.tickets.limited++;
+    } else throw new Error('Unexpected ticket action ' + action);
+    claims.push(action);
+    return route.fulfill({ json: { snapshot } });
+  });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const buttons = page.locator('.gacha-checkins button');
+  const receipt = page.locator('.gacha-toast');
+  await expect(buttons).toHaveCount(2);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(buttons);
+    await buttons.first().click();
+    await expect(receipt).toContainText('standard ticket');
+    await expectWholeWords(receipt);
+    await expect(buttons.first()).toBeDisabled();
+    await buttons
+      .last()
+      .evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect
+      .poll(() =>
+        buttons.last().evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const target = document.elementFromPoint(
+            (box.left + box.right) / 2,
+            (box.top + box.bottom) / 2,
+          );
+          return !!target && el.contains(target);
+        }),
+      )
+      .toBe(true);
+    await buttons.last().click();
+    await expect(receipt).toContainText('limited ticket');
+    await expectWholeWords(receipt);
+    await expect(buttons.last()).toBeDisabled();
+  });
+  await page.reload();
+  await expect(buttons.first()).toBeDisabled();
+  await expect(buttons.last()).toBeDisabled();
+  expect(claims).toEqual(['check-in', 'limited-check-in']);
+  expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
+});
+
 test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
   await page.setViewportSize({ width: 305, height: 568 });
   await ratedFixture(page, 'light');

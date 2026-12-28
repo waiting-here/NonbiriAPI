@@ -2465,6 +2465,11 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
   }
 }
 @media (width < 25rem) {
+  .gacha-toast {
+    font-size: min(var(--nb-font-size-sm), max(16px, 6vw));
+    padding-inline: min(14px, 4%);
+    text-wrap: balance;
+  }
   .gacha-toast .nb-icon,
   .gacha-draw-actions .nb-icon {
     display: none;
@@ -2550,7 +2555,7 @@ html:has(.gacha-dialog[open]) {
   margin-top: var(--nb-space-3);
 }
 
-@container gacha-shell (width < 210px) {
+@container gacha-shell (width < 210px) or (width < 12rem) {
   .gacha-pool-nav,
   .gacha-underbar {
     padding-inline: 4%;
@@ -2561,7 +2566,7 @@ html:has(.gacha-dialog[open]) {
   .gacha-pool-single,
   .gacha-checkins .nb-btn,
   .gacha-underbar .nb-btn {
-    font-size: min(var(--nb-font-size-sm), 16px);
+    font-size: min(var(--nb-font-size-sm), max(16px, 9cqi));
     text-wrap: balance;
   }
   .gacha-checkins .nb-btn,
@@ -2574,7 +2579,7 @@ html:has(.gacha-dialog[open]) {
     flex-direction: column;
   }
   .gacha-underbar p {
-    font-size: min(var(--nb-font-size-xs), 16px);
+    font-size: min(var(--nb-font-size-xs), max(16px, 8cqi));
     overflow-wrap: anywhere;
     text-wrap: balance;
   }
