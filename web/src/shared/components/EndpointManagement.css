@@ -169,3 +169,35 @@
   padding-inline-start: var(--nb-space-4);
   overflow-wrap: anywhere;
 }
+.endpoint-management .endpoint-tag-cell :is(p, li):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container nb-card-table (width < 7rem) {
+  .endpoint-management td[data-cell='meta'][data-label]::before,
+  .endpoint-management td[data-column='expand'] a,
+  .endpoint-management .endpoint-tag-badges {
+    font-size: min(1em, 18px);
+  }
+  .endpoint-management td[data-column='expand'] a {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .endpoint-management .endpoint-tag-cell p,
+  .endpoint-management .endpoint-rule-sources {
+    font-size: min(1em, 16px);
+  }
+  .endpoint-management .endpoint-rule-sources {
+    padding-inline-start: min(10%, 0.75em);
+  }
+  .endpoint-management .endpoint-rule-sources li::marker {
+    font-size: 0.75em;
+  }
+  .endpoint-management .endpoint-tag-cell .nb-actions > .nb-btn {
+    flex-grow: 1;
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+  }
+}

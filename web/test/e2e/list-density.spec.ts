@@ -15,7 +15,12 @@ import {
   userSession,
 } from './support';
 import { expect, test, type Page } from './test';
-import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 
 type Locale = 'en' | 'zh';
 const NOW = 1_800_000_000;
@@ -1733,10 +1738,14 @@ for (const locale of ['en', 'zh'] as const)
         const title = summary.querySelector('strong')!.getBoundingClientRect();
         const box = summary.getBoundingClientRect();
         const frame = summary.closest('.nb-table-wrap')!.getBoundingClientRect();
+        const arrow = getComputedStyle(summary, '::after');
+        const stacked = getComputedStyle(summary).display === 'grid';
+        const room = stacked ? box.bottom - title.bottom : box.right - title.right;
+        const size = parseFloat(stacked ? arrow.height : arrow.width);
         return {
           lines: range.getClientRects().length,
           inside: box.left >= frame.left - 1 && box.right <= frame.right + 1,
-          arrow: box.right - title.right >= parseFloat(getComputedStyle(summary, '::after').width),
+          arrow: arrow.content !== 'none' && size > 0 && room >= size,
         };
       });
       expect(layout).toEqual({ lines: 1, inside: true, arrow: true });
@@ -1744,6 +1753,41 @@ for (const locale of ['en', 'zh'] as const)
       await expect(page.locator('.endpoint-tag-cell button').first()).toBeVisible();
       await tags.click();
     }
+    await withEnlargedView(page, 320, 'both', async () => {
+      const cell = page.locator('.endpoint-tag-cell').first();
+      await expectWholeWords(cell.locator('.endpoint-tag-badges'));
+      await tags.press('Enter');
+      const buttons = cell.getByRole('button');
+      await expect(buttons).toHaveCount(9);
+      await expectWholeWords(
+        buttons,
+        locale === 'zh'
+          ? '第三方|社区公益站|非经营性|聚合网关|自建网关|主流渠道|及其衍生'
+          : undefined,
+      );
+      await tags.press('Enter');
+      await expect(cell.getByRole('button').first()).toBeHidden();
+      await expectWholeWords(page.locator('td[data-column="expand"] a'));
+      const counts = page.locator(
+        'td[data-column="endpoint_count"][data-label], td[data-column="enabled_count"][data-label]',
+      );
+      await expect(counts).toHaveCount(5);
+      const broken = await counts.evaluateAll(
+        (cells) =>
+          cells.filter((cell) => {
+            const label = getComputedStyle(cell, '::before');
+            const lines = cell.getAttribute('data-column') === 'enabled_count' ? 2 : 1;
+            const height = parseFloat(label.height);
+            return !(height > 0 && height <= lines * parseFloat(label.lineHeight) + 1);
+          }).length,
+      );
+      expect(broken).toBe(0);
+      const overflow = await cell.evaluate((el) => {
+        const frame = el.closest('.nb-table-wrap')!;
+        return frame.scrollWidth - frame.clientWidth;
+      });
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
     await page.evaluate(() => {
       document.documentElement.style.removeProperty('font-size');
     });
@@ -1883,5 +1927,14 @@ test('rule-managed endpoint tags fit beside a long URL', async ({ page }) => {
     await expect(page.locator('.endpoint-rule-sources')).toContainText('*.example.test');
     await summary.click();
   }
+  await withEnlargedView(page, 320, 'both', async () => {
+    const summary = page.locator('.endpoint-tag-cell summary');
+    await summary.press('Enter');
+    const sources = page.locator('.endpoint-rule-sources');
+    await expect(sources.locator('code')).toHaveText('*.example.test');
+    await expectWholeWords(sources);
+    await summary.press('Enter');
+    await expect(sources).toBeHidden();
+  });
   guard.assertNone();
 });

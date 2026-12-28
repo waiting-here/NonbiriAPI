@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import { TableCheckbox } from './ui/TableCheckbox';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { clearStationSession } from '@shared/charityManagement';
@@ -54,6 +54,19 @@ function useEndpointAccessError(role: ManagementRole, error: unknown) {
     else if (role === 'steward' && isStewardPermissionDenied(error))
       void client.invalidateQueries({ queryKey: ['user', 'session'] });
   }, [client, role, error]);
+}
+
+function RulePattern({ value }: { value: string }) {
+  return (
+    <code>
+      {value.split(/(?=\.)/u).map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ))}
+    </code>
+  );
 }
 
 function EndpointUsersPanel({
@@ -648,7 +661,7 @@ export function EndpointManagement({
                                 <ul className="endpoint-rule-sources">
                                   {group.tag_rules.map((rule) => (
                                     <li key={rule.pattern}>
-                                      <code>{rule.pattern}</code> ·{' '}
+                                      <RulePattern value={rule.pattern} /> ·{' '}
                                       {t(
                                         rule.action === 'remove'
                                           ? 'management.endpoints.rules.clearTags'
