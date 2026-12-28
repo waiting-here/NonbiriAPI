@@ -658,8 +658,9 @@ export function BlackjackGame() {
                         : text('blackjack.playingThisRound')}
                   </h2>
                   <p>
-                    {text('blackjack.baseStake')} <CreditNumber wrapThousands value={formatCredits(own.stake)} />{' '}
-                    · {text('blackjack.gameCreditsHeld')}{' '}
+                    {text('blackjack.baseStake')}{' '}
+                    <CreditNumber wrapThousands value={formatCredits(own.stake)} /> ·{' '}
+                    {text('blackjack.gameCreditsHeld')}{' '}
                     <CreditNumber wrapThousands value={formatCredits(own.payment.game)} /> ·{' '}
                     {text('blackjack.generalCredits')}{' '}
                     <CreditNumber wrapThousands value={formatCredits(own.payment.general)} />
@@ -704,8 +705,10 @@ export function BlackjackGame() {
                   />
                   <p>
                     <CreditNumber wrapThousands value={formatCredits(home.config.min_stake)} />–
-                    <CreditNumber wrapThousands value={formatCredits(home.config.max_stake)} /> ·{' '}
-                    {text('blackjack.step')}{' '}
+                    <CreditNumber
+                      wrapThousands
+                      value={formatCredits(home.config.max_stake)}
+                    /> · {text('blackjack.step')}{' '}
                     <CreditNumber wrapThousands value={formatCredits(home.config.stake_step)} /> ·{' '}
                     {text('blackjack.totalFeesOnEachReturn')}{' '}
                     {(home.config.rake_bp.platform +

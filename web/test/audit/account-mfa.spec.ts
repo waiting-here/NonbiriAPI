@@ -92,7 +92,9 @@ test('real authenticator enrollment, challenge, policy and administrator reset',
 test('an existing account tab cannot start authenticator setup under a later login', async ({
   browser,
 }) => {
-  const state = JSON.parse(readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8')) as Fixture;
+  const state = JSON.parse(
+    readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8'),
+  ) as Fixture;
   const current = state.users.find((entry) => entry.level === 1)!;
   const next = state.users.find((entry) => entry.level === 6)!;
   const user = await session(browser, state.user_url, current.cookie);
@@ -120,16 +122,18 @@ test('an existing account tab cannot start authenticator setup under a later log
     ]);
     await other.reload();
     await expect(other.getByRole('button', { name: copy.mfa.enable, exact: true })).toBeEnabled();
-    const response = original.waitForResponse(
-      (r) => new URL(r.url()).pathname === '/api/auth/mfa',
-    );
+    const response = original.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/mfa');
     await original.getByRole('button', { name: copy.mfa.enable, exact: true }).click();
     expect((await response).status()).toBe(409);
-    await expect(original.getByText(copy.common.gachaAccountChanged, { exact: true })).toBeVisible();
+    await expect(
+      original.getByText(copy.common.gachaAccountChanged, { exact: true }),
+    ).toBeVisible();
     await expect(original.getByLabel(copy.mfa.code)).toHaveCount(0);
     expect(setups).toBe(0);
     await original.getByRole('button', { name: copy.common.reload, exact: true }).click();
-    await expect(original.getByRole('button', { name: copy.mfa.enable, exact: true })).toBeEnabled();
+    await expect(
+      original.getByRole('button', { name: copy.mfa.enable, exact: true }),
+    ).toBeEnabled();
   } finally {
     await user.close();
   }
