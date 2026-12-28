@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useLocation, useNavigate } from 'react-router';
 import { renderWithProviders } from '../../../../../test/unit/support';
@@ -10,7 +10,7 @@ const loadPage = async ({ page, pageSize }: PageWindow, name: string) => ({
   next_cursor: null,
   pagination: { page, page_size: pageSize, total_items: '26', total_pages: '2' },
 });
-function Harness({ load }: { load: typeof loadPage }) {
+function Harness({ load, scope = '2' }: { load: typeof loadPage; scope?: string }) {
   const location = useLocation();
   const navigate = useNavigate();
   return (
@@ -18,7 +18,7 @@ function Harness({ load }: { load: typeof loadPage }) {
       <ConnectionResourceList
         embedded
         accountId="1"
-        scope="2"
+        scope={scope}
         listType="manual-entries"
         title="Entries"
         searchPlaceholder="Service or address"
@@ -41,6 +41,51 @@ function Harness({ load }: { load: typeof loadPage }) {
   );
 }
 describe('connection list filters', () => {
+  it('forgets an unapplied search when the same picker moves to another service', async () => {
+    const load = vi.fn(loadPage);
+    const view = await renderWithProviders(<Harness load={load} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?manual-entries_q=common',
+    });
+    await screen.findByRole('button', { name: 'Use common' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'only-service-2' } });
+    expect(screen.queryByRole('button', { name: 'Use common' })).toBeNull();
+    view.rerender(<Harness load={load} scope="3" />);
+    expect(screen.getByRole('searchbox')).toHaveValue('common');
+    expect(await screen.findByRole('button', { name: 'Use common' })).toBeVisible();
+    expect(load.mock.calls.map((call) => call[1])).toEqual(['common', 'common']);
+  });
+
+  it('keeps newer input out of the results and restores the committed query on Back', async () => {
+    const load = vi.fn(loadPage);
+    await renderWithProviders(<Harness load={load} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?manual-entries_q=old&manual-entries_page=2',
+    });
+    await screen.findByRole('button', { name: 'Use old' });
+    const field = screen.getByRole('searchbox');
+    const search = screen.getByRole('button', { name: 'Search' });
+    fireEvent.change(field, { target: { value: '  next  ' } });
+    act(() => {
+      fireEvent.click(search);
+      fireEvent.change(field, { target: { value: 'later' } });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('url')).toHaveTextContent('manual-entries_q=next'),
+    );
+    expect(screen.getByTestId('url')).toHaveTextContent('manual-entries_page=1');
+    expect(screen.getByRole('searchbox')).toHaveValue('later');
+    expect(screen.queryByRole('button', { name: 'Use next' })).toBeNull();
+    expect(load.mock.calls.map((call) => call[1])).toEqual(['old', 'next']);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('button', { name: 'Use later' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('button', { name: 'Use next' })).toBeVisible();
+    expect(screen.getByRole('searchbox')).toHaveValue('next');
+  });
+
   it('requires a single explicit query before fetching a repeated link, even after Back', async () => {
     const load = vi.fn(loadPage);
     const view = await renderWithProviders(<Harness load={load} />, {

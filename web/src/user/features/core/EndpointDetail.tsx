@@ -2558,7 +2558,7 @@ export function EndpointDetail({
             <PagePagination
               metadata={keys.data.pagination}
               {...keyPager.controls}
-              busy={modelsLocked || keys.isPlaceholderData || addingKey || busy}
+              busy={filters.changing || modelsLocked || keys.isPlaceholderData || addingKey || busy}
             />
           ) : null}
         </section>

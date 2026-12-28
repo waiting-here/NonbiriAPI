@@ -1,6 +1,6 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
-import { useState } from 'react';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useTranslation } from 'react-i18next';
 import { useSearchError } from '@shared/operations/useSearchError';
 import { personalNameError } from './catalogInput';
@@ -59,17 +59,19 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
   const { t } = useCoreCopy();
   const { t: ui } = useRegisteredCopy(pageCopyKeys);
   const { t: copy } = useTranslation();
-  const [draft, setQuery] = useState<string>();
-  const [prefixDraft, setProvider] = useState<string>();
-  const query = draft ?? control.raw.q ?? '';
-  const provider = prefixDraft ?? control.raw.provider ?? '';
+  const [query, setQuery, edited] = useSearchDraft(
+    control.errors.q === 'repeated' ? null : (control.raw.q ?? ''),
+    control.prefix + 'q',
+  );
+  const [provider, setProvider, providerEdited] = useSearchDraft(
+    control.errors.provider === 'repeated' ? null : (control.raw.provider ?? ''),
+    control.prefix + 'provider',
+  );
   const inputError = useSearchError(query.trim(), control.kind === 'models' ? 512 : 128);
   const error =
-    control.errors.q === 'repeated' && draft === undefined
-      ? copy('common.repeatedFilter')
-      : inputError;
+    control.errors.q === 'repeated' && !edited ? copy('common.repeatedFilter') : inputError;
   const providerError =
-    control.errors.provider === 'repeated' && prefixDraft === undefined
+    control.errors.provider === 'repeated' && !providerEdited
       ? copy('common.repeatedFilter')
       : personalNameError(copy, provider, true);
   const invalidChoice = Object.keys(control.errors).some(
@@ -84,16 +86,15 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
       ? copy('common.searchNotApplied')
       : undefined;
   const reset = () => {
-    setQuery(undefined);
-    setProvider(undefined);
+    setQuery('');
+    setProvider('');
     control.clear();
   };
   const submitDisabled = Boolean(error || providerError || invalidChoice);
   const submit = () => {
     if (submitDisabled) return;
+    setQuery(query.trim());
     control.update(control.kind === 'models' ? { q: query.trim(), provider } : { q: query.trim() });
-    setQuery(undefined);
-    setProvider(undefined);
   };
   const select = (
     field: keyof ResourceFilters,

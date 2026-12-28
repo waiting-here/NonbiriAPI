@@ -10,26 +10,35 @@ export function singleFilter(params: URLSearchParams, name: string): string | nu
 
 interface SearchDraft {
   applied: string | null;
+  scope: string;
+  edited?: boolean;
   value: string;
   afterSubmit?: { from: string; submitted: string | null };
 }
 
 /** Follow history, but don't overwrite text typed after the last search was submitted. */
-export function useSearchDraft(applied: string | null, name = 'q') {
+export function useSearchDraft(applied: string | null, name = 'q', scope = '') {
   const navigation = useNavigationType();
-  const [draft, setDraft] = useState<SearchDraft>({ applied, value: applied ?? '' });
+  const [draft, setDraft] = useState<SearchDraft>({ applied, scope, value: applied ?? '' });
   const location = useSearchEntry((attempted, actual) => {
     const next = attempted.getAll(name);
     const previous = actual.getAll(name);
     if (next.length !== previous.length || next.some((value, i) => value !== previous[i])) {
-      setDraft({ applied, value: applied ?? '' });
+      setDraft({ applied, scope, value: applied ?? '' });
     }
   });
   const after = draft.afterSubmit;
-  if (draft.applied !== applied || (after && after.from !== location.key)) {
+  if (draft.scope !== scope) {
+    setDraft({ applied, scope, value: applied ?? '' });
+  } else if (draft.applied !== applied || (after && after.from !== location.key)) {
     const newer =
       after && after.from !== location.key && navigation !== 'POP' && after.submitted === applied;
-    setDraft({ applied, value: newer ? draft.value : (applied ?? '') });
+    setDraft({
+      applied,
+      scope,
+      value: newer ? draft.value : (applied ?? ''),
+      edited: Boolean(newer),
+    });
   }
   const edit = useCallback(
     (value: string) => {
@@ -39,6 +48,8 @@ export function useSearchDraft(applied: string | null, name = 'q') {
       const submitted = values && (values.length > 1 ? null : (values[0] ?? ''));
       setDraft({
         applied,
+        scope,
+        edited: true,
         value,
         afterSubmit:
           submitted !== undefined && submitted !== applied
@@ -46,7 +57,8 @@ export function useSearchDraft(applied: string | null, name = 'q') {
             : undefined,
       });
     },
-    [location, name, applied],
+    [location, name, applied, scope],
   );
-  return [draft.value, edit] as const;
+  // An untouched repeated parameter and an explicit empty edit both display ''.
+  return [draft.value, edit, Boolean(draft.edited)] as const;
 }

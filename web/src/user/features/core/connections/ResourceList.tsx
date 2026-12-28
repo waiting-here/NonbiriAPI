@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useTransition, type ReactNode } from 'react';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useSearchError } from '@shared/operations/useSearchError';
 import { useQuery } from '@tanstack/react-query';
@@ -78,28 +79,33 @@ export function ConnectionResourceList<T>({
   const q = applied.trim();
   const linkError = useSearchError(q, searchLimit);
   const invalidLink = repeated || Boolean(linkError) || invalidFilter;
-  const identity = JSON.stringify([accountId, scope, listType, values]);
-  const [previousIdentity, setPrevious] = useState(identity);
-  const [edit, setEdit] = useState<string>();
-  if (identity !== previousIdentity) {
-    setPrevious(identity);
-    setEdit(undefined);
-  }
-  const draft = edit ?? applied;
+  const [draft, setEdit, edited] = useSearchDraft(
+    repeated ? null : applied,
+    queryParam,
+    JSON.stringify([accountId, scope, listType]),
+  );
+  const [changing, startChange] = useTransition();
   const inputError = useSearchError(draft.trim(), searchLimit);
-  const error = repeated && edit === undefined ? t('common.repeatedFilter') : inputError;
-  const pending = draft.trim() !== q || invalidLink;
+  const error = repeated && !edited ? t('common.repeatedFilter') : inputError;
+  const pending = changing || draft.trim() !== q || invalidLink;
 
   const pageParam = listType + '_page';
-  const applySearch = (value: string) =>
-    setParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (value) next.set(queryParam, value);
-      else next.delete(queryParam);
-      if ((repeated || (previous.get(queryParam) ?? '') !== value) && next.has(pageParam))
-        next.set(pageParam, '1');
-      return next;
+  const applySearch = (value: string, reset = false) => {
+    // The URL can change before the router replaces the old rows. Do not
+    // re-enable the old page's Next button or let a picker use those rows.
+    setEdit(value);
+    startChange(() => {
+      if (reset) clearFilters?.();
+      setParams((previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(queryParam, value);
+        else next.delete(queryParam);
+        if ((repeated || (previous.get(queryParam) ?? '') !== value) && next.has(pageParam))
+          next.set(pageParam, '1');
+        return next;
+      });
     });
+  };
   const pager = useUrlPagePager({
     station: 'user',
     listType,
@@ -176,16 +182,9 @@ export function ConnectionResourceList<T>({
             }
             secondary={filters}
             onSubmit={() => {
-              if (!error && !invalidFilter) {
-                applySearch(draft.trim());
-                setEdit(undefined);
-              }
+              if (!error && !invalidFilter) applySearch(draft.trim());
             }}
-            onReset={() => {
-              setEdit(undefined);
-              clearFilters?.();
-              applySearch('');
-            }}
+            onReset={() => applySearch('', true)}
           />
         ) : null}
         <div {...pager.results(title)} className="nb-stack">

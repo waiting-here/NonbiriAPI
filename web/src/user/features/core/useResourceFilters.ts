@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useTransition } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigationType } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -20,6 +20,7 @@ export function useResourceFilters(
   const client = useQueryClient();
   const location = useLocation();
   const [params, setParams] = useSearchState();
+  const [changing, startChange] = useTransition();
   const scope = `${resourceNavigation(client).epoch}:${accountId}`;
   const state = (location.state ?? {}) as Record<string, unknown>;
   const stale = state.resourceSession !== undefined && state.resourceSession !== scope;
@@ -75,20 +76,22 @@ export function useResourceFilters(
   // a malformed field or promote incomplete conditions to a real query.
   const update = (patch: ResourceFilters, clearAll = false) => {
     const cleaned = canonicalResourceFilters(kind, patch);
-    setParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        for (const field of fields) {
-          if (!clearAll && !stale && !Object.hasOwn(patch, field)) continue;
-          const value = cleaned[field];
-          if (value) next.set(prefix + field, value);
-          else next.delete(prefix + field);
-        }
-        next.set(pageParam, '1');
-        return next;
-      },
-      { state: { ...state, resourceSession: scope } },
-    );
+    startChange(() => {
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          for (const field of fields) {
+            if (!clearAll && !stale && !Object.hasOwn(patch, field)) continue;
+            const value = cleaned[field];
+            if (value) next.set(prefix + field, value);
+            else next.delete(prefix + field);
+          }
+          next.set(pageParam, '1');
+          return next;
+        },
+        { state: { ...state, resourceSession: scope } },
+      );
+    });
   };
   return {
     kind,
@@ -98,7 +101,9 @@ export function useResourceFilters(
     errors,
     blocked,
     raw,
-    textIdentity: JSON.stringify([scope, kind, raw.q, errors.q, raw.provider, errors.provider]),
+    prefix,
+    changing,
+    textIdentity: JSON.stringify([scope, kind, prefix]),
     identity,
     update,
     clear: () => update({}, true),

@@ -149,7 +149,30 @@ for (const locale of ['en', 'zh'] as const) {
     await disclosure.press('Space');
     await expect(note.locator('p')).toBeHidden();
     await connectionList.getByRole('searchbox').fill(' Needle ');
+    const oldNext = connectionList.getByRole('button', {
+      name: locale === 'en' ? 'Next' : '下一页',
+      exact: true,
+    });
+    await expect(oldNext).toBeDisabled();
+    const stale = await oldNext.evaluateHandle((next: HTMLButtonElement) => {
+      const row = document.querySelector('main a[href*="connection_id=11"]');
+      if (!row) throw new Error('Missing the second page before search');
+      let enabled = false;
+      const observer = new MutationObserver(() => {
+        if (row.isConnected && next.isConnected && !next.disabled) enabled = true;
+      });
+      observer.observe(next, { attributes: true, attributeFilter: ['disabled'] });
+      return () => {
+        observer.disconnect();
+        return enabled;
+      };
+    });
     await connectionList.getByRole('button', { name: searchLabel, exact: true }).click();
+    await expect(
+      connectionList.getByRole('link', { name: 'Needle connection 1', exact: true }),
+    ).toBeVisible();
+    expect(await stale.evaluate((read) => read())).toBe(false);
+    await stale.dispose();
     await expect.poll(() => new URL(page.url()).searchParams.get('connections_page')).toBe('1');
     await expect.poll(() => new URL(page.url()).searchParams.get('connections_q')).toBe('Needle');
     await expect(connectionList.getByRole('button', { name: '2', exact: true })).toBeHidden();

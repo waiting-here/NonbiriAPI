@@ -31,6 +31,29 @@ function Harness({ account }: { account: string }) {
 }
 
 describe('resource search navigation', () => {
+  it('retains a draft typed while the previous resource filters are being submitted', async () => {
+    await renderWithProviders(<Harness account="first" />, {
+      station: 'user',
+      route: '/models?page=2&page_size=10&q=original',
+    });
+    const field = screen.getByRole('searchbox');
+    const form = screen.getByRole('form', { name: 'Resource filters' });
+    fireEvent.change(field, { target: { value: 'requested' } });
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.change(field, { target: { value: 'later' } });
+    });
+    await waitFor(() => expect(screen.getByTestId('filters')).toHaveTextContent('q=requested'));
+    expect(screen.getByRole('searchbox')).toHaveValue('later');
+    expect(screen.getByTestId('page')).toHaveTextContent('1');
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'from reset' } });
+    });
+    await waitFor(() => expect(screen.getByTestId('filters')).toBeEmptyDOMElement());
+    expect(screen.getByRole('searchbox')).toHaveValue('from reset');
+  });
+
   it('keeps a submitted search when a select changes before the route renders', async () => {
     await renderWithProviders(<Harness account="first" />, {
       station: 'user',

@@ -897,7 +897,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
               <PagePagination
                 metadata={models.data.pagination}
                 {...pager.controls}
-                busy={models.isFetching}
+                busy={filters.changing || models.isFetching}
               />
             ) : null}
           </section>
