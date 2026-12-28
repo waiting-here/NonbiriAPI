@@ -422,7 +422,15 @@ export const connectionAPI = {
   list: (window: PageWindow, q: string, signal?: AbortSignal) =>
     connectionPage('/api/connections', normalizeConnection, window, { q }, signal),
   get: (value: string, signal?: AbortSignal) =>
-    connectionRead('/api/connections/' + resourcePath(value), normalizeConnection, signal),
+    connectionRead(
+      '/api/connections/' + resourcePath(value),
+      (payload) => {
+        const connection = normalizeConnection(payload);
+        if (connection.id !== value) invalidResponse('connection identity');
+        return connection;
+      },
+      signal,
+    ),
   entries: (
     value: string,
     window: PageWindow,
@@ -445,7 +453,15 @@ export const connectionAPI = {
       signal,
     ),
   credential: (value: string, signal?: AbortSignal) =>
-    connectionRead('/api/credentials/' + resourcePath(value), normalizeCredential, signal),
+    connectionRead(
+      '/api/credentials/' + resourcePath(value),
+      (payload) => {
+        const credential = normalizeCredential(payload);
+        if (credential.id !== value) invalidResponse('credential identity');
+        return credential;
+      },
+      signal,
+    ),
   versions: (value: string, window: PageWindow, signal?: AbortSignal) =>
     connectionPage(
       '/api/credentials/' + resourcePath(value) + '/versions',

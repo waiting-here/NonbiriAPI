@@ -2147,11 +2147,13 @@ export function EndpointDetail({
         <CoreLoading />
       </div>
     );
+  const recoveringSettings =
+    entryScopeOpen && !replayAttempt && isTemporaryReadError(endpoint.error);
   if (
     !endpoint.data ||
     isForbidden(endpoint.error) ||
     isUnauthorized(endpoint.error) ||
-    (endpoint.error && !replayAttempt) ||
+    (endpoint.error && !replayAttempt && !recoveringSettings) ||
     isForbidden(keys.error) ||
     isUnauthorized(keys.error) ||
     (isNotFoundError(keys.error) && replayAttempt?.kind !== 'delete')
@@ -2266,10 +2268,29 @@ export function EndpointDetail({
     </>
   );
 
+  const settings = (
+    <div key="settings" ref={entryScopeRef}>
+      <EntryScope
+        accountId={accountId}
+        endpoint={endpoint.data}
+        readback={endpoint}
+        open={entryScopeOpen}
+        onOpenChange={setEntryScopeOpen}
+      />
+    </div>
+  );
+  const pageClass = `${embedded ? '' : 'page page--detail core-page'} core-stack services-page services-detail services-detail--${endpoint.data.enabled ? 'enabled' : 'disabled'}`;
+  if (recoveringSettings)
+    return (
+      <div className={pageClass}>
+        <section className="nb-panel" key="summary">
+          <div className="nb-panel__body">{settings}</div>
+        </section>
+      </div>
+    );
+
   return (
-    <div
-      className={`${embedded ? '' : 'page page--detail core-page'} core-stack services-page services-detail services-detail--${endpoint.data.enabled ? 'enabled' : 'disabled'}`}
-    >
+    <div className={pageClass}>
       {embedded ? (
         <SectionHead
           title={endpoint.data.note || endpoint.data.base_url}
@@ -2315,7 +2336,7 @@ export function EndpointDetail({
           }
         />
       )}
-      <section className="nb-panel">
+      <section className="nb-panel" key="summary">
         <div className="nb-panel__body">
           <dl className="nb-facts services-summary-facts">
             <div>
@@ -2368,14 +2389,7 @@ export function EndpointDetail({
             </div>
           </dl>
           <p className="nb-small nb-muted">{t('endpoints.detailsDescription')}</p>
-          <div ref={entryScopeRef}>
-            <EntryScope
-              accountId={accountId}
-              endpoint={endpoint.data}
-              open={entryScopeOpen}
-              onOpenChange={setEntryScopeOpen}
-            />
-          </div>
+          {settings}
           {!removal.open && !retryRemoval && feedback}
           {replayAttempt && !retryRemoval ? (
             <button

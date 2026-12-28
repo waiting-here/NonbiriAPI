@@ -11,7 +11,8 @@ import { connectionKeys } from './ResourceList';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
-import { SourceForm, type SourceReadback } from './SourceForm';
+import { SourceForm } from './SourceForm';
+import type { DraftReadback } from './draftState';
 import { isTemporaryReadError } from '@shared/query/http';
 import { SourceAssociations } from './SourceAssociations';
 import { SourceModelMapping } from './SourceModelMapping';
@@ -80,7 +81,7 @@ function SourceDetails({
   source: DiscoverySource;
   onBack: () => void;
   onCheck: () => void;
-  readback: SourceReadback;
+  readback: DraftReadback;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);

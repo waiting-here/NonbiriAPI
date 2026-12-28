@@ -39,6 +39,93 @@ const emptyPage = {
   pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
 };
 describe('persistent entry metadata drafts', () => {
+  it('keeps the edited name and adopts the untouched rerank fields only after reviewing a newer endpoint', async () => {
+    const current = {
+      ...endpointWire(),
+      note: 'Initial name',
+      native_services: ['rerank'],
+      rerank_format: 'cohere',
+      rerank_path: '/old/reranks',
+      rerank_path_configurable: true,
+    };
+    const newer = {
+      ...current,
+      revision: '2',
+      note: 'Other name',
+      rerank_format: 'generic',
+      rerank_path: '/other/reranks',
+    };
+    const writes: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input), 'https://app.example');
+        if (url.pathname === '/api/endpoint-create-options')
+          return json({
+            base_connector_types: ['openai-compatible'],
+            mainstream_channels: [],
+            native_service_options: [
+              {
+                connector_type: 'openai-compatible',
+                configuration_type: 'openai-compatible',
+                native_services: ['rerank'],
+                default_native_services: ['rerank'],
+                rerank_formats: ['generic', 'cohere'],
+              },
+            ],
+          });
+        if (url.pathname === '/api/endpoints/11' && init?.method === 'PATCH') {
+          const body = JSON.parse(String(init.body));
+          writes.push(body);
+          return json({ ...newer, ...body, revision: '3' });
+        }
+        throw Error('Unexpected ' + url.pathname);
+      }),
+    );
+    const form = (value: typeof current, isFetching = false) => (
+      <EntryScope
+        accountId="1"
+        endpoint={normalizeEndpoint(value)}
+        readback={{ error: null, isFetching, refetch: vi.fn() }}
+      />
+    );
+    const view = await renderWithProviders(form(current), { station: 'user', role: 'user' });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '1', username: 'fixture', effective_level: 4 },
+    });
+    await view.user.click(screen.getByText('Endpoint settings', { exact: true }));
+    const path = await screen.findByRole('textbox', { name: /Rerank interface path/ });
+    const name = screen.getByRole('textbox', { name: 'Endpoint name' });
+    const format = screen.getByRole('combobox', { name: 'Rerank format' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    await view.user.clear(name);
+    await view.user.type(name, 'My name');
+    view.rerender(form(newer, true));
+    const review = screen.getByRole('button', { name: 'Continue with current revision' });
+    expect(review).toBeDisabled();
+    expect(save).toBeDisabled();
+    expect(screen.queryByText('Other name')).toBeNull();
+    view.rerender(form(newer));
+    expect(review).toBeEnabled();
+    expect(save).toBeDisabled();
+    expect(screen.getByText('Other name')).toBeVisible();
+    expect(screen.getByText('/other/reranks')).toBeVisible();
+    expect(path).toHaveValue('/old/reranks');
+    expect(format).toHaveValue('cohere');
+    await view.user.click(review);
+    expect(name).toHaveValue('My name');
+    expect(path).toHaveValue('/other/reranks');
+    expect(format).toHaveValue('generic');
+    expect(writes).toEqual([]);
+    await view.user.click(save);
+    await screen.findByText('Saved');
+    expect(writes).toEqual([
+      { expected_revision: '2', native_services: ['rerank'], note: 'My name' },
+    ]);
+    view.rerender(form({ ...current, id: '12' }));
+    expect(screen.queryByDisplayValue('My name')).toBeNull();
+  });
+
   it.each(['custom', 'mainstream'] as const)(
     'edits a %s service rerank path and restores the original suffix without changing its request format',
     async (source) => {

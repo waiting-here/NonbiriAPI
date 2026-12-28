@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { addBindings, createEndpointKey, patchEndpointKey } from '../api';
-import { normalizeConnection, normalizeDiscoveryModel, normalizeDiscoverySource } from './api';
+import {
+  connectionAPI,
+  normalizeConnection,
+  normalizeDiscoveryModel,
+  normalizeDiscoverySource,
+} from './api';
 import { executeConnection, readConnectionResult } from './resourceOperation';
 import { normalizeRerankFormat } from '@shared/connections';
 const identity = { idempotencyKey: 'ABCDEFGHIJKLMNOPQRSTUV', actionId: 'connection-test' };
@@ -59,6 +64,24 @@ describe('connection API boundaries', () => {
     updated_at: 1700000001,
   };
   const primary = { id: '11', base_url: 'https://api.example/v1', note: 'Service note' };
+
+  it('rejects well-formed service, credential and catalog details for a different object', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(response(connection))
+      .mockResolvedValueOnce(response(credential))
+      .mockResolvedValueOnce(response(source));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await expect(connectionAPI.get('3')).rejects.toMatchObject({ code: 'invalid_response' });
+      await expect(connectionAPI.credential('42')).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
+      await expect(connectionAPI.source('52')).rejects.toMatchObject({ code: 'invalid_response' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('keeps readable identification separate from the stored edit name', () => {
     expect(

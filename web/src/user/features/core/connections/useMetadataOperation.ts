@@ -3,8 +3,13 @@ import {
   type OperationContext,
   useRetainedOperation,
 } from '@shared/operations/useRetainedOperation';
-import { isNotFoundError } from '@shared/query/http';
-import { coreKeys, invalidateConnectionResources, storeConfirmedResource } from '../queries';
+import { isApiError, isNotFoundError } from '@shared/query/http';
+import {
+  coreKeys,
+  coreSessionMatchesAccount,
+  invalidateConnectionResources,
+  storeConfirmedResource,
+} from '../queries';
 import { decimal, invalidResponse } from '@shared/operations/wire';
 import { isOutcomeUnknown } from '../request';
 import { connectionWrite } from './api';
@@ -20,6 +25,7 @@ export function useMetadataOperation<T extends object>(
     | {
         key: QueryKey;
         id: string;
+        refetchConflict?: (() => unknown) | undefined;
         decode: (value: unknown) => T & { id: string; revision: string };
       }
     | { onReceipt: (value: unknown, input: Record<string, unknown>) => void },
@@ -60,6 +66,20 @@ export function useMetadataOperation<T extends object>(
       }
     },
     async (input, error, context) => {
+      const refetch = projection?.refetchConflict;
+      if (refetch && isApiError(error) && error.status === 409) {
+        // Nothing was written. Refetch the edited object without cancelling
+        // reads for newly opened tabs or remounting its parent on a failure.
+        context.commit(() => {
+          if (!coreSessionMatchesAccount(client, accountId)) return;
+          void client.invalidateQueries({
+            queryKey: coreKeys.account(accountId),
+            refetchType: 'none',
+          });
+          void refetch();
+        });
+        return;
+      }
       let confirmed = !error;
       let replay: T | undefined;
       if (error && isOutcomeUnknown(error) && context.operationKey) {

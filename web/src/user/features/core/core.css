@@ -1274,8 +1274,8 @@
   }
 }
 .connection-resource-detail .nb-btn,
-.model-list-form > .nb-note > .nb-btn,
-.model-list-form > .nb-form-actions .nb-btn {
+.connection-draft-form > .nb-note > .nb-btn,
+.connection-draft-form > .nb-form-actions .nb-btn {
   min-width: 0;
   max-width: 100%;
   white-space: normal;
@@ -1287,14 +1287,14 @@
 .connection-key-settings .nb-fold__title strong,
 .connection-resource-detail .nb-fold__title strong,
 .core-key-limits .nb-form-actions .nb-btn,
-.model-list-form > .nb-note strong {
+.connection-draft-form > .nb-note strong {
   word-break: keep-all;
   text-wrap: balance;
 }
 @container nb-card-table (width < 32rem) {
   .connection-key-settings :is(.nb-fold__body, .nb-panel__body, .nb-panel__head),
   .connection-key-settings .nb-fold > summary,
-  .core-key-panels .nb-fold__body:has(.model-list-form) {
+  .core-key-panels .nb-fold__body:has(.connection-draft-form) {
     padding-inline: min(var(--nb-space-2), 3%);
   }
   .connection-key-settings .connection-resource-detail .nb-btn {

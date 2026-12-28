@@ -36,6 +36,9 @@ import { credentialLabel } from './CredentialPicker';
 import { CredentialImpactPanel } from './CredentialImpactPanel';
 import { CredentialVersions } from './CredentialVersions';
 import { ConnectionOperationNotice } from './OperationNotice';
+import { DraftReview } from './DraftReview';
+import { draftReview, type DraftReadback } from './draftState';
+import { isTemporaryReadError } from '@shared/query/http';
 import { useMetadataOperation } from './useMetadataOperation';
 import type { Credential, ServiceCredentialMatrixRow } from './types';
 
@@ -571,7 +574,7 @@ export function CredentialDetail({
         <CoreLoading />
       </div>
     );
-  if (query.error || !query.data)
+  if (!query.data || (query.error && !isTemporaryReadError(query.error)))
     return (
       <div className="nb-stack connection-resource-detail">
         {back}
@@ -580,7 +583,8 @@ export function CredentialDetail({
     );
   return (
     <CredentialDetails
-      key={id}
+      key={accountId + ':' + id}
+      readback={query}
       accountId={accountId}
       credential={query.data}
       onBack={onBack}
@@ -590,6 +594,7 @@ export function CredentialDetail({
 }
 
 function CredentialDetails({
+  readback,
   accountId,
   credential,
   onBack,
@@ -597,6 +602,7 @@ function CredentialDetails({
 }: {
   accountId: string;
   credential: Credential;
+  readback: DraftReadback;
   onBack?: () => void;
   onDeleted?: () => void;
 }) {
@@ -655,13 +661,39 @@ function CredentialDetails({
       : danger?.kind === 'delete'
         ? t('common.connections.deleteCredential')
         : t('common.connections.disableCredential');
+  const back = onBack && (
+    <button type="button" className="nb-btn nb-btn--ghost" onClick={onBack}>
+      {actionLabel(t('common.connections.backToCredentials'))}
+    </button>
+  );
+  const editor = editing ? (
+    <ExpandablePanel
+      key="note"
+      open
+      onClose={() => setEditing(false)}
+      title={t('common.connections.editName')}
+      closeLabel={t('common.connections.close')}
+    >
+      <CredentialNoteForm
+        readback={readback}
+        accountId={accountId}
+        credential={credential}
+        onSaved={() => setEditing(false)}
+      />
+    </ExpandablePanel>
+  ) : null;
+  if (readback.error)
+    return (
+      <div className="nb-stack connection-resource-detail">
+        {back}
+        {editor ?? (
+          <CoreErrorPanel error={readback.error} onRetry={() => void readback.refetch()} />
+        )}
+      </div>
+    );
   return (
     <div className="nb-stack connection-resource-detail">
-      {onBack && (
-        <button type="button" className="nb-btn nb-btn--ghost" onClick={onBack}>
-          {actionLabel(t('common.connections.backToCredentials'))}
-        </button>
-      )}
+      {back}
       <Panel>
         <PanelHead
           title={credentialLabel(credential)}
@@ -750,20 +782,7 @@ function CredentialDetails({
           {!danger && <ConnectionOperationNotice operation={patch} />}
         </PanelBody>
       </Panel>
-      {editing ? (
-        <ExpandablePanel
-          open
-          onClose={() => setEditing(false)}
-          title={t('common.connections.editName')}
-          closeLabel={t('common.connections.close')}
-        >
-          <CredentialNoteForm
-            accountId={accountId}
-            credential={credential}
-            onSaved={() => setEditing(false)}
-          />
-        </ExpandablePanel>
-      ) : null}
+      {editor}
       {!rotating && (
         <CredentialImpactPanel
           accountId={accountId}
@@ -878,17 +897,19 @@ function CredentialDetails({
   );
 }
 function CredentialNoteForm({
+  readback,
   accountId,
   credential,
   onSaved,
 }: {
   accountId: string;
   credential: Credential;
+  readback: DraftReadback;
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const [note, setNote] = useState(credential.note);
-  const [expected, setExpected] = useState(credential.revision);
+  const [baseline, setBaseline] = useState(credential);
   const operation = useMetadataOperation(
     accountId,
     '/api/credentials/' + resourcePath(credential.id),
@@ -900,16 +921,18 @@ function CredentialNoteForm({
       key: [...connectionKeys.root(accountId), 'credential', credential.id],
       id: credential.id,
       decode: normalizeCredential,
+      refetchConflict: readback.refetch,
     },
   );
-  const locked = operation.isPending || operation.outcome === 'unknown';
+  const review = draftReview(operation, credential.revision, baseline.revision, readback);
   return (
     <form
-      className="nb-form"
+      className="nb-form connection-draft-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (review.blocked) return;
         void operation
-          .mutateAsync({ note: note.trim(), expected_revision: expected })
+          .mutateAsync({ note: note.trim(), expected_revision: baseline.revision })
           .catch(() => undefined);
       }}
     >
@@ -919,29 +942,30 @@ function CredentialNoteForm({
             {...props}
             value={note}
             maxLength={1024}
-            disabled={locked}
+            disabled={review.locked}
             onChange={(event) => setNote(event.target.value)}
           />
         )}
       </Field>
-      <ConnectionOperationNotice operation={operation} />
-      {operation.outcome === 'conflict' ? (
-        <Note tone="warn">
-          <p>{t('common.connections.conflictDraft')}</p>
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              setExpected(credential.revision);
-              operation.reset();
-            }}
-          >
-            {actionLabel(t('common.connections.useCurrentRevision'))}
-          </button>
-        </Note>
-      ) : null}
+      <DraftReview
+        state={review}
+        onReview={() => {
+          if (note === baseline.note) setNote(credential.note);
+          setBaseline(credential);
+        }}
+      >
+        <span>
+          {t('common.connections.credentialName')} · <bdi>{credential.note || '—'}</bdi>
+        </span>
+        <span>
+          {t('common.connections.listCredentialVersion', {
+            version: credential.credential_version,
+          })}{' '}
+          · {t(credential.enabled ? 'common.connections.enabled' : 'common.connections.disabled')}
+        </span>
+      </DraftReview>
       <FormActions>
-        <button type="submit" className="nb-btn nb-btn--primary" disabled={locked}>
+        <button type="submit" className="nb-btn nb-btn--primary" disabled={review.blocked}>
           {t('common.connections.save')}
         </button>
       </FormActions>

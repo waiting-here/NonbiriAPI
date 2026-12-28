@@ -2581,6 +2581,131 @@ test('key and catalog details leave room for the actual actions in each table', 
   }
 });
 
+for (const resource of ['service', 'key', 'endpoint'] as const) {
+  test(`two tabs review the latest ${resource} settings before saving a retained draft`, async ({
+    browser,
+  }) => {
+    const owner = await session(browser, 'owner');
+    const tag = 'Review ' + randomUUID().slice(0, 8);
+    let group: Identity | undefined;
+    try {
+      group = await connection(owner, tag);
+      const key = await credential(owner, group, tag, 'synthetic-compare');
+      const { endpoint } = await entry(owner, group, key, await baseURL(owner), tag, [
+        'chat_completions',
+      ]);
+      const base = fixture().user_url + '/endpoints';
+      const service = base + '?connection_id=' + group.id;
+      const path =
+        resource === 'service'
+          ? '/api/connections/' + group.id
+          : resource === 'key'
+            ? '/api/credentials/' + key.id
+            : '/api/endpoints/' + endpoint.id;
+      const current = () => userAPI<Identity & { name?: string; note: string }>(owner, path);
+      const before = await current();
+      const open = async () => {
+        const page = await owner.newPage();
+        let form: Locator;
+        if (resource === 'service') {
+          await page.goto(service);
+          await page.getByRole('tab', { name: c.editConnection, exact: true }).click();
+          form = page.getByRole('tabpanel', { name: c.editConnection, exact: true });
+        } else if (resource === 'key') {
+          await page.goto(service + '&credential_id=' + key.id);
+          await page.getByRole('button', { name: c.editName, exact: true }).click();
+          form = page.getByRole('region', { name: c.editName, exact: true });
+        } else {
+          await page.goto(base + '/' + endpoint.id);
+          form = await openFold(page, services.endpointSettings);
+        }
+        const note = form.getByRole('textbox').nth(resource === 'service' ? 1 : 0);
+        const save = form.getByRole('button', { name: c.save, exact: true });
+        const review = form.getByRole('button', { name: c.useCurrentRevision, exact: true });
+        await expect(note).toHaveValue(before.note);
+        return { page, form, note, save, review };
+      };
+      const first = await open();
+      const second = await open();
+      const other = 'Other ' + tag;
+      const mine = 'Draft ' + tag;
+      const name = 'Renamed ' + tag;
+      await first.note.fill(mine);
+      await second.note.fill(other);
+      if (resource === 'service') await second.form.getByRole('textbox').first().fill(name);
+      const updated = responseFor(second.page, 'PATCH', path);
+      await second.save.click();
+      expect((await updated).status()).toBe(200);
+      const writes: string[] = [];
+      let unavailable = true;
+      const parent = '/api/connections/' + group.id;
+      await first.page.route(
+        (url) => url.pathname === path || url.pathname === parent,
+        async (route) => {
+          const req = route.request();
+          if (req.method() === 'PATCH') writes.push(req.postDataJSON().expected_revision);
+          if (unavailable && req.method() === 'GET')
+            return route.fulfill({
+              status: 503,
+              json: { error: { code: 'unavailable', message: 'Temporary failure' } },
+            });
+          return route.continue();
+        },
+      );
+      const stale = responseFor(first.page, 'PATCH', path);
+      await first.save.click();
+      expect((await stale).status()).toBe(409);
+      const retry = first.form.getByRole('button', { name: common.common.retry, exact: true });
+      await expect(retry).toBeVisible();
+      await expect(first.note).toHaveValue(mine);
+      await expect(first.review).toBeDisabled();
+      await expect(first.save).toBeDisabled();
+      if (resource === 'service')
+        await expect(
+          first.form.getByRole('button', { name: c.deleteConnection, exact: true }),
+        ).toBeDisabled();
+      if (resource === 'key') {
+        for (const name of [
+          c.rotate,
+          c.disableCredential,
+          c.deleteCredential,
+          services.deleteKeyAndEntries,
+        ])
+          await expect(first.page.getByRole('button', { name, exact: true })).toBeHidden();
+      }
+      await first.note.press('Enter');
+      unavailable = false;
+      await retry.click();
+      await expect(first.review).toBeEnabled();
+      await expect(first.form.getByText(other, { exact: true })).toBeVisible();
+      await expect(first.note).toHaveValue(mine);
+      await expect(first.save).toBeDisabled();
+      await withEnlargedView(first.page, 320, 'text', async () => {
+        await expectControlsInFrame(first.review, 'form');
+        await expectWholeWords(first.review);
+        await expectWholeWords(first.save);
+      });
+      await first.review.click();
+      await expect(first.note).toHaveValue(mine);
+      if (resource === 'service')
+        await expect(first.form.getByRole('textbox').first()).toHaveValue(name);
+      expect(writes).toEqual([before.revision]);
+      expect((await current()).note).toBe(other);
+      const saved = responseFor(first.page, 'PATCH', path);
+      await first.save.click();
+      expect((await saved).status()).toBe(200);
+      expect(writes).toEqual([before.revision, String(BigInt(before.revision) + 1n)]);
+      expect(await current()).toMatchObject({
+        ...(resource === 'service' ? { name } : {}),
+        note: mine,
+        revision: String(BigInt(before.revision) + 2n),
+      });
+    } finally {
+      await closeTestConnection(owner, group);
+    }
+  });
+}
+
 test('catalog edits in two tabs retain the address and format until explicit review', async ({
   browser,
 }) => {

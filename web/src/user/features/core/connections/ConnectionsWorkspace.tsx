@@ -24,6 +24,7 @@ import type { UserProfile } from '../types';
 import { ConnectionResourceList, connectionKeys } from './ResourceList';
 import { connectionAPI } from './api';
 import { ServiceCreateForm } from './ServiceCreateForm';
+import { isTemporaryReadError } from '@shared/query/http';
 import { ConnectionEditor } from './ConnectionEditor';
 import { ConnectionSummary } from './ConnectionSummary';
 import { CredentialsPanel } from './CredentialsPanel';
@@ -234,13 +235,18 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
         <CoreLoading />
       </div>
     );
-  if (connection.error || !connection.data)
+  if (
+    !connection.data ||
+    (connection.error &&
+      (!visitedViews.includes('settings') || !isTemporaryReadError(connection.error)))
+  )
     return (
       <div className="page page--detail core-page core-stack">
         <PageHeader title={t('common.connections.title')} back={returnLink} />
         <CoreErrorPanel error={connection.error} onRetry={() => void connection.refetch()} />
       </div>
     );
+  const unavailable = Boolean(connection.error);
   const tabs = [
     { value: 'entries', label: t('common.connections.entries') },
     { value: 'credentials', label: t('common.connections.credentials') },
@@ -253,7 +259,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
         description={connection.data.note}
         back={returnLink}
         actions={
-          view === 'entries' ? (
+          view === 'entries' && !unavailable ? (
             <button
               type="button"
               className="nb-btn nb-btn--primary"
@@ -280,6 +286,9 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
           panelId: tabsID + '-' + tab.value + '-panel',
         }))}
       />
+      {unavailable && view !== 'settings' ? (
+        <CoreErrorPanel error={connection.error} onRetry={() => void connection.refetch()} />
+      ) : null}
       {tabs.map((tab) =>
         visitedViews.includes(tab.value) ? (
           <div
@@ -288,7 +297,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
             role="tabpanel"
             id={tabsID + '-' + tab.value + '-panel'}
             aria-labelledby={tabsID + '-' + tab.value}
-            hidden={view !== tab.value}
+            hidden={view !== tab.value || (unavailable && tab.value !== 'settings')}
           >
             {tab.value === 'settings' ? (
               <section className="nb-panel services-settings">
@@ -296,6 +305,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
                   key={settingsVersion}
                   accountId={accountId}
                   connection={connection.data}
+                  readback={connection}
                   onSaved={() => {
                     setSettingsVersion((version) => version + 1);
                     setParams((previous) => {
@@ -321,7 +331,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
       )}
       <Sheet
         key={addTask}
-        open={adding}
+        open={adding && !unavailable}
         keepMounted
         size="lg"
         onClose={() => setAdding(false)}
@@ -330,7 +340,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
       >
         <ServiceCreateForm
           accountId={accountId}
-          open={adding}
+          open={adding && !unavailable}
           connection={connection.data}
           onReady={setSetupReady}
           onManage={() => setAdding(false)}
