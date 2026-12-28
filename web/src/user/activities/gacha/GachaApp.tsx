@@ -13,6 +13,7 @@ import { Toggle } from '@shared/components/ui/Toggle';
 import { Note } from '@shared/components/ui/Note';
 import { ApiError } from '@shared/query/http';
 import { responseOutcomeUnknown } from '@shared/operations/api';
+import { createPortal } from 'react-dom';
 import { Icon } from '@shared/components/Icon';
 import { PageHeader } from '@shared/components/States';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -1014,12 +1015,14 @@ export function GachaApp({
           </footer>
         </div>
       </div>
-      {notice && (
-        <div className="gacha-toast" role="status">
-          <Icon name="check" />
-          {notice}
-        </div>
-      )}
+      {notice &&
+        createPortal(
+          <div className="gacha-toast" role="status">
+            <Icon name="check" />
+            <span>{notice}</span>
+          </div>,
+          document.body,
+        )}
       {draw && (
         <DrawReveal
           key={draw.id}

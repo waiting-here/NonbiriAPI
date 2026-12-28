@@ -1749,22 +1749,37 @@
   letter-spacing: 0.18em;
 }
 .gacha-toast {
+  --gacha-toast-gap: max(8px, env(safe-area-inset-bottom));
+  --gacha-toast-bottom: calc(var(--gacha-drawbar-h, 0px) + var(--gacha-toast-gap));
   position: fixed;
-  bottom: var(--nb-space-6);
+  bottom: var(--gacha-toast-bottom);
   left: 50%;
   transform: translateX(-50%);
   z-index: 100;
   display: flex;
-  align-items: center;
-  gap: var(--nb-space-3);
-  max-width: calc(100vw - 32px);
-  padding: var(--nb-space-4) var(--nb-space-6);
+  align-items: flex-start;
+  align-items: safe center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - var(--gacha-toast-bottom) - max(8px, env(safe-area-inset-top)));
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 10px 14px;
   border-radius: var(--nb-radius-sm);
   background: #204c3ff2;
   color: #fff4d6;
   border: 1px solid #b7a56b;
   box-shadow: 0 6px 30px #03160a66;
   font-size: var(--nb-font-size-sm);
+}
+.gacha-toast > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html[data-background-view='true'] .gacha-toast,
+body:has(.nb-user-header__nav.is-open) .gacha-toast {
+  visibility: hidden;
 }
 .gacha-loading {
   text-align: center;
@@ -2446,11 +2461,9 @@
   html:has(.gacha-draw-actions:not([data-inline])) {
     scroll-padding-bottom: calc(var(--gacha-drawbar-h, 6rem) + var(--nb-space-4));
   }
-  .gacha-toast {
-    bottom: calc(var(--gacha-drawbar-h, 6rem) + var(--nb-space-4));
-  }
 }
 @media (width < 25rem) {
+  .gacha-toast .nb-icon,
   .gacha-draw-actions .nb-icon {
     display: none;
   }

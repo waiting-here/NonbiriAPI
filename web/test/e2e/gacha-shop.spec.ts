@@ -87,9 +87,23 @@ for (const theme of ['light', 'dark'] as const)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      if (width === 390) {
+        // In older WebKit the shell also contains fixed descendants.
+        await page.addStyleTag({ content: '.nb-user-shell { contain: layout }' });
+      }
       await shop.getByRole('button', { name: '购买', exact: true }).first().click();
       await expect(shop.getByRole('button', { name: '今日已购买', exact: true })).toHaveCount(1);
-      await expect(page.getByText('购买成功，10张抽奖券已到账', { exact: true })).toBeVisible();
+      const added = page.getByText('购买成功，10张抽奖券已到账', { exact: true });
+      await expect(added).toBeVisible();
+      await expect(added).toBeInViewport({ ratio: 1 });
+      if (width === 390) {
+        await page.evaluate(() => window.scrollBy({ top: -220, behavior: 'instant' }));
+        await expect(added).toBeInViewport({ ratio: 1 });
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expect(added).toBeInViewport({ ratio: 1 });
+          await expectControlsInFrame(added, '.gacha-toast');
+        });
+      }
       await shop.getByRole('button', { name: '购买', exact: true }).click();
       await expect(shop.getByRole('button', { name: '今日已购买', exact: true })).toHaveCount(2);
       await expect(shop.getByText('今日剩余：0/1 件', { exact: true })).toHaveCount(2);
