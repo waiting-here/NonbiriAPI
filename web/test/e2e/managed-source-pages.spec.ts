@@ -530,6 +530,7 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
     }
   }
   const boundedSelectors = [
+    '.charity-source-browser__source-heading strong',
     '.charity-source-browser__source-address',
     '.charity-source-browser__key-heading p',
     '.nb-subcard > p',
@@ -677,10 +678,10 @@ async function exerciseManagedSourceBrowser(
   const targetSource = sourceSection.locator('.charity-source-browser__source-button');
   await expect(targetSource).toHaveCount(1);
   await expect(targetSource).not.toHaveAttribute('aria-current', 'true');
-  await expect(targetSource).toContainText('21');
-  await expect(sourceSection.locator('.charity-source-browser__source-address')).toContainText(
-    LONG_BASE_URL,
-  );
+  // Custom sources include their address in the title, without a second address line.
+  await expect(targetSource.getByText(LONG_BASE_URL)).toBeVisible();
+  expect((await targetSource.innerText()).split(LONG_BASE_URL)).toHaveLength(2);
+  await assertNoHorizontalOverflow(page);
   const sourceWidth = (await sourceSection.boundingBox())!.width;
   await targetSource.click();
   await expect(targetSource).toHaveAttribute('aria-current', 'true');
