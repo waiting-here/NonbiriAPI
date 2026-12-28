@@ -606,6 +606,11 @@
   }
 }
 @container review-panel (width < 11rem) {
+  .review-tabs.nb-tabs [role='tab'] {
+    flex-basis: 100%;
+    padding-inline: 2%;
+    font-size: min(1rem, 18px);
+  }
   .audit-rule-details > summary:not(:lang(zh)) {
     flex-direction: column;
     align-items: start;

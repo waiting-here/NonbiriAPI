@@ -2478,6 +2478,9 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
 /* At large text sizes the fixed draw bar and site header can leave less
    space than the collection button itself. Let both actions scroll. */
 @container gacha-shell (width < 10rem) {
+  .gacha-topbar {
+    padding-inline: 4%;
+  }
   .gacha-drawbar {
     padding-inline: 4%;
   }
@@ -2522,6 +2525,11 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
   }
   .gacha-topbar .nb-tabs [role='tab'] .nb-icon {
     display: none;
+  }
+}
+@container gacha-top (width < 10rem) {
+  .gacha-topbar .nb-tabs [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 18px);
   }
 }
 @container gacha-banner (width < 14rem) {

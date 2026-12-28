@@ -73,6 +73,19 @@
   }
 }
 
+@container user-shell (width < 10rem) {
+  .records-tabs a {
+    flex-wrap: wrap;
+    gap: 3%;
+    font-size: min(var(--nb-font-size-sm), 17px);
+    padding-inline: 2%;
+  }
+  .records-tabs a > .nb-icon {
+    width: 1em;
+    height: 1em;
+  }
+}
+
 .steward-tab-short {
   display: none;
 }
