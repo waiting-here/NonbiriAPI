@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Fold, Note } from '@shared/components/ui';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
+import { actionLabel } from '@shared/components/actionLabel';
 import type { NativeService } from '@shared/nativeServices';
 import type { ModelType } from '@shared/modelTypes';
 import type { BindingCandidate, BindingTargetInput } from '../types';
@@ -64,7 +65,7 @@ export function TargetMatrix({
     <div className="nb-stack">
       <Note>{copy.combinationOrder}</Note>
       {value.length > 1 ? (
-        <Fold title={t('common.connections.bulkNativeServices')}>
+        <Fold title={actionLabel(t('common.connections.bulkNativeServices'))}>
           <NativeServicesField
             options={options}
             value={bulk}
@@ -88,7 +89,7 @@ export function TargetMatrix({
               )
             }
           >
-            {t('common.connections.applyToUnselected')}
+            {actionLabel(t('common.connections.applyToUnselected'))}
           </button>
         </Fold>
       ) : null}
@@ -131,7 +132,7 @@ export function TargetMatrix({
           </div>
         </fieldset>
       ))}
-      <Fold title={copy.addSources}>
+      <Fold title={actionLabel(copy.addSources)}>
         <PersonalBindingPicker
           accountId={accountId}
           modelId={modelId}

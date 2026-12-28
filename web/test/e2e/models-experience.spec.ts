@@ -660,6 +660,76 @@ test('model source controls fit their panel when text is enlarged', async ({ pag
   expect(state.adds).toEqual([]);
 });
 
+test('call combination controls fit an expanded source list and preserve API choices', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const combinations = page.locator('.model-call-combinations');
+  await combinations
+    .locator('summary')
+    .filter({ hasText: 'Configure sources by call type' })
+    .click();
+  await combinations.locator('summary').filter({ hasText: 'Add call combination' }).click();
+  await combinations.locator('summary').filter({ hasText: 'Add model sources' }).click();
+  const picker = combinations.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  await picker.getByRole('checkbox', { name: /gpt-source-1\b/ }).check();
+  await picker.getByRole('checkbox', { name: /gpt-source-2\b/ }).check();
+  await combinations.locator('summary').filter({ hasText: 'Choose APIs in bulk' }).click();
+  const apply = combinations.getByRole('button', {
+    name: 'Apply to targets without selected APIs',
+  });
+  const save = combinations.getByRole('button', { name: 'Add call combination', exact: true });
+  const first = combinations.getByRole('group', { name: '1. Service A', exact: true });
+  const second = combinations.getByRole('group', { name: '2. Service A', exact: true });
+  const down = first.getByRole('button', { name: 'Move down' });
+  const remove = first.getByRole('button', { name: 'Remove target' });
+  for (const [width, size] of [
+    [390, 16],
+    [320, 32],
+  ] as const) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.evaluate((px) => {
+      document.documentElement.style.fontSize = px + 'px';
+    }, size);
+    for (const button of [apply, save, down, remove]) {
+      await expect(button).toBeVisible();
+      expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const lines = await button.evaluate(paintedLines);
+      for (const word of (await button.innerText()).split(/\s+/))
+        expect(lines.some((line) => line.includes(word))).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+  await first.getByRole('checkbox', { name: 'Chat completions' }).uncheck();
+  await expect(save).toBeDisabled();
+  await apply
+    .locator('xpath=ancestor::details[1]')
+    .getByRole('checkbox', { name: 'Responses' })
+    .check();
+  await apply.click();
+  await expect(first.getByRole('checkbox', { name: 'Responses' })).toBeChecked();
+  await expect(second.getByRole('checkbox', { name: 'Responses' })).not.toBeChecked();
+  await down.click();
+  await expect(first).toContainText('gpt-source-2');
+  await remove.click();
+  await expect(first).toContainText('gpt-source-1');
+  await expect(first.getByRole('checkbox', { name: 'Responses' })).toBeChecked();
+  await first.getByRole('checkbox', { name: 'Chat completions' }).check();
+  await save.click();
+  await expect(first).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  expect(state.adds).toHaveLength(1);
+});
+
 test('manual model entry keeps the original retry readable and bound to its operation', async ({
   page,
 }) => {

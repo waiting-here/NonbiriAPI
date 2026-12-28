@@ -1,0 +1,35 @@
+.model-call-combinations,
+.model-call-combinations .nb-fold {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-call-combinations .nb-fold__body {
+  padding-inline: min(var(--nb-space-5), 3%);
+  grid-template-columns: minmax(0, 1fr);
+}
+.model-call-combinations summary {
+  padding-inline: min(var(--nb-space-5), 2.5%);
+  gap: min(var(--nb-space-3), 3%);
+}
+.model-call-combinations .nb-fold__title strong {
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.model-call-combinations .personal-binding-picker__path > .nb-btn,
+.model-call-combinations .nb-btn:not(:where(.personal-binding-picker *)) {
+  max-width: 100%;
+  padding-inline: min(var(--nb-space-4), 4%);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.model-call-combinations .nb-list {
+  padding-inline-start: min(1.25rem, 9%);
+  grid-template-columns: minmax(0, 1fr);
+}
+.model-call-combinations .nb-list > li {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  text-wrap: pretty;
+}

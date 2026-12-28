@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Fold, Note } from '@shared/components/ui';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
+import { actionLabel } from '@shared/components/actionLabel';
 import { getBindings } from '../api';
 import { coreKeys } from '../queries';
 import type { Binding, Model } from '../types';
@@ -14,6 +15,7 @@ import { useMetadataOperation } from './useMetadataOperation';
 import { resourcePath } from './api';
 import { useBindingCopy } from '../models/bindingCopy';
 import { boundIdentities } from '../models/bindingIdentity';
+import './binding-targets.css';
 
 export function BindingTargetEditor({
   accountId,
@@ -111,7 +113,7 @@ export function BindingTargetEditor({
               operation.reset();
             }}
           >
-            {t('common.connections.useCurrentRevision')}
+            {actionLabel(t('common.connections.useCurrentRevision'))}
           </button>
         </Note>
       ) : null}
@@ -121,7 +123,7 @@ export function BindingTargetEditor({
         disabled={locked || !ready || operation.outcome === 'conflict'}
         onClick={save}
       >
-        {binding ? copy.saveCombination : copy.addCombination}
+        {actionLabel(binding ? copy.saveCombination : copy.addCombination)}
       </button>
     </div>
   );
@@ -133,9 +135,9 @@ export function BindingTargets({ accountId, model }: { accountId: string; model:
     queryFn: ({ signal }) => getBindings(model.id, signal),
   });
   return (
-    <Fold lazy title={copy.advanced}>
+    <Fold className="model-call-combinations" lazy title={actionLabel(copy.advanced)}>
       <p className="nb-sub">{copy.advancedHelp}</p>
-      <Fold lazy title={copy.addCombination}>
+      <Fold lazy title={actionLabel(copy.addCombination)}>
         {query.data ? (
           <BindingTargetEditor
             accountId={accountId}
