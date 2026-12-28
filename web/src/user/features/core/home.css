@@ -552,6 +552,21 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@container nb-stepper (width < 14rem) {
+  .home-checklist .nb-stepper__step,
+  .home-address-copy {
+    padding-inline: 4%;
+  }
+  .home-address-copy > .nb-btn,
+  .home-checklist .nb-stepper__action .nb-btn {
+    font-size: min(1rem, 16px);
+    padding-inline: 0.2em;
+    text-wrap: balance;
+  }
+  .home-address-copy code {
+    font-size: min(1rem, 18px);
+  }
+}
 
 /* WebKit can resolve cqi before page zoom. Size the wordmark and the
  * nonbreaking phrases against the space left in the enlarged layout. */
