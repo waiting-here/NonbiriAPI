@@ -445,6 +445,11 @@
     overflow-wrap: anywhere;
   }
 }
+@container nb-confirm (width < 190px) {
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    font-size: min(var(--nb-font-size-md), 25px);
+  }
+}
 @container nb-confirm (height < 11rem) and (width > 14rem) {
   .nb-dialog .nb-dialog-actions .nb-btn {
     font-size: var(--nb-font-size-sm);

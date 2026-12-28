@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
 import type { AgentJob, AgentMessage, AgentPlan, Conversation } from '../../src/shared/agent/api';
@@ -406,9 +407,23 @@ for (const scenario of [
       }
     }
     await managementPlan.getByRole('button', { name: copy.approvePlan }).click();
-    await expect(page.getByRole('alertdialog')).toBeVisible();
+    const confirmation = page.getByRole('alertdialog');
+    const approveAction = confirmation.getByRole('button', { name: copy.approvePlan });
+    await expect(confirmation).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      const actions = confirmation.locator('.nb-dialog-actions button');
+      await expectWholeWords(actions, '[A-Za-z]{3,}|取消|同意执行');
+      const cancel = actions.first();
+      await cancel.focus();
+      await page.keyboard.press('Tab');
+      await expect(approveAction).toBeFocused();
+      await expect(approveAction).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press('Shift+Tab');
+      await expect(cancel).toBeFocused();
+      await expect(cancel).toBeInViewport({ ratio: 0.99 });
+    });
     expect(decisions).toHaveLength(3);
-    await page.getByRole('alertdialog').getByRole('button', { name: copy.approvePlan }).click();
+    await approveAction.click();
     await expect.poll(() => decisions.length).toBe(4);
     expect(decisions[3]).toEqual({ approve: true, feedback: '' });
     plan.state = 'failed';
