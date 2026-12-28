@@ -357,11 +357,11 @@
 @container donations-list (width < 13rem) {
   .charity-donations__list .charity-batch-menu .nb-btn,
   .charity-donation-toolbar .nb-filter .nb-btn {
-    padding-inline: 2%;
-    gap: 1%;
+    padding-inline: min(0.32em, 6px);
+    gap: 0.18em;
     max-width: 100%;
     min-height: 2.5rem;
-    font-size: var(--nb-font-size-sm);
+    font-size: min(var(--nb-font-size-sm), 17px);
   }
 }
 @container donations-list (width < 12rem) {
