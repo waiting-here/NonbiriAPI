@@ -109,7 +109,9 @@ describe('resource search navigation', () => {
     act(() => clearResourceNavigation(view.queryClient));
     view.rerender(<Harness account="same" />);
     expect(screen.getByTestId('filters')).toBeEmptyDOMElement();
-    const input = screen.getByRole('searchbox', { name: 'Search' });
+    const input = screen.getByRole('searchbox', {
+      name: 'Search call names or upstream model IDs',
+    });
     fireEvent.change(input, { target: { value: 'a'.repeat(513) } });
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Use at most 512 characters');

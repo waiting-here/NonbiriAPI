@@ -100,7 +100,7 @@ async function navigate(page: Page, path: '/endpoints' | '/charity') {
 }
 async function openService(page: Page, name: string) {
   await navigate(page, '/endpoints');
-  await page.getByPlaceholder(c.connectionSearch).fill(name);
+  await page.getByRole('searchbox', { name: c.connectionSearch, exact: true }).fill(name);
   await page.getByRole('button', { name: c.search, exact: true }).click();
   await page.getByRole('link', { name, exact: true }).click();
   await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible();

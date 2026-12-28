@@ -230,12 +230,11 @@
       "orderChanged": "The source order has changed. Discard your draft to load the latest order.",
       "discard": "Discard changes",
       "deleteHelp": "Clients will no longer be able to use {{name}}. Source services and keys remain unchanged.",
-      "searchPlaceholder": "Model name or call name",
       "status": "Status",
       "actions": "Actions",
       "balancedSummary": "Optimized load balancing",
       "balancedHelp": "Reuse a source recently used by the same user and model for up to 5 minutes; otherwise prefer sources with less recent load.",
-      "providerPlaceholder": "For example, openai. Leave blank for all providers."
+      "providerHelp": "For example, openai. Leave blank for all providers."
     },
     "games": {
       "nav": "Games",
@@ -3874,7 +3873,6 @@
       "deleteImpact": "Key entries to remove ({{keys}}) · Models losing this source ({{models}}). The service keys stay in place.",
       "manualModels": "Manual models",
       "apiKeyLink": "Manage site key",
-      "searchPlaceholder": "Name, address, or note",
       "serviceAddress": "Service address",
       "addressExample": "For example, {{url}}",
       "serviceAddressError": "Enter a full HTTP or HTTPS address, up to 4,096 bytes. Remove any username, password, query (?) or fragment (#).",

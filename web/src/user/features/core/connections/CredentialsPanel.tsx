@@ -106,7 +106,7 @@ export function CredentialsPanel({
         scope={connectionId}
         listType="connection-credentials"
         title={t('common.connections.credentials')}
-        searchPlaceholder={t('common.connections.credentialSearch')}
+        searchLabel={t('common.connections.credentialSearch')}
         load={(window, q, signal) => connectionAPI.credentials(connectionId, window, q, signal)}
         rowKey={(row) => row.id}
         actions={

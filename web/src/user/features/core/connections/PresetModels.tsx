@@ -584,7 +584,7 @@ export function PresetModelRow({
               searchLimit={512}
               title={t('common.connections.existingModel')}
               emptyDescription={t('common.connections.noExistingModel')}
-              searchPlaceholder={t('common.connections.modelSearch')}
+              searchLabel={t('common.connections.personalModelSearch')}
               load={(window, q, signal) => listModelsPage(window, signal, { q })}
               rowKey={(row) => row.id}
               columns={[

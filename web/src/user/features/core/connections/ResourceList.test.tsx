@@ -21,7 +21,7 @@ function Harness({ load, scope = '2' }: { load: typeof loadPage; scope?: string 
         scope={scope}
         listType="manual-entries"
         title="Entries"
-        searchPlaceholder="Service or address"
+        searchLabel="Service or address"
         load={load}
         rowKey={(item) => item.name}
         columns={[
@@ -94,7 +94,7 @@ describe('connection list filters', () => {
       route:
         '/endpoints?manual-entries_q=first&manual-entries_q=second&manual-entries_page=2&pane=keep',
     });
-    const field = screen.getByRole('searchbox');
+    const field = screen.getByRole('searchbox', { name: 'Service or address' });
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveValue('');
     expect(field).toHaveAccessibleDescription(/more than once/);

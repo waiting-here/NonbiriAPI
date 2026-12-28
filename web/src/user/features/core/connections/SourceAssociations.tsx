@@ -36,7 +36,7 @@ export function SourceAssociations({
           scope="all"
           listType="source-connections"
           title={t('common.connections.title')}
-          searchPlaceholder={t('common.connections.connectionSearch')}
+          searchLabel={t('common.connections.connectionSearch')}
           load={connectionAPI.list}
           rowKey={(row) => row.id}
           columns={[
@@ -73,7 +73,7 @@ export function SourceAssociations({
           scope={connectionId}
           listType="source-entries"
           title={t('common.connections.chooseEntry')}
-          searchPlaceholder={t('common.connections.entrySearch')}
+          searchLabel={t('common.connections.entrySearch')}
           load={(window, q, signal) => connectionAPI.entries(connectionId, window, q, signal)}
           rowKey={(row) => row.id}
           columns={[
@@ -110,7 +110,7 @@ export function SourceAssociations({
             scope={entry.id}
             listType="source-entry-keys"
             title={entry.note || entry.base_url}
-            searchPlaceholder={t('common.connections.credentialSearch')}
+            searchLabel={t('common.connections.keySearch')}
             load={(window, q, signal) => listEndpointKeysPage(entry.id, window, signal, q)}
             rowKey={(row) => row.id}
             columns={[

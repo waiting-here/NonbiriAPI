@@ -1,5 +1,6 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useTranslation } from 'react-i18next';
 import { useSearchError } from '@shared/operations/useSearchError';
@@ -11,9 +12,7 @@ import type { ResourceFilters } from './resourceFilters';
 import type { ResourceFilterControl } from './useResourceFilters';
 
 const pageCopyKeys = {
-  'user.services.searchPlaceholder': 'user.services.searchPlaceholder',
-  'user.models.searchPlaceholder': 'user.models.searchPlaceholder',
-  'user.models.providerPlaceholder': 'user.models.providerPlaceholder',
+  'user.models.providerHelp': 'user.models.providerHelp',
   'user.services.removeFilter': 'user.services.removeFilter',
 } as const;
 
@@ -188,13 +187,24 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
           submitDisabled={submitDisabled}
           search={
             <>
-              <Field label={t('common.search')} error={error} help={help}>
+              <Field
+                label={
+                  <span className="resource-search-scope">
+                    {actionLabel(
+                      control.kind === 'endpoints'
+                        ? copy('common.connections.allEntrySearch')
+                        : copy('common.connections.keySearch'),
+                    )}
+                  </span>
+                }
+                error={error}
+                help={help}
+              >
                 {(props) => (
                   <input
                     {...props}
                     className="nb-input"
                     type="search"
-                    placeholder={ui('user.services.searchPlaceholder')}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />
@@ -281,13 +291,20 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         submitDisabled={submitDisabled}
         search={
           <>
-            <Field label={t('common.search')} error={error} help={help}>
+            <Field
+              label={
+                <span className="resource-search-scope">
+                  {actionLabel(copy('common.connections.personalModelSearch'))}
+                </span>
+              }
+              error={error}
+              help={help}
+            >
               {(props) => (
                 <input
                   {...props}
                   value={query}
                   type="search"
-                  placeholder={ui('user.models.searchPlaceholder')}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               )}
@@ -296,12 +313,15 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         }
         secondary={
           <>
-            <Field label={t('models.provider')} error={providerError}>
+            <Field
+              label={t('models.provider')}
+              error={providerError}
+              help={ui('user.models.providerHelp')}
+            >
               {(props) => (
                 <input
                   {...props}
                   value={provider}
-                  placeholder={ui('user.models.providerPlaceholder')}
                   onChange={(event) => setProvider(event.target.value)}
                 />
               )}

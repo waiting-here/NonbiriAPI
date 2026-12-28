@@ -136,7 +136,7 @@ export function ConnectionsWorkspace({ user }: { user: UserProfile }) {
         scope="all"
         listType="connections"
         title={t('common.connections.yourConnections')}
-        searchPlaceholder={t('common.connections.connectionSearch')}
+        searchLabel={t('common.connections.connectionSearch')}
         load={connectionAPI.list}
         rowKey={(row) => row.id}
         emptyTitle={t('user.services.emptyServices')}

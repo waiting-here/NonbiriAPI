@@ -1093,6 +1093,30 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);
 }
+.resource-search-scope {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container nb-filter (width < 6rem) {
+  .resource-search-scope:lang(en) {
+    font-size: max(0.75rem, 14px);
+  }
+}
+@container nb-filter (width < 4rem) {
+  .resource-search-scope:lang(zh) {
+    font-size: max(0.75rem, 14px);
+  }
+  .resource-search-scope:lang(en) {
+    font-size: max(0.625rem, 14px);
+  }
+  .nb-filter__search:has(.resource-search-scope) .nb-filter__actions > .nb-btn:lang(en) {
+    flex-basis: 100%;
+    padding-inline: 2%;
+    font-size: max(0.625rem, 14px);
+  }
+}
+
 .services-summary-facts {
   align-items: start;
 }

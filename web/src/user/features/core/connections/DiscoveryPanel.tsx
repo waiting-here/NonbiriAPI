@@ -67,7 +67,7 @@ export function DiscoveryPanel({
         scope={connectionId}
         listType="discovery-sources"
         title={t('common.connections.discoverySources')}
-        searchPlaceholder={t('common.connections.sourceSearch')}
+        searchLabel={t('common.connections.sourceSearch')}
         load={(window, q, signal) => connectionAPI.sources(connectionId, window, q, signal)}
         rowKey={(row) => row.id}
         actions={

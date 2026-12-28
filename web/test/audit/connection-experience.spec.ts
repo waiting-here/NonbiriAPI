@@ -126,7 +126,7 @@ test('connection search exposes entry context and separate System One setup', as
     }
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints');
-    await page.getByPlaceholder(c.connectionSearch).fill(marker);
+    await page.getByRole('searchbox', { name: c.connectionSearch, exact: true }).fill(marker);
     const searchResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return (
@@ -212,7 +212,9 @@ test('connection search exposes entry context and separate System One setup', as
     });
     await form.getByRole('button', { name: c.close, exact: true }).first().click();
     await page.getByRole('link', { name: c.backToConnections, exact: true }).click();
-    await expect(page.getByPlaceholder(c.connectionSearch)).toHaveValue(marker);
+    await expect(
+      page.getByRole('searchbox', { name: c.connectionSearch, exact: true }),
+    ).toHaveValue(marker);
     await expect(page.getByRole('link', { name: savedName, exact: true })).toBeVisible();
   } finally {
     await owner.close();
@@ -830,7 +832,9 @@ test('service keys reject cross-service reuse while shared versions preserve cha
       impact: impact.summary,
     });
     await page.getByRole('button', { name: c.backToCredentials, exact: true }).click();
-    await expect(page.getByPlaceholder(c.credentialSearch)).toBeVisible();
+    await expect(
+      page.getByRole('searchbox', { name: c.credentialSearch, exact: true }),
+    ).toBeVisible();
     await page.getByRole('tab', { name: c.editConnection, exact: true }).click();
     await page.getByRole('button', { name: c.deleteConnection, exact: true }).click();
     const deleted = responseFor(page, 'DELETE', '/api/connections/' + first.id);
@@ -872,7 +876,9 @@ test('service keys reject cross-service reuse while shared versions preserve cha
     ).toBeVisible();
     await page.getByRole('button', { name: c.backToCredentials, exact: true }).click();
     await page.getByRole('link', { name: c.backToConnections, exact: true }).click();
-    await expect(page.getByPlaceholder(c.connectionSearch)).toBeVisible();
+    await expect(
+      page.getByRole('searchbox', { name: c.connectionSearch, exact: true }),
+    ).toBeVisible();
     await noSecrets(page, secrets);
   } finally {
     await owner.close();
@@ -1760,7 +1766,7 @@ test('connection lists return to the requested page and mainstream mappings use 
       await connection(owner, tag + ' ' + String(index).padStart(2, '0'));
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints');
-    const search = page.getByPlaceholder(c.connectionSearch);
+    const search = page.getByRole('searchbox', { name: c.connectionSearch, exact: true });
     const table = page.getByRole('table', { name: c.yourConnections, exact: true });
     const pagination = page.getByRole('navigation', {
       name: common.common.pagination,

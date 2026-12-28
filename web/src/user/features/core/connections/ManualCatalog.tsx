@@ -34,7 +34,7 @@ export function ManualCatalog({
         scope="manual"
         listType="manual-entries"
         title={t('common.connections.chooseEntry')}
-        searchPlaceholder={t('common.connections.entrySearch')}
+        searchLabel={t('common.connections.allEntrySearch')}
         load={(window, q, signal) => listEndpointsPage(window, signal, { q })}
         rowKey={(row) => row.id}
         columns={[
@@ -92,7 +92,7 @@ export function ManualCatalog({
           scope={entry.id}
           listType="manual-keys"
           title={t('common.connections.chooseCredential')}
-          searchPlaceholder={t('common.connections.credentialSearch')}
+          searchLabel={t('common.connections.keySearch')}
           load={(window, q, signal) => listEndpointKeysPage(entry.id, window, signal, q)}
           rowKey={(row) => row.id}
           columns={[

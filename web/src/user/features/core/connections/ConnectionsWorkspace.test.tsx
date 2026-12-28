@@ -149,9 +149,15 @@ describe('connection identification', () => {
     expect(screen.getByText(connection.note)).toBeVisible();
     expect(screen.queryByText(connection.name)).not.toBeInTheDocument();
     expect(requests.map((request) => request.pathname)).toEqual(['/api/connections']);
-    fireEvent.change(screen.getByPlaceholderText('Search service names, endpoint URLs or notes'), {
-      target: { value: 'api.example' },
-    });
+    fireEvent.change(
+      screen.getByRole('searchbox', {
+        name: 'Search service names, endpoint URLs or notes',
+        exact: true,
+      }),
+      {
+        target: { value: 'api.example' },
+      },
+    );
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() =>
       expect(requests.some((request) => request.searchParams.get('q') === 'api.example')).toBe(
@@ -699,7 +705,12 @@ describe('connection identification', () => {
     await view.user.click(await screen.findByRole('button', { name: 'Manage grants by endpoint' }));
     expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true');
     await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
-    expect(screen.getByPlaceholderText('Search key names')).toHaveValue('Project');
+    expect(
+      screen.getByRole('searchbox', {
+        name: 'Search by key name, visible prefix or suffix',
+        exact: true,
+      }),
+    ).toHaveValue('Project');
   });
 
   it('resumes the committed matrix grant and removes only the selected existing grant', async () => {

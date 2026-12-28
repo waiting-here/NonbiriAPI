@@ -1,4 +1,5 @@
 import { useTransition, type ReactNode } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useSearchError } from '@shared/operations/useSearchError';
@@ -34,7 +35,7 @@ export function ConnectionResourceList<T>({
   load,
   columns,
   rowKey,
-  searchPlaceholder,
+  searchLabel,
   emptyAction,
   emptyTitle,
   emptyDescription,
@@ -56,7 +57,7 @@ export function ConnectionResourceList<T>({
   load: (window: PageWindow, q: string, signal: AbortSignal) => Promise<NumberedPage<T>>;
   columns: readonly DataColumn<T>[];
   rowKey: (row: T) => string;
-  searchPlaceholder: string;
+  searchLabel: string;
   emptyAction?: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -162,7 +163,7 @@ export function ConnectionResourceList<T>({
             search={
               <>
                 <Field
-                  label={t('common.connections.search')}
+                  label={<span className="resource-search-scope">{actionLabel(searchLabel)}</span>}
                   error={error}
                   help={
                     pending && !error && !invalidFilter ? t('common.searchNotApplied') : undefined
@@ -172,7 +173,6 @@ export function ConnectionResourceList<T>({
                     <input
                       {...props}
                       type="search"
-                      placeholder={searchPlaceholder}
                       value={draft}
                       onChange={(event) => setEdit(event.target.value)}
                     />

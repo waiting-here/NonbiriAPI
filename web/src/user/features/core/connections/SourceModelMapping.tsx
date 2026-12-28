@@ -52,7 +52,7 @@ export function SourceModelMapping({
         invalidFilter={Boolean(stateError)}
         clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
-        searchPlaceholder={t('common.connections.modelSearch')}
+        searchLabel={t('common.workflow.upstreamSearch')}
         filterKey={state}
         filters={
           <Field label={t('common.connections.catalogState')} error={stateError}>

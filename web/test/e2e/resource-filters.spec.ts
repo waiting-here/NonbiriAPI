@@ -148,7 +148,15 @@ for (const locale of ['en', 'zh'] as const) {
     ).toBe(true);
     await disclosure.press('Space');
     await expect(note.locator('p')).toBeHidden();
-    await connectionList.getByRole('searchbox').fill(' Needle ');
+    const serviceScope =
+      locale === 'en'
+        ? 'Search service names, endpoint URLs or notes'
+        : '搜索服务名称、端点地址或备注';
+    const serviceInput = connectionList.getByRole('searchbox', { name: serviceScope, exact: true });
+    await serviceInput.fill(' Needle ');
+    const serviceLabel = connectionList.locator('label').filter({ hasText: serviceScope });
+    await expect(serviceLabel).toBeVisible();
+    await expectWholeWords(serviceLabel, '[A-Za-z]{3,}|搜索|服务|名称|端点|地址|备注');
     const oldNext = connectionList.getByRole('button', {
       name: locale === 'en' ? 'Next' : '下一页',
       exact: true,
@@ -268,7 +276,24 @@ for (const locale of ['en', 'zh'] as const) {
     const keyFilters = page.getByRole('form', {
       name: locale === 'en' ? 'Resource filters' : '资源筛选',
     });
-    await keyFilters.getByRole('searchbox').fill('masked-tail');
+    const keyScope =
+      locale === 'en'
+        ? 'Search by key name, note, visible prefix or suffix'
+        : '搜索密钥名称、备注或可见的首尾字符';
+    const keyInput = keyFilters.getByRole('searchbox', { name: keyScope, exact: true });
+    await keyInput.fill('masked-tail');
+    const keyLabel = keyFilters.locator('label').filter({ hasText: keyScope });
+    await expect(keyLabel).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(keyLabel, '[A-Za-z]{3,}|搜索|密钥|名称|备注|可见|首尾|字符');
+      await expectWholeWords(
+        keyFilters.getByRole('button', { name: searchLabel, exact: true }),
+        '[A-Za-z]{3,}|搜索',
+      );
+      expect(await keyLabel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+    });
     await keyFilters.locator('summary').click();
     await keyFilters.getByRole('button', { name: searchLabel, exact: true }).click();
     await keyFilters

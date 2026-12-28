@@ -230,12 +230,11 @@
       "orderChanged": "来源顺序已经变了。放弃这次排序即可查看最新顺序。",
       "discard": "放弃修改",
       "deleteHelp": "客户端将无法再使用 {{name}}。来源服务和密钥不受影响。",
-      "searchPlaceholder": "模型名或调用名",
       "status": "状态",
       "actions": "操作",
       "balancedSummary": "综合优化负载均衡",
       "balancedHelp": "优先复用同用户、同模型在 5 分钟内使用的来源；其余选择近期负载较低的来源。",
-      "providerPlaceholder": "例如 openai，留空显示全部"
+      "providerHelp": "例如 openai，留空显示全部"
     },
     "games": {
       "nav": "游戏",
@@ -3874,7 +3873,6 @@
       "deleteImpact": "将移除 {{keys}} 条密钥关联，{{models}} 个模型会失去这个来源。服务密钥会保留。",
       "manualModels": "手动添加",
       "apiKeyLink": "管理本站密钥",
-      "searchPlaceholder": "名称、地址或备注",
       "serviceAddress": "服务地址",
       "addressExample": "例如 {{url}}",
       "serviceAddressError": "请输入完整的 HTTP 或 HTTPS 地址，最多 4,096 字节。请去掉账号、密码以及 ? 或 # 后的内容。",
