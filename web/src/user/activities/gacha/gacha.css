@@ -1189,7 +1189,7 @@
 }
 .gacha-dialog {
   border: 1px solid var(--g-gold);
-  border-radius: var(--nb-radius-lg);
+  border-radius: min(var(--nb-radius-lg), 16px);
   padding: 0;
   color: var(--g-ink);
   background: var(--g-paper);

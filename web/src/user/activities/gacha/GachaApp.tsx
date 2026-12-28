@@ -54,7 +54,7 @@ function storedAction(scope: string): PendingAction | null {
     return null;
   }
 }
-type Dialog = 'rules' | 'settings' | 'buy' | 'history' | null;
+type Dialog = 'rules' | 'settings' | 'buy' | 'history' | 'previous-draw' | null;
 const errorCopy: Record<string, [string, string]> = {
   maintenance: [
     '站点正在维护，请稍后再来。',
@@ -350,16 +350,14 @@ export function GachaApp({
       if (input.action === 'draw' || input.action === 'redeem' || input.action === 'claim')
         appearance?.refresh();
       if (result.draw) setDraw(result.draw);
-      else {
+      else if (result.message === 'receipt-expired') {
+        setNotice('');
+        setDialog('previous-draw');
+      } else {
         setNotice(
-          result.message === 'receipt-expired'
-            ? t(
-                '上次已经抽过了。明细只保留 180 天，这次没有再扣券。',
-                'The original draw went through. Details expire after 180 days. No more tickets were spent.',
-              )
-            : input.action === 'buy'
-              ? t('抽奖券已到账', 'Tickets added')
-              : operation.message || t('已完成', 'Done'),
+          input.action === 'buy'
+            ? t('抽奖券已到账', 'Tickets added')
+            : operation.message || t('已完成', 'Done'),
         );
         if (input.action === 'claim') audio.cue('theme', preferences.sound);
         if (input.action === 'buy') setDialog(null);
@@ -1473,6 +1471,22 @@ export function GachaApp({
                 ))}
             </div>
           </Fold>
+        </GachaDialog>
+      )}
+      {dialog === 'previous-draw' && (
+        <GachaDialog
+          title={t('上次抽卡', 'Previous draw')}
+          onClose={() => setDialog(null)}
+          closeLabel={t('关闭', 'Close')}
+        >
+          <p>
+            {t(
+              '上次已经抽过了，这次没有再扣券。',
+              'Your draw went through. No more tickets were spent.',
+            )}
+          </p>
+          <p>{t('抽卡明细只保留 180 天，现已过期。', 'Draw details expire after 180 days.')}</p>
+          <Button onClick={() => setDialog(null)}>{t('知道了', 'Got it')}</Button>
         </GachaDialog>
       )}
       {dialog === 'history' && (

@@ -572,6 +572,44 @@ it.each([true, false])(
   },
 );
 
+it.each([false, true])(
+  'keeps an expired draw result readable until dismissed (english %s)',
+  async (english) => {
+    const state = snapshot();
+    const keys: string[] = [];
+    const port: GachaPort = {
+      scope: 'expired-draw:' + String(english),
+      load: async () => state,
+      history: async () => ({ items: [] }),
+      act: async (input, key) => {
+        if (input.action !== 'draw') return { snapshot: state };
+        keys.push(key);
+        if (keys.length === 1) throw new Error('lost after sending');
+        return { snapshot: state, message: 'receipt-expired' };
+      },
+    };
+    const view = render(<GachaApp port={port} english={english} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: english ? /Summon once/ : /召唤一次/ }),
+    );
+    const retry = await screen.findByRole('button', {
+      name: english ? 'Retry original action' : '重试原操作',
+    });
+    fireEvent.click(retry);
+    const dialog = await screen.findByRole('dialog', {
+      name: english ? 'Previous draw' : '上次抽卡',
+    });
+    expect(dialog).toHaveTextContent(
+      english ? /went through.*No more tickets.*180 days/ : /已经抽过.*没有再扣券.*180 天/,
+    );
+    expect(sessionStorage.getItem('nb.gacha.pending:' + port.scope)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: english ? 'Got it' : '知道了' }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(keys).toEqual([keys[0], keys[0]]);
+    view.unmount();
+  },
+);
+
 function drawPage(label: string, next_cursor?: string): HistoryPage {
   return {
     items: [
