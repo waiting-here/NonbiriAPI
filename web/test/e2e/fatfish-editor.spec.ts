@@ -141,6 +141,19 @@ test('admin level and period editors remain usable at desktop and mobile widths'
       document.documentElement.style.fontSize = size + 'px';
       await document.fonts.ready;
     }, font);
+    await page.emulateMedia({ forcedColors: 'active' });
+    const snap = page.locator('.ff-tools-toggles .nb-toggle').first();
+    const toggle = snap.getByRole('switch');
+    const marked = () =>
+      snap.evaluate((node) => getComputedStyle(node, '::after').borderTopStyle === 'solid');
+    const before = await toggle.isChecked();
+    expect(await marked()).toBe(before);
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked({ checked: !before });
+    expect(await marked()).toBe(!before);
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked({ checked: before });
+    await page.emulateMedia({ forcedColors: 'none' });
     const fields = page.locator('.ff-rules .nb-field__label,.ff-targets .nb-field__label');
     await expect(fields).toHaveCount(5);
     const split = await fields.evaluateAll((labels) =>
@@ -202,6 +215,7 @@ test('admin level and period editors remain usable at desktop and mobile widths'
 });
 
 test('anonymous visitors cannot load the administrator editor data', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   const requests: string[] = [];
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.startsWith(base)) requests.push(request.url());
@@ -209,6 +223,6 @@ test('anonymous visitors cannot load the administrator editor data', async ({ pa
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'anonymous');
   await page.goto(`${ADMIN_ORIGIN}/limited-activities/fat-fish`);
-  await expect(page.getByRole('heading', { name: /sign in|log in/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Admin sign-in', exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });

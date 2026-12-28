@@ -443,6 +443,19 @@
   border-color: var(--nb-color-accent);
   color: var(--nb-color-accent);
 }
+@media (forced-colors: active) {
+  .ff-tools-toggles .nb-toggle {
+    position: relative;
+  }
+  .ff-tools-toggles .nb-toggle[data-selected]::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border: 2px solid ButtonText;
+    border-radius: calc(var(--nb-radius-control) - 3px);
+    pointer-events: none;
+  }
+}
 .fatfish-admin .fatfish-zoom button {
   font-size: 1.18rem;
   font-variant-numeric: tabular-nums;
