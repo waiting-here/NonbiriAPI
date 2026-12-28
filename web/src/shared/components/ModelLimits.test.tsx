@@ -43,7 +43,8 @@ const json = (body: unknown, status = 200) =>
 async function editor(
   partial: boolean,
   write: (body: Record<string, unknown>, key: string) => Response,
-  reloadList?: () => Response | Promise<Response>,
+  reloadList?: () => Response | Promise<Response> | undefined,
+  reloadModel?: () => Response | undefined,
 ) {
   let revision = 1;
   const view = modelView(partial);
@@ -65,8 +66,10 @@ async function editor(
         revision++;
         return response;
       }
-      if (revision > 1 && reloadList && !url.searchParams.has('upstream_model_id'))
-        return reloadList();
+      if (revision > 1) {
+        const result = url.searchParams.has('upstream_model_id') ? reloadModel?.() : reloadList?.();
+        if (result) return result;
+      }
       return json({
         donation_id: '7',
         key_id: '8',
@@ -259,7 +262,110 @@ it.each(['reordered', 'missing', 'typing'])(
       expect(screen.getByRole('group', { name: copy.title })).toHaveFocus();
     } else {
       expect(buttons[1]).toHaveFocus();
+      await user.click(buttons[1]!);
+      expect(await screen.findByText(copy.saved)).toBeVisible();
+      expect(screen.queryByRole('alert')).toBeNull();
     }
     expect(requests).toHaveLength(1);
   },
 );
+
+it.each(['saved', 'conflict'])(
+  'retries only the failed model list without losing the newer draft (%s)',
+  async (result) => {
+    let lists = 0;
+    let details = 0;
+    const copy = en.common.modelLimits;
+    const { user, requests, save } = await editor(
+      false,
+      () =>
+        result === 'conflict'
+          ? json({ error: { code: 'conflict' } }, 409)
+          : json({ donation_id: '7', key_id: '8', donation_revision: '2' }),
+      () => (++lists <= 2 ? json({}, 503) : undefined),
+      () => {
+        details++;
+        return undefined;
+      },
+    );
+    const field = screen.getByLabelText(copy.tokens);
+    fireEvent.change(field, { target: { value: '43' } });
+    await user.click(save);
+    const retry = await screen.findByRole('button', { name: copy.retryList });
+    await waitFor(() => expect(field).toBeEnabled());
+    if (result === 'saved') fireEvent.change(field, { target: { value: '41' } });
+    expect(retry).toBeVisible();
+    await user.click(retry);
+    await waitFor(() => expect(lists).toBe(2));
+    await waitFor(() => expect(retry).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(lists).toBe(3));
+    await waitFor(() => expect(screen.queryByRole('button', { name: copy.retryList })).toBeNull());
+    expect(field).toHaveValue(result === 'saved' ? '41' : '43');
+    expect(details).toBe(1);
+    expect(requests).toHaveLength(1);
+    if (result === 'conflict')
+      expect(screen.getByRole('button', { name: copy.reload })).toBeEnabled();
+  },
+);
+
+it('keeps model read failures separate when both refreshes fail', async () => {
+  let lists = 0;
+  let details = 0;
+  const copy = en.common.modelLimits;
+  const { user, requests, save } = await editor(
+    false,
+    () => json({ donation_id: '7', key_id: '8', donation_revision: '2' }),
+    () => (++lists === 1 ? json({}, 503) : undefined),
+    () => (++details === 1 ? json({}, 503) : undefined),
+  );
+  fireEvent.change(screen.getByLabelText(copy.tokens), { target: { value: '43' } });
+  await user.click(save);
+  await screen.findByText(copy.saved);
+  const retry = await screen.findByRole('button', { name: copy.retryModel });
+  await user.click(await screen.findByRole('button', { name: copy.retryList }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: copy.retryList })).toBeNull());
+  expect(retry).toBeVisible();
+  expect(retry).toHaveFocus();
+  expect(details).toBe(1);
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByText(copy.saved)).toHaveFocus();
+  expect(lists).toBe(2);
+  expect(details).toBe(2);
+  expect(requests).toHaveLength(1);
+});
+
+it('leaves a new quota edit in focus when the list retry finishes', async () => {
+  let lists = 0;
+  let complete!: (response: Response) => void;
+  const later = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const copy = en.common.modelLimits;
+  const receipt = { donation_id: '7', key_id: '8', donation_revision: '2' };
+  const { user, requests, save } = await editor(
+    false,
+    () => json(receipt),
+    () => (++lists === 1 ? json({}, 503) : later),
+  );
+  const field = screen.getByLabelText(copy.tokens);
+  fireEvent.change(field, { target: { value: '43' } });
+  await user.click(save);
+  await user.click(await screen.findByRole('button', { name: copy.retryList }));
+  await waitFor(() => expect(lists).toBe(2));
+  await user.clear(field);
+  await user.type(field, '41');
+  complete(
+    json({
+      ...receipt,
+      data: [modelView(false)],
+      next_cursor: null,
+      pagination: { page: '1', page_size: 10, total_items: '1', total_pages: '1' },
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue('41');
+  expect(requests).toHaveLength(1);
+});

@@ -1,6 +1,6 @@
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import {
   getModelLimits,
@@ -293,6 +293,7 @@ function ModelLimitList(props: RecurringLimitsProps) {
           <ModelLimitEditor
             {...props}
             initial={item}
+            list={list}
             active={selected === item.upstream_model_id}
             onBack={() => {
               restore.current = 'back';
@@ -307,10 +308,16 @@ function ModelLimitList(props: RecurringLimitsProps) {
 
 function ModelLimitEditor({
   initial,
+  list,
   active,
   onBack,
   ...props
-}: RecurringLimitsProps & { initial: ModelLimitView; active: boolean; onBack: () => void }) {
+}: RecurringLimitsProps & {
+  initial: ModelLimitView;
+  list: Pick<UseQueryResult, 'error' | 'isFetching' | 'refetch'>;
+  active: boolean;
+  onBack: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const formatDateTime = useDateTimeFormatter();
@@ -382,11 +389,41 @@ function ModelLimitEditor({
         });
       }
       if (!responseOutcomeUnknown(error)) {
-        await client.invalidateQueries({ queryKey: root }, { throwOnError: true });
+        // List and detail have independent read errors and retries. Each one
+        // can recover even while this editor is hidden or holds another edit.
+        await client.invalidateQueries({ queryKey: root });
       }
     },
     root,
   );
+  const listRetry = useRef<HTMLButtonElement>(null);
+  const modelRetry = useRef<HTMLButtonElement>(null);
+  const saved = useRef<HTMLParagraphElement>(null);
+  const retrying = useRef<'model' | 'list' | null>(null);
+  function retry(source: 'model' | 'list') {
+    retrying.current = source;
+    panel.current?.focus({ preventScroll: true });
+    void (source === 'model' ? read : list).refetch({ cancelRefetch: false });
+  }
+  useLayoutEffect(() => {
+    const source = retrying.current;
+    if (!source) return;
+    const editor = panel.current;
+    if (!active || !editor || editor.ownerDocument.activeElement !== editor) {
+      retrying.current = null;
+      return;
+    }
+    if (source === 'model' ? read.isFetching : list.isFetching) return;
+    retrying.current = null;
+    const target =
+      (source === 'model' ? modelRetry.current : listRetry.current) ??
+      modelRetry.current ??
+      listRetry.current ??
+      saved.current ??
+      heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [active, list.error, list.isFetching, read.error, read.isFetching]);
   const denied = [read.error, save.error].some(
     (error) => isForbidden(error) || isUnauthorized(error),
   );
@@ -475,7 +512,7 @@ function ModelLimitEditor({
   }
 
   return (
-    <section ref={panel} className="nb-stack model-limits__editor" aria-label={model}>
+    <section ref={panel} tabIndex={-1} className="nb-stack model-limits__editor" aria-label={model}>
       <DraftLeaveGuard dirty={!!draft && Object.keys(draft.changes).length > 0} />
       <Button variant="ghost" type="button" onClick={onBack}>
         {t('common.modelLimits.back')}
@@ -484,7 +521,14 @@ function ModelLimitEditor({
         <UpstreamModelID value={model} />
       </h3>
       <p className="nb-small nb-muted">{t('common.modelLimits.keyScope', { key: props.keyId })}</p>
-      {read.error ? <ErrorState error={read.error} onRetry={() => void read.refetch()} /> : null}
+      {read.error ? (
+        <ErrorState
+          error={read.error}
+          retryLabel={t('common.modelLimits.retryModel')}
+          retryRef={modelRetry}
+          onRetry={() => retry('model')}
+        />
+      ) : null}
       {read.data && !current ? (
         <EmptyState
           title={t('common.modelLimits.empty')}
@@ -568,8 +612,13 @@ function ModelLimitEditor({
                   </Button>
                 </FormActions>
                 {save.error ? <ErrorState error={save.error} /> : null}
-                {save.refreshError ? (
-                  <ErrorState error={save.refreshError} onRetry={() => void save.refresh()} />
+                {list.error ? (
+                  <ErrorState
+                    error={list.error}
+                    retryLabel={t('common.modelLimits.retryList')}
+                    retryRef={listRetry}
+                    onRetry={() => retry('list')}
+                  />
                 ) : null}
                 {conflict && draft ? (
                   <div className="nb-stack nb-stack--sm" role="status">
@@ -617,7 +666,11 @@ function ModelLimitEditor({
                     </Button>
                   </div>
                 ) : null}
-                {save.isSuccess ? <p role="status">{t('common.modelLimits.saved')}</p> : null}
+                {save.isSuccess ? (
+                  <p ref={saved} role="status" tabIndex={-1}>
+                    {t('common.modelLimits.saved')}
+                  </p>
+                ) : null}
               </form>
             ) : (
               <>

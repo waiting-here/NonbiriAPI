@@ -3846,6 +3846,8 @@
       "reload": "Apply my edits to the latest settings",
       "save": "Save model quotas",
       "retry": "Retry the same save",
+      "retryList": "Reload model list",
+      "retryModel": "Reload quotas for this model",
       "saved": "Model quotas saved.",
       "credits": "Credits",
       "calls": "Calls",
