@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { assertReadablePlaceholder, assertReadableSelection } from '../e2e/support';
 import {
   expectControlsInFrame,
+  expectSingleLineActions,
   expectWholeWords,
   setControlChecked,
   withEnlargedView,
@@ -1618,26 +1619,26 @@ test.describe('compact choices', () => {
   });
 });
 
-test.describe('narrow navigation', () => {
-  async function visit(
-    browser: Browser,
-    role: 'admin' | 1 | 6,
-    path: string,
-    read: (page: Page) => Promise<void>,
-    language = 'en',
-  ) {
-    const ctx = await session(browser, role, language);
-    const origin = role === 'admin' ? fixture().admin_url : fixture().user_url;
-    try {
-      const page = await ctx.newPage();
-      await page.setViewportSize({ width: 320, height: 840 });
-      await page.goto(origin + path);
-      await read(page);
-    } finally {
-      await ctx.close();
-    }
+async function visitNarrow(
+  browser: Browser,
+  role: 'admin' | 1 | 6,
+  path: string,
+  read: (page: Page) => Promise<void>,
+  language = 'en',
+) {
+  const ctx = await session(browser, role, language);
+  const origin = role === 'admin' ? fixture().admin_url : fixture().user_url;
+  try {
+    const page = await ctx.newPage();
+    await page.setViewportSize({ width: 320, height: 840 });
+    await page.goto(origin + path);
+    await read(page);
+  } finally {
+    await ctx.close();
   }
+}
 
+test.describe('narrow navigation', () => {
   async function exerciseTabs(tabs: Locator, next: string, first: string) {
     await expectWholeWords(tabs);
     await expectControlsInFrame(tabs, '[role="tablist"]');
@@ -1651,7 +1652,7 @@ test.describe('narrow navigation', () => {
   test('game titles and first-clear units stay together beside the settings button', async ({
     browser,
   }) => {
-    await visit(
+    await visitNarrow(
       browser,
       'admin',
       '/games',
@@ -1671,7 +1672,7 @@ test.describe('narrow navigation', () => {
   });
 
   test('activity links retain the schedule and pool destinations', async ({ browser }) => {
-    await visit(browser, 'admin', '/activities', async (page) => {
+    await visitNarrow(browser, 'admin', '/activities', async (page) => {
       const links = page.locator('.activity-index a');
       await expect(links).toHaveCount(4);
       await withEnlargedView(page, 320, 'page', async () => {
@@ -1687,7 +1688,7 @@ test.describe('narrow navigation', () => {
 
   for (const role of [1, 'admin'] as const) {
     test(`announcement title and empty results for ${role}`, async ({ browser }) => {
-      await visit(browser, role, '/announcements', async (page) => {
+      await visitNarrow(browser, role, '/announcements', async (page) => {
         const heading = page.locator('main .nb-page-header');
         const empty = page.locator('main .empty-state');
         await expect(empty).toBeVisible();
@@ -1703,7 +1704,7 @@ test.describe('narrow navigation', () => {
   }
 
   test('the steward can open and close wildcard rules with the keyboard', async ({ browser }) => {
-    await visit(browser, 6, '/steward/endpoints', async (page) => {
+    await visitNarrow(browser, 6, '/steward/endpoints', async (page) => {
       const summary = page
         .locator('main .nb-fold > summary')
         .filter({ hasText: 'Wildcard tag rules' });
@@ -1721,7 +1722,7 @@ test.describe('narrow navigation', () => {
   });
 
   test('a steward can expand a long donation note after it wraps', async ({ browser }) => {
-    await visit(browser, 6, '/steward?tab=charity', async (page) => {
+    await visitNarrow(browser, 6, '/steward?tab=charity', async (page) => {
       const notes = page.locator('.charity-donation-summary .nb-text-summary-action summary');
       await withEnlargedView(page, 320, 'page', async () => {
         await expectWholeWords(notes);
@@ -1737,7 +1738,7 @@ test.describe('narrow navigation', () => {
   });
 
   test('the records links keep their labels and current page', async ({ browser }) => {
-    await visit(browser, 1, '/logs', async (page) => {
+    await visitNarrow(browser, 1, '/logs', async (page) => {
       const links = page.locator('main .records-tabs a');
       await expect(links).toHaveCount(4);
       await withEnlargedView(page, 320, 'both', async () => {
@@ -1753,7 +1754,7 @@ test.describe('narrow navigation', () => {
   });
 
   test('review labels and the current view survive changes of tab', async ({ browser }) => {
-    await visit(browser, 6, '/steward?tab=risk&audit_tab=rules', async (page) => {
+    await visitNarrow(browser, 6, '/steward?tab=risk&audit_tab=rules', async (page) => {
       await withEnlargedView(page, 320, 'both', async () => {
         await exerciseTabs(
           page.locator('main .review-tabs [role=tab]'),
@@ -1765,7 +1766,7 @@ test.describe('narrow navigation', () => {
   });
 
   test('the charity explanations and donation tabs stay readable', async ({ browser }) => {
-    await visit(browser, 1, '/charity', async (page) => {
+    await visitNarrow(browser, 1, '/charity', async (page) => {
       const summaries = page.locator('main .economy-charity-sidebar .nb-fold > summary');
       await withEnlargedView(page, 320, 'both', async () => {
         await expectWholeWords(summaries);
@@ -1780,12 +1781,262 @@ test.describe('narrow navigation', () => {
     });
   });
 
+  test('the charity ranking keeps its privacy note, empty message and refresh action readable', async ({
+    browser,
+  }) => {
+    await visitNarrow(browser, 1, '/charity', async (page) => {
+      const panel = page.locator('.economy-charity-sidebar .progression-ranking');
+      const empty = panel.locator('.rank-empty');
+      await expect(empty).toBeVisible();
+      await withEnlargedView(page, 320, 'both', async () => {
+        const refresh = panel.locator('.rank-heading__top button');
+        await expectWholeWords(
+          panel.locator('.rank-heading__top, .rank-privacy .nb-toggle__text, .rank-empty p'),
+        );
+        await expectControlsInFrame(empty.locator('p'), '.rank-empty');
+        const result = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/charity/leaderboard' &&
+            response.request().method() === 'GET',
+        );
+        await refresh.click();
+        expect((await result).ok()).toBe(true);
+        await expect(empty).toBeVisible();
+      });
+    });
+  });
+
+  test('idle cards and both game ranking messages stay inside the phone', async ({ browser }) => {
+    await visitNarrow(browser, 1, '/games', async (page) => {
+      await expect(page.locator('#game-rankings .rank-empty')).toHaveCount(2);
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(page.locator('#game-rankings .rank-empty p'));
+      });
+      await page.goto(fixture().user_url + '/games/blackjack');
+      const card = page.locator('.bj-idle > span');
+      await expect(card).toBeVisible();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(card, '.bj-idle');
+        await expectWholeWords(page.locator('.progression-ranking:visible .rank-empty p'));
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        ).toBeLessThanOrEqual(1);
+      });
+    });
+  });
+
   test('all three gacha tabs are readable and can return to the pool', async ({ browser }) => {
-    await visit(browser, 1, '/activities/gacha', async (page) => {
+    await visitNarrow(browser, 1, '/activities/gacha', async (page) => {
       const tabs = page.locator('main .gacha-topbar [role=tab]');
       await withEnlargedView(page, 320, 'both', async () => {
         await exerciseTabs(tabs, 'Collection', 'Summon');
         await exerciseTabs(tabs, 'Mystery shop', 'Summon');
+      });
+    });
+  });
+});
+
+test.describe('secondary forms', () => {
+  const agent = common.common.agent;
+  const policy = common.common.endpointPolicies;
+
+  async function chooseLongest(picker: Locator) {
+    const items = picker.locator('option:not([value=""])');
+    await items.first().waitFor({ state: 'attached' });
+    const selected = await items.evaluateAll(
+      (options) =>
+        options
+          .map((node) => {
+            const option = node as HTMLOptionElement;
+            return { label: option.label, value: option.value };
+          })
+          .sort((a, b) => b.label.length - a.label.length)[0]!,
+    );
+    await picker.selectOption(selected.value);
+    return selected;
+  }
+
+  for (const steward of [true, false]) {
+    test(`the selected ${steward ? 'steward' : 'interlocutor'} survives an empty search`, async ({
+      browser,
+    }) => {
+      await visitNarrow(
+        browser,
+        'admin',
+        '/ai?ai_tab=' + (steward ? 'settings' : 'memories'),
+        async (page) => {
+          if (steward) await openFold(page, agent.drivers.individual);
+          const search = page.getByRole('searchbox', {
+            name: steward ? agent.drivers.stewardSearch : agent.memoryOwnerSearch,
+            exact: true,
+          });
+          const picker = page.getByRole('combobox', {
+            name: steward ? agent.drivers.steward : agent.memoryOwner,
+            exact: true,
+          });
+          const target = await chooseLongest(picker);
+          await readChoice(picker, target.value);
+          const help = steward ? agent.drivers.stewardHint : agent.memoryOwnerPlaceholder;
+          await expect(search).toHaveAccessibleDescription(help);
+          await search.fill('zero-results-for-this-name');
+          await expect(page.getByText(agent.noOperatorMatches, { exact: true })).toBeVisible();
+          await expect(search).toHaveAccessibleDescription(help);
+          await expect(picker.locator('option:checked')).toContainText(target.label);
+          await withEnlargedView(page, 320, 'page', () => readChoice(picker, target.value));
+          await search.clear();
+          await expect(picker.locator('option:checked')).toHaveText(target.label);
+        },
+      );
+    });
+  }
+
+  for (const language of ['zh', 'en'] as const) {
+    test(`copying both login commands preserves each line and keeps feedback legible in ${language}`, async ({
+      browser,
+    }) => {
+      await visitNarrow(
+        browser,
+        'admin',
+        '/ai?ai_tab=settings&ai_settings=accounts',
+        async (page) => {
+          const copy = language === 'zh' ? commonZh.common : common.common;
+          const fold = await openFold(page, copy.agent.drivers.signIn);
+          await page.evaluate(() => {
+            Object.defineProperty(navigator, 'clipboard', {
+              configurable: true,
+              value: {
+                writeText: async (text: string) => {
+                  document.documentElement.dataset.copied = text;
+                },
+              },
+            });
+          });
+          const examples = fold.locator('li > div').filter({ has: page.locator('pre') });
+          await expect(examples).toHaveCount(2);
+          for (const example of await examples.all()) {
+            const action = example.getByRole('button');
+            const command = await example.locator('pre').innerText();
+            await expect(action).toHaveText(copy.copy);
+            await expectSingleLineActions(action);
+            await action.click();
+            await expect(page.locator('html')).toHaveAttribute('data-copied', command);
+            await expect(action).toHaveText(copy.copied);
+            await expectSingleLineActions(action);
+          }
+        },
+        language,
+      );
+    });
+  }
+
+  test('local connection setup retains its account choice and shows the full target filename', async ({
+    browser,
+  }) => {
+    await visitNarrow(
+      browser,
+      'admin',
+      '/ai?ai_tab=settings&ai_settings=accounts',
+      async (page) => {
+        const fold = await openFold(page, agent.drivers.signIn);
+        const account = fold.getByRole('combobox', { name: agent.drivers.loginAccount });
+        const steps = fold.locator('ol');
+        const target = steps.getByRole('button', { name: agent.drivers.downloadTarget });
+        const upload = steps.locator('input[type=file]');
+        const apply = steps.getByRole('button', { name: agent.drivers.importConnection });
+        await expectControlsInFrame(target, 'li');
+        await readChoice(account, 'same');
+        await account.selectOption('new');
+        await readChoice(account, 'new');
+        for (const mode of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, mode, async () => {
+            await readChoice(account, 'new');
+            await expectControlsInFrame(
+              steps.locator('button:visible, input[type=file]:visible'),
+              'li',
+            );
+            await expectControlsInFrame(page.locator('main .agent-time:visible'), 'main');
+          });
+        }
+        await expect(apply).toBeDisabled();
+        const name = 'local-only-connection-example-with-a-long-name.json';
+        await upload.setInputFiles({
+          name,
+          mimeType: 'application/json',
+          buffer: Buffer.from('{}'),
+        });
+        await expect(steps.getByText(name, { exact: true })).toBeVisible();
+        await upload.setInputFiles([]);
+        await expect(apply).toBeDisabled();
+        await account.selectOption('same');
+        await readChoice(account, 'same');
+      },
+    );
+  });
+
+  for (const role of ['admin', 6] as const) {
+    test(`the endpoint connector and backoff choices remain identifiable for ${role}`, async ({
+      browser,
+    }) => {
+      await visitNarrow(browser, role, '/endpoint-policies', async (page) => {
+        await page.getByRole('button', { name: policy.configureEndpoint, exact: true }).click();
+        const connector = page.getByRole('combobox', { name: policy.connector });
+        await readChoice(connector, '');
+        const selected = await chooseLongest(connector);
+        await withEnlargedView(page, 320, 'page', () => readChoice(connector, selected.value));
+        await connector.selectOption('');
+        await readChoice(connector, '');
+        await page.goBack();
+        await page.getByRole('button', { name: policy.edit, exact: true }).first().click();
+        const add = page.getByRole('button', { name: policy.addRule, exact: true });
+        await add.click();
+        const rule = page.locator('.endpoint-policy-rule').last();
+        const match = rule.locator('select:has(option[value=message])');
+        const period = rule.locator('select:has(option[value=auto])');
+        const value = rule.locator('input');
+        await expect(match).toHaveValue('code');
+        await value.fill('locally-typed');
+        await withEnlargedView(page, 320, 'page', async () => {
+          await match.selectOption('message');
+          await readChoice(match, 'message');
+          for (const option of ['five_hour', 'day', 'week', 'month', 'auto']) {
+            await period.selectOption(option);
+            await readChoice(period, option);
+            await expect(value).toHaveValue('locally-typed');
+          }
+        });
+      });
+    });
+  }
+
+  test('a calculation change only clears the amount of the edited currency', async ({
+    browser,
+  }) => {
+    await visitNarrow(browser, 'admin', '/inactivity-policy', async (page) => {
+      await page.getByText('Enable credit decay', { exact: true }).click();
+      const assets = page.locator('.inactivity-asset');
+      await expect(assets).toHaveCount(2);
+      const general = assets.first();
+      const game = assets.last();
+      for (const asset of [general, game]) {
+        if (!(await asset.locator('select').count())) await asset.locator('.nb-toggle').click();
+      }
+      const mode = general.locator('select');
+      const amount = general.getByLabel('Decay per period');
+      const floor = general.getByLabel('Balance floor');
+      const other = game.getByLabel('Decay per period');
+      await amount.fill('11');
+      await floor.fill('2');
+      await other.fill('9');
+      await withEnlargedView(page, 390, 'page', async () => {
+        await readChoice(mode, 'percent');
+        await mode.selectOption('fixed');
+        await readChoice(mode, 'fixed');
+        await expect(amount).toHaveValue('');
+        await expect(floor).toHaveValue('2');
+        await expect(game.locator('select')).toHaveValue('percent');
+        await expect(other).toHaveValue('9');
       });
     });
   });
