@@ -1,7 +1,8 @@
 import { endpointScope } from '../fixtures/resourceScopes';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Locator } from './test';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import en from '../../src/user/i18n/en.json' with { type: 'json' };
@@ -266,11 +267,28 @@ test.describe('donation resource submission', () => {
           exact: true,
         }),
       });
+      const checkSearch = async (section: Locator, input: Locator, help: string) => {
+        const term = locale === 'zh' ? '天空' : 'Sky';
+        await expect(input).toHaveAccessibleDescription(help);
+        await withEnlargedView(page, 320, 'both', async () => {
+          await input.fill(term);
+          await expect(input).toBeFocused();
+          await expect(input).toHaveValue(term);
+          await expectControlsInFrame(input, '.nb-filter');
+          await expectControlsInFrame(section.getByText(help, { exact: true }), '.nb-filter');
+          await expectSingleLineActions(section.locator('.nb-filter__actions button'), 2);
+          await input.fill('');
+        });
+      };
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectControlsInFrame(openPicker, '.nb-stepper__step');
+      });
       await openPicker.click();
       await expect(
         picker.getByText(common.smartBackoff.automaticHelp, { exact: true }),
       ).toBeVisible();
       const services = picker.getByRole('searchbox', { name: copy.resourcePicker.endpointSearch });
+      await checkSearch(sources, services, copy.resourcePicker.endpointSearchHelp);
       await services.focus();
       await page.keyboard.insertText('🐋'.repeat(129));
       expect(Array.from(await services.inputValue())).toHaveLength(129);
@@ -280,7 +298,24 @@ test.describe('donation resource submission', () => {
       await services.fill('');
       await expect(services).not.toHaveAttribute('aria-invalid', 'true');
       await sources.getByRole('button', { name: /^Source 1 / }).click();
+      await checkSearch(
+        firstServiceKeys,
+        firstServiceKeys.getByRole('searchbox', { name: copy.resourcePicker.keySearch }),
+        copy.resourcePicker.keySearchHelp,
+      );
       await firstServiceKeys.getByRole('checkbox', { name: /^Key 101 / }).check();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(
+          firstServiceKeys.locator('.nb-choice-row__content'),
+          '.nb-choice-row',
+        );
+        await expectSingleLineActions(
+          picker.locator('.donation-resource-picker__selected-list button'),
+        );
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        ).toBe(true);
+      });
       await firstServiceKeys.getByRole('button', { name: common.next, exact: true }).click();
       const lastKey = firstServiceKeys.getByRole('checkbox', { name: /^Key 121 / });
       await expect(lastKey).toBeInViewport();

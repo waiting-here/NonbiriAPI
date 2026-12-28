@@ -153,3 +153,90 @@
     align-self: flex-start;
   }
 }
+
+.economy-donation-composer,
+.economy-donation-form,
+.economy-donation-form .nb-stepper__body,
+.donation-resource-picker,
+.donation-resource-picker__section,
+.donation-resource-picker__selected {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.economy-donation-composer .card-title-row {
+  flex-wrap: wrap;
+}
+.economy-donation-form .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.donation-resource-picker .nb-filter__search .nb-field__help {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Keep the number above the text once a step can no longer fit both columns. */
+@container nb-stepper (width < 15rem) {
+  .economy-donation-form .nb-stepper__step {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4%;
+  }
+}
+/* The card, expandable panel and picker section each have their own inset. */
+@container charity-page (width < 22rem) {
+  .economy-donation-composer.card,
+  .economy-donation-form
+    :is(.nb-expandable-panel__head, .nb-expandable-panel__body, .nb-expandable-panel__foot),
+  .donation-resource-picker__section,
+  .donation-resource-picker__selected {
+    padding-inline: 3%;
+  }
+  .donation-resource-picker__endpoint,
+  .donation-resource-picker__selected-list > li,
+  .donation-resource-picker .nb-choice-row,
+  .economy-donation-form .nb-btn {
+    padding-inline: min(0.75rem, 4%);
+  }
+  .donation-resource-picker .nb-choice-row {
+    column-gap: 4%;
+  }
+}
+@container charity-page (width < 12rem) {
+  .economy-donation-composer.card {
+    padding-inline: 1%;
+  }
+  .economy-donation-form .nb-expandable-panel__body {
+    padding-inline: 0;
+  }
+  .donation-resource-picker__header {
+    padding-inline: 3%;
+  }
+  .donation-resource-picker__section,
+  .donation-resource-picker__selected {
+    padding-inline: 2%;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .donation-resource-picker .nb-choice-row,
+  .donation-resource-picker__endpoint {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .economy-donation-form .nb-seg {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .economy-donation-form .nb-seg label {
+    min-inline-size: 0;
+    flex: 1 1 auto;
+  }
+}
+@container charity-page (width < 6rem) {
+  .economy-donation-form .nb-btn {
+    font-size: max(0.75rem, 14px);
+    padding-inline: 2%;
+  }
+}
