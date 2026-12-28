@@ -119,6 +119,9 @@
   overflow-wrap: anywhere;
 }
 @container game-directory (width < 10rem) {
+  .admin-game-row .admin-game-info p {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
   .game-directory .admin-game-row {
     display: flex;
     flex-direction: column;

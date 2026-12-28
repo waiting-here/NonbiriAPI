@@ -18,6 +18,7 @@
   overflow-wrap: anywhere;
 }
 .admin-game-title h2 {
+  text-wrap: balance;
   margin: 0;
   font-size: var(--nb-font-size-md);
 }
@@ -28,6 +29,11 @@
   margin: 0;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+}
+.admin-game-info .admin-game-money {
+  display: inline-block;
+  max-inline-size: 100%;
+  word-break: keep-all;
 }
 .admin-game-row p.admin-game-live {
   color: var(--nb-color-success);

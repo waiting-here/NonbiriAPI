@@ -849,6 +849,12 @@ p.game-privacy-control > a {
   }
 }
 
+@container game-center (width < 10rem) {
+  .game-card-heading h2 {
+    font-size: min(var(--nb-font-size-lg), 22px);
+  }
+}
+
 @container game-center (width < 16rem) {
   .game-center-card {
     grid-template-columns: minmax(0, 1fr);
