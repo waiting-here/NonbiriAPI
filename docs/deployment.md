@@ -242,16 +242,18 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   that entered a connector. `connector_attempts` counts each entry including
   retries. These are counted on completion and do not prove provider receipt.
   `no_status` counts requests that finished without an observed HTTP status.
-  Each of 401, 429, 500, 502 and 503 in `chat.responses` has its own `total`. Its parts
+  Each of 401, 404, 429, 500, 502 and 503 in `chat.responses` has its own `total`. Its parts
   are `platform_before_identity`, `platform_before_attempt`,
   `platform_after_attempt`, `upstream_after_attempt` and `unclassified`.
   Missing or inconsistent evidence stays unclassified. A later stream error
   cannot replace a 200 already sent to the client. The upstream bucket
   identifies the error source in the response envelope. A gateway failure
   can also occur while handling a provider's HTTP 200 response.
-  From v1.6.3 the 500 and 502 buckets are also available, along with
+  Version 1.6.3 adds 404, 500 and 502. For 404, a model lookup can fail before
+  any connector is attempted. A provider can also return 404 after dispatch.
+  Check the source and stage before drawing conclusions. Version 1.6.3 also adds
   `chat.recorded_failures`. It counts confirmed request completions for these
-  five failure codes. For each code, `same_status`, `after_200`, `other_status` and
+  six failure codes. For each code, `same_status`, `after_200`, `other_status` and
   `no_status` partition its `total` by the first HTTP status observed on
   this site. Requests rejected before admission, intermediate attempts and
   pending recovery are excluded. A confirmed 502 sent as HTTP 502 contributes

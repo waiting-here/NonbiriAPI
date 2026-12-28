@@ -175,9 +175,12 @@ func MarkInferenceAttempt(ctx context.Context) {
 }
 
 func individualInferenceStatus(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusTooManyRequests ||
-		status == http.StatusInternalServerError || status == http.StatusBadGateway ||
-		status == http.StatusServiceUnavailable
+	switch status {
+	case http.StatusUnauthorized, http.StatusNotFound, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
+		return true
+	}
+	return false
 }
 
 func trackedInferenceStatus(status int) bool {

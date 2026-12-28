@@ -333,8 +333,17 @@ func TestCharityUsesCharityPurposeAndPreservesUpstreamStatusAfterDispatch(t *tes
 	request := decodeChatForTest(t, `{"model":"[公益]care/model","messages":[{"role":"user","content":"enough"}]}`)
 	recorder := httptest.NewRecorder()
 
-	fixture.service.Chat(context.Background(), recorder, 1, request, []byte(`{}`), "application/json", "en")
+	perf := observability.NewPerformance()
+	perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.MarkInferenceIdentity(r.Context())
+		fixture.service.Chat(r.Context(), w, 1, request, []byte(`{}`), "application/json", "en")
+	})).ServeHTTP(recorder, httptest.NewRequest("POST", "/v1/chat/completions", nil))
 
+	chat := perf.Drain()[0].Chat
+	if chat.Attempts != 1 || chat.Responses[404] == nil || *chat.Responses[404] != (observability.InferenceResponses{Total: 1, Upstream: 1}) ||
+		chat.RecordedFailures[404] == nil || *chat.RecordedFailures[404] != (observability.InferenceFailureDelivery{Total: 1, SameStatus: 1}) {
+		t.Fatalf("upstream not found: %+v", chat)
+	}
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
@@ -1193,7 +1202,14 @@ func TestPreAcceptanceErrorClosedSet(t *testing.T) {
 			if recorder.Code != test.wantHTTP || !strings.Contains(recorder.Body.String(), test.wantCode) {
 				t.Fatalf("response=%d %q", recorder.Code, recorder.Body.String())
 			}
-			codes := perf.Drain()[0].Chat.BeforeAttempt503
+			chat := perf.Drain()[0].Chat
+			if test.wantHTTP == http.StatusNotFound {
+				if chat.Attempts != 0 || chat.Responses[404] == nil || *chat.Responses[404] != (observability.InferenceResponses{Total: 1, BeforeAttempt: 1}) ||
+					len(chat.RecordedFailures) != 0 {
+					t.Fatalf("preflight not found: %+v", chat)
+				}
+			}
+			codes := chat.BeforeAttempt503
 			if test.wantHTTP == http.StatusServiceUnavailable {
 				if len(codes) != 1 || codes[test.wantCode] != 1 {
 					t.Fatalf("got 503 codes %v, want only %s", codes, test.wantCode)

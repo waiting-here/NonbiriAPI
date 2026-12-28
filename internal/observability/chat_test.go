@@ -19,6 +19,7 @@ const chatEndpoint = "/v1/chat/completions"
 func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 	for status, code := range map[int]string{
 		401: httperr.CodeUnauthorized,
+		404: httperr.CodeNotFound,
 		429: httperr.CodeRateLimited,
 		500: httperr.CodeInternal,
 		502: httperr.CodeUpstream,
@@ -346,6 +347,51 @@ func TestChatRecordedFailuresPartitionByFirstHTTPStatus(t *testing.T) {
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
 	if len(got.RecordedFailures) != 1 || *got.RecordedFailures[502] != want || p.Drain()[0].Chat.RecordedFailures != nil {
 		t.Fatal("unexpected status or a previous window leaked into a new sample")
+	}
+}
+
+func TestNotFoundDeliveryStaysWithItsInferenceRoute(t *testing.T) {
+	p := NewPerformance()
+	for _, tc := range []struct {
+		path string
+		sent int
+	}{
+		{chatEndpoint, http.StatusOK},
+		{embeddingsPath, 0},
+		{imageGenerationsPath, http.StatusConflict},
+	} {
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			MarkInferenceIdentity(r.Context())
+			MarkInferenceAttempt(r.Context())
+			if tc.sent != 0 {
+				w.WriteHeader(tc.sent)
+			}
+			MarkInferenceFailure(r.Context(), http.StatusNotFound)
+			MarkInferenceFailure(r.Context(), http.StatusBadGateway)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", tc.path, nil))
+	}
+	rows := p.Drain()
+	if len(rows) != 3 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		var got *InferencePerformance
+		want := InferenceFailureDelivery{Total: 1}
+		switch row.Route {
+		case chatEndpoint:
+			got, want.AfterOK = row.Chat, 1
+		case embeddingsPath:
+			got, want.NoStatus = row.Embeddings, 1
+		case imageGenerationsPath:
+			got, want.OtherStatus = row.ImageGenerations, 1
+		default:
+			t.Fatalf("unexpected route: %s", row.Route)
+		}
+		if got == nil || row.Completed != 1 || len(got.Responses) != 0 || got.Other5xxResponses != nil ||
+			len(got.RecordedFailures) != 1 || got.RecordedFailures[404] == nil || *got.RecordedFailures[404] != want ||
+			got.Other5xxFailures != nil || got.NoStatus != want.NoStatus {
+			t.Fatalf("%s: %+v, want only recorded 404 %+v", row.Route, got, want)
+		}
 	}
 }
 
