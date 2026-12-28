@@ -448,12 +448,12 @@
 }
 /* The field description renders the selected name in full on the next line. */
 @supports selector(input::file-selector-button) {
-  .agent-login-steps input[type='file'] {
+  input.agent-file-input[type='file'] {
     font-size: 0;
     padding-inline: 3%;
     min-block-size: 2.5rem;
   }
-  .agent-login-steps input[type='file']::file-selector-button {
+  input.agent-file-input[type='file']::file-selector-button {
     max-width: 100%;
     white-space: normal;
     margin: 0;
@@ -461,7 +461,12 @@
     font-size: min(1rem, 14px);
   }
 }
-.agent-login-steps .nb-field__help {
+.agent-file-name {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-file-input ~ .nb-field__help {
   overflow-wrap: anywhere;
   font-size: min(var(--nb-font-size-sm), 14px);
 }

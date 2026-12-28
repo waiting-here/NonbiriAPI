@@ -329,11 +329,18 @@ export function ChatGPTConnection({ account, active }: { account: string; active
                   <p>{t('common.agent.drivers.uploadStep')}</p>
                   <Field
                     label={t('common.agent.drivers.connectionFile')}
-                    help={filename || t('common.agent.drivers.fileHelp')}
+                    help={
+                      filename ? (
+                        <bdi className="agent-file-name">{filename}</bdi>
+                      ) : (
+                        t('common.agent.drivers.fileHelp')
+                      )
+                    }
                   >
                     {(props) => (
                       <input
                         {...props}
+                        className="agent-file-input"
                         type="file"
                         ref={fileInput}
                         accept="application/json,.json"
