@@ -525,12 +525,24 @@ html[data-background-view='true']
 html[data-background-view='true'] .nb-art-stage {
   visibility: visible;
 }
+/* A captured wallpaper still belongs below the header. Cancel its flex
+   height so the page keeps its natural length and reading position. */
+:where(html:not([data-background-view='true'])) .nb-art-stage[data-contained] {
+  --nb-art-slot: max(0px, calc(100dvh / var(--nb-art-zoom, 1) - var(--nb-art-offset, 0px)));
+  position: sticky;
+  order: -1;
+  bottom: auto;
+  flex: none;
+  height: var(--nb-art-slot);
+  margin-bottom: calc(-1 * var(--nb-art-slot));
+}
 /* Compose the workspace wallpaper inside the visible area below the sticky navigation. */
 html:not([data-background-view='true'], [data-appearance='heart-moment'])
   .nb-user-shell
   > .nb-art-stage,
 html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-composition='group'] {
-  top: var(--nb-art-header-height, 0px);
+  --nb-art-offset: var(--nb-art-header-height, 0px);
+  top: var(--nb-art-offset);
 }
 /* Compact desktops use a strip above the workspace. */
 @media (70rem <= width < 80rem) {

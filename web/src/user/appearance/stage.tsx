@@ -20,16 +20,49 @@ export function ArtworkStage({
     const header = stage.parentElement?.querySelector<HTMLElement>(':scope > .nb-user-header');
     let observer: ResizeObserver | undefined;
     let resume: number | undefined;
+    const pauseStage = () => {
+      if (!observer || resume !== undefined) return;
+      observer.unobserve(stage);
+      resume = requestAnimationFrame(() => {
+        resume = undefined;
+        observer?.observe(stage);
+      });
+    };
     const measure = () => {
       if (header) {
         const height = header.offsetHeight + 'px';
         if (height !== stage.style.getPropertyValue('--nb-art-header-height'))
           stage.style.setProperty('--nb-art-header-height', height);
       }
-      const rect = stage.getBoundingClientRect();
+      const css = getComputedStyle(stage);
+      const root = stage.ownerDocument.documentElement;
+      let rect = stage.getBoundingClientRect();
+      // Older WebKit sizes a fixed wallpaper against the whole query
+      // container. Only switch to sticky when it actually misses the screen.
+      if (root.dataset.backgroundView !== 'true') {
+        const contained =
+          css.position === 'sticky' ||
+          (css.position === 'fixed' &&
+            rect.height > 0 &&
+            Math.abs(rect.bottom - root.clientHeight) > 1);
+        // Older WebKit already scales viewport units into layout pixels.
+        // Only convert them when the stage's rendered width includes zoom.
+        const zoom =
+          contained && Math.abs(rect.width - stage.offsetWidth) > 1
+            ? getComputedStyle(root).zoom
+            : '';
+        if (
+          contained !== stage.hasAttribute('data-contained') ||
+          zoom !== stage.style.getPropertyValue('--nb-art-zoom')
+        ) {
+          pauseStage();
+          stage.toggleAttribute('data-contained', contained);
+          stage.style.setProperty('--nb-art-zoom', zoom);
+          rect = stage.getBoundingClientRect();
+        }
+      }
       const width = rect.width || innerWidth;
       const height = rect.height || innerHeight;
-      const css = getComputedStyle(stage);
       const layoutWidth = Number.parseFloat(css.width) || width;
       const layoutHeight = Number.parseFloat(css.height) || height;
       setSize((old) =>
@@ -49,13 +82,7 @@ export function ArtworkStage({
         // A change in header width alone can switch the artwork between
         // a fixed background and a band during this synchronous render.
         // Observe the sibling again next frame to avoid a same-depth delivery.
-        if (header && resume === undefined && entries.some(({ target }) => target === header)) {
-          observer?.unobserve(stage);
-          resume = requestAnimationFrame(() => {
-            resume = undefined;
-            observer?.observe(stage);
-          });
-        }
+        if (header && entries.some(({ target }) => target === header)) pauseStage();
         flushSync(measure);
       });
     observer?.observe(stage);

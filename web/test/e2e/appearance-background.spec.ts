@@ -523,6 +523,59 @@ for (const [path, ready] of [
   });
 }
 
+test('a long workspace fits the wallpaper below the header even when the shell contains it', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+  await page.goto(USER_ORIGIN + '/keys');
+  await expect(page.locator('.api-key-summary .nb-stack strong').first()).toBeVisible();
+  const stage = page.locator('.nb-art-stage');
+  await expect(stage).toHaveCSS('position', 'fixed');
+  await page.addStyleTag({ content: '.nb-user-shell { contain: layout; min-height: 3400px; }' });
+  const checkFrame = async () => {
+    await expect
+      .poll(async () =>
+        stage.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const header = document.querySelector('.nb-user-header')!.getBoundingClientRect();
+          return Math.max(
+            Math.abs(box.top - header.bottom),
+            Math.abs(box.bottom - innerHeight),
+            Math.abs(box.width - document.documentElement.clientWidth),
+          );
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  };
+  for (const top of [0, 600, 2200]) {
+    await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), top);
+    await checkFrame();
+    expect(await page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
+  }
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.documentElement.style.zoom = '2';
+  });
+  await checkFrame();
+  await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(stage).toHaveCSS('position', 'relative');
+  // The media query switches first. Wait for the resize observer to remove
+  // the sticky slot before comparing boxes from the same layout.
+  await expect(stage).toHaveCSS('order', '0');
+  await expect(stage).toHaveCSS('margin-bottom', '0px');
+  const band = (await stage.boundingBox())!;
+  expect((await page.locator('main').boundingBox())!.y).toBeGreaterThanOrEqual(
+    band.y + band.height - 1,
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await checkFrame();
+  guard.assertNone();
+});
+
 test('the lunar portrait band clears the enlarged header once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await appearanceFixtures(page, 'ink-spring');
