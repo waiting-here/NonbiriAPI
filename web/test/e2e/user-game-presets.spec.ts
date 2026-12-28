@@ -127,9 +127,20 @@ for (const locale of ['en', 'zh'] as const) {
           await expect(page.locator('.likes-entry-bar .duel-terms')).toBeVisible();
           await input.focus();
           await expect(input).toBeInViewport({ ratio: 1 });
-          const box = await input.boundingBox();
-          const bar = await page.locator('.game-actionbar').boundingBox();
-          expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+          const bar = page.locator('.game-actionbar');
+          await expect(bar).toHaveAttribute('data-inline', 'true');
+          await expect(bar).toHaveCSS('position', 'static');
+          const box = (await input.boundingBox())!;
+          const actions = (await bar.boundingBox())!;
+          expect(actions.y + actions.height).toBeLessThanOrEqual(box.y);
+          expect(
+            await input.evaluate((field) => {
+              const rect = field.getBoundingClientRect();
+              const x = rect.x + rect.width / 2;
+              const y = rect.y + rect.height / 2;
+              return field === document.elementFromPoint(x, y);
+            }),
+          ).toBe(true);
           await steps.first().locator(':scope > summary').click();
           await expectControlsInFrame(page.locator('.likes-modes button'), '.likes-modes');
           await expectWholeWords(
