@@ -1088,6 +1088,11 @@ function BindingsPanel({
                             <div key={target.id} className="charity-binding-target">
                               <div className="charity-binding-target__head">
                                 <strong>{target.upstream_model_id}</strong>
+                                <span className="nb-small nb-muted">
+                                  {t('common.bindingBatch.keyNumber', {
+                                    id: target.donation_key_id,
+                                  })}
+                                </span>
                                 {target.availability ? (
                                   <StatusBadge tone={bindingHealthTone(target.availability)}>
                                     {t(

@@ -253,9 +253,13 @@ it('keeps saved services and adds only selected services to an existing target g
   );
   view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic-admin' } });
   const saved = await screen.findByRole('group', { name: /saved-upstream/ });
+  expect(saved).toHaveAccessibleName(/Donated key 21/);
+  const candidateRow = await screen.findByRole('row', { name: /new-upstream/ });
+  expect(candidateRow).toHaveTextContent('Donated key 21');
   expect(within(saved).getByRole('checkbox', { name: 'Responses' })).toBeChecked();
   await view.user.click(await screen.findByRole('button', { name: 'Add target' }));
   const added = screen.getByRole('group', { name: /new-upstream/ });
+  expect(added).toHaveAccessibleName(/Donated key 21/);
   expect(within(added).getByRole('checkbox', { name: 'Chat completions' })).toBeChecked();
   const responses = within(added).getByRole('checkbox', { name: 'Responses' });
   expect(responses).not.toBeChecked();

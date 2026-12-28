@@ -1298,7 +1298,21 @@ async function exerciseTargets(
   const before = await api<Bindings>(context, origin, path);
   const binding = before.bindings[0]!;
   const targetPath = path + '/' + binding.id + '/targets';
+  const checkDonationOrder = async (positions: number[]) => {
+    if (!charity) return;
+    const legends = targetRows(editor).locator(':scope > legend');
+    for (const [index, position] of positions.entries()) {
+      const id = binding.targets[position]!.donation_key_id!;
+      const label = common.common.bindingBatch.keyNumber.replace('{{id}}', id);
+      await expect(legends.nth(index)).toContainText(label);
+    }
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(legends, '.nb-sheet__body');
+    });
+  };
+  await checkDonationOrder([0, 1]);
   await targetRows(editor).first().getByRole('button', { name: c.moveDown, exact: true }).click();
+  await checkDonationOrder([1, 0]);
   await saveTargets(page, editor, targetPath);
   await expect
     .poll(async () =>

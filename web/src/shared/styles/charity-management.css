@@ -512,6 +512,14 @@
 .charity-binding-target__head strong {
   overflow-wrap: anywhere;
 }
+.charity-target-editor {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.charity-target-editor > fieldset > legend {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .charity-binding-source {
   margin: 0;
   overflow-wrap: anywhere;

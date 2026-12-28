@@ -99,7 +99,7 @@ function TargetEditor({
         options:
           row.binding_guide?.services.map((option) => option.native_service) ?? row.native_services,
         guide: row.binding_guide,
-        label: row.base_url ?? row.donation_key_id,
+        label: row.base_url,
       })) ?? [],
   );
   const [expected, setExpected] = useState(revision);
@@ -214,12 +214,19 @@ function TargetEditor({
       },
     ]);
   return (
-    <div className="nb-stack">
+    <div className="nb-stack charity-target-editor">
       <Note>{t('common.connections.targetOrderNote')}</Note>
       {targets.map((row, index) => (
         <fieldset key={identity(row)} disabled={locked}>
           <legend>
-            {index + 1}. {row.label} · {row.upstream_model_id}
+            {index + 1}. {t('common.bindingBatch.keyNumber', { id: row.donation_key_id })} ·{' '}
+            <bdi>{row.upstream_model_id}</bdi>
+            {row.label ? (
+              <>
+                {' '}
+                · <bdi>{row.label}</bdi>
+              </>
+            ) : null}
           </legend>
           <BindingServiceEditor
             guide={row.guide}
@@ -308,8 +315,11 @@ function TargetEditor({
                     <div>
                       <strong>{row.upstream_model_id}</strong>
                       <p className="nb-sub">
-                        {row.source.canonical_base_url} · {row.source.display_head}…
-                        {row.source.display_tail}
+                        {t('common.bindingBatch.keyNumber', { id: row.donation_key_id })} ·{' '}
+                        <bdi>{row.source.canonical_base_url}</bdi> ·{' '}
+                        <bdi>
+                          {row.source.display_head}…{row.source.display_tail}
+                        </bdi>
                       </p>
                     </div>
                   ),
