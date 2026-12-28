@@ -605,6 +605,27 @@ test('model source controls fit their panel when text is enlarged', async ({ pag
       ),
     ).toEqual([]);
     await expect(selected).toBeChecked();
+    if (width === 320) {
+      const selection = page.locator('.core-selection-list > li');
+      const details = selection.locator('summary');
+      await details.click();
+      const choices = selection.locator('.nb-choice-row strong');
+      await expect(choices).toHaveText(['Chat completions', 'Responses']);
+      for (const label of await choices.all()) {
+        const lines = await label.evaluate(paintedLines);
+        for (const word of (await label.innerText()).split(/\s+/))
+          expect(lines.some((line) => line.includes(word))).toBe(true);
+      }
+      const responses = selection.getByRole('checkbox', { name: 'Responses' });
+      await expect(responses).not.toBeChecked();
+      await choices.last().click();
+      await expect(responses).toBeChecked();
+      await details.click();
+      await details.click();
+      await expect(responses).toBeChecked();
+      await responses.press('Space');
+      await expect(responses).not.toBeChecked();
+    }
   }
   await results
     .getByRole('radio', { name: 'Manually added', exact: true })

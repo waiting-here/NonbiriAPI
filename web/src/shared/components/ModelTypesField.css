@@ -56,6 +56,9 @@
 }
 @container nb-api-options (width < 12rem) {
   .model-types-field__choices .nb-choice-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
     padding-inline: min(var(--nb-space-2), 3%);
     column-gap: min(var(--nb-space-2), 3%);
     row-gap: var(--nb-space-1);
@@ -63,12 +66,17 @@
   .model-types-field__choices .nb-choice-row__content {
     display: contents;
   }
+  /* Give an intact service name the next line before splitting a word.
+     A name wider than the entire card can still wrap inside the label. */
   .model-types-field__choices .nb-choice-row__content > strong {
+    flex: 1 1 min-content;
     min-inline-size: 0;
+    overflow-wrap: break-word;
+    word-break: keep-all;
     text-wrap: balance;
   }
   .model-types-field__choices .nb-choice-row__content > span {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 }
 @container nb-api-options (width >= 64rem) {
