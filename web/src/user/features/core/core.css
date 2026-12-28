@@ -21,7 +21,14 @@
  * without losing room for the keyboard focus ring. */
 @container user-shell (width < 12rem) {
   .user-main:has(
-    > :is(.home-page, .account-workspace, .api-access-page, .services-page, .services-detail, .models-workspace)
+    > :is(
+      .home-page,
+      .account-workspace,
+      .api-access-page,
+      .services-page,
+      .services-detail,
+      .models-workspace
+    )
   ) {
     padding-inline: clamp(2.5%, 50% - 4.55rem, 5%);
   }
