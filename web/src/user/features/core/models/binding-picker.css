@@ -59,6 +59,33 @@
   padding: 0;
 }
 
+.models-workspace .model-sources .core-selection-list > li > button,
+.models-workspace .model-sources .core-selection-list + button,
+.model-manual-entry > .nb-btn {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(var(--nb-space-4), 5%);
+}
+.personal-binding-picker__models > .nb-fold > .nb-fold__body {
+  padding-inline: min(var(--nb-space-5), 4%);
+}
+.model-manual-entry {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container model-picker (width < 12rem) {
+  .personal-binding-picker__model .nb-choice-row {
+    row-gap: var(--nb-space-1);
+    column-gap: min(var(--nb-space-2), 3%);
+    padding-inline: min(var(--nb-space-2), 3%);
+  }
+}
+@container model-picker (width < 8rem) {
+  .personal-binding-picker__model .nb-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .personal-binding-picker__browse > .nb-actions .nb-btn,
 .personal-binding-picker__models > a.nb-btn {
   min-width: 0;

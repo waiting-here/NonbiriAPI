@@ -642,6 +642,54 @@ test('model source controls fit their panel when text is enlarged', async ({ pag
   expect(state.adds).toEqual([]);
 });
 
+test('manual model entry keeps the original retry readable and bound to its operation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  const attempted: string[] = [];
+  const checked: string[] = [];
+  await page.route('**/api/resource-operation-status', (route) => {
+    checked.push(route.request().postDataJSON().operation_key);
+    return route.fulfill({ json: { status: 'not_recorded' } });
+  });
+  await page.route('**/models/manual', (route) => {
+    attempted.push(route.request().headers()['idempotency-key']!);
+    if (attempted.length > 1) return route.fallback();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{' });
+  });
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const picker = page.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  const panel = picker.locator('details').filter({ hasText: 'Add a model manually' });
+  await panel.locator('summary').click();
+  await panel.getByRole('textbox', { name: 'Service model name' }).fill('typed-model');
+  await panel.getByRole('button', { name: 'Add by name' }).click();
+  const retry = panel.getByRole('button', { name: 'Retry the original action' });
+  await expect(retry).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Check again' })).toBeVisible();
+  expect(attempted).toHaveLength(1);
+  expect(attempted[0]).toBeTruthy();
+  expect(checked).toEqual(attempted);
+  expect(await retry.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const lines = await retry.evaluate(paintedLines);
+  for (const word of ['Retry', 'original', 'action'])
+    expect(lines.some((line) => line.includes(word))).toBe(true);
+  await retry.click();
+  await expect(picker.getByRole('checkbox', { name: /typed-model/ })).toBeChecked();
+  expect(attempted).toEqual([attempted[0], attempted[0]]);
+  expect(checked).toEqual(attempted);
+  expect(state.manual).toHaveLength(1);
+  expect(state.adds).toHaveLength(0);
+});
+
 test('model sources keep key names, order controls and manual actions readable at twice the font size', async ({
   page,
 }) => {
