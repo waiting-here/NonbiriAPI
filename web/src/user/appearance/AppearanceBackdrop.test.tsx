@@ -52,14 +52,16 @@ it('keeps a width-only header change from redelivering its sibling in the same f
   motionPreference(true);
   let notify!: ResizeObserverCallback;
   const watching = new Set<Element>();
+  const boxes = new Map<Element, ResizeObserverBoxOptions>();
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(callback: ResizeObserverCallback) {
         notify = callback;
       }
-      observe(target: Element) {
+      observe(target: Element, options?: ResizeObserverOptions) {
         watching.add(target);
+        boxes.set(target, options?.box ?? 'content-box');
       }
       unobserve(target: Element) {
         watching.delete(target);
@@ -92,6 +94,7 @@ it('keeps a width-only header change from redelivering its sibling in the same f
       ),
     );
   expect(watching.has(stage)).toBe(true);
+  expect(boxes.get(header)).toBe('border-box');
   resize(header, stage);
   expect(watching.has(header)).toBe(true);
   expect(watching.has(stage)).toBe(false);

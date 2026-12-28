@@ -59,7 +59,9 @@ export function ArtworkStage({
         flushSync(measure);
       });
     observer?.observe(stage);
-    if (header) observer?.observe(header);
+    // The offset includes padding and borders. A width change can adjust
+    // the header's padding alone while this observer is delivering a frame.
+    if (header) observer?.observe(header, { box: 'border-box' });
     if (!observer) window.addEventListener('resize', measure);
     return () => {
       if (resume !== undefined) cancelAnimationFrame(resume);
