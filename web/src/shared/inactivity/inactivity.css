@@ -72,6 +72,22 @@
 .inactivity-workspace {
   grid-template-columns: minmax(0, 1fr);
 }
+.inactivity-sidebar {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+@container inactivity (width < 14rem) {
+  .inactivity-sidebar .nb-fold__body,
+  .inactivity-sidebar .nb-fold > summary {
+    padding-inline: 3%;
+  }
+  .inactivity-sidebar .nb-fold > summary {
+    gap: 4px;
+  }
+  .inactivity-sidebar .nb-fold__title strong {
+    font-size: min(1em, 18px);
+  }
+}
 @container inactivity (width >= 48rem) {
   .inactivity-workspace {
     grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 22rem);
