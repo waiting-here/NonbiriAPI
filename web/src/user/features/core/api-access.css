@@ -454,3 +454,19 @@
     margin-inline-start: auto;
   }
 }
+
+@container user-shell (width < 14rem) {
+  .api-access-page .nb-copy-value,
+  .api-reference .nb-fold__body {
+    padding-inline: 2%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .api-access-page :is(.nb-copy-value, .api-key-summary) > .nb-btn {
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    padding-inline: 3%;
+    text-wrap: balance;
+    white-space: normal;
+  }
+}

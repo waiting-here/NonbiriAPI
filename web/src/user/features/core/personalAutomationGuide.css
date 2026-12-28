@@ -17,6 +17,20 @@
     padding-inline: 3%;
   }
 }
+@container automation-guide (width < 14rem) {
+  .personal-automation-guide .core-copy-value__button {
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    padding-inline: 0.35em;
+    white-space: normal;
+  }
+}
+@container automation-guide (width < 9rem) {
+  .personal-automation-guide .core-mono {
+    font-size: min(1rem, 18px);
+  }
+}
 .personal-automation-guide .core-copy-value {
   align-items: flex-start;
 }
