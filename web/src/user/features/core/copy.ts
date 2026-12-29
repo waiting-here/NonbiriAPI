@@ -1,4 +1,4 @@
-import type { ConnectorType } from './types';
+import type { ConnectorType, DiscoverySafeClass } from './types';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
@@ -367,6 +367,24 @@ const keys = {
 } as const;
 
 export type CoreCopyKey = keyof typeof keys;
+
+export const DISCOVERY_REASON_KEYS = {
+  auth: 'endpoints.discoveryReasonAuth',
+  region: 'endpoints.discoveryReasonRegion',
+  rate_limit: 'endpoints.discoveryReasonRateLimit',
+  timeout: 'endpoints.discoveryReasonTimeout',
+  protocol: 'endpoints.discoveryReasonProtocol',
+  transport: 'endpoints.discoveryReasonTransport',
+  interrupted: 'endpoints.discoveryReasonInterrupted',
+  unavailable: 'endpoints.discoveryReasonUnavailable',
+} as const satisfies Record<Exclude<DiscoverySafeClass, 'none'>, CoreCopyKey>;
+
+// Issue history may contain unrecognized reasons. Only translate known discovery codes.
+export function discoveryIssueLabelKey(detail: string) {
+  return Object.hasOwn(DISCOVERY_REASON_KEYS, detail)
+    ? keys[DISCOVERY_REASON_KEYS[detail as keyof typeof DISCOVERY_REASON_KEYS]]
+    : undefined;
+}
 
 export const CONNECTOR_COPY_KEYS = {
   'openai-compatible': 'connector.openai',

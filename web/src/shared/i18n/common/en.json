@@ -296,7 +296,7 @@
       },
       "reasons": {
         "auth": "The provider did not grant permission to list models. Check the key, project permissions and associated account status.",
-        "rate_limit": "The provider limited request frequency",
+        "rate_limit": "The provider returned 429. Check the request rate, concurrency and remaining quota.",
         "timeout": "The provider timed out",
         "protocol": "The provider response is unavailable",
         "transport": "Network request failed",

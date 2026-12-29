@@ -121,6 +121,9 @@ describe('user issues page', () => {
         'protocol',
         'transport',
         'interrupted',
+        'region',
+        'unavailable',
+        'constructor',
         'new upstream reason',
       ];
       installJsonFetchFixtures([
@@ -135,22 +138,27 @@ describe('user issues page', () => {
       const labels =
         locale === 'zh'
           ? [
-              '服务商拒绝了这把密钥。请检查密钥是否有效、是否有权使用该模型。',
-              '服务商限制了请求频率。请稍后重试，或检查限额。',
-              '服务响应超时',
-              '无法识别服务商的回复。请核对端点地址和协议。',
-              '连不上服务商。请核对端点地址。',
-              '服务请求已中断',
+              '服务商未允许读取模型列表。请核对密钥、项目权限和关联账号状态。',
+              '服务商返回 429。请核对请求频率、并发数和剩余额度。',
+              '服务商响应超时。请稍后重试。',
+              '服务商拒绝了请求，或列表格式无法识别。请核对协议和地址。',
+              '连不上服务商。请核对地址，或联系管理员。',
+              '获取列表时中断了。请再试一次。',
+              '服务商不支持本站服务器所在的地区。请联系管理员确认。',
+              '服务商暂时不可用。请稍后重试。',
             ]
           : [
-              'The provider rejected the key. Check that it is valid and has access to this model.',
-              'The provider rate limited requests. Retry later or check your limits.',
-              'The service took too long to respond.',
-              'The reply was unreadable. Check the endpoint address and protocol.',
-              'Could not reach the provider. Check your endpoint address.',
-              'The service request was interrupted.',
+              'The provider did not grant permission to list models. Check the key, project permissions and associated account status.',
+              'The provider returned 429. Check the request rate, concurrency and remaining quota.',
+              'The provider timed out. Try again shortly.',
+              'The provider rejected the request or returned an unrecognized list. Check the protocol and address.',
+              'Could not reach the provider. Check the address or contact the site administrator.',
+              'Fetching the model list was interrupted. Try again.',
+              "This provider does not serve the site's region. Ask the operator to check the server's location.",
+              'The provider is unavailable. Try again shortly.',
             ];
       for (const label of labels) expect(await screen.findByText(label)).toBeVisible();
+      expect(screen.getByText('constructor')).toBeVisible();
       expect(screen.getByText('new upstream reason')).toBeVisible();
     },
   );

@@ -9,6 +9,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { formatDateTime } from '@shared/utils/datetime';
+import { discoveryIssueLabelKey } from '../features/core/copy';
 import { useUserAuthority, type Issue } from '../features/operations/data';
 import { useIssuePage, type IssueState } from '../features/operations/issuePage';
 import '@shared/operations/operations.css';
@@ -35,17 +36,12 @@ const RESOURCE_LABEL_KEYS: Record<Issue['resource_kind'], string> = {
   model: 'user.issues.resourceKind.model',
 };
 
-const DETAIL_LABEL_KEYS: Readonly<Record<string, string>> = {
-  auth: 'user.issues.detail.auth',
-  rate_limit: 'user.issues.detail.rateLimit',
-  timeout: 'user.issues.detail.timeout',
-  protocol: 'user.issues.detail.protocol',
-  transport: 'user.issues.detail.transport',
-  interrupted: 'user.issues.detail.interrupted',
-};
-
 export function IssuesPage() {
   const { t } = useTranslation();
+  function issueDetail(issue: Issue) {
+    const key = issue.source === 'model_discovery' && discoveryIssueLabelKey(issue.safe_detail);
+    return key ? t(key) : issue.safe_detail;
+  }
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchState();
   const state: IssueState = searchParams.get(ISSUE_STATE_PARAM) === 'closed' ? 'closed' : 'current';
@@ -154,13 +150,7 @@ export function IssuesPage() {
                             {t(STATE_LABEL_KEYS[issue.state])}
                           </StatusBadge>
                         </div>
-                        {issue.safe_detail ? (
-                          <p>
-                            {Object.hasOwn(DETAIL_LABEL_KEYS, issue.safe_detail)
-                              ? t(DETAIL_LABEL_KEYS[issue.safe_detail])
-                              : issue.safe_detail}
-                          </p>
-                        ) : null}
+                        {issue.safe_detail ? <p>{issueDetail(issue)}</p> : null}
                         <dl className="nb-facts nb-facts--inline">
                           <div>
                             <dt>{t('user.issues.resourceType')}</dt>

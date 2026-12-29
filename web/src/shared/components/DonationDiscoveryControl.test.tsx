@@ -188,6 +188,48 @@ describe('donation model checks', () => {
     expect(screen.queryByText(/Recent results/)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it('explains quota and concurrency only after a confirmed provider limit', async () => {
+    const limited = json({ error: { code: 'rate_limited' } }, 429);
+    const { fetch, user } = await fetchOne([
+      accepted(),
+      limited,
+      json({ ...checking, state: 'failed', safe_class: 'rate_limit', message: 'private detail' }),
+    ]);
+    const check = await screen.findByRole('button', { name: 'Check result' });
+    expect(screen.queryByText(/provider returned 429/i)).toBeNull();
+    await user.click(check);
+    expect(
+      await screen.findByText(/provider returned 429.*rate.*concurrency.*quota/i),
+    ).toBeVisible();
+    expect(screen.queryByText(/private detail/)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url).split('/').pop()),
+    ).toEqual(['refresh', 'discovery', 'discovery']);
+  });
+  it('shows the confirmed provider limit in a steward batch without fetching again', async () => {
+    const responses = [
+      json({ items: [{ donation_id: '7', key_id: '11' }], next_cursor: null }),
+      accepted(),
+      json({ ...checking, state: 'failed', safe_class: 'rate_limit' }),
+    ];
+    const fetch = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal('fetch', fetch);
+    const { user, queryClient } = await renderWithProviders(
+      <DonationDiscoveryControl role="steward" accountId="3" target={{ donation_id: '7' }} />,
+      { station: 'user', locale: 'zh' },
+    );
+    queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 5 },
+    });
+    await user.click(screen.getByRole('button', { name: '拉取本捐赠全部有效密钥的模型列表' }));
+    await user.click(screen.getByRole('button', { name: '开始拉取' }));
+    expect(await screen.findByText(/成功 0 · 失败 1 · 跳过 0/)).toBeVisible();
+    await user.click(screen.getByText(/最近结果/));
+    expect(screen.getByRole('listitem')).toHaveTextContent(/服务商返回 429.*频率.*并发.*额度/);
+    expect(screen.getByText(/模型拉取与活动诊断/)).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
   it('explains local eligibility without blaming the provider', async () => {
     const { fetch } = await fetchOne([locked()]);
     expect(await screen.findByText(/catalog source/i)).toBeVisible();

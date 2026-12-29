@@ -2000,15 +2000,7 @@
       },
       "resourceType": "相关",
       "issueNumber": "异常编号",
-      "closedResourceUnavailable": "相关的服务或密钥已经删除，这个问题已关闭。",
-      "detail": {
-        "auth": "服务商拒绝了这把密钥。请检查密钥是否有效、是否有权使用该模型。",
-        "rateLimit": "服务商限制了请求频率。请稍后重试，或检查限额。",
-        "timeout": "服务响应超时",
-        "protocol": "无法识别服务商的回复。请核对端点地址和协议。",
-        "transport": "连不上服务商。请核对端点地址。",
-        "interrupted": "服务请求已中断"
-      }
+      "closedResourceUnavailable": "相关的服务或密钥已经删除，这个问题已关闭。"
     },
     "report": {
       "nav": "举报泄露凭据",
@@ -2799,8 +2791,8 @@
       "endpoints.discoveryReasonRegion": "服务商不支持本站服务器所在的地区。请联系管理员确认。",
       "endpoints.discoveryReasonUnavailable": "服务商暂时不可用。请稍后重试。",
       "endpoints.discoveryFailedTitle": "未能获取模型列表",
-      "endpoints.discoveryReasonAuth": "服务商没有允许这把密钥读取列表。请检查密钥和项目权限。",
-      "endpoints.discoveryReasonRateLimit": "服务商的额度或频率已达上限。请查看余量或稍后重试。",
+      "endpoints.discoveryReasonAuth": "服务商未允许读取模型列表。请核对密钥、项目权限和关联账号状态。",
+      "endpoints.discoveryReasonRateLimit": "服务商返回 429。请核对请求频率、并发数和剩余额度。",
       "endpoints.discoveryReasonTimeout": "服务商响应超时。请稍后重试。",
       "endpoints.discoveryReasonProtocol": "服务商拒绝了请求，或列表格式无法识别。请核对协议和地址。",
       "endpoints.discoveryReasonTransport": "连不上服务商。请核对地址，或联系管理员。",

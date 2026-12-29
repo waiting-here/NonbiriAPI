@@ -17,8 +17,8 @@ export function discoveryError(
     );
   if (status === 429)
     return t(
-      '服务限制了请求频率。请稍后重试，并检查服务端限额。',
-      'The service rate-limited the request. Wait before retrying and check its quota.',
+      '服务商返回 429。请核对请求频率、并发数和剩余额度。',
+      'The provider returned 429. Check the request rate, concurrency and remaining quota.',
     );
   if (status && status >= 300 && status < 400)
     return t(

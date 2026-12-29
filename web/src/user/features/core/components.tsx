@@ -8,7 +8,7 @@ import { Illustration, type IllustrationName } from '@shared/components/Illustra
 import { CopyStatus } from '@shared/components/CopyValue';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import { isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
-import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
+import { CONNECTOR_COPY_KEYS, DISCOVERY_REASON_KEYS, useCoreCopy } from './copy';
 import { Note, OutcomeNote } from '@shared/components/ui';
 import { useCoreMe, useCoreSession, type CoreSessionBoundary } from './queries';
 import type { ConnectorType, DiscoveryEvidence, DiscoverySafeClass, UserProfile } from './types';
@@ -233,19 +233,9 @@ export function DiscoveryFailureNotice({
   hint?: string;
 }) {
   const { t } = useCoreCopy();
-  const reasons = {
-    auth: 'endpoints.discoveryReasonAuth',
-    region: 'endpoints.discoveryReasonRegion',
-    rate_limit: 'endpoints.discoveryReasonRateLimit',
-    timeout: 'endpoints.discoveryReasonTimeout',
-    protocol: 'endpoints.discoveryReasonProtocol',
-    transport: 'endpoints.discoveryReasonTransport',
-    interrupted: 'endpoints.discoveryReasonInterrupted',
-    unavailable: 'endpoints.discoveryReasonUnavailable',
-  } as const;
   return (
     <Note tone={hint ? 'warn' : 'bad'} title={t('endpoints.discoveryFailedTitle')}>
-      <span>{t(reasons[failure === 'none' ? 'protocol' : failure])}</span>
+      <span>{t(DISCOVERY_REASON_KEYS[failure === 'none' ? 'protocol' : failure])}</span>
       {hint ? <div>{hint}</div> : null}
     </Note>
   );

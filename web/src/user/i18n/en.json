@@ -2000,15 +2000,7 @@
       },
       "resourceType": "Related",
       "issueNumber": "Issue ID",
-      "closedResourceUnavailable": "The related service or key was deleted. This issue is closed.",
-      "detail": {
-        "auth": "The provider rejected the key. Check that it is valid and has access to this model.",
-        "rateLimit": "The provider rate limited requests. Retry later or check your limits.",
-        "timeout": "The service took too long to respond.",
-        "protocol": "The reply was unreadable. Check the endpoint address and protocol.",
-        "transport": "Could not reach the provider. Check your endpoint address.",
-        "interrupted": "The service request was interrupted."
-      }
+      "closedResourceUnavailable": "The related service or key was deleted. This issue is closed."
     },
     "report": {
       "nav": "Report leaked credential",
@@ -2799,8 +2791,8 @@
       "endpoints.discoveryReasonRegion": "This provider does not serve the site's region. Ask the operator to check the server's location.",
       "endpoints.discoveryReasonUnavailable": "The provider is unavailable. Try again shortly.",
       "endpoints.discoveryFailedTitle": "Could not load the model list",
-      "endpoints.discoveryReasonAuth": "The provider denied this key access to the model list. Check the key and its project permissions.",
-      "endpoints.discoveryReasonRateLimit": "The provider's quota or rate limit was reached. Check your remaining quota or try again later.",
+      "endpoints.discoveryReasonAuth": "The provider did not grant permission to list models. Check the key, project permissions and associated account status.",
+      "endpoints.discoveryReasonRateLimit": "The provider returned 429. Check the request rate, concurrency and remaining quota.",
       "endpoints.discoveryReasonTimeout": "The provider timed out. Try again shortly.",
       "endpoints.discoveryReasonProtocol": "The provider rejected the request or returned an unrecognized list. Check the protocol and address.",
       "endpoints.discoveryReasonTransport": "Could not reach the provider. Check the address or contact the site administrator.",
