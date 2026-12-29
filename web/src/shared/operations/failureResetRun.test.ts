@@ -113,6 +113,7 @@ describe('failure reset selection and execution', () => {
     },
   );
   it('waits for confirmation after a pause during the last selection read', async () => {
+    const phases: string[] = [];
     const reset = vi.fn(async (items: FailureResetRef[]) => success(items, '8'));
     const run = new FailureResetRun(
       [{ view: 'donations' }],
@@ -123,7 +124,9 @@ describe('failure reset selection and execution', () => {
         },
         reset,
         guard: noop,
-        progress: noop,
+        progress: () => {
+          phases.push(run.phase);
+        },
         yield: yieldNow,
       },
       true,
@@ -133,7 +136,9 @@ describe('failure reset selection and execution', () => {
     await run.resume();
     expect(run.phase).toBe('confirming');
     expect(reset).not.toHaveBeenCalled();
+    expect(phases).not.toContain('resetting');
     await run.confirm();
+    expect(phases).toContain('resetting');
     expect(run.phase).toBe('done');
     expect(reset).toHaveBeenCalledTimes(1);
   });

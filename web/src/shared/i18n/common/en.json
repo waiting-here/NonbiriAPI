@@ -1176,6 +1176,7 @@
       "resume": "Continue",
       "pause": "Pause",
       "pausing": "Pausing after this step. Submitted resets can still finish.",
+      "resumeReview": "The key list is ready. Select Continue to review it before confirming the reset.",
       "resumeSelection": "Continue selecting keys, then confirm before resetting them.",
       "resumePending": "Unconfirmed reset results ({{count}}). Continue to retry the original request before processing more keys.",
       "resumeHelp": "Continue with the remaining keys. Completed resets will be skipped.",

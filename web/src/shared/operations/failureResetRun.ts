@@ -21,6 +21,7 @@ interface Transport {
   reset: (items: FailureResetRef[], key: string) => Promise<FailureResetBatch>;
   guard: () => void;
   progress: () => void;
+  deferConfirmation?: () => boolean;
   yield: () => Promise<void>;
 }
 export class FailureResetRun {
@@ -56,6 +57,9 @@ export class FailureResetRun {
   }
   get needsConfirmation() {
     return this.confirmationRequired;
+  }
+  get readyForReview() {
+    return this.confirmationRequired && this.selectionDone && this.entries.size > this.skipped;
   }
   get unconfirmed() {
     return this.pending?.key ? this.pending.items.length : 0;
@@ -96,14 +100,14 @@ export class FailureResetRun {
     this.error = null;
     try {
       this.io.guard();
-      this.phase = this.selectionDone ? 'resetting' : 'selecting';
+      this.phase = this.selectionDone && !this.confirmationRequired ? 'resetting' : 'selecting';
       this.io.progress();
       while (!this.selectionDone && !this.stopped) {
         const target = this.targets[this.targetIndex];
         if (!target) {
           this.selectionDone = true;
           this.queue = Array.from(this.entries.values());
-          this.phase = 'resetting';
+          if (!this.confirmationRequired) this.phase = 'resetting';
           for (const entry of this.queue)
             if (this.donations.get(entry.donation_id)!.conflict) this.mark(entry, 'conflict');
           this.io.progress();
@@ -128,13 +132,8 @@ export class FailureResetRun {
         this.io.progress();
         await this.io.yield();
       }
-      if (
-        this.selectionDone &&
-        this.confirmationRequired &&
-        !this.stopped &&
-        this.entries.size > this.skipped
-      ) {
-        this.phase = 'confirming';
+      if (this.readyForReview && !this.stopped) {
+        this.phase = this.io.deferConfirmation?.() ? 'paused' : 'confirming';
         return;
       }
       while (this.selectionDone && !this.stopped) {

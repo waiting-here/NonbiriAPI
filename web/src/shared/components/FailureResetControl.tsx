@@ -146,6 +146,15 @@ export function FailureResetControl({
         select: (query, cursor) => request(() => selectFailureResets(role, query, cursor)),
         reset: (items, key) => request(() => resetFailures(role, items, key)),
         guard,
+        deferConfirmation: () => {
+          // A portal can cover unrelated work even if the batch panel is hidden.
+          const panel = step.current?.closest('.failure-reset-control');
+          return (
+            !panel ||
+            Boolean(panel.closest('[hidden], details:not([open])')) ||
+            !panel.contains(panel.ownerDocument.activeElement)
+          );
+        },
         yield: () => new Promise((resolve) => setTimeout(resolve, 0)),
         progress: () => {
           if (!mounted.current) return;
@@ -170,6 +179,12 @@ export function FailureResetControl({
   };
   const working = job?.phase === 'selecting' || job?.phase === 'resetting';
   const counts = job?.counts;
+  const resumeHelp = (run: FailureResetRun) => {
+    if (run.readyForReview) return t('common.failureReset.resumeReview');
+    if (run.needsConfirmation) return t('common.failureReset.resumeSelection');
+    if (run.unconfirmed) return t('common.failureReset.resumePending', { count: run.unconfirmed });
+    return t('common.failureReset.resumeHelp');
+  };
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
@@ -274,15 +289,7 @@ export function FailureResetControl({
             <p>{t('common.failureReset.recoveryCounts', counts)}</p>
           ) : null}
           {job.error ? <ErrorState error={job.error} /> : null}
-          {job.phase === 'paused' ? (
-            <p>
-              {job.needsConfirmation
-                ? t('common.failureReset.resumeSelection')
-                : job.unconfirmed
-                  ? t('common.failureReset.resumePending', { count: job.unconfirmed })
-                  : t('common.failureReset.resumeHelp')}
-            </p>
-          ) : null}
+          {job.phase === 'paused' ? <p>{resumeHelp(job)}</p> : null}
           <div className="form-actions">
             {working ? (
               <Button

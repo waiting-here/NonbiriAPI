@@ -51,6 +51,45 @@ describe('failure reset controls', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     },
   );
+  it.each(['collapse', 'other action'])(
+    'holds a late reset list for review after the operator moves to %s',
+    async (destination) => {
+      let release!: (response: Response) => void;
+      const request = new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+      const fetch = vi.fn(() => request);
+      vi.stubGlobal('fetch', fetch);
+      const view = await renderWithProviders(
+        <>
+          <button type="button">Filter</button>
+          <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />
+        </>,
+        { station: 'admin', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      const toggle = screen.getByText('Reset failure count');
+      await view.user.click(toggle);
+      await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      const filter = screen.getByRole('button', { name: 'Filter' });
+      await view.user.click(destination === 'collapse' ? toggle : filter);
+      release(
+        json({
+          items: [{ donation_id: '9', key_id: '12', expected_revision: '7' }],
+          next_cursor: null,
+        }),
+      );
+      await screen.findByText(/list is ready/);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      if (destination === 'collapse') await view.user.click(toggle);
+      else expect(filter).toHaveFocus();
+      await view.user.click(screen.getByRole('button', { name: 'Continue' }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      expect(dialog.getByText('Donation 9 · key 12')).toBeVisible();
+      await view.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
   it('pauses selection before confirmation and finishes on the last pending reset', async () => {
     let answer!: (response: Response) => void;
     const fetch = vi.fn(
