@@ -18,6 +18,23 @@ const emptyTitles = {
   failed: 'endpoints.discoveryFailedTitle',
 } as const;
 
+type SelectedModel = DiscoveryModel & { catalogKey?: string };
+
+// Each run assigns new row IDs, even to unchanged models. Preserve the
+// original draft, but let a different source or different settings be chosen.
+function catalogKey(source: DiscoverySource, row: DiscoveryModel) {
+  return JSON.stringify([
+    source.discovery_source_revision,
+    source.credential_id,
+    source.credential_version,
+    row.upstream_model_id,
+    row.provider,
+    row.native_services,
+    row.service_evidence,
+    row.needs_service_selection,
+  ]);
+}
+
 export function SourceModelMapping({
   accountId,
   source,
@@ -29,7 +46,9 @@ export function SourceModelMapping({
 }) {
   const { t } = useTranslation();
   const { t: core } = useCoreCopy();
-  const [selected, setSelected] = useState<DiscoveryModel[]>([]);
+  const [selected, setSelected] = useState<SelectedModel[]>([]);
+  const selectedIds = new Set(selected.map((row) => row.id));
+  const catalogKeys = new Set(selected.map((row) => row.catalogKey));
   const [params, setParams] = useSearchState();
   const states = params.getAll('source_models_state');
   const rawState = states.length === 1 ? states[0] : '';
@@ -48,13 +67,15 @@ export function SourceModelMapping({
   const manualId = 'manual:' + manual;
   const manualError =
     catalogTextError(t, manual) ??
-    (selected.some((row) => row.id === manualId)
-      ? t('common.connections.manualModelSelected')
-      : undefined);
+    (selectedIds.has(manualId) ? t('common.connections.manualModelSelected') : undefined);
   const canAdd = Boolean(manual && !manualError);
-  const add = (row: DiscoveryModel) =>
+  const add = (row: SelectedModel) =>
     setSelected((previous) =>
-      previous.some((item) => item.id === row.id) ? previous : [...previous, row],
+      previous.some(
+        (item) => item.id === row.id || (row.catalogKey && item.catalogKey === row.catalogKey),
+      )
+        ? previous
+        : [...previous, row],
     );
   return (
     <div className="nb-stack">
@@ -115,8 +136,8 @@ export function SourceModelMapping({
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
-                disabled={selected.some((item) => item.id === row.id)}
-                onClick={() => add(row)}
+                disabled={selectedIds.has(row.id) || catalogKeys.has(catalogKey(source, row))}
+                onClick={() => add({ ...row, catalogKey: catalogKey(source, row) })}
               >
                 {t('common.connections.configureModel')}
               </button>

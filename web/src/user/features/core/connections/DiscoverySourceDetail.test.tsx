@@ -197,8 +197,16 @@ it('refreshes model rows again when the same source finishes another check', asy
         return Response.json({
           data: [
             {
-              id: '1',
+              id: String(10 + completed),
               upstream_model_id: 'version-' + completed,
+              provider: 'test',
+              native_services: [],
+              service_evidence: 'unknown',
+              needs_service_selection: true,
+            },
+            {
+              id: String(20 + completed),
+              upstream_model_id: 'unchanged-model',
               provider: 'test',
               native_services: [],
               service_evidence: 'unknown',
@@ -209,7 +217,7 @@ it('refreshes model rows again when the same source finishes another check', asy
           pagination: {
             page: '1',
             page_size: Number(url.searchParams.get('page_size')),
-            total_items: '1',
+            total_items: '2',
             total_pages: '1',
           },
         });
@@ -228,6 +236,10 @@ it('refreshes model rows again when the same source finishes another check', asy
   await act(() => vi.advanceTimersByTimeAsync(1500));
   await screen.findByText('version-1');
   expect(screen.queryByText('version-0')).not.toBeInTheDocument();
+  const selectUnchanged = () =>
+    within(screen.getByRole('row', { name: /unchanged-model/ })).getByRole('button');
+  fireEvent.click(selectUnchanged());
+  expect(selectUnchanged()).toBeDisabled();
   vi.setSystemTime(Date.now() + 32000);
   act(() => {
     view.queryClient.setQueryData([...connectionKeys.root('1'), 'source', '51'], pending);
@@ -235,6 +247,9 @@ it('refreshes model rows again when the same source finishes another check', asy
   await screen.findByText('Refreshing');
   await act(() => vi.advanceTimersByTimeAsync(1500));
   await screen.findByText('version-2');
+  expect(selectUnchanged()).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove unchanged-model' }));
+  expect(selectUnchanged()).toBeEnabled();
   expect([completed, catalogs]).toEqual([2, 3]);
   view.unmount();
 });
