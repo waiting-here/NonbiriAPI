@@ -1123,6 +1123,9 @@
   }
 }
 @container bj-board (width < 35rem) {
+  .bj-table-watermark {
+    font-size: 1.8rem;
+  }
   .bj-seats,
   .bj-board--viewer-participant:not(.bj-board--phase-seating) .bj-seats--eight {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1138,6 +1141,9 @@
   }
 }
 @container bj-board (width < 15rem) {
+  .bj-table-watermark {
+    display: none;
+  }
   .bj-seats,
   .bj-board--viewer-participant:not(.bj-board--phase-seating) .bj-seats--eight {
     grid-template-columns: minmax(0, 1fr);
@@ -1180,5 +1186,11 @@
 @container bj-board (width < 6rem) {
   .public-game-identity .public-game-identity__name {
     font-size: 0.63rem;
+  }
+}
+@container bj-board (width < 4.75rem) {
+  .bj-status-pill--natural {
+    font-size: 0.53rem;
+    letter-spacing: normal;
   }
 }
