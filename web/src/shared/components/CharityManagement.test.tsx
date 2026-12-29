@@ -498,6 +498,63 @@ describe('donation review result copy', () => {
   });
 });
 
+describe('key limit availability', () => {
+  it.each([false, undefined])(
+    'names the missing key grant on approved donations even with a legacy key (can_manage %s)',
+    async (capability) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.manage_keys'] = false;
+      const key = managedKey(capability === undefined ? {} : { can_manage: capability });
+      const requests = installDonationFetch(approvedDonation(key));
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      await screen.findByText(
+        /Editing key limits requires.*Manage donated keys and failure policies/,
+      );
+      expect(screen.queryByRole('button', { name: 'Save key limits' })).toBeNull();
+      expect(screen.queryByLabelText('Maximum concurrency')).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: /Models and bindings|Bind this key/ }),
+      ).toBeNull();
+      expect(document.querySelector('.model-limits > summary')).not.toBeNull();
+      expect(document.querySelector('.recurring-limits-disclosure > summary')).not.toBeNull();
+      expect(requests.keyBodies).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['pending', 'pending', false, /At least one use of this key must be approved/],
+    ['pending', 'disabled', true, null],
+    ['approved', 'disabled', false, /The limits for this key are currently read-only/],
+    ['approved', 'expired', false, /This key is no longer shared/],
+  ] as const)(
+    'distinguishes a %s donation from its %s key',
+    async (status, state, canManage, reason) => {
+      const current = status === 'pending' ? pendingDonation() : approvedDonation();
+      current.keys = [managedKey({ charity_state: state, can_manage: canManage })];
+      installDonationFetch(current);
+      await renderWithProviders(<CharityManagement frame="admin" accountId="1" />, {
+        station: 'admin',
+        role: 'admin',
+        route: '/charity?charity_section=donations&donation_id=1',
+      });
+      if (reason) {
+        await screen.findByText(reason);
+        expect(screen.queryByRole('button', { name: 'Save key limits' })).toBeNull();
+      } else {
+        expect(await screen.findByRole('button', { name: 'Save key limits' })).toBeEnabled();
+        expect(screen.queryByText(/At least one use of this key must be approved/)).toBeNull();
+      }
+    },
+  );
+});
+
 describe('donation review source context', () => {
   it.each(['admin', 'level5', 'level6'] as const)(
     'shows classifications and current labels for %s',

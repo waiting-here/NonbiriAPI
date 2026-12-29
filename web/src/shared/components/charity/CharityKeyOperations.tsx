@@ -49,6 +49,7 @@ import {
   type ManagedDonation,
 } from './donationKeyDraft';
 import { charityControlCopy } from '../charityControlCopy';
+import { useDonationActionAccess } from './donationActionAccess';
 import { useCharityModelScope } from '../charityModelScopeContext';
 import { CharitySourceBrowser } from '../CharitySourceBrowser';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
@@ -295,8 +296,9 @@ export function DonationKeyEditor(
   const { t } = useTranslation();
   const { role, item, layout = 'standalone', target } = props;
   const modelID = useCharityModelScope();
+  const { manageKeys } = useDonationActionAccess();
   const ended = managedKeyEnded(item, props.donation.status);
-  const editable = canMaintainDonationKey(props.donation, item);
+  const editable = canMaintainDonationKey(props.donation, item, manageKeys);
   return (
     <section className="nb-subcard nb-unframed donation-key-editor">
       <h4 className="donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
@@ -403,6 +405,7 @@ function DonationKeySettings({
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const modelID = useCharityModelScope();
+  const { manageKeys } = useDonationActionAccess();
   const client = useQueryClient();
   const copy = charityControlCopy(useTranslation().i18n.language);
   const quotas = managedDonationQuotas(item);
@@ -452,6 +455,18 @@ function DonationKeySettings({
   );
   const validationError = keySettingsError(draft, item.authorized_expires_at);
   const terminal = managedKeyEnded(item, donation.status);
+  function readOnlyReason() {
+    if (terminal) return t('common.operations.charity.terminalKeyImmutable');
+    if (!manageKeys)
+      return t('common.operations.charity.keyLimitsPermission', {
+        permission: t('management.permissions.labels.donations_manage_keys'),
+      });
+    return t(
+      item.charity_state === 'pending'
+        ? 'common.operations.charity.keyEditableAfterApproval'
+        : 'common.operations.charity.keyLimitsReadOnly',
+    );
+  }
   const capabilityLost = [save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
@@ -506,7 +521,7 @@ function DonationKeySettings({
           onRetry={() => void (save.isSuccess ? save.refresh() : save.check())}
         />
       ) : null}
-      {canMaintainDonationKey(donation, item) ? (
+      {canMaintainDonationKey(donation, item, manageKeys) ? (
         <>
           <p>{t('common.operations.charity.embeddingQuotaHelp')}</p>
           <Fold
@@ -629,13 +644,7 @@ function DonationKeySettings({
           </FormActions>
         </>
       ) : (
-        <p className="muted">
-          {t(
-            terminal
-              ? 'common.operations.charity.terminalKeyImmutable'
-              : 'common.operations.charity.keyEditableAfterApproval',
-          )}
-        </p>
+        <p className="muted steward-permission-message">{readOnlyReason()}</p>
       )}
     </div>
   );

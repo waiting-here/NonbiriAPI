@@ -666,6 +666,7 @@ function DonationKeyPages({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
+  const { manageKeys } = useDonationActionAccess();
   const [bindingSnapshot, setBindingSnapshot] = useState<ManagedDonationKeySummary | null>(null);
   const bindingKey = selectedID(params, 'binding_key');
   const pager = useUrlPagePager({
@@ -746,7 +747,7 @@ function DonationKeyPages({
         <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
       </div>
     );
-  if (bindingItem && canMaintainDonationKey(item, bindingItem))
+  if (bindingItem && canMaintainDonationKey(item, bindingItem, manageKeys))
     return (
       <div className="nb-detail-target" ref={bindingPanel} tabIndex={-1}>
         <DonationBindingWorkflow
@@ -868,7 +869,7 @@ function DonationKeyPages({
                     target={targetFor(key.id)}
                     layout={keyLayout(item.keys.length, keys.data.data.length)}
                     binding={
-                      canMaintainDonationKey(item, key) ? (
+                      canMaintainDonationKey(item, key, manageKeys) ? (
                         <Button
                           type="button"
                           variant="primary"
@@ -1253,7 +1254,7 @@ export function DonationsPanel({
     donation &&
     (binding
       ? donation.keys.some(
-          (key) => key.id === requestedBinding && canMaintainDonationKey(donation, key),
+          (key) => key.id === requestedBinding && canMaintainDonationKey(donation, key, manageKeys),
         )
       : donation.keys.length > 1 && donation.keys.some((key) => key.id === requestedKey));
   const { listRef, detailRef, remember } = useDetailNavigation(
@@ -1325,7 +1326,9 @@ export function DonationsPanel({
             if (reviewedTargetUnavailable) return 'denied';
             if (detail.error || !detail.data) return undefined;
             const key = detail.data.keys.find((row) => row.id === label.donation_key_id);
-            return key && canMaintainDonationKey(detail.data, key) ? 'available' : 'denied';
+            return key && canMaintainDonationKey(detail.data, key, manageKeys)
+              ? 'available'
+              : 'denied';
           }}
           onConfigure={(label) =>
             setSearchParams((current) => {

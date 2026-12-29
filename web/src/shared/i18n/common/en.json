@@ -996,7 +996,9 @@
           "memberRemoved": "Resource removed from the donation",
           "accountDeleted": "Account deleted"
         },
-        "keyEditableAfterApproval": "Key limits become editable after approval.",
+        "keyEditableAfterApproval": "At least one use of this key must be approved before you can edit its limits.",
+        "keyLimitsPermission": "Editing key limits requires the “{{permission}}” permission.",
+        "keyLimitsReadOnly": "The limits for this key are currently read-only.",
         "terminalKeyImmutable": "This key is no longer shared. Its charity settings are available to view only.",
         "keyHeading": "Key {{id}} · {{head}}…{{tail}}",
         "keys": "Keys",

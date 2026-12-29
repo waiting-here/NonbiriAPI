@@ -161,8 +161,11 @@ export function managedKeyEnded(
 export function canMaintainDonationKey(
   donation: Pick<ManagedDonation, 'status'>,
   key: Pick<ManagedDonationKey, 'can_manage' | 'charity_state' | 'ended_reason'>,
+  manageKeys: boolean,
 ) {
   return (
-    !managedKeyEnded(key, donation.status) && (key.can_manage ?? donation.status === 'approved')
+    manageKeys &&
+    !managedKeyEnded(key, donation.status) &&
+    (key.can_manage ?? donation.status === 'approved')
   );
 }
