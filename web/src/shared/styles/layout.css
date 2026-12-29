@@ -890,6 +890,13 @@ tr:first-child td {
     font-size: clamp(1.25rem, 16cqi, 1.75rem);
   }
 }
+/* WebKit can resolve cqi before root zoom. Use the lower bound when
+ * the actual card would otherwise wrap inside the first word. */
+@container admin-auth (width < 8rem) {
+  .login-card h1 {
+    font-size: 1.25rem;
+  }
+}
 @container admin-auth (width < 17rem) {
   .auth-main {
     padding-inline: 3%;
