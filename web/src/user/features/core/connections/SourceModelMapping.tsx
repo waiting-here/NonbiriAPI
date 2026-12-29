@@ -5,10 +5,18 @@ import { Field, FormActions, Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
 import { connectionAPI } from './api';
 import { catalogTextError } from '../catalogInput';
+import { useCoreCopy } from '../copy';
 import { ConnectionResourceList } from './ResourceList';
 import { DirectoryBatch } from './DirectoryBatch';
 import type { DiscoveryModel, DiscoverySource } from './types';
 import type { Endpoint, EndpointKey } from '../types';
+
+const emptyTitles = {
+  unknown: 'endpoints.discoveryUnknown',
+  checking: 'endpoints.discoveryChecking',
+  succeeded: 'endpoints.discoveryEmpty',
+  failed: 'endpoints.discoveryFailedTitle',
+} as const;
 
 export function SourceModelMapping({
   accountId,
@@ -20,6 +28,7 @@ export function SourceModelMapping({
   initialTarget?: { entry: Endpoint; key: EndpointKey };
 }) {
   const { t } = useTranslation();
+  const { t: core } = useCoreCopy();
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [params, setParams] = useSearchState();
   const states = params.getAll('source_models_state');
@@ -52,6 +61,8 @@ export function SourceModelMapping({
         invalidFilter={Boolean(stateError)}
         clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
+        emptyTitle={core(emptyTitles[source.state])}
+        emptyDescription={t('common.connections.manualModelNote')}
         searchLabel={t('common.workflow.upstreamSearch')}
         filterKey={state}
         filters={
