@@ -178,6 +178,7 @@
   border: 1px solid rgb(244 210 132 / 0.34);
   color: #fff8e6;
   font-size: 0.82rem;
+  text-wrap: balance;
   font-variant-numeric: tabular-nums;
 }
 .bj-dealer-pill.is-hidden {
@@ -1134,6 +1135,11 @@
   }
 }
 @container bj-board (width < 9rem) {
+  /* Wrapped scores and dealer instructions need room at the corners. */
+  .bj-dealer-pill,
+  .bj-hand-score {
+    border-radius: 0.75em;
+  }
   .bj-seat,
   .bj-hand-score,
   .bj-seat .bj-hand-score,
