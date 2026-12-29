@@ -8,6 +8,7 @@ import { useAdminSession } from '../../admin/data';
 import { useUserSession } from '../../user/data';
 import { CharityManagement } from './CharityManagement';
 import { CharityRolePolicyForm } from './CharityRolePolicyForm';
+import { QUERY_DEFAULTS } from '@shared/query/client';
 import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
 
 function jsonResponse(value: unknown): Response {
@@ -618,6 +619,186 @@ describe('models linked from a donation key', () => {
         expect(remove).toBeNull();
         expect(screen.queryByText(/no longer shared/)).toBeNull();
       }
+    },
+  );
+});
+
+describe('binding actions on a donation key', () => {
+  it.each(['options', 'candidates', 'forbidden'] as const)(
+    'distinguishes a binding denial from losing the workspace (%s)',
+    async (step) => {
+      const { fetchMock } = installDonationFetch(
+        approvedDonation(managedKey({ can_manage: true })),
+      );
+      const handler = fetchMock.getMockImplementation()!;
+      const rejected = () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: step === 'forbidden' ? 'forbidden' : 'steward_permission_denied',
+              message: 'Denied.',
+            },
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } },
+        );
+      const calls: string[] = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (url.pathname.endsWith('/binding-options')) {
+          calls.push('options');
+          if (step !== 'candidates') return rejected();
+          return jsonResponse(
+            numberedPage(
+              [{ charity_model_id: '5', full_name: 'model', enabled: true, binding_revision: '1' }],
+              url,
+            ),
+          );
+        }
+        if (url.pathname.endsWith('/binding-candidates')) {
+          calls.push('candidates');
+          return rejected();
+        }
+        return handler(input, init);
+      });
+      const view = await renderWithProviders(<SessionBackedManagement frame="steward" />, {
+        station: 'user',
+        role: 'level6',
+        route: '/steward?charity_section=donations&donation_id=1&donation_key=11&binding_key=11',
+      });
+      if (step === 'forbidden') {
+        await waitFor(() => {
+          expect(document.querySelector('.charity-management')).toBeNull();
+          expect(
+            screen.getByText('Charity management access is no longer available.'),
+          ).toBeVisible();
+        });
+        expect(screen.queryByRole('button', { name: 'Return to donation settings' })).toBeNull();
+      } else {
+        if (step === 'candidates') {
+          await view.user.click(
+            await screen.findByRole('button', { name: 'Choose upstream models' }),
+          );
+        }
+        expect(await screen.findByText(/You do not have this permission yet/)).toBeVisible();
+        expect(
+          screen.queryByRole('button', { name: 'Create a model and continue binding' }),
+        ).toBeNull();
+        await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+        expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      }
+      expect(calls).toEqual(step === 'candidates' ? ['options', 'candidates'] : ['options']);
+    },
+  );
+
+  function bindingUse(canBind: boolean) {
+    const version = {
+      credential_id: '8',
+      credential_version: '1',
+      grant_revision: '1',
+      status: 'approved',
+      review_note: '',
+      reviewed_at: null,
+      expected_review_revision: null,
+      discovery_source_id: '51',
+      discovery_source_revision: '1',
+      display_head: 'head',
+      display_tail: 'tail',
+      review: { required: false, revision: null, material_available: true },
+      discovery: null,
+    } as const;
+    return {
+      id: '6',
+      donation_id: '1',
+      donation_key_id: '11',
+      endpoint_key_id: '21',
+      native_service: 'chat_completions',
+      enabled: true,
+      discovery_enabled: false,
+      revision: '9',
+      approved: version,
+      pending: null,
+      latest: version,
+      health: null,
+      capabilities: {
+        can_review: false,
+        can_manage: false,
+        can_reset_failures: false,
+        can_discover: false,
+        can_bind: canBind,
+        unavailable_reason: null,
+      },
+    };
+  }
+
+  it.each([
+    ['keys only', true, false, false, false, false, false],
+    ['no binding access', true, true, false, false, false, false],
+    ['no model access', true, false, true, false, true, false],
+    ['bindings only', false, true, true, false, true, true],
+    ['no usable service', false, true, true, true, false, false],
+    ['bindings without creation', true, true, true, false, true, true],
+    ['bindings and creation', true, true, true, true, true, true],
+  ] as const)(
+    'honors the effective permissions for %s',
+    async (_case, manageKeys, read, manage, create, usable, expected) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.manage_keys'] = manageKeys;
+      policy.permissions['charity.read'] = read;
+      policy.permissions['charity.request_adaptation'] = false;
+      policy.permissions['charity.affinity'] = false;
+      policy.permissions['charity.manage'] = manage;
+      policy.permissions['charity.create'] = create;
+      const { fetchMock } = installDonationFetch(
+        approvedDonation(managedKey({ can_manage: manageKeys })),
+      );
+      const handler = fetchMock.getMockImplementation()!;
+      let uses = 0;
+      let options = 0;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (
+          url.pathname === '/api/steward/donations/1/uses' &&
+          url.searchParams.has('donation_key_id')
+        ) {
+          uses += 1;
+          return jsonResponse(numberedPage([bindingUse(usable)], url));
+        }
+        if (url.pathname === '/api/steward/donations/1/keys/11/binding-options') {
+          options += 1;
+          return jsonResponse(numberedPage([], url));
+        }
+        return handler(input, init);
+      });
+      const view = await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      // The unit harness makes every mount stale. Match the stations when
+      // switching from a key's action to its binding panel.
+      view.queryClient.setQueryDefaults(['user', 'donation-uses'], {
+        staleTime: QUERY_DEFAULTS.staleTime,
+      });
+      await waitFor(() => expect(uses).toBe(1));
+      const launch = () => screen.queryByRole('button', { name: 'Models and bindings' });
+      if (!expected) {
+        expect(launch()).toBeNull();
+        expect(options).toBe(0);
+        return;
+      }
+      await view.user.click(await screen.findByRole('button', { name: 'Models and bindings' }));
+      const back = await screen.findByRole('button', { name: 'Return to donation settings' });
+      expect(
+        screen.queryByRole('button', { name: 'Create a model and continue binding' }) !== null,
+      ).toBe(create);
+      expect(options).toBe(1);
+      expect(uses).toBe(1);
+      await view.user.click(back);
+      await waitFor(() => expect(launch()).toBeVisible());
+      expect(Boolean(screen.queryByLabelText('Maximum concurrency'))).toBe(manageKeys);
     },
   );
 });

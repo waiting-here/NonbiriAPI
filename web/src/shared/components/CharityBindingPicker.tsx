@@ -21,7 +21,11 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useManagementCapability } from '@shared/charityManagement';
 import { useBindingPage, sessionAccount } from './charity/useBindingPage';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isManagementForbidden,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
 import {
   getDonationSourceKeysPage,
   getDonationSourcesPage,
@@ -118,6 +122,7 @@ interface CharityBindingPickerProps {
   onChange: (next: Record<string, CharitySelection>) => void;
   locked: boolean;
   onCapabilityLoss?: () => void;
+  onCandidateDenied?: () => void;
   onReadStateChange?: (blocked: boolean) => void;
   onInspectBindings?: () => void;
   renderKeyManager?: (props: CharityPickerKeyManagerProps) => ReactNode;
@@ -172,6 +177,7 @@ function CharityBindingPickerBody({
   onChange,
   locked,
   onCapabilityLoss,
+  onCandidateDenied,
   onReadStateChange,
   onInspectBindings,
   renderKeyManager,
@@ -337,6 +343,14 @@ function CharityBindingPickerBody({
       isUnauthorized(candidates.error) ||
       isManagementForbidden(candidates.error),
   );
+  // Fixed-key workflows can return to the donation even if this model's
+  // candidates are no longer readable. A session failure takes priority.
+  const candidateDenied =
+    role === 'steward' &&
+    Boolean(fixedKey) &&
+    !sessionCapabilityLost &&
+    !sessionErrorLost &&
+    isStewardPermissionDenied(candidates.error);
   const requestErrors = [sessionError, sources.error, sourceKeys.error, candidates.error];
   const requestCapabilityLost = requestErrors.some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
@@ -346,8 +360,16 @@ function CharityBindingPickerBody({
     if (lossNotified.current) return;
     lossNotified.current = true;
     if (onSourceDenied) onSourceDenied();
+    else if (candidateDenied && onCandidateDenied) onCandidateDenied();
     else onCapabilityLoss?.();
-  }, [onCapabilityLoss, onSourceDenied, requestCapabilityLost, sessionCapabilityLost]);
+  }, [
+    candidateDenied,
+    onCandidateDenied,
+    onCapabilityLoss,
+    onSourceDenied,
+    requestCapabilityLost,
+    sessionCapabilityLost,
+  ]);
 
   const sourceReadActive = canRead && !fixedKey;
   const sourceKeyReadActive = canRead && Boolean(selectedSource) && !fixedKey;

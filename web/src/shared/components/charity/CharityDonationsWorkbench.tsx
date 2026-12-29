@@ -6,7 +6,12 @@ import { observeStickyActions } from '../ui/observeStickyActions';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
-import { donationUseBatches } from '@shared/operations/useDonationUses';
+import {
+  donationUseBatches,
+  useDonationUses,
+  type KeyUseScope,
+} from '@shared/operations/useDonationUses';
+import { StewardPermissionNotice } from '../StewardPermissionNotice';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
@@ -62,7 +67,7 @@ import {
 } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import {
@@ -163,20 +168,20 @@ interface DonationDetailProps {
   reviewRefresh?: () => Promise<unknown>;
 }
 
-function DonationDetail(props: DonationDetailProps) {
+function DonationDetail(props: DonationDetailProps & { bindingKey: string }) {
   const [reviewPending, setReviewPending] = useState(false);
   const { onPendingChange } = props;
   useEffect(() => {
     onPendingChange?.(reviewPending);
     return () => onPendingChange?.(false);
   }, [onPendingChange, reviewPending]);
-  const [params] = useSearchState();
   return (
     <div className="nb-stack">
-      {!selectedID(params, 'binding_key') ? (
+      {!props.bindingKey ? (
         <DonationReview key={props.item.id} {...props} onPendingChange={setReviewPending} />
       ) : null}
       <DonationKeyPages
+        bindingKey={props.bindingKey}
         navigationReady={props.navigationReady}
         disabled={props.busy || reviewPending}
         item={props.item}
@@ -661,7 +666,41 @@ function shouldFocusDonationKey(params: URLSearchParams, count: number) {
   return count > 1 || oneParam(params, 'donation_from') === 'models';
 }
 
+// Key limits and model bindings have separate grants. Without key maintenance,
+// consult the per-service capability from the same batch as the key controls.
+function BindingForKey({
+  children,
+  known,
+  onBack,
+  ...scope
+}: KeyUseScope & {
+  known: boolean;
+  children: ReactNode;
+  onBack?: () => void;
+}) {
+  const { t } = useTranslation();
+  const uses = useDonationUses({ ...scope, enabled: !known });
+  if (known || (!uses.error && uses.data?.some((row) => row.capabilities.can_bind)))
+    return children;
+  if (!onBack) return null;
+  return (
+    <div className="nb-stack">
+      {uses.isPending ? (
+        <LoadingState />
+      ) : uses.error ? (
+        <ErrorState error={uses.error} onRetry={() => void uses.refetch()} />
+      ) : (
+        <Note>{t('common.operations.charity.keyUnavailable')}</Note>
+      )}
+      <Button type="button" variant="ghost" onClick={onBack}>
+        {t('common.workflow.returnDonation')}
+      </Button>
+    </div>
+  );
+}
+
 function DonationKeyPages({
+  bindingKey,
   navigationReady,
   item,
   disabled = false,
@@ -671,6 +710,7 @@ function DonationKeyPages({
   onCapabilityLoss,
 }: {
   disabled?: boolean;
+  bindingKey: string;
   navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
@@ -681,9 +721,8 @@ function DonationKeyPages({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const { manageKeys } = useDonationActionAccess();
+  const { manageKeys, manageBindings, readModels } = useDonationActionAccess();
   const [bindingSnapshot, setBindingSnapshot] = useState<ManagedDonationKeySummary | null>(null);
-  const bindingKey = selectedID(params, 'binding_key');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-donation-keys',
@@ -762,43 +801,61 @@ function DonationKeyPages({
         <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
       </div>
     );
-  if (bindingItem && canMaintainDonationKey(item, bindingItem, manageKeys))
+  const closeBinding = () =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('binding_key');
+      next.delete('binding_target');
+      next.delete('binding_use');
+      next.delete('binding_service');
+      return next;
+    });
+  if (bindingItem && !managedKeyEnded(bindingItem, item.status))
     return (
       <div className="nb-detail-target" ref={bindingPanel} tabIndex={-1}>
-        <DonationBindingWorkflow
-          key={`${item.id}:${bindingItem.key_id}`}
+        <BindingForKey
           role={role}
           accountId={accountId}
-          item={bindingItem}
-          initialTarget={selectedID(params, 'binding_target')}
-          onCapabilityLoss={onCapabilityLoss}
-          onBack={() =>
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.delete('binding_key');
-              next.delete('binding_target');
-              next.delete('binding_use');
-              next.delete('binding_service');
-              return next;
-            })
-          }
-          onCreate={() =>
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.set('charity_section', 'models');
-              next.set('model_workspace', 'new');
-              next.set('binding_donation', item.id);
-              next.set('binding_key', bindingItem.key_id);
-              next.delete('charity_model');
-              return next;
-            })
-          }
-        />
+          donationId={item.id}
+          donationKeyId={bindingItem.id}
+          useBatch={batches.get(bindingItem.id)}
+          known={canMaintainDonationKey(item, bindingItem, manageKeys)}
+          onBack={closeBinding}
+        >
+          <DonationBindingWorkflow
+            key={`${item.id}:${bindingItem.key_id}`}
+            role={role}
+            accountId={accountId}
+            item={bindingItem}
+            initialTarget={selectedID(params, 'binding_target')}
+            onCapabilityLoss={onCapabilityLoss}
+            onBack={closeBinding}
+            onCreate={() =>
+              setParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set('charity_section', 'models');
+                next.set('model_workspace', 'new');
+                next.set('binding_donation', item.id);
+                next.set('binding_key', bindingItem.key_id);
+                next.delete('charity_model');
+                return next;
+              })
+            }
+          />
+        </BindingForKey>
       </div>
     );
   return (
     <Card>
       <h3>{t('common.operations.charity.donationKeys')}</h3>
+      {bindingKey && !keys.isPending ? (
+        <>
+          <Note>{t('common.operations.charity.keyUnavailable')}</Note>
+          <Button type="button" variant="ghost" onClick={closeBinding}>
+            {t('common.workflow.returnDonation')}
+          </Button>
+        </>
+      ) : null}
       {item.use_summary ? (
         <p className="nb-sub">{t('common.connections.legacyKeyHealth')}</p>
       ) : null}
@@ -884,30 +941,39 @@ function DonationKeyPages({
                     target={targetFor(key.id)}
                     layout={keyLayout(item.keys.length, keys.data.data.length)}
                     binding={
-                      canMaintainDonationKey(item, key, manageKeys) ? (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          ref={(button) => {
-                            if (key.key_id === returnKey.current) bindingButton(button);
-                          }}
-                          onClick={() => {
-                            setBindingSnapshot(key);
-                            setParams((current) => {
-                              const next = new URLSearchParams(current);
-                              next.set('donation_key', key.id);
-                              next.set('binding_key', key.key_id);
-                              next.delete('binding_target');
-                              return next;
-                            });
-                          }}
+                      manageBindings && readModels && !managedKeyEnded(key, item.status) ? (
+                        <BindingForKey
+                          role={role}
+                          accountId={accountId}
+                          donationId={item.id}
+                          donationKeyId={key.id}
+                          useBatch={batches.get(key.id)}
+                          known={canMaintainDonationKey(item, key, manageKeys)}
                         >
-                          {t(
-                            key.can_manage === undefined
-                              ? 'common.workflow.bindThisKey'
-                              : 'common.connections.modelsAndBindings',
-                          )}
-                        </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            ref={(button) => {
+                              if (key.key_id === returnKey.current) bindingButton(button);
+                            }}
+                            onClick={() => {
+                              setBindingSnapshot(key);
+                              setParams((current) => {
+                                const next = new URLSearchParams(current);
+                                next.set('donation_key', key.id);
+                                next.set('binding_key', key.key_id);
+                                next.delete('binding_target');
+                                return next;
+                              });
+                            }}
+                          >
+                            {t(
+                              key.can_manage === undefined
+                                ? 'common.workflow.bindThisKey'
+                                : 'common.connections.modelsAndBindings',
+                            )}
+                          </Button>
+                        </BindingForKey>
                       ) : null
                     }
                     useBatch={batches.get(key.id)}
@@ -1058,7 +1124,14 @@ export function DonationsPanel({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
-  const { discover, manageKeys, review: canReview } = useDonationActionAccess();
+  const {
+    discover,
+    manageKeys,
+    review: canReview,
+    readModels,
+    manageBindings,
+  } = useDonationActionAccess();
+  const canBind = readModels && manageBindings;
   // Choosing the same action again should bring its retained panel back into view.
   const [batch, setBatch] = useState<{ kind: 'discovery' | 'reset' } | null>(null);
   const [receipt, setReceipt] = useState<ManagedDonation | null>(null);
@@ -1117,7 +1190,7 @@ export function DonationsPanel({
   const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
   const requestedBinding = selectedID(searchParams, 'binding_key');
-  const binding = Boolean(selected && requestedBinding);
+  const binding = Boolean(selected && requestedBinding && canBind);
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
   const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
   const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
@@ -1269,7 +1342,7 @@ export function DonationsPanel({
     donation &&
     (binding
       ? donation.keys.some(
-          (key) => key.id === requestedBinding && canMaintainDonationKey(donation, key, manageKeys),
+          (key) => key.id === requestedBinding && !managedKeyEnded(key, donation.status),
         )
       : shouldFocusDonationKey(searchParams, donation.keys.length) &&
         donation.keys.some((key) => key.id === requestedKey));
@@ -1342,7 +1415,7 @@ export function DonationsPanel({
             if (reviewedTargetUnavailable) return 'denied';
             if (detail.error || !detail.data) return undefined;
             const key = detail.data.keys.find((row) => row.id === label.donation_key_id);
-            return key && canMaintainDonationKey(detail.data, key, manageKeys)
+            return key && canBind && !managedKeyEnded(key, detail.data.status)
               ? 'available'
               : 'denied';
           }}
@@ -1852,8 +1925,14 @@ export function DonationsPanel({
                       busy={detail.isFetching}
                       onCapabilityLoss={onCapabilityLoss}
                     />
+                    {requestedBinding && !canBind ? (
+                      <StewardPermissionNotice
+                        permission={manageBindings ? 'charity.read' : 'charity.manage'}
+                      />
+                    ) : null}
                     <DonationDetail
                       key={current.id}
+                      bindingKey={binding ? requestedBinding : ''}
                       navigationReady={navigationReady}
                       item={current}
                       accountId={accountId}

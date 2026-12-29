@@ -441,6 +441,7 @@ function CharityManagementAccount({
           readModels,
           editModels: Object.values(modelAccess).some(Boolean),
           manageBindings: modelAccess.canManageBindings,
+          createModels: has('charity.create'),
           onSourceDenied,
           quotas,
         }}
