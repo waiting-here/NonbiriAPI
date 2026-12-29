@@ -1,5 +1,6 @@
 import {
   expectControlsInFrame,
+  expectReadableNumbers,
   expectSingleLineActions,
   expectWholeWords,
   submitPendingReview,
@@ -2597,6 +2598,19 @@ test('key and catalog details leave room for the actual actions in each table', 
       await expectWholeWords(button(prompt, copy.deleteCredential), '密钥|保留|端点|记录');
       await button(prompt, commonZh.common.cancel).click();
       await expect(remove).toBeFocused();
+    });
+    await withEnlargedView(page, 320, 'both', async () => {
+      const limits = page.locator('.core-key-limits');
+      for (const choice of await limits.getByRole('combobox').all()) {
+        await choice.selectOption('queue');
+      }
+      const numbers = limits.locator('input[inputmode="numeric"]');
+      await expect(numbers).toHaveCount(4);
+      for (const field of await numbers.all()) await field.fill('1234');
+      await expectReadableNumbers(numbers, '.nb-key-limits');
+      await expectSingleLineActions(disable);
+      await expectSingleLineActions(button(note, copy.save));
+      await expectWholeWords(button(detail, copy.editName), '修改|备注');
     });
   } finally {
     await closeTestConnection(owner, group);

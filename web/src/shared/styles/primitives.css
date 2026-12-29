@@ -763,9 +763,12 @@
 .nb-key-limits {
   min-width: 0;
   margin: 0;
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
+}
+.nb-key-limits :is(input, select) {
+  padding-inline: min(0.75rem, 4%);
 }
 .nb-key-limits__hint {
   margin: var(--nb-space-3) 0 0;
