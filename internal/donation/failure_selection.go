@@ -67,12 +67,7 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 		return empty, scopeError(err)
 	}
 	started, maximum, after := now, int64(0), int64(0)
-	if token == "" {
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM donation_keys`).Scan(&maximum)
-		if err != nil {
-			return empty, err
-		}
-	} else {
+	if token != "" {
 		cursor, err := db.DecodePaginationCursorWithDerivedKey(key, token, failureSelectionScope, owner, uint64(now))
 		if err != nil || len(cursor.Atoms) != 3 {
 			return empty, ErrInvalidRequest
@@ -87,6 +82,7 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 			return empty, ErrInvalidRequest
 		}
 	}
+	var donationID int64
 	if selection.View == "donation_keys" {
 		visible, err := donationOrdinarilyVisibleTx(ctx, tx, selection.DonationID, now)
 		if err != nil {
@@ -101,14 +97,15 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 		if !visible {
 			return empty, ErrNotFound
 		}
+		donationID = selection.DonationID
 	}
-	// Apply the row budget before applying mutable filters. Even an empty match
-	// advances by at most 100 candidate IDs, without OFFSET or a long snapshot.
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM donation_keys WHERE id>? AND id<=? ORDER BY id LIMIT ?`, after, maximum, maxFailureResetItems)
-	if err != nil {
-		return empty, err
+	if token == "" {
+		maximum, err = selectionMaxKeyIDTx(ctx, tx, donationID)
+		if err != nil {
+			return empty, err
+		}
 	}
-	ids, err := scanIDs(rows)
+	ids, err := selectionKeyIDsTx(ctx, tx, donationID, after, maximum, maxFailureResetItems)
 	if err != nil {
 		return empty, err
 	}
@@ -117,7 +114,7 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 		return out, nil
 	}
 	query, args := failureSelectionSQL(selection, now, ids)
-	rows, err = tx.QueryContext(ctx, query, args...)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return empty, err
 	}
@@ -135,7 +132,7 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 		return empty, err
 	}
 	after = ids[len(ids)-1]
-	if after < maximum {
+	if len(ids) == maxFailureResetItems && after < maximum {
 		cursor, err := db.EncodePaginationCursorWithDerivedKey(key, failureSelectionScope, owner, uint64(started)+failureSelectionLifetime,
 			[]db.CursorAtom{{Kind: db.CursorUint, Uint: uint64(started)}, {Kind: db.CursorUint, Uint: uint64(maximum)}, {Kind: db.CursorUint, Uint: uint64(after)}})
 		if err != nil {

@@ -267,11 +267,18 @@ func TestFailureSelectionFreezesRangeAndScansBeforeFiltering(t *testing.T) {
 	for _, view := range []failureSelection{
 		{View: "donations", Management: ManagementFilter{Query: "no match"}},
 		{View: "source_keys", SourceKey: source, Source: SourceFilter{Scope: "all", Query: "no match", Idle: "yes"}},
-		{View: "donation_keys", DonationID: 205},
 	} {
 		page, err := e.service.selectFailureReset(ctx, reviewerAdmin, 0, view, "")
 		if err != nil || len(page.Items) != 0 || page.NextCursor == nil {
 			t.Fatalf("bounded filter %+v: %+v %v", view, page, err)
+		}
+	}
+	// Neither earlier nor later unrelated keys should cause empty pages.
+	for _, id := range []int64{1, 103, 205} {
+		single := failureSelection{View: "donation_keys", DonationID: id}
+		page, err := e.service.selectFailureReset(ctx, reviewerAdmin, 0, single, "")
+		if err != nil || len(page.Items) != 1 || page.Items[0] != failureResetRef(id, id, 1) || page.NextCursor != nil {
+			t.Fatalf("single donation %d: %+v %v", id, page, err)
 		}
 	}
 	// New keys after enumeration starts must not enter this selection.
