@@ -49,6 +49,15 @@ test('the enlarged announcement link and public brand fit before and after navig
     await expectControlsInFrame(theme, '.nb-public-shell__actions');
     await assertReadableSelection(theme);
   });
+  await withEnlargedView(page, 770, 'both', async () => {
+    const header = page.locator('.nb-public-shell__header');
+    await expectControlsInFrame(brand.locator('img, .nb-brand__name'), '.nb-brand');
+    await expectControlsInFrame(header.locator('.lang-switcher, .theme-select'), 'header');
+    const mark = (await brand.locator('.nb-brand__mark').boundingBox())!;
+    const language = (await header.locator('.lang-switcher').boundingBox())!;
+    expect(mark.x + mark.width <= language.x || mark.y + mark.height <= language.y).toBe(true);
+    await expect.poll(fits).toBe(true);
+  });
   await page.goBack();
   await expect(short).toBeVisible();
   await expect.poll(fits).toBe(true);

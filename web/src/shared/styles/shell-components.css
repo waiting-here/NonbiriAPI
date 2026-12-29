@@ -1,6 +1,7 @@
 /* Components used by both station shells. */
 
 .nb-public-shell {
+  container: public-shell / inline-size;
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
@@ -56,7 +57,9 @@
   border-top: 1px solid var(--nb-color-border);
 }
 
-@media (width <= 40rem) {
+/* Text and page zoom can leave little space for a logo and both switches
+   even when the viewport is wide. */
+@container public-shell (width <= max(640px, 24rem)) {
   .nb-public-shell__header {
     align-items: flex-start;
     flex-direction: column;
