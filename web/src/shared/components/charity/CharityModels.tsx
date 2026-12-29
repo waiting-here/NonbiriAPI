@@ -91,6 +91,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
+import { useDonationActionAccess } from './donationActionAccess';
 import { BindingAddForm } from './BindingAddForm';
 import { charityControlCopy } from '../charityControlCopy';
 import { CharityModelScope } from '../CharityModelScope';
@@ -926,6 +927,7 @@ function BindingsPanel({
   );
   const [editingBinding, setEditingBinding] = useState('');
   const [visitedBindings, setVisitedBindings] = useState<string[]>([]);
+  const { manageKeys } = useDonationActionAccess();
   const [addMode, setAddMode] = useState<'single' | 'group'>('single');
   const [groupVisited, setGroupVisited] = useState(false);
   const [, setParams] = useSearchState();
@@ -1407,7 +1409,7 @@ function BindingsPanel({
           <section hidden={Boolean(editingBinding)} className="nb-stack">
             <Field
               label={t('common.connections.addBindingMode')}
-              help={t('common.connections.addBindingModeHelp')}
+              help={manageKeys ? t('common.connections.addBindingModeHelp') : undefined}
             >
               {(props) => (
                 <WrappingSelect
@@ -1427,15 +1429,23 @@ function BindingsPanel({
               )}
             </Field>
             <div hidden={addMode !== 'single'}>
-              <BindingAddForm
-                role={role}
-                accountId={accountId}
-                model={model}
-                disabled={disabled}
-                refresh={refresh}
-                onCapabilityLoss={onCapabilityLoss}
-                renderKeyManager={renderKeyManager}
-              />
+              {manageKeys ? (
+                <BindingAddForm
+                  role={role}
+                  accountId={accountId}
+                  model={model}
+                  disabled={disabled}
+                  refresh={refresh}
+                  onCapabilityLoss={onCapabilityLoss}
+                  renderKeyManager={renderKeyManager}
+                />
+              ) : (
+                <Note>
+                  {t('common.connections.sourceAccess', {
+                    permission: t('management.permissions.labels.donations_manage_keys'),
+                  })}
+                </Note>
+              )}
             </div>
             {groupVisited ? (
               <div hidden={addMode !== 'group'}>

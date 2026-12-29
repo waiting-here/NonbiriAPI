@@ -2720,6 +2720,7 @@
       "returnToBindings": "Back to connected resources",
       "addBindingMode": "Add sources",
       "addBindingModeHelp": "In most cases, just select models. To use different endpoints for different APIs, choose Combine endpoints.",
+      "sourceAccess": "Selecting models from a source requires access to donations and the “{{permission}}” permission.",
       "addSeparateSources": "Select models from a source",
       "combineSources": "Combine endpoints",
       "configureReviewedUse": "Configure charity models",

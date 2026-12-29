@@ -316,7 +316,9 @@ function CharityManagementAccount({
                   />
                 )}
                 renderScopedKeys={(props) =>
-                  has('charity.read') ? <ScopedKeyBrowser key={props.modelID} {...props} /> : null
+                  has('charity.read') && allowed.sources ? (
+                    <ScopedKeyBrowser key={props.modelID} {...props} />
+                  ) : null
                 }
                 role={frame}
                 accountId={accountId}

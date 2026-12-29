@@ -2720,6 +2720,7 @@
       "returnToBindings": "返回已连接资源",
       "addBindingMode": "添加来源",
       "addBindingModeHelp": "通常直接勾选模型即可。要让不同接口使用不同端点时，选「组合多个端点」。",
+      "sourceAccess": "从来源选择模型需要可查看的捐赠范围和“{{permission}}”权限。",
       "addSeparateSources": "从来源中选择模型",
       "combineSources": "组合多个端点",
       "configureReviewedUse": "配置到公益模型",

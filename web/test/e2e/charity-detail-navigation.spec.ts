@@ -1064,6 +1064,53 @@ for (const [discover, reset, quotas] of [
   });
 }
 
+for (const mode of ['read', 'bind', 'none'] as const) {
+  test(`a steward can inspect models without access to donation sources (${mode})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['charity.manage'] = mode !== 'read';
+    policy.permissions['donations.manage_keys'] = mode === 'none';
+    if (mode === 'none') policy.donation_scope = 'none';
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const candidates: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/binding-candidates'))
+        candidates.push(request.method());
+    });
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+    await expect(
+      page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' }),
+    ).toBeVisible();
+    await expect(page.locator('.charity-model-bindings')).toBeVisible();
+    await expect(page.locator('.charity-source-browser, .charity-binding-picker')).toHaveCount(0);
+    const modes = page.getByRole('combobox', { name: 'Add sources', exact: true });
+    if (mode === 'read') {
+      await expect(modes).toHaveCount(0);
+    } else {
+      const note = page.getByText(/Selecting models from a source requires/);
+      await expect(note).toBeVisible();
+      await modes.selectOption('group');
+      await expect(note).toBeHidden();
+      await expect.poll(() => candidates).toContain('GET');
+      await modes.selectOption('single');
+      await expect(note).toBeVisible();
+    }
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(page).toHaveURL(/charity_model=20/);
+    expect(state.sourceReads).toHaveLength(0);
+    expect(state.sourceKeyReads).toHaveLength(0);
+    await assertStationClean(page, setup);
+  });
+}
+
 test('the key catalog keeps Chinese words together with a large font and scrollbar', async ({
   context,
   page,
