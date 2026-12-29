@@ -2847,6 +2847,8 @@
       "noExistingModel": "Enter a provider and model name below to create your first model.",
       "impact": "Usage scope",
       "impactCounts": "Personal keys {{keys}} · Charity members {{donations}} · Discovery sources {{sources}}",
+      "chatPathInBase": "Check /chat/completions. The app adds the request path, so a base URL such as https://api.example.com/v1 is usually enough.",
+      "chatPathInList": "Check /chat/completions. This field needs the full model list URL, for example https://api.example.com/v1/models.",
       "independentDiscovery": "Enter the full URL used to fetch the model list, such as https://api.example.com/v1/models.",
       "intro": "Add a provider address and key, then choose models to use in your client.",
       "keepCredential": "This source keeps its approved key version until you choose another key.",

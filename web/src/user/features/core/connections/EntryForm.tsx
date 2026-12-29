@@ -6,6 +6,7 @@ import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import { ChoiceRow, Field, Fields, FormActions, Note, Segmented } from '@shared/components/ui';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
 import {
+  chatPathInBase,
   configurationOptions,
   type DiscoveryPreset,
   type NativeServiceOption,
@@ -197,7 +198,15 @@ export function EntryForm({
                   </select>
                 )}
               </Field>
-              <Field size="long" label={t('common.connections.entryURL')}>
+              <Field
+                size="long"
+                label={t('common.connections.entryURL')}
+                help={
+                  chatPathInBase(baseURL, selectedOption?.configuration_type)
+                    ? t('common.connections.chatPathInBase')
+                    : undefined
+                }
+              >
                 {(props) => (
                   <input
                     {...props}

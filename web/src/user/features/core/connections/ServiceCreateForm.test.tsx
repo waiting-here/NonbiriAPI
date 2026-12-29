@@ -245,6 +245,31 @@ async function fillCustom(
   return view;
 }
 describe('service setup as one task', () => {
+  it('distinguishes a chat path from both a base URL and a complete list URL', async () => {
+    const view = await fillCustom();
+    const copy = common.common.connections;
+    const base = screen.getByLabelText(userEn.user.services.serviceAddress);
+    const chat = 'https://service.example/v1/chat/completions';
+    const submit = screen.getByRole('button', { name: userEn.user.services.addAndFetch });
+    expect(base).not.toHaveAccessibleDescription(copy.chatPathInBase);
+    fireEvent.change(base, { target: { value: chat } });
+    expect(base).toHaveAccessibleDescription(copy.chatPathInBase);
+    await view.user.click(screen.getByText(copy.discoveryOptional, { selector: 'strong' }));
+    const list = screen.getByLabelText(copy.discoveryBaseURL);
+    expect(list).toHaveValue(chat + '/models');
+    expect(list).toHaveAccessibleDescription(copy.chatPathInList);
+    expect(submit).toBeEnabled();
+
+    fireEvent.change(list, { target: { value: chat + '/' } });
+    fireEvent.change(base, { target: { value: 'https://service.example/v1' } });
+    expect(base).not.toHaveAccessibleDescription(copy.chatPathInBase);
+    expect(list).toHaveValue(chat + '/');
+    expect(list).toHaveAccessibleDescription(copy.chatPathInList);
+    await view.user.selectOptions(screen.getByLabelText(copy.listFormat), 'anthropic');
+    expect(list).toHaveAccessibleDescription(copy.independentDiscovery);
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
   it('validates the address before saving and accepts a corrected address with a trailing slash', async () => {
     const view = await fillCustom();
     expect(screen.getByLabelText(common.common.connections.protocol)).toHaveValue(

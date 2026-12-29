@@ -2,7 +2,7 @@ import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
 import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
-import { DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
+import { DISCOVERY_FORMATS, discoveryAddressHelp, type DiscoveryPreset } from '@shared/connections';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { credentialLabel, CredentialPicker } from './CredentialPicker';
 import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
@@ -117,7 +117,7 @@ export function SourceForm({
         <Field
           label={t('common.connections.discoveryBaseURL')}
           size="long"
-          help={t('common.connections.independentDiscovery')}
+          help={t(discoveryAddressHelp(baseURL, format))}
         >
           {(props) => (
             <input

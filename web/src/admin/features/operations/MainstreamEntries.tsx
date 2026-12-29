@@ -6,8 +6,10 @@ import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import {
+  chatPathInBase,
   configurationOptions,
   DISCOVERY_FORMATS,
+  discoveryAddressHelp,
   type DiscoveryPreset,
   type MainstreamEntry,
   type ModelMapping,
@@ -114,7 +116,17 @@ export function MainstreamEntries({
                     />
                   )}
                 </Field>
-                <Field label={t('common.connections.entryURL')}>
+                <Field
+                  label={t('common.connections.entryURL')}
+                  help={
+                    chatPathInBase(
+                      entry.base_url,
+                      metadata?.configuration_type ?? entry.connector_type,
+                    )
+                      ? t('common.connections.chatPathInBase')
+                      : undefined
+                  }
+                >
                   {(props) => (
                     <input
                       {...props}
@@ -247,7 +259,12 @@ export function MainstreamEntries({
           <>
             <Field
               label={t('common.connections.discoveryBaseURL')}
-              help={t('common.connections.independentDiscovery')}
+              help={t(
+                discoveryAddressHelp(
+                  value.discovery_source.base_url,
+                  value.discovery_source.list_format,
+                ),
+              )}
             >
               {(props) => (
                 <input

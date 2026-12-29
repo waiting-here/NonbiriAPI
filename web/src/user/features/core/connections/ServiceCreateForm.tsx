@@ -7,7 +7,12 @@ import { OptionCards } from '@shared/components/ui/OptionCards';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
-import { configurationOptions, type DiscoveryPreset } from '@shared/connections';
+import {
+  chatPathInBase,
+  configurationOptions,
+  discoveryAddressHelp,
+  type DiscoveryPreset,
+} from '@shared/connections';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   coreKeys,
@@ -528,7 +533,11 @@ export function ServiceCreateForm({
           <>
             <Field
               label={t('user.services.serviceAddress')}
-              help={t('user.services.addressExample', { url: 'https://api.example.com/v1' })}
+              help={
+                chatPathInBase(address, chosenProtocol?.configuration_type)
+                  ? t('common.connections.chatPathInBase')
+                  : t('user.services.addressExample', { url: 'https://api.example.com/v1' })
+              }
               error={addressError ? t('user.services.serviceAddressError') : undefined}
             >
               {(props) => (
@@ -804,7 +813,9 @@ export function ServiceCreateForm({
                 <>
                   <Field
                     label={t('common.connections.discoveryBaseURL')}
-                    help={t('common.connections.independentDiscovery')}
+                    help={t(
+                      discoveryAddressHelp(customDiscovery.base_url, customDiscovery.list_format),
+                    )}
                   >
                     {(props) => (
                       <input
