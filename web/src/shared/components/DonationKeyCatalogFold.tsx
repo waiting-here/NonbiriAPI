@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Field, FilterBar, Fold, Note, StatusBadge, type DataColumn } from './ui';
 import type { StatusTone } from './ui/StatusBadge';
+import { actionLabel } from './actionLabel';
+import './DonationKeyCatalogFold.css';
 import { ErrorState, LoadingState } from './States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -274,7 +276,11 @@ function DonationKeyCatalogBody({
 export function DonationKeyCatalogFold(props: DonationKeyCatalogFoldProps) {
   const { t } = useTranslation();
   return (
-    <Fold lazy title={t('common.connections.keyCatalog.title')}>
+    <Fold
+      className="donation-key-catalog"
+      lazy
+      title={actionLabel(t('common.connections.keyCatalog.title'))}
+    >
       <DonationKeyCatalogBody {...props} />
     </Fold>
   );

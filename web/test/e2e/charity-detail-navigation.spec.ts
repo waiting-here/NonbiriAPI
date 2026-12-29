@@ -1064,6 +1064,35 @@ for (const [discover, reset, quotas] of [
   });
 }
 
+test('the key catalog keeps Chinese words together with a large font and scrollbar', async ({
+  context,
+  page,
+}) => {
+  // A 320 px frame with a permanent 15 px scrollbar has 305 px for the page.
+  const setup = await prepareStation(context, page, 'user', 305, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route(setup.origin + setup.root + '/donations/20/keys/1019/catalog*', (route) => {
+    const url = new URL(route.request().url());
+    return fulfillJSON(route, { ...numberedPage([], url.searchParams), sources: [] });
+  });
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  const summary = page
+    .locator('.donation-key-editor summary')
+    .filter({ hasText: '查看该密钥涉及模型' });
+  const words = '查看|密钥|涉及|模型';
+  await expectWholeWords(summary, words);
+  await summary.click();
+  const empty = page.getByText('当前没有已记录的模型。', { exact: true });
+  await expect(empty).toBeVisible();
+  await expectWholeWords(summary, words);
+  await summary.press('Space');
+  await expect(empty).toBeHidden();
+  await assertStationClean(page, setup);
+});
+
 test('a refused quota save keeps the steward in the donation detail', async ({ context, page }) => {
   const setup = await prepareStation(context, page, 'user', 320, 'zh');
   const session = userSession('level5');
