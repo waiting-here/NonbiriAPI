@@ -916,7 +916,12 @@ export function DonationKeyPanel({
     <article className={target ? 'economy-donation-key is-selected' : 'economy-donation-key'}>
       <div className="item-header">
         <div>
-          <h4 className="mono donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+          <h4
+            className="mono donation-key-heading"
+            tabIndex={-1}
+            ref={target?.headingRef}
+            onFocus={target?.onHeadingFocus}
+          >
             {layout !== 'standalone' ? (
               <span className="nb-muted">#{donationKey.id} · </span>
             ) : null}

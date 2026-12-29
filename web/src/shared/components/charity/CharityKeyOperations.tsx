@@ -302,7 +302,12 @@ export function DonationKeyEditor(
   const editable = canMaintainDonationKey(props.donation, item, manageKeys);
   return (
     <section className="nb-subcard nb-unframed donation-key-editor">
-      <h4 className="donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+      <h4
+        className="donation-key-heading"
+        tabIndex={-1}
+        ref={target?.headingRef}
+        onFocus={target?.onHeadingFocus}
+      >
         {layout !== 'standalone' ? <span className="nb-muted">#{item.id} · </span> : null}
         <bdi>
           {t('common.donationReview.memberHeading', {

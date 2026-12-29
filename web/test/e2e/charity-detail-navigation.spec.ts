@@ -2396,6 +2396,12 @@ for (const grant of ['read', 'review', 'recurring'] as const) {
       await expect(row.getByRole('button', { name: /donated key/i })).toHaveCount(0);
       expect(state.listReads).toHaveLength(0);
     } else {
+      if (grant === 'review') {
+        await page.setViewportSize({ width: 305, height: 568 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '22px';
+        });
+      }
       const verb = grant === 'review' ? 'View' : 'Manage';
       const open = row.getByRole('button', { name: verb + ' donated key #1020', exact: true });
       await open.click();
@@ -2404,6 +2410,32 @@ for (const grant of ['read', 'review', 'recurring'] as const) {
         .getByRole('heading', { name: 'Service key detail-head…21', exact: true });
       await expect(target).toBeFocused();
       await expect(target).toBeInViewport();
+      if (grant === 'review') {
+        // The page can also reflow when the classic scrollbar disappears
+        // or the display rotates after the initial reveal.
+        for (const [width, height] of [
+          [320, 568],
+          [568, 320],
+          [320, 568],
+        ] as const) {
+          await page.setViewportSize({ width, height });
+          await expect
+            .poll(() =>
+              target.evaluate((heading) => {
+                const rect = heading.getBoundingClientRect();
+                return (
+                  rect.bottom <= innerHeight &&
+                  heading.contains(document.elementFromPoint(rect.left + 5, rect.top + 5))
+                );
+              }),
+            )
+            .toBe(true);
+        }
+        await page.evaluate(() => window.scrollBy({ top: 430, behavior: 'instant' }));
+        await expect(target).not.toBeInViewport();
+        await page.setViewportSize({ width: 390, height: 568 });
+        await expect(target).not.toBeInViewport();
+      }
       await page
         .getByRole('button', { name: 'Return to model configuration', exact: true })
         .click();

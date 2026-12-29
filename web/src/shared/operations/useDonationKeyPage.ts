@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useDetailNavigation } from './useDetailNavigation';
+import { useBatchStepFocus, useDetailNavigation } from './useDetailNavigation';
 import type { PagePager } from './usePagePager';
 import { useSearchState } from './useSearchState';
 
@@ -59,6 +59,9 @@ export function useDonationKeyTarget(
   },
   { ready = true, enabled = true } = {},
 ) {
+  // A font or viewport change can reflow the donation above the key
+  // after the first reveal. Stop following it as soon as the reader moves.
+  const onHeadingFocus = useBatchStepFocus();
   const settled = !query.isPlaceholderData && !query.isPending;
   const found = !query.error && query.data?.data.some((key) => key.id === lookup.focusKey);
   const { detailRef } = useDetailNavigation<HTMLDivElement, HTMLElement>(
@@ -74,7 +77,7 @@ export function useDonationKeyTarget(
     resultsRef: found ? undefined : detailRef,
     targetFor: (id: string) =>
       found && id === lookup.focusKey
-        ? { selection: lookup.selection, headingRef: detailRef }
+        ? { selection: lookup.selection, headingRef: detailRef, onHeadingFocus }
         : undefined,
   };
 }

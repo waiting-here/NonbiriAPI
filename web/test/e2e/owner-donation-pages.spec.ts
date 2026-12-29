@@ -376,6 +376,12 @@ test('a donor finds duplicate masks across pages and goes straight to a key from
   await expect(page).toHaveURL(/donation_keys_page=2/);
   await expect(focused.locator('.donation-key-details')).toHaveAttribute('open', '');
   const initialReads = reads.length;
+  const selectedHeading = focused.getByRole('heading', { name: /shared…tail/ });
+  await expect(selectedHeading).toBeFocused();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(selectedHeading).toBeInViewport({ ratio: 0.98 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(selectedHeading).toBeInViewport({ ratio: 0.98 });
   const jump = keys.getByRole('searchbox', { name: 'Find a key' });
   await jump.fill('no such source');
   await expect(keys.getByText('No matching keys in this view.')).toBeVisible();
