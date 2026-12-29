@@ -667,6 +667,26 @@
     gap: var(--nb-space-1);
   }
 }
+@container review-panel (width < 13rem) {
+  .review-entry > details {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: min(1em, 16px);
+  }
+  .review-entry .nb-fold__body {
+    padding-inline: 4%;
+    font-size: min(1em, 16px);
+  }
+  .review-entry .nb-fold--inline > summary {
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-inline: 0;
+  }
+  .review-entry .nb-fold__body p {
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+}
 @container review-panel (width < 12rem) {
   .review-tabs.nb-tabs [role='tab']:lang(zh) {
     padding-inline: 1%;
@@ -751,7 +771,28 @@
     display: inline;
   }
 }
+@container audit-results (200px <= width < 13rem) {
+  .review-controls .review-section-line .nb-wrapping-select__label {
+    font-size: min(1em, 18px);
+  }
+}
 @container audit-results (width < 13rem) {
+  .review-controls .nb-filter__actions .nb-btn {
+    padding-inline: min(0.5em, 4%);
+    font-size: min(1em, 18px);
+    text-wrap: balance;
+  }
+  .review-options .review-section-line > h2:lang(zh) {
+    word-break: normal;
+    text-wrap: balance;
+  }
+  .review-options > small {
+    font-size: min(0.875rem, 16px);
+    text-wrap: pretty;
+  }
+  .review-controls .review-section-line .nb-wrapping-select__label:lang(zh) {
+    word-break: keep-all;
+  }
   .review-controls:has(.review-options-toggle),
   .review-run {
     padding-inline: 4%;

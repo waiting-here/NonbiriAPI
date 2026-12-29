@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN } from './ports';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
 const scanID = 'scn_BBBBBBBBBBBBBBBBBBBBBQ';
@@ -104,10 +104,22 @@ for (const lang of ['zh', 'en'] as const) {
     const progress = panel.locator('.review-frozen summary');
     await expect(progress).toBeVisible();
     await withEnlargedView(page, 305, 'both', async () => {
+      const basis = page.locator('.review-entry summary');
+      await expectWholeWords(basis, '审计|依据|说明|[A-Za-z]{3,}');
+      await basis.click();
+      await expectWholeWords(page.locator('.review-entry .nb-fold__body p'));
+      await basis.click();
       const toggle = page.locator('.review-options-toggle');
       await expectWholeWords(toggle, '筛选|历史|全站|查询|[A-Za-z]{3,}');
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const form = page.locator('.review-controls');
+      await expectWholeWords(form.locator('h2'), '账号|复核|[A-Za-z]{3,}');
+      const buttons = form.locator('.nb-filter__actions button');
+      await expect(buttons).toHaveCount(2);
+      await expectControlsInFrame(buttons, '.nb-filter__actions');
+      await expectWholeWords(buttons, '开始查询|重置|[A-Za-z]{3,}');
+      await expectWholeWords(form.locator('small'));
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await progress.click();
@@ -120,6 +132,16 @@ for (const lang of ['zh', 'en'] as const) {
       await expectWholeWords(
         panel.getByRole('button', { name: lang === 'zh' ? '刷新' : 'Refresh' }),
         '刷新|Refresh',
+      );
+    });
+    await withEnlargedView(page, 568, 'both', async () => {
+      const form = page.locator('.review-controls');
+      await form.locator('.review-options-toggle').click();
+      const history = form.locator('.review-section-line .nb-wrapping-select__label');
+      await expect(history).toContainText(/\d\d:\d\d/);
+      await expectWholeWords(
+        history,
+        '(?:\\d{2,4}/){2}\\d{2,4}|\\d{2}:\\d{2}(?:\\s[AP]M)?|[A-Za-z]{3,}',
       );
     });
     errors.assertNone();

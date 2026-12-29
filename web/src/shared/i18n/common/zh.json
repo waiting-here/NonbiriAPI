@@ -1675,7 +1675,7 @@
       "allUsers": "全部用户",
       "highRpm": "持续高频",
       "highConcurrency": "持续高并发",
-      "scanUserSummaries": "最近哪些账号值得看看",
+      "scanUserSummaries": "哪些账号值得复核",
       "scanSharedIps": "查共享 IP",
       "theFiltersAboveStartANewScan": "可直接打开最近 24 小时内的查询，或按上面的条件重新查。",
       "starting": "正在提交…",
