@@ -448,6 +448,14 @@ async function riskEvidence(page: Page, sustained = true) {
     .toBeLessThanOrEqual(1);
   await expect(minutes.getByText('Limit 10', { exact: true })).toHaveCount(5);
   await expect(minutes.getByText('Limit 2', { exact: true })).toHaveCount(5);
+  await withEnlargedView(page, 320, 'both', async () => {
+    const dates = minutes.locator('td[data-column="minute"]');
+    await expectWholeWords(dates, '\\d+/\\d+/\\d+|\\d+:\\d+\\s+[AP]M');
+    await expectWholeWords(minutes.locator('.review-minute-reading'), '[A-Za-z]{3,}|\\d+\\.\\d+');
+    expect(
+      await dates.evaluateAll((cells) => cells.every((td) => td.scrollWidth <= td.clientWidth + 1)),
+    ).toBe(true);
+  });
   await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
   await expect(minutes.getByText('Both high', { exact: true })).toHaveCount(sustained ? 5 : 0);
   await expect(
