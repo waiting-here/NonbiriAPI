@@ -2785,6 +2785,7 @@
       "checkResult": "查询保存结果",
       "checkedAt": "最近检查",
       "chooseCredential": "选择本服务的密钥",
+      "keySelected": "已选择",
       "chooseEntry": "选择端点",
       "chooseOtherConnection": "从其他连接选择",
       "close": "关闭",

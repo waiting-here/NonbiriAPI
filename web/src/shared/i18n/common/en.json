@@ -2785,6 +2785,7 @@
       "checkResult": "Check saved result",
       "checkedAt": "Last checked",
       "chooseCredential": "Choose a service key",
+      "keySelected": "Selected",
       "chooseEntry": "Choose endpoint",
       "chooseOtherConnection": "Choose from another connection",
       "close": "Close",

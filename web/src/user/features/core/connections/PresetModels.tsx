@@ -489,6 +489,7 @@ export function PresetModelRow({
         const endpoint = entries[entry.entry_id];
         const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
         const selected = selectedServices(entry);
+        const distinguishKeys = grantsByEntry && !compact && mapping.entries.length > 1 && key;
         return (
           <div key={entry.entry_id} className="nb-stack nb-stack--sm">
             {!compact ? (
@@ -514,6 +515,22 @@ export function PresetModelRow({
                     t('common.connections.entryNotCreated')) +
                     ' · ' +
                     entry.upstream_model_id}
+                  {distinguishKeys ? (
+                    <span className="nb-small nb-muted">
+                      <br />
+                      <bdi>#{key.id}</bdi>
+                      {key.credential_note || key.note ? (
+                        <>
+                          {' '}
+                          · <bdi>{key.credential_note || key.note}</bdi>
+                        </>
+                      ) : null}
+                      {' · '}
+                      <bdi className="core-mono">
+                        {key.display_head}…{key.display_tail}
+                      </bdi>
+                    </span>
+                  ) : null}
                 </span>
               </label>
             ) : null}
@@ -523,7 +540,8 @@ export function PresetModelRow({
                 label={
                   t('common.connections.upstreamModel') +
                   ' · ' +
-                  (endpoint?.note || endpoint?.base_url || entry.entry_id)
+                  (endpoint?.note || endpoint?.base_url || entry.entry_id) +
+                  (distinguishKeys ? ' · #' + key.id : '')
                 }
               >
                 {(props) => (

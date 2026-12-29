@@ -122,6 +122,7 @@ export function DirectoryBatch({
           <Note>{t('common.connections.batchTargetHelp')}</Note>
           <ManualCatalog
             disabled={locked}
+            pickedKeys={grants}
             accountId={accountId}
             onPick={(entry, key) => {
               setEntries((previous) => ({ ...previous, [key.id]: entry }));
