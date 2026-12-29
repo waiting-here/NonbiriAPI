@@ -1650,6 +1650,40 @@ test('two-character steward controls keep their text together on narrow artwork 
   setup.consoleGuard.assertNone();
 });
 
+test('a fixed donation key has room for the full model refresh label', async ({
+  page,
+  context,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 320, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/1019/binding-options*', (route) =>
+    fulfillJSON(
+      route,
+      numberedPage(
+        [
+          {
+            charity_model_id: '20',
+            full_name: model(19).full_name,
+            enabled: true,
+            binding_revision: '1',
+          },
+        ],
+        new URL(route.request().url()).searchParams,
+      ),
+    ),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019&binding_key=1019',
+  );
+  await page.getByRole('button', { name: '选择上游模型', exact: true }).click();
+  const action = page.getByRole('button', { name: '重新拉取模型列表', exact: true });
+  await expect(action).toBeEnabled();
+  await expectControlsInFrame(action, '.charity-binding-key-shortcuts');
+  await expectSingleLineActions(action);
+  await assertStationClean(page, setup);
+});
+
 test('quota choices and model levels fit narrow donation panels', async ({ context, page }) => {
   const setup = await prepareStation(context, page, 'user', 640);
   await useAccountArtwork(page);

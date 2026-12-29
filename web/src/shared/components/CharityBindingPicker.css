@@ -147,6 +147,11 @@
 .charity-binding-key-shortcuts > .donation-discovery {
   margin: 0;
 }
+/* With a fixed key there is no adjacent key manager. Let percentage
+ * padding and the discovery result use the available row width. */
+.charity-binding-key-shortcuts > .donation-discovery:only-child {
+  inline-size: 100%;
+}
 .charity-management .card.charity-model-bindings {
   padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 3%);
 }
