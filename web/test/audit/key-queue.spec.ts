@@ -14,6 +14,7 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import type { KeyQueueConfig } from '../../src/shared/operations/keyQueue';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { assertReadableSelection } from '../e2e/support';
 
 type Cookie = { Name: string; Value: string };
@@ -230,6 +231,14 @@ test('donor edits shared queue limits, returns to the donation, and management r
       rpm_queue_limit: original.rpm_queue_limit,
     };
     let editor = await openEditor();
+    await withEnlargedView(page, 320, 'both', async () => {
+      const back = page.getByRole('link', {
+        name: userEn.user.services.backToAllKeys,
+        exact: true,
+      });
+      await expectControlsInFrame(back, '.core-card');
+      await expectWholeWords(back);
+    });
     await editor.getByLabel(ownerCopy.concurrency, { exact: true }).fill('2');
     await editor.getByLabel(ownerCopy.rpm, { exact: true }).fill('30');
     await editor.getByLabel(ownerCopy.concurrencyOverflow, { exact: true }).selectOption('queue');
@@ -282,6 +291,13 @@ test('donor edits shared queue limits, returns to the donation, and management r
     await expect(limits.getByLabel(managerCopy.concurrencyQueueLimit, { exact: true })).toHaveCount(
       0,
     );
+    for (const width of [320, 480]) {
+      await withEnlargedView(manager, width, 'both', async () => {
+        const label = limits.getByText(managerCopy.rpmQueueLimit, { exact: true });
+        await expectWholeWords(label, '排队|上限');
+        await expectControlsInFrame(queueLimit, '.nb-key-limits');
+      });
+    }
     await visuals(manager, info, 'key-queue-admin-rpm', queueLimit);
     expect(pageErrors).toEqual([]);
   } finally {

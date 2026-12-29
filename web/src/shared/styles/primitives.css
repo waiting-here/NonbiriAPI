@@ -770,6 +770,16 @@
 .nb-key-limits :is(input, select) {
   padding-inline: min(0.75rem, 4%);
 }
+.nb-key-limits .nb-field__label {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container (width < 12rem) {
+  .nb-key-limits > legend {
+    font-size: min(1em, 20px);
+    text-wrap: balance;
+  }
+}
 .nb-key-limits__hint {
   margin: var(--nb-space-3) 0 0;
   font-size: var(--nb-font-size-sm);

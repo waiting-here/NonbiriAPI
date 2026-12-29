@@ -934,6 +934,20 @@
 .services-list .nb-row__facts span:first-child {
   white-space: normal;
 }
+.services-detail .core-card > a.nb-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+  padding-inline: min(var(--nb-space-3), 4%);
+}
+@container user-shell (width < 14rem) {
+  .services-detail .core-card > a.nb-btn {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+}
 /* Six columns need space in the card itself, including at larger text sizes. */
 :is(.core-card, [data-page-results]):has(> .services-key-table) {
   container: nb-key-area / inline-size;
@@ -1061,6 +1075,9 @@
   }
 }
 @container nb-card-table (width < 9rem) {
+  .services-key-table .core-key-card > td[data-cell='title'] > strong {
+    font-size: min(1em, 20px);
+  }
   .core-key-panels :is(.nb-expandable-panel__body, .nb-expandable-panel__head) {
     padding-inline: 2%;
   }
