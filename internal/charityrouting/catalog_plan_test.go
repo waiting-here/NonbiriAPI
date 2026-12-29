@@ -48,3 +48,30 @@ FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled
 		})
 	}
 }
+
+func TestCatalogDonationLookupFollowsOwnerKeys(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	rows, err := env.store.ReadDB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+catalogDonationModelsSQL, env.caller, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	details := strings.Join(plan, "\n")
+	for _, key := range []string{"user_id=?", "donation_id=?", "donation_key_id=?"} {
+		if strings.Contains(details, "SCAN ") || !strings.Contains(details, key) {
+			t.Fatalf("donation lookup should follow the caller's keys: %s", details)
+		}
+	}
+}

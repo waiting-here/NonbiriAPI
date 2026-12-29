@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -254,6 +255,7 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 		return Catalog{}, fmt.Errorf("charity routing: close catalog: %w", err)
 	}
 	var personal map[int64]modeltype.Set
+	var reuseSite map[int64]bool
 	if access.enabled && access.excludeOwn && !access.suspended {
 		allowed := make([]int64, 0, len(modelIDs))
 		for index, model := range models {
@@ -265,6 +267,13 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 			if model.LevelAllowed && model.Enabled {
 				allowed = append(allowed, modelIDs[index])
 			}
+		}
+		reuseSite, err = catalogModelsWithoutOwnTx(ctx, tx, userID, allowed)
+		if err != nil {
+			return Catalog{}, err
+		}
+		if len(reuseSite) != 0 {
+			allowed = slices.DeleteFunc(allowed, func(id int64) bool { return reuseSite[id] })
 		}
 		personal, err = availableOperationsTx(ctx, tx, allowed, now, userID, access.level)
 		if err != nil {
@@ -291,7 +300,10 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 		if !access.suspended && model.LevelAllowed {
 			model.UsableTypes = model.AvailableTypes
 			if access.excludeOwn {
-				model.UsableTypes = personal[id].Clone()
+				if !reuseSite[id] {
+					model.UsableTypes = personal[id]
+				}
+				model.UsableTypes = model.UsableTypes.Clone()
 			}
 		}
 		model.AvailableForMe = model.UsableTypes.Matches(filter.ModelType)
@@ -315,6 +327,45 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 	}
 	finish(nil)
 	return Catalog{Models: models, Pagination: meta, DonationIntake: access.intake, ServerNow: now}, nil
+}
+
+// LEFT JOIN keeps at least one row per donation, key and target, even
+// when unbound. LIMIT therefore bounds the history visited as well.
+const catalogDonationModelsSQL = `SELECT b.charity_model_id FROM donations d
+LEFT JOIN donation_keys dk ON dk.donation_id=d.id
+LEFT JOIN charity_binding_targets t ON t.donation_key_id=dk.id
+LEFT JOIN charity_model_bindings b ON b.id=t.binding_id
+WHERE d.user_id=? LIMIT ?`
+
+// catalogModelsWithoutOwnTx proves which page entries can reuse the site
+// operation set. If the lookup needs more rows than the selection, discard
+// the partial result and check every entry with the caller's restrictions.
+func catalogModelsWithoutOwnTx(ctx context.Context, tx *sql.Tx, userID int64, ids []int64) (map[int64]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, catalogDonationModelsSQL, userID, len(ids)+1)
+	if err != nil {
+		return nil, fmt.Errorf("charity routing: read donor models: %w", err)
+	}
+	defer rows.Close()
+	unrelated := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		unrelated[id] = true
+	}
+	for count := 0; rows.Next(); count++ {
+		if count == len(ids) {
+			return nil, nil
+		}
+		var modelID sql.NullInt64
+		if err := rows.Scan(&modelID); err != nil {
+			return nil, err
+		}
+		if modelID.Valid {
+			delete(unrelated, modelID.Int64)
+		}
+	}
+	return unrelated, rows.Err()
 }
 
 func scanCatalogModel(scanner interface{ Scan(...any) error }, level int, now int64) (CatalogModel, int64, error) {

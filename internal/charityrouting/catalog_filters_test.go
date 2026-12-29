@@ -2,6 +2,7 @@ package charityrouting
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -445,6 +446,52 @@ func TestCatalogFiltersSiteAndCallerOperationsBeforePaging(t *testing.T) {
 	if suspended[0].Availability != "charity_suspended" || len(suspended[0].UsableTypes) != 0 {
 		t.Fatal("suspended caller received usable operations")
 	}
+}
+
+func TestCatalogDonorRecheckStaysWithinPage(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	owner := env.seedUser(t, false, nil)
+	_, otherKey, _ := env.seedCandidate(t, owner, 'o', "upstream")
+	_, ownKey, _ := env.seedCandidate(t, env.caller, 'p', "upstream")
+	other := catalogCreate(t, env, 'a', "another", nil, true)
+	own := catalogCreate(t, env, 'b', "mine", nil, true)
+	otherID := catalogBind(t, env, other, otherKey, 'e')
+	ownID := catalogBind(t, env, own, ownKey, 'f')
+	// An unbound key counts towards the scan budget as well.
+	env.seedCandidate(t, env.caller, 'q', "upstream")
+	check := func(want map[int64]bool) {
+		t.Helper()
+		tx, err := env.store.ReadDB().BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		got, err := catalogModelsWithoutOwnTx(t.Context(), tx, env.caller, []int64{ownID, otherID})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("donor lookup %v, want %v, err=%v", got, want, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		page, err := env.service.Catalog(t.Context(), env.caller, CatalogFilter{}, pagination.Default())
+		if err != nil || len(page.Models) != 2 {
+			t.Fatalf("catalog %+v, err=%v", page, err)
+		}
+		first, last := page.Models[0], page.Models[1]
+		if first.Model != "another" || !first.CurrentlyAvailable || !first.AvailableForMe ||
+			len(first.UsableTypes) == 0 || !reflect.DeepEqual(first.AvailableTypes, first.UsableTypes) ||
+			last.Model != "mine" || !last.CurrentlyAvailable || last.AvailableForMe || len(last.UsableTypes) != 0 {
+			t.Fatalf("caller availability changed: %+v", page.Models)
+		}
+		first.UsableTypes[0] = ""
+		if first.AvailableTypes[0] == "" {
+			t.Fatal("personal and site operations share storage")
+		}
+	}
+	check(map[int64]bool{otherID: true})
+	env.seedCandidate(t, env.caller, 'r', "upstream")
+	check(nil)
 }
 
 func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
