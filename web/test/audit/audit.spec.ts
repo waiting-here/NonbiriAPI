@@ -1,5 +1,6 @@
 import {
   clickDisclosure,
+  expectControlsInFrame,
   expectStableDisclosure,
   expectWholeWords,
   setControlChecked,
@@ -509,6 +510,14 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: f.source_ip, exact: true })).toBeVisible();
   await expect(page.getByText('Distinct Discord identities: 4', { exact: false })).toBeVisible();
+  await withEnlargedView(page, 320, 'both', async () => {
+    const evidence = page.locator('.review-ip');
+    await expectControlsInFrame(evidence.locator('td, [data-review-id]'), '.nb-table-wrap');
+    await expectWholeWords(
+      evidence.locator('td[data-column="window"]'),
+      '\\d+/\\d+/\\d+|\\d+:\\d+\\s+[AP]M',
+    );
+  });
   await group.getByRole('tab', { name: 'Client matches', exact: true }).click();
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();

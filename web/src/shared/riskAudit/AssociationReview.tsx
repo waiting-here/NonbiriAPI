@@ -30,13 +30,19 @@ export function Clients({ inspect, ...scope }: Scope & { inspect: Inspect }) {
     />
   );
 }
+function useIPStamp() {
+  const stamp = useStamp();
+  // Balancing two dates in one cell can move AM or PM onto the next line.
+  return (seconds: number | null) => stamp(seconds).replace(/ (?=[AP]M$)/, '\u00a0');
+}
+
 function observedRange(first: string, last: string) {
   return first === last ? first : first + ' – ' + last;
 }
 
 export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
   const { t } = useTranslation();
-  const stamp = useStamp();
+  const stamp = useIPStamp();
   const { c } = scope;
   const config = useQuery({
     queryKey: ['risk', scope.role, scope.scopeKey, 'config'],
@@ -151,7 +157,7 @@ export function UserIPWindows({
   const location = useLocation();
   const state = { returnTo: location.pathname + location.search };
   const { t } = useTranslation();
-  const stamp = useStamp();
+  const stamp = useIPStamp();
   if (userID !== undefined && !validAccount(userID)) {
     return <Note tone="bad">{t('common.audit.invalidTargetUser')}</Note>;
   }

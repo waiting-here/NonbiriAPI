@@ -459,6 +459,14 @@
     container: nb-card-table / inline-size;
   }
 }
+@container audit-results (width < 12rem) {
+  .audit-page .review-ip {
+    padding-inline: 3cqi;
+  }
+  .review-ip :is(h2, h3, p, .review-section-line, .nb-facts) {
+    font-size: min(1em, 18px);
+  }
+}
 @container nb-card-table (width >= 0rem) {
   .review-ip td[data-column='account']::before {
     content: attr(data-label);
@@ -502,7 +510,26 @@
     word-break: keep-all;
   }
 }
+@container nb-card-table (width < 14rem) {
+  .audit-page .review-ip td[data-column='account'] .nb-btn {
+    font-size: min(1em, 18px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+}
 @container nb-card-table (width < 7rem) {
+  .audit-page .review-ip td[data-column] {
+    font-size: min(1em, 18px);
+  }
+  .audit-page .review-ip td[data-column]::before {
+    font-size: min(1em, 16px);
+  }
+  .audit-page .review-ip td[data-column='kind']:lang(en),
+  .audit-page .review-ip td[data-column='window'] {
+    font-size: min(1em, 16px);
+    overflow-wrap: anywhere;
+  }
   .audit-page .review-accounts td[data-cell='meta']::before {
     font-size: min(1em, 16px);
   }
