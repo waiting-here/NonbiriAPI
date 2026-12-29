@@ -48,6 +48,7 @@ import {
 import type { PageMetadata } from '@shared/operations/pageNumbers';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
+import { keySharingEnded } from '@shared/operations/donationLifecycle';
 import { DonationDiscoveryControl } from './DonationDiscoveryControl';
 import './CharityBindingPicker.css';
 
@@ -79,7 +80,7 @@ function sourceTitle(source: DonationPageSafeSource, translate: TFunction): stri
 }
 
 function isTerminalKey(key: ManagedDonationKeySummary): boolean {
-  return key.charity_state === 'ended' || key.charity_state === 'expired';
+  return keySharingEnded(key.charity_state, key.ended_reason);
 }
 
 function sourcePageFilters(query: string, scope: SourceScope, key_state: KeyState) {
@@ -736,11 +737,7 @@ function CharityBindingPickerBody({
                           key_id: selectedKey.key_id,
                         }}
                         buttonLabel={t('common.operations.charity.refetchModels')}
-                        disabled={
-                          locked ||
-                          !canRead ||
-                          !(selectedKey.can_manage ?? selectedKey.charity_state === 'available')
-                        }
+                        disabled={locked || !canRead || isTerminalKey(selectedKey)}
                         onCapabilityLoss={onCapabilityLoss}
                       />
                     ) : null}

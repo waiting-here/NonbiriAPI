@@ -886,6 +886,38 @@ function discoveryEvidence(state: 'checking' | 'succeeded' | 'failed') {
 }
 
 describe('CharityBindingPicker key shortcuts', () => {
+  it.each([
+    ['available', false, true],
+    ['pending', undefined, true],
+    ['expired', true, false],
+    ['ended', true, false],
+  ] as const)(
+    'uses key lifecycle for discovery on a fixed %s key',
+    async (charityState, canManage, enabled) => {
+      const raw = {
+        ...key({ charityState }),
+        ended_reason: charityState === 'ended' ? 'withdrawn' : null,
+      };
+      const fixedKey = normalizeKeySummary(
+        canManage === undefined ? raw : { ...raw, can_manage: canManage },
+        0,
+      );
+      const calls = vi.fn<typeof fetch>(async () => jsonResponse(sourcePage([])));
+      vi.stubGlobal('fetch', calls);
+      const view = await renderWithProviders(<PickerHarness fixedKey={fixedKey} />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      authorize(view.queryClient);
+      const action = await screen.findByRole('button', { name: 'Fetch model list again' });
+      if (enabled) expect(action).toBeEnabled();
+      else expect(action).toBeDisabled();
+      expect(calls.mock.calls.some(([input]) => String(input).includes('/models/refresh'))).toBe(
+        false,
+      );
+    },
+  );
+
   it('starts discovery for the selected key, prevents duplicate sends, and updates candidates after completion', async () => {
     const completed = deferred<Response>();
     let modelID = 'model-before';

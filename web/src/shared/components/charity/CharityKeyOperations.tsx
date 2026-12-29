@@ -889,10 +889,7 @@ export function PickerKeyManager({
               accountId={accountId}
               role={role}
               target={{ donation_id: donationID, key_id: keyID }}
-              disabled={
-                managedKeyEnded(snapshot.key, snapshot.donation.status) ||
-                !(snapshot.key.can_manage ?? snapshot.key.charity_state === 'available')
-              }
+              disabled={managedKeyEnded(snapshot.key, snapshot.donation.status)}
               onCapabilityLoss={onCapabilityLoss}
             />
             <DonationKeyModels
