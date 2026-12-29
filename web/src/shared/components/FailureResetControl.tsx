@@ -1,4 +1,5 @@
 import { ConfirmDialog } from './ConfirmDialog';
+import { actionLabel } from './actionLabel';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { Button } from '@shared/components/ui/Button';
 import { useEffect, useRef, useState } from 'react';
@@ -156,7 +157,7 @@ export function FailureResetControl({
   const counts = job?.counts;
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
-    <Fold className="failure-reset-control" title={t('common.failureReset.title')}>
+    <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
       <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
       <p>{t('common.failureReset.help')}</p>
       {!job ? (
@@ -185,7 +186,7 @@ export function FailureResetControl({
               disabled={disabled || !eligible.some((row) => row.failed)}
               onClick={() => choosePage(true)}
             >
-              {t('common.governance.selectFailed')}
+              {actionLabel(t('common.governance.selectFailed'))}
             </Button>
           )}
           {offPage > 0 ? (
@@ -227,7 +228,7 @@ export function FailureResetControl({
               disabled={disabled}
               onClick={() => begin([selection])}
             >
-              {t('common.failureReset.all')}
+              {actionLabel(t('common.failureReset.all'))}
             </Button>
           </div>
         </>

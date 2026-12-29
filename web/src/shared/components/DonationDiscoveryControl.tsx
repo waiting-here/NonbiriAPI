@@ -1,4 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
+import { actionLabel } from './actionLabel';
 import { Fold } from '@shared/components/ui/Fold';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -178,6 +179,7 @@ export function DonationDiscoveryControl({
     return t('common.donationDiscovery.resumeHelp');
   };
   const label = single ? 'one' : target.donation_id === null ? 'all' : 'donation';
+  const action = buttonLabel ?? t(`common.donationDiscovery.${label}`);
   return (
     <section className="donation-discovery" aria-label={t('common.donationDiscovery.title')}>
       <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
@@ -188,7 +190,7 @@ export function DonationDiscoveryControl({
         aria-controls={single ? undefined : id}
         onClick={() => (single ? begin() : setConfirming((value) => !value))}
       >
-        {buttonLabel ?? t(`common.donationDiscovery.${label}`)}
+        {single ? action : actionLabel(action)}
       </Button>
       {confirming ? (
         <div id={id} className="inline-notice">

@@ -12,6 +12,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.failure-reset-control > summary .nb-fold__title strong,
+.failure-reset-control .nb-btn > span:lang(zh) {
+  word-break: keep-all;
+  text-wrap: balance;
+}
 .failure-reset-control .nb-choice-row {
   gap: min(var(--nb-space-3), 4%);
   padding-inline: min(var(--nb-space-3), 4%);

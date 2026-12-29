@@ -1580,6 +1580,19 @@ for (const locale of ['zh', 'en'] as const) {
         page.getByRole('menuitem'),
         '[A-Za-z]{2,}|拉取|模型|列表|重置|失败|计数',
       );
+      await page.getByRole('menuitem').first().press('Enter');
+      const panel = queue.locator('.charity-batch-section:visible');
+      const fetchModels = panel.getByRole('button').first();
+      await expect(fetchModels).toBeFocused();
+      await expectWholeWords(fetchModels, '[A-Za-z]{2,}|拉取|所有|捐赠|有效|密钥|模型|列表');
+      const hide = queue.getByRole('button', {
+        name: locale === 'zh' ? '收起批量操作' : 'Hide batch actions',
+      });
+      await expectWholeWords(hide, '[A-Za-z]{2,}|收起|批量|操作');
+      await hide.click();
+      await expect(batch).toBeFocused();
+      await batch.press('Enter');
+      await expect(page.getByRole('menu')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(batch).toBeFocused();
     });
@@ -1690,6 +1703,7 @@ test('a narrow donation queue can retry a search, reset, change order and leave 
     });
     await expect(fetchModels).toBeFocused();
     await expect(fetchModels).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(fetchModels);
     await queue.getByRole('button', { name: 'Hide batch actions', exact: true }).click();
     await expect(section).toBeHidden();
     await expect(batch).toBeFocused();

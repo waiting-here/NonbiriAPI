@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -162,7 +163,11 @@ for (const scenario of [
       await page.setViewportSize({ width: scenario.width, height: 900 });
     };
     await checkNarrowPanel();
-    await control.getByRole('button', { name: copy.all, exact: true }).click();
+    const all = control.getByRole('button', { name: copy.all, exact: true });
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(all, '[A-Za-z]{2,}|重置|筛选|范围|全部|密钥');
+    });
+    await all.click();
     const confirmation = page.getByRole('alertdialog', { name: copy.title });
     await expect(confirmation).toContainText('101');
     const selected = confirmation.getByRole('group', { name: copy.selection, exact: true });

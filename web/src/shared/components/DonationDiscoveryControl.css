@@ -12,6 +12,23 @@
   white-space: normal;
   text-align: start;
 }
+.donation-discovery > .nb-btn[aria-expanded],
+.donation-discovery > .inline-notice .nb-btn {
+  padding-inline: min(1rem, 4%);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container (width < 10rem) {
+  .donation-discovery > .inline-notice {
+    padding-inline: 4%;
+  }
+  .donation-discovery > .nb-btn[aria-expanded],
+  .donation-discovery > .inline-notice .nb-btn {
+    font-size: min(1rem, 18px);
+    padding-inline: min(0.4em, 6px);
+  }
+}
 .donation-discovery-progress {
   container-type: inline-size;
   display: grid;

@@ -342,10 +342,21 @@
 .charity-batch-section[hidden] {
   display: none;
 }
+.charity-donations__list .charity-batch-hide {
+  max-width: 100%;
+  padding-inline: min(1rem, 4%);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .charity-management .nb-fold {
   margin-block: var(--nb-space-3);
 }
 @container donations-list (width < 8rem) {
+  .charity-donations__list .charity-batch-hide {
+    font-size: min(1rem, 18px);
+  }
   .charity-donations__list > .card:has(> .charity-donation-toolbar) {
     /* Reuse part of the page gutter while leaving the focus ring on screen. */
     margin-inline: max(-0.44rem, calc(2px - var(--nb-page-gutter)));

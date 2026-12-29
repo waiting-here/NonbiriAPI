@@ -1,5 +1,6 @@
 import { donationEnded } from '@shared/operations/donationLifecycle';
 import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
+import { actionLabel } from '../actionLabel';
 import { TextSummary } from '../TextSummary';
 import { observeStickyActions } from '../ui/observeStickyActions';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
@@ -1641,13 +1642,13 @@ export function DonationsPanel({
             {batch ? (
               <button
                 type="button"
-                className="nb-btn nb-btn--ghost"
+                className="nb-btn nb-btn--ghost charity-batch-hide"
                 onClick={() => {
                   setBatch(null);
                   focusBatchControl(batchTrigger.current);
                 }}
               >
-                {t('common.operations.charity.hideBatch')}
+                {actionLabel(t('common.operations.charity.hideBatch'))}
               </button>
             ) : null}
             <div {...pager.results(t(charityCopyKey(role, 'donationsTitle')))}>
