@@ -153,6 +153,46 @@ it('retains committed results while stopping a provisional scan', async () => {
   expect(api.cancelTask.mock.calls[0][1].aborted).toBe(false);
   expect(screen.getByText('Result 1')).toBeVisible();
 });
+it.each([
+  ['detail', 404, 'not_found'],
+  ['detail', 429, 'rate_limited'],
+  ['list', 429, 'rate_limited'],
+] as const)('does not keep polling a rejected %s read (%i)', async (path, status, code) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const active = { ...scan, state: 'running' as const, status: 'running' as const };
+    const checking = path === 'list' ? api.recentTasks : api.taskResults;
+    checking
+      .mockResolvedValueOnce(path === 'list' ? [active] : { ...pageResult('1', 20), scan: active })
+      .mockRejectedValueOnce(new ApiError(code, 'Status unavailable', status));
+    const view = await renderWithProviders(<View />, {
+      station: 'admin',
+      route: '/?audit_scan=' + scan.id,
+    });
+    await screen.findByText('Result 1');
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    if (status === 404) {
+      expect(screen.queryByText('Result 1')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Stop scan' })).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText('Result 1')).toBeVisible();
+      expect(screen.getByText(/previous results/i)).toBeVisible();
+    }
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(checking).toHaveBeenCalledTimes(2);
+    await view.user.click(retry);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(checking).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Result 1')).toBeVisible();
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(api.cancelTask).not.toHaveBeenCalled();
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('retries the same creation token after an uncertain failure', async () => {
   api.recentTasks.mockResolvedValue([]);
   api.createTask.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));

@@ -3,6 +3,9 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
+import { QueryFeedback } from '@shared/components/QueryFeedback';
+import { shouldRetry } from '@shared/query/client';
+import { isTemporaryReadError } from '@shared/query/http';
 import { Field } from '@shared/components/ui/Field';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
@@ -58,12 +61,14 @@ function SavedResults<T>(props: TaskProps<T>) {
   const recent = useQuery({
     queryKey: [...key, 'recent'],
     queryFn: ({ signal: abort }) => riskAPI(role).recentTasks(abort),
-    refetchInterval: (q) => (q.state.data?.some(running) ? 2500 : false),
+    refetchInterval: ({ state }) =>
+      state.data?.some(running) && (!state.error || shouldRetry(0, state.error)) ? 2500 : false,
     ...options,
   });
+  const recentScans = recent.error && !isTemporaryReadError(recent.error) ? undefined : recent.data;
   const visible =
-    recent.data?.filter((item) => item.kind === kind && item.user_id === userID) ?? [];
-  const active = recent.data?.filter(running) ?? [];
+    recentScans?.filter((item) => item.kind === kind && item.user_id === userID) ?? [];
+  const active = recentScans?.filter(running) ?? [];
   const latest =
     kind === 'users' &&
     !params.has(prefix + 'scan') &&
@@ -81,10 +86,11 @@ function SavedResults<T>(props: TaskProps<T>) {
     enabled: !!id,
     queryFn: ({ signal: abort }) =>
       riskAPI(role).taskResults<T>(id, kind, page, size, abort, userID),
-    refetchInterval: (q) => (running(q.state.data?.scan) ? 1500 : false),
+    refetchInterval: ({ state }) =>
+      running(state.data?.scan) && (!state.error || shouldRetry(0, state.error)) ? 1500 : false,
     ...options,
   });
-  const scan = task.data?.scan;
+  const scan = task.error && !isTemporaryReadError(task.error) ? undefined : task.data?.scan;
   function select(value: TaskScan, search?: ReviewSearch) {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -281,6 +287,16 @@ function SavedResults<T>(props: TaskProps<T>) {
           <ErrorState error={cancel.refreshError} onRetry={() => void cancel.refresh()} />
         ) : null}
         {recent.error && <ErrorState error={recent.error} onRetry={() => void recent.refetch()} />}
+        {recent.error && (visible.length > 0 || active.length > 0) && (
+          <QueryFeedback
+            query={{
+              data: recentScans,
+              error: recent.error,
+              isFetching: recent.isFetching,
+              retained: true,
+            }}
+          />
+        )}
         {!id && !recent.isPending && !recent.error && kind !== 'users' && (
           <small>{t('common.auditScans.theFiltersAboveStartANewScan')}</small>
         )}
@@ -290,6 +306,16 @@ function SavedResults<T>(props: TaskProps<T>) {
         (task.error ? (
           <div tabIndex={-1} className="review-page-start" ref={reveal}>
             <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+            {scan && (
+              <QueryFeedback
+                query={{
+                  data: scan,
+                  error: task.error,
+                  isFetching: task.isFetching,
+                  retained: true,
+                }}
+              />
+            )}
           </div>
         ) : task.isPending ? (
           <LoadingState />
