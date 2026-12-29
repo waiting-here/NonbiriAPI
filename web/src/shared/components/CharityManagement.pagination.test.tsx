@@ -252,7 +252,7 @@ it.each(['admin', 'steward'] as const)(
     expect(lists()).toHaveLength(0);
     expect(screen.queryByText('Shared donation')).toBeNull();
     await view.user.click(screen.getByRole('button', { name: 'Batch actions' }));
-    const reset = screen.getByRole('menuitem', { name: 'Reset failure streaks' });
+    const reset = screen.getByRole('menuitem', { name: 'Reset failure counts' });
     expect(reset).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(reset);
     expect(view.container.querySelector('.failure-reset-control')).toBeNull();
@@ -332,7 +332,7 @@ it('can clear just one repeated filter and keeps a pending donor out of batch se
   });
   expect(lists()[0]!.searchParams.has('q')).toBe(false);
   await view.user.click(screen.getByRole('button', { name: 'Batch actions' }));
-  await view.user.click(screen.getByRole('menuitem', { name: 'Reset failure streaks' }));
+  await view.user.click(screen.getByRole('menuitem', { name: 'Reset failure counts' }));
   const reset = screen.getByRole('button', { name: 'Reset all matching keys' });
   expect(reset).toBeEnabled();
   await view.user.type(site, '0');
@@ -968,7 +968,10 @@ describe('managed donation page integration', () => {
     const search = within(filter).getByRole('searchbox', { name: 'Search models' });
     await view.user.type(search, 'absent');
     await view.user.click(within(filter).getByRole('button', { name: 'Search' }));
-    expect(await screen.findByRole('heading', { name: 'No charity models' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'No matching charity models' }),
+    ).toBeVisible();
+    expect(screen.getByText(copy.common.workflow.trySearch)).toBeVisible();
     expect(
       screen.queryByRole('heading', { name: '[公益]Provider/Model1' }),
     ).not.toBeInTheDocument();
