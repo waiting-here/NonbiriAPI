@@ -394,6 +394,36 @@ test('a delayed legal section opens at its link and the mobile directory stays w
   }
 });
 
+test('legal text keeps its column when zoom changes the room for the directory', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', {
+    legal_privacy_override_en: ['Account', 'Requests', 'Retention', 'Contact']
+      .map((name) => '## ' + name + '\n\n' + 'Example paragraph.\n\n'.repeat(12))
+      .join('\n\n'),
+  });
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(USER_ORIGIN + '/privacy');
+  const desktop = page.locator('.legal-toc--desktop');
+  const directory = page.locator('.legal-toc--mobile');
+  const retention = page.locator('#privacy-section-3');
+  await expect(desktop).toBeVisible();
+  await withEnlargedView(page, 1024, 'both', async () => {
+    const article = page.locator('.legal-layout__body');
+    await expect(directory).toBeVisible();
+    await expectControlsInFrame(article, '.legal-layout');
+    await expectControlsInFrame(retention, '.legal-layout__body');
+    await directory.locator('summary').press('Enter');
+    await directory.getByRole('link', { name: 'Retention' }).press('Enter');
+    await expect(retention).toBeFocused();
+    await expect(retention).toBeInViewport({ ratio: 0.99 });
+  });
+  await expect(desktop).toBeVisible();
+  await expect(directory).toBeHidden();
+});
+
 test('maintenance, registration and sign-in fit enlarged public notices', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockRoleSession(page, 'user', 'anonymous');
