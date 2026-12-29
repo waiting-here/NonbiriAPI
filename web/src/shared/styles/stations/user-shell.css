@@ -420,7 +420,7 @@
     gap: var(--nb-space-1);
   }
 
-  .nb-user-header__actions--anonymous :is(.lang-switcher button, .theme-select, .nb-btn) {
+  .nb-user-header__actions--anonymous :is(.lang-switcher button, .nb-btn) {
     padding-inline: 0.32rem;
   }
 
@@ -470,13 +470,9 @@
   .nb-user-header__actions--anonymous {
     margin-left: 0;
   }
-  .nb-user-header__actions--anonymous .theme-select {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
 }
 @container user-shell (width < 16rem) {
-  .nb-user-header__actions--anonymous :is(.lang-switcher button, .theme-select, .nb-btn) {
+  .nb-user-header__actions--anonymous :is(.lang-switcher button, .nb-btn) {
     padding-inline: min(0.22rem, 1vw);
   }
 }

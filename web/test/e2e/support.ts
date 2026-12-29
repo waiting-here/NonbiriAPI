@@ -120,8 +120,10 @@ export async function assertReadableSelection(control: Locator) {
     const style = getComputedStyle(element);
     const context = document.createElement('canvas').getContext('2d')!;
     context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    // A custom arrow already sits in the padding.
+    const arrow = style.appearance === 'none' ? 0 : 17;
     const space =
-      element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 17;
+      element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
     return {
       actual: label,
       label,

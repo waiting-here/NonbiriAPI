@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import {
+  assertReadableSelection,
   collectConsoleViolations,
   mockPublicConfig,
   mockRoleSession,
@@ -294,8 +295,10 @@ for (const lang of ['zh', 'en']) {
       });
     }
     await withEnlargedView(page, 320, 'both', async () => {
+      await assertReadableSelection(select);
       await select.selectOption('dark');
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await assertReadableSelection(select);
       await panel.getByText(lang === 'zh' ? '静态画面' : 'Still image', { exact: true }).click();
       await panel.getByText(lang === 'zh' ? '最高' : 'Highest', { exact: true }).click();
       await panel.getByText(lang === 'zh' ? '均衡' : 'Balanced', { exact: true }).click();

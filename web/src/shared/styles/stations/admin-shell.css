@@ -450,7 +450,6 @@
   .nb-admin-header .site-actions {
     gap: 4px;
   }
-  .nb-admin-header .theme-select,
   .nb-admin-header .lang-switcher button {
     padding-inline: min(0.35rem, 1.2vw);
   }
@@ -491,10 +490,6 @@
     max-width: 100%;
     flex-wrap: wrap;
   }
-  .nb-admin-header .theme-select {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
 }
 @container admin-header (width < 14rem) {
   .auth-shell .nb-admin-header .site-actions {
@@ -505,7 +500,7 @@
     flex: none;
   }
 }
-/* Leave room for native theme controls with a minimum pixel width, but
+/* Give the theme and language controls a full row when needed, but
  * keep the language switch beside the station label at larger type sizes. */
 @container admin-header (width < clamp(8rem, 240px, 10rem)) {
   .auth-shell .nb-admin-header .site-actions {
@@ -514,15 +509,8 @@
     min-width: 0;
     justify-content: space-between;
   }
-  .auth-shell .nb-admin-header .theme-select {
-    min-width: 0;
-    max-width: 100%;
-  }
 }
 @container admin-header (width < 11rem) {
-  .nb-admin-header:has(.nb-menu-button) .theme-select {
-    padding-inline: 2px;
-  }
   .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
     flex-basis: calc(1.5rem + 6px);
   }

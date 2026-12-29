@@ -4,6 +4,7 @@ import { mockConnectionResources } from './connection-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertReadablePlaceholder,
+  assertReadableSelection,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -43,6 +44,11 @@ test('the enlarged announcement link and public brand fit before and after navig
   const brand = page.locator('.nb-public-shell__header .nb-brand');
   await expect(brand).toHaveText(siteName);
   await expect.poll(fits).toBe(true);
+  await withEnlargedView(page, 280, 'both', async () => {
+    const theme = page.locator('.nb-public-shell__actions .theme-select');
+    await expectControlsInFrame(theme, '.nb-public-shell__actions');
+    await assertReadableSelection(theme);
+  });
   await page.goBack();
   await expect(short).toBeVisible();
   await expect.poll(fits).toBe(true);
@@ -1077,6 +1083,7 @@ for (const locale of ['en', 'zh'] as const) {
     await withEnlargedView(page, 320, 'both', async () => {
       const controls = header.locator('.lang-switcher button,.theme-select');
       await expectControlsInFrame(controls, '.nb-admin-header');
+      await assertReadableSelection(header.locator('.theme-select'));
       await expectControlsInFrame(page.locator('.login-form :is(input,button)'), '.login-card');
       await expectWholeWords(
         page.locator('.login-card :is(h1,label,.page-description,button)'),

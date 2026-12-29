@@ -646,8 +646,6 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
     overflow-wrap: anywhere;
   }
   .nb-sheet:has(.nb-appearance-options) .theme-select {
-    padding-inline: 3%;
-    min-width: 0;
     width: 100%;
   }
   :is(.nb-appearance-setting, .nb-appearance-intensity) .nb-seg label > span {

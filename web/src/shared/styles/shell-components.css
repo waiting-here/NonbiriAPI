@@ -36,7 +36,7 @@
   flex: none;
 }
 
-.nb-public-shell__actions :is(.lang-switcher button, .theme-select) {
+.nb-public-shell__actions .lang-switcher button {
   padding-inline: min(0.6rem, 2.5vw);
 }
 
@@ -75,6 +75,7 @@
   }
 
   .nb-public-shell__actions {
+    container-type: inline-size;
     width: 100%;
   }
 }
