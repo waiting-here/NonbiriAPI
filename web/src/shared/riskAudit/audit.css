@@ -461,14 +461,6 @@
     content: attr(data-label);
     margin-inline-end: var(--nb-space-2);
   }
-  .audit-page .nb-table td[data-cell='meta'] {
-    display: grid;
-    grid-template-columns: min(10.5rem, 50%) minmax(0, 1fr);
-    align-items: baseline;
-  }
-  .audit-page .nb-table td[data-cell='meta']:lang(zh) {
-    grid-template-columns: min(7.25rem, 50%) minmax(0, 1fr);
-  }
   .audit-page .nb-table td[data-cell='meta']::before {
     text-wrap: balance;
   }
@@ -487,6 +479,35 @@
   .review-accounts .review-account-usage {
     margin: 0;
     font-size: inherit;
+  }
+}
+@container nb-card-table (width >= 16rem) {
+  .audit-page .nb-table td[data-cell='meta'] {
+    display: grid;
+    grid-template-columns: min(10.5rem, 50%) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .audit-page .nb-table td[data-cell='meta']:lang(zh) {
+    grid-template-columns: min(7.25rem, 50%) minmax(0, 1fr);
+  }
+}
+@container nb-card-table (width < 16rem) {
+  .audit-page .review-accounts td[data-cell='meta']:lang(zh)::before {
+    text-wrap: wrap;
+  }
+  .review-account-value {
+    word-break: keep-all;
+  }
+}
+@container nb-card-table (width < 7rem) {
+  .audit-page .review-accounts td[data-cell='meta']::before {
+    font-size: min(1em, 16px);
+  }
+  .audit-page .review-accounts td[data-cell='meta']:lang(zh)::before {
+    font-size: min(1em, 20px);
+  }
+  .review-account-value {
+    font-size: min(1em, 22px);
   }
 }
 .review-accounts [data-review-id],

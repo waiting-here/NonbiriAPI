@@ -1,4 +1,10 @@
-import { clickDisclosure, expectStableDisclosure, setControlChecked } from '../controls';
+import {
+  clickDisclosure,
+  expectStableDisclosure,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -421,6 +427,10 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect
     .poll(() => reviewTable.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(card.locator('.review-account-usage'));
+    await expectWholeWords(card.locator('td[data-column="coverage"] .review-account-value'));
+  });
   const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
   const observations = page.locator('summary').filter({ hasText: 'Minute observations' });
