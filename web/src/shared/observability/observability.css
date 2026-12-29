@@ -12,6 +12,26 @@
   margin: 0;
   white-space: pre-wrap;
 }
+.request-source-fields dd > .nb-small {
+  display: inline-block;
+  max-inline-size: 100%;
+  font-size: min(1em, var(--nb-font-size-sm));
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container nb-facts (width < 26rem) {
+  .request-source-fields :is(dt, dd) {
+    grid-column: 1 / -1;
+  }
+  .request-source-fields dt {
+    margin-block-start: var(--nb-space-1);
+  }
+}
+@container nb-facts (width < 8rem) {
+  .request-source-fields dd {
+    font-size: min(1em, 18px);
+  }
+}
 .request-diagnostics pre {
   max-height: 28rem;
   overflow: auto;

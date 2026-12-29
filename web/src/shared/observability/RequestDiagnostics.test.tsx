@@ -49,6 +49,21 @@ describe('request diagnostics', () => {
     expect(requests.apiFetch.mock.calls[0][0]).toBe('/api/steward/logs/' + requestID + '/source');
   });
 
+  it('keeps the exact source text with no active links or added break characters', async () => {
+    const fields = {
+      origin: 'https://a.b.c.example.test:8443',
+      referer: 'https://[2001:db8::1]:443',
+      http_referer: 'https://' + 'a.'.repeat(40) + 'test',
+    };
+    requests.apiFetch.mockResolvedValueOnce(fields);
+    const view = render(<RequestSource role="steward" requestID="req_AAAAAAAAAAAAAAAAAAAAAA" />);
+    await screen.findByText('Origin');
+    expect(Array.from(view.container.querySelectorAll('dd'), (el) => el.textContent)).toEqual(
+      Object.values(fields),
+    );
+    expect(view.container.querySelector('a')).toBeNull();
+  });
+
   it('fetches metadata and original bodies only after explicit requests', async () => {
     const metadata = {
       event_seq: 1,

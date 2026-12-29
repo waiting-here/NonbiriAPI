@@ -1,5 +1,5 @@
 import { LogReadError, logAccessLost } from './logReadAccess';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fold } from '@shared/components/ui/Fold';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
@@ -51,6 +51,27 @@ function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; reques
   return <RequestSourceDetails source={source} />;
 }
 
+/** Show source addresses as plain text. Let the browser wrap at host labels
+ * without inserting whitespace into a selection or changing the recorded value. */
+function SourceAddress({ value }: { value: string }) {
+  const prefix = value.match(/^https?:\/\//u)?.[0];
+  if (!prefix) return value;
+  const parts = value.slice(prefix.length).split(/(?=[./])/u, 17);
+  // Avoid creating a node per character for a punctuation-heavy header.
+  if (parts.length === 17) return value;
+  return (
+    <>
+      {prefix}
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          <wbr />
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 export function RequestSourceDetails({ source }: { source: SourceFacts }) {
   const { t } = useTranslation();
   const labels = { ip: t('common.riskAudit.ip'), quality: t('common.riskAudit.quality') };
@@ -62,7 +83,7 @@ export function RequestSourceDetails({ source }: { source: SourceFacts }) {
   return (
     <section className="request-diagnostics" aria-label={t('common.diagnostics.requestSource')}>
       <p>{t('common.diagnostics.clientHeadersAreSelfreportedClues')}</p>
-      <dl className="nb-facts nb-facts--inline">
+      <dl className="nb-facts nb-facts--inline request-source-fields">
         {fields.map(([key, value]) => {
           const flags = Object.entries(source.quality?.[key] ?? {})
             .filter(([, flag]) => flag)
@@ -72,7 +93,13 @@ export function RequestSourceDetails({ source }: { source: SourceFacts }) {
             <div key={key}>
               <dt>{key === 'ip_quality' ? labels.quality : fieldLabel(key, labels)}</dt>
               <dd>
-                {key === 'ip_quality' ? sourceQualityLabel(String(value), t) : String(value)}
+                {key === 'ip_quality' ? (
+                  sourceQualityLabel(String(value), t)
+                ) : key === 'origin' || key === 'referer' || key === 'http_referer' ? (
+                  <SourceAddress value={String(value)} />
+                ) : (
+                  String(value)
+                )}
                 {flags && <span className="nb-small">{value ? ` (${flags})` : flags}</span>}
               </dd>
             </div>
