@@ -45,19 +45,25 @@
   margin: 0;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 @container (width < 14rem) {
   .alerts-page .inspection-list > .card {
     padding-inline: 3%;
   }
+}
+/* Leave space for long alert kinds next to the arrow. Narrower
+   selectors already use the shared wrapping select sizes. */
+@container (200px <= width < 256px) {
   .alerts-bulk-bar .nb-wrapping-select__label {
-    padding-inline: 4%;
-    font-size: min(1rem, 16px);
+    font-size: min(1rem, 24px);
   }
+}
+@container (width < 200px) {
   .alerts-bulk-bar > .time-context-notice {
     font-size: min(var(--nb-font-size-sm), 16px);
-    overflow-wrap: anywhere;
   }
 }
 .alerts-page .alert-actions button,

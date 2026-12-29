@@ -610,6 +610,20 @@ test('cleanup status and dates stay distinct across resolution filters', async (
   await expect(page.getByLabel('解决状态')).toHaveValue('false');
   await expect(page.getByRole('button', { name: '重置', exact: true })).toHaveCount(0);
   await expect(page.locator('.alerts-schedule')).toContainText('按计划运行');
+  await withEnlargedView(page, 320, 'text', async () => {
+    for (const name of ['解决状态', '告警类型']) {
+      const select = page.getByLabel(name, { exact: true });
+      await assertReadableSelection(select);
+      const sizes = await select.evaluate((el) => {
+        const caption = el.closest('.nb-field')!.querySelector('.nb-field__label')!;
+        return {
+          label: parseFloat(getComputedStyle(caption).fontSize),
+          value: parseFloat(getComputedStyle(el.nextElementSibling!).fontSize),
+        };
+      });
+      expect(sizes.value).toBeGreaterThanOrEqual(sizes.label);
+    }
+  });
   await assertRouteClean(page, setup, scenario);
 });
 
