@@ -1,5 +1,6 @@
 import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
+import { useSourceDenialHandler } from './charity/donationActionAccess';
 import { DonationQuotaNotice, DonationQuotaValues } from './DonationQuota';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
@@ -603,6 +604,7 @@ export function CharitySourceBrowser({
   });
   const keyPage = readKeys ? sourceKeys.data : undefined;
   useSnapshotRefresh(sourceKeys, keyPage?.data.flatMap(keyHealthDeadlines) ?? []);
+  const onSourceDenied = useSourceDenialHandler(role, sources.error, sourceKeys.error);
   const authorityError = [sources.error, sourceKeys.error].find(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
@@ -698,6 +700,10 @@ export function CharitySourceBrowser({
     if (!authorityError || capabilityNotified.current) return;
     capabilityNotified.current = true;
     setRevoked(true);
+    if (onSourceDenied) {
+      onSourceDenied();
+      return;
+    }
     if (isUnauthorized(authorityError)) clearStationSession(client, role);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -716,7 +722,7 @@ export function CharitySourceBrowser({
       return next;
     });
     onCapabilityLoss?.();
-  }, [authorityError, client, onCapabilityLoss, role, setSearchParams]);
+  }, [authorityError, client, onCapabilityLoss, onSourceDenied, role, setSearchParams]);
 
   const updateSearch = useCallback(
     (name: string, value: string, resetOuter: boolean, resetInner: boolean) => {

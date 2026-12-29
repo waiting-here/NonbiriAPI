@@ -3,6 +3,7 @@ import {
   BindingKeyChoice,
   BindingModelChoice,
 } from './charity/BindingChoices';
+import { useSourceDenialHandler } from './charity/donationActionAccess';
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
 import { BindingSelectionSearch } from './charity/BindingSelectionSearch';
 import { UpstreamModelID } from './UpstreamModelID';
@@ -326,6 +327,16 @@ function CharityBindingPickerBody({
       ),
   );
 
+  const onSourceDenied = useSourceDenialHandler(
+    role,
+    sources.error,
+    sourceKeys.error,
+    Boolean(fixedKey) ||
+      sessionCapabilityLost ||
+      sessionErrorLost ||
+      isUnauthorized(candidates.error) ||
+      isManagementForbidden(candidates.error),
+  );
   const requestErrors = [sessionError, sources.error, sourceKeys.error, candidates.error];
   const requestCapabilityLost = requestErrors.some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
@@ -334,8 +345,9 @@ function CharityBindingPickerBody({
     if (!sessionCapabilityLost && !requestCapabilityLost) return;
     if (lossNotified.current) return;
     lossNotified.current = true;
-    onCapabilityLoss?.();
-  }, [onCapabilityLoss, requestCapabilityLost, sessionCapabilityLost]);
+    if (onSourceDenied) onSourceDenied();
+    else onCapabilityLoss?.();
+  }, [onCapabilityLoss, onSourceDenied, requestCapabilityLost, sessionCapabilityLost]);
 
   const sourceReadActive = canRead && !fixedKey;
   const sourceKeyReadActive = canRead && Boolean(selectedSource) && !fixedKey;

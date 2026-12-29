@@ -1,11 +1,17 @@
 import { createContext, useContext, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { CharityRole } from '@shared/operations/charity';
 import type { RecurringLimitRole } from '@shared/operations/recurringLimits';
 import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 
 // The queue, donation detail and model picker can all open the same actions.
 // The server rechecks each grant, including while polling a pending request.
-export const DonationActionAccess = createContext({
+export const DonationActionAccess = createContext<{
+  discover: boolean;
+  manageKeys: boolean;
+  quotas: boolean;
+  onSourceDenied?: (() => void) | undefined;
+}>({
   discover: true,
   manageKeys: true,
   quotas: true,
@@ -13,6 +19,26 @@ export const DonationActionAccess = createContext({
 
 export function useDonationActionAccess() {
   return useContext(DonationActionAccess);
+}
+
+// Only the source list and its key pages require this specific grant. A
+// session or model failure still takes precedence over a simultaneous denial.
+export function useSourceDenialHandler(
+  role: CharityRole,
+  sourcesError: unknown,
+  keysError: unknown,
+  otherAccessLost = false,
+) {
+  const { onSourceDenied } = useDonationActionAccess();
+  const errors = [sourcesError, keysError];
+  if (
+    role === 'steward' &&
+    !otherAccessLost &&
+    errors.some(isStewardPermissionDenied) &&
+    !errors.some((error) => isUnauthorized(error) || isForbidden(error))
+  )
+    return onSourceDenied;
+  return undefined;
 }
 
 // Both quota editors share one grant. Losing it must not close the other

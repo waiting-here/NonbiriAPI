@@ -1111,6 +1111,70 @@ for (const mode of ['read', 'bind', 'none'] as const) {
   });
 }
 
+for (const operation of ['sources', 'keys'] as const) {
+  test(`a revoked source grant keeps the model open and rechecks once (${operation})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    let denials = 0;
+    let checks = 0;
+    for (const path of ['/api/session', '/api/me'])
+      await page.route(setup.origin + path, async (route) => {
+        if (denials) checks++;
+        await fulfillJSON(route, body);
+      });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const path = operation === 'sources' ? '' : `/${DETAIL_SOURCE_KEY}/keys`;
+    await page.route(
+      setup.origin + setup.root + '/donation-sources' + path + '?*',
+      async (route) => {
+        denials++;
+        await fulfillJSON(
+          route,
+          { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+          403,
+        );
+      },
+    );
+    await page.goto(
+      setup.origin +
+        '/steward?tab=charity&charity_section=models&charity_model=20' +
+        (operation === 'sources' ? '&source_q=detail' : '&source_key=' + DETAIL_SOURCE_KEY),
+    );
+    const heading = page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' });
+    await expect.poll(() => checks).toBe(1);
+    await expect(heading).toBeVisible();
+    await expect(page).not.toHaveURL(/source_(q|key)=/);
+    const notice = page
+      .getByRole('alert')
+      .filter({ hasText: 'Manage donated keys and failure policies' });
+    await expect(notice).toBeVisible();
+    await expect
+      .poll(() =>
+        notice.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          return [rect.top + 6, rect.bottom - 6].every((y) =>
+            node.contains(document.elementFromPoint(rect.left + rect.width / 2, y)),
+          );
+        }),
+      )
+      .toBe(true);
+    await expect(page.locator('.charity-source-browser, .charity-binding-picker')).toHaveCount(0);
+    const requests = denials;
+    expect(requests).toBeGreaterThan(0);
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(heading).toBeVisible();
+    expect(denials).toBe(requests);
+    expect(checks).toBe(1);
+    await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  });
+}
+
 test('the key catalog keeps Chinese words together with a large font and scrollbar', async ({
   context,
   page,
