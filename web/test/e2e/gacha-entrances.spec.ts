@@ -455,6 +455,59 @@ test('pool names and the rating fit the same control when zoomed', async ({ page
   expect(enters()).toBe(1);
 });
 
+test('pool changes replace the old link without entering again or losing a pending draw', async ({
+  page,
+}) => {
+  const snapshot = gachaSnapshot();
+  snapshot.pools[0].name_en = 'Standard pool';
+  snapshot.tickets.limited = 10;
+  const enters = await ratedFixture(page, 'light', false, snapshot);
+  snapshot.pools[1].id = 'pool/with+?&';
+  const calls: { key: string; body: string }[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const request = route.request();
+    if (request.postDataJSON().action === 'enter') return route.fallback();
+    calls.push({ key: request.headers()['idempotency-key'], body: request.postData()! });
+    return route.fulfill({
+      json: calls.length === 1 ? {} : { snapshot, message: 'receipt-expired' },
+    });
+  });
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.goto(USER_ORIGIN + '/activities');
+  await page.goto(USER_ORIGIN + '/activities/gacha?from=events&pool=retired#main');
+  await page.getByRole('button', { name: /Sweet Hide-and-Seek/ }).click();
+  const href = new URL(USER_ORIGIN + '/activities/gacha?from=events#main');
+  href.searchParams.set('pool', snapshot.pools[1].id);
+  await expect(page).toHaveURL(href.toString());
+  await expect(page.getByRole('heading', { name: 'Sweet Hide-and-Seek' })).toBeFocused();
+  expect(enters()).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: /Sweet Hide-and-Seek/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(enters()).toBe(2);
+  await page.getByRole('button', { name: /Summon once/ }).click();
+  const retry = page.getByRole('button', { name: 'Retry original action' });
+  await expect(retry).toBeVisible();
+  await page.getByRole('tab', { name: 'Standard pool' }).click();
+  href.searchParams.set('pool', 'permanent');
+  await expect(page).toHaveURL(href.toString());
+  await expect(page.getByRole('group', { name: 'Pending action' })).toContainText(
+    'Sweet Hide-and-Seek',
+  );
+  expect(enters()).toBe(2);
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(calls[0].body).pool_id).toBe(snapshot.pools[1].id);
+  await page.getByRole('button', { name: 'Review pending action' }).click();
+  await retry.click();
+  await expect(page.getByRole('dialog', { name: 'Previous draw' })).toBeVisible();
+  expect(calls[0].key).toBeTruthy();
+  expect(calls).toEqual([calls[0], calls[0]]);
+  await page.goBack();
+  await expect(page).toHaveURL(USER_ORIGIN + '/activities');
+});
+
 test('a missing pool has no draw controls until a player picks a replacement', async ({ page }) => {
   const snapshot = gachaSnapshot();
   const entries = await ratedFixture(page, 'light', true, snapshot);

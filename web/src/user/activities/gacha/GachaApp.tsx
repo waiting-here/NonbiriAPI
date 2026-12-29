@@ -109,11 +109,13 @@ export function GachaApp({
   english = false,
   back,
   initialPoolId = 'permanent',
+  poolSelection,
 }: {
   port: GachaPort;
   english?: boolean;
   back?: ReactNode;
   initialPoolId?: string;
+  poolSelection?: readonly [id: string, change: (id: string) => void];
 }) {
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
@@ -150,8 +152,9 @@ export function GachaApp({
   const t = (zh: string, en: string) => (english ? en : zh);
   const [state, setState] = useState<Snapshot | null>(null),
     [page, setPage] = useState<Page>('pools');
-  const [poolId, setPoolId] = useState(initialPoolId),
-    [heroIndex, setHeroIndex] = useState(0);
+  const localPool = useState(initialPoolId);
+  const [poolId, setPoolId] = poolSelection ?? localPool;
+  const [heroIndex, setHeroIndex] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null),
     [card, setCard] = useState<Card | null>(null),
     [group, setGroup] = useState<Theme | null>(null);
