@@ -1230,6 +1230,7 @@
       "count": "{{count}} 个连接 · {{available}} 个可用",
       "connections": "展开连接",
       "manage": "管理模型",
+      "view": "查看模型",
       "returnToKey": "返回捐赠密钥",
       "states": {
         "available": "可用",
@@ -1327,6 +1328,7 @@
       "memberHeading": "服务密钥 {{head}}…{{tail}}"
     },
     "manualCandidates": {
+      "permission": "添加或移除手动候选需要“{{permission}}”权限。",
       "title": "可绑定的上游模型",
       "help": "自动发现和手动添加的模型均可用于绑定。手动名称尚未验证。",
       "search": "搜索候选名称",

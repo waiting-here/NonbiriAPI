@@ -238,13 +238,18 @@ function CharityManagementAccount({
   const discover = donationsAllowed && has('donations.discover');
   const quotas = donationsAllowed && has('donations.recurring');
   const canOpenDonation = review || manageKeys || handle || discover || quotas;
+  const modelAccess = {
+    canManageBindings: has('charity.manage'),
+    canEditSettings: has('charity.model_settings'),
+    canEditPricing: has('charity.pricing'),
+    canEditAffinity: has('charity.affinity'),
+    canEditAdaptation: has('charity.request_adaptation'),
+  };
+  const readModels =
+    has('charity.read') || modelAccess.canEditAffinity || modelAccess.canEditAdaptation;
   const allowed = {
     donations: canOpenDonation,
-    models:
-      has('charity.read') ||
-      has('charity.create') ||
-      has('charity.affinity') ||
-      has('charity.request_adaptation'),
+    models: readModels || has('charity.create'),
     sources: manageKeys,
     templates: has('charity.price_templates.manage'),
   };
@@ -366,22 +371,12 @@ function CharityManagementAccount({
                 }
                 role={frame}
                 accountId={accountId}
-                canRead={
-                  has('charity.read') ||
-                  has('charity.request_adaptation') ||
-                  has('charity.affinity')
-                }
+                canRead={readModels}
+                {...modelAccess}
                 canCreate={has('charity.create')}
                 canDelete={has('charity.delete')}
-                canEditSettings={has('charity.model_settings')}
-                canEditPricing={has('charity.pricing')}
-                canManageBindings={has('charity.manage')}
                 canSetNonMainstream={has('charity.non_mainstream')}
-                canEditAffinity={has('charity.affinity')}
-                canEditAdaptation={has('charity.request_adaptation')}
-                canReadAdaptation={
-                  has('charity.model_settings') || has('charity.request_adaptation')
-                }
+                canReadAdaptation={modelAccess.canEditSettings || modelAccess.canEditAdaptation}
                 canManageTemplates={has('charity.price_templates.manage')}
                 onCapabilityLoss={clearCapability}
               />
@@ -443,6 +438,9 @@ function CharityManagementAccount({
           manageKeys,
           hasDonationScope: donationsAllowed,
           readLogs: has('logs.read'),
+          readModels,
+          editModels: Object.values(modelAccess).some(Boolean),
+          manageBindings: modelAccess.canManageBindings,
           onSourceDenied,
           quotas,
         }}

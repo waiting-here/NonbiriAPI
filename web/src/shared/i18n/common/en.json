@@ -1230,6 +1230,7 @@
       "count": "Connections ({{count}}) · {{available}} available",
       "connections": "Show connections",
       "manage": "Manage model",
+      "view": "View model",
       "returnToKey": "Return to donated key",
       "states": {
         "available": "Available",
@@ -1327,6 +1328,7 @@
       "memberHeading": "Service key {{head}}…{{tail}}"
     },
     "manualCandidates": {
+      "permission": "Adding or removing manual candidates requires “{{permission}}”.",
       "title": "Upstream models available for binding",
       "help": "Discovered and manually added models are available for binding. Manual names are unverified.",
       "search": "Search candidate names",

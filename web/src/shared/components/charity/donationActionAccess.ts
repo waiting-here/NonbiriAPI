@@ -14,6 +14,9 @@ export const DonationActionAccess = createContext<{
   manageKeys: boolean;
   hasDonationScope: boolean;
   readLogs: boolean;
+  readModels: boolean;
+  editModels: boolean;
+  manageBindings: boolean;
   quotas: boolean;
   onSourceDenied?: (() => void) | undefined;
 }>({
@@ -24,6 +27,9 @@ export const DonationActionAccess = createContext<{
   manageKeys: true,
   hasDonationScope: true,
   readLogs: true,
+  readModels: true,
+  editModels: true,
+  manageBindings: true,
   quotas: true,
 });
 

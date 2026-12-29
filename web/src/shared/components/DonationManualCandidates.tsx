@@ -16,9 +16,10 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { ErrorState, LoadingState } from './States';
 import { useCharityModelScope } from './charityModelScopeContext';
+import { useDonationActionAccess } from './charity/donationActionAccess';
 
 interface Props {
   role: CharityRole;
@@ -40,7 +41,7 @@ export function DonationManualCandidates({
   accountId,
   donationId,
   keyId,
-  editable = true,
+  editable: active = true,
   onCapabilityLoss,
 }: Props) {
   const { t } = useTranslation();
@@ -106,6 +107,8 @@ export function DonationManualCandidates({
     },
     charityKeys.root(role),
   );
+  const { manageBindings } = useDonationActionAccess();
+  const editable = active && manageBindings && !isStewardPermissionDenied(mutation.error);
   const lost =
     isUnauthorized(query.error) ||
     isForbidden(query.error) ||
@@ -245,11 +248,17 @@ export function DonationManualCandidates({
           </FormActions>
         </fieldset>
       ) : (
-        <p>{t('common.operations.charity.terminalKeyImmutable')}</p>
+        <p>
+          {active
+            ? t('common.manualCandidates.permission', {
+                permission: t('management.permissions.labels.charity_manage'),
+              })
+            : t('common.operations.charity.terminalKeyImmutable')}
+        </p>
       )}
       {mutation.error ? <ErrorState error={mutation.error} /> : null}
       {mutation.outcome === 'conflict' ? <p>{t('common.manualCandidates.conflictHelp')}</p> : null}
-      {mutation.outcome === 'unknown' && mutation.variables ? (
+      {editable && mutation.outcome === 'unknown' && mutation.variables ? (
         <>
           <p>{t('common.donationReview.unknown')}</p>
           <Button

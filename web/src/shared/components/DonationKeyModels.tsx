@@ -16,6 +16,8 @@ import { EmptyState, ErrorState, LoadingState } from './States';
 import { openRelatedModel } from './charity/modelNavigation';
 import { useCharityModelScope } from './charityModelScopeContext';
 import { DonationManualCandidates } from './DonationManualCandidates';
+import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { useDonationActionAccess } from './charity/donationActionAccess';
 import { BindingHealth } from './ResourceHealth';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
@@ -46,6 +48,8 @@ export function DonationKeyModels(props: Props) {
   const [params, setParams] = useSearchState();
   const name = `key_models_${props.keyId}`;
   const open = params.get(name) === 'open';
+  const { readModels } = useDonationActionAccess();
+  if (!readModels) return open ? <StewardPermissionNotice permission="charity.read" /> : null;
   return (
     <section className="nb-subcard">
       <button
@@ -84,6 +88,7 @@ function KeyModelPages({
   const charityModelID = useCharityModelScope();
   const { t } = useTranslation();
   const location = useLocation();
+  const { editModels } = useDonationActionAccess();
   const [params, setParams] = useSearchState();
   const expanded = params.get(`${prefix}_expanded`) ?? '';
   const pendingQueries = useIsFetching({ queryKey: charityKeys.root(role) });
@@ -222,7 +227,7 @@ function KeyModelPages({
                           )
                         }
                       >
-                        {t('common.keyModels.manage')}
+                        {t(editModels ? 'common.keyModels.manage' : 'common.keyModels.view')}
                       </button>
                     </div>
                     {expanded === model.model_id && managementResourceID(expanded) ? (

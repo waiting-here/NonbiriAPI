@@ -544,6 +544,83 @@ describe('donation review and follow-up grants', () => {
   );
 });
 
+describe('models linked from a donation key', () => {
+  it.each(['none', 'read', 'affinity', 'request_adaptation', 'manage'] as const)(
+    'uses the effective model permissions for an open key link (%s)',
+    async (grant) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['charity.read'] = grant === 'read' || grant === 'manage';
+      policy.permissions['charity.affinity'] = grant === 'affinity';
+      policy.permissions['charity.request_adaptation'] = grant === 'request_adaptation';
+      policy.permissions['charity.manage'] = grant === 'manage';
+      const { fetchMock } = installDonationFetch(approvedDonation());
+      const handler = fetchMock.getMockImplementation()!;
+      const reads: string[] = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (url.pathname !== '/api/steward/donations/1/keys/11/models') return handler(input, init);
+        reads.push(url.search);
+        const models = numberedPage(
+          [
+            {
+              model_id: '5',
+              full_name: 'linked-model',
+              enabled: true,
+              binding_count: '1',
+              available_binding_count: '1',
+            },
+          ],
+          url,
+        );
+        return jsonResponse({
+          ...models,
+          candidates: [
+            {
+              upstream_model_id: 'candidate',
+              display_name: 'candidate',
+              source: 'manual',
+              verified: false,
+              manual_entry_id: '17',
+              manual_entry_revision: '1',
+            },
+          ],
+          candidates_pagination: models.pagination,
+          manual_catalog_revision: '2',
+        });
+      });
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1&key_models_11=open',
+        },
+      );
+      expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      if (grant === 'none') {
+        expect(screen.queryByRole('button', { name: 'Related charity models' })).toBeNull();
+        expect(reads).toHaveLength(0);
+        return;
+      }
+      expect(await screen.findByText('candidate')).toBeVisible();
+      expect(await screen.findByText('linked-model')).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: grant === 'read' ? 'View model' : 'Manage model' }),
+      ).toBeVisible();
+      const names = screen.queryByLabelText('Add model names manually');
+      const remove = screen.queryByRole('button', { name: /Remove manual candidate/ });
+      if (grant === 'manage') {
+        expect(names).toBeEnabled();
+        expect(remove).toBeEnabled();
+      } else {
+        expect(names).toBeNull();
+        expect(remove).toBeNull();
+        expect(screen.queryByText(/no longer shared/)).toBeNull();
+      }
+    },
+  );
+});
+
 describe('key limit availability', () => {
   it.each([false, undefined])(
     'names the missing key grant on approved donations even with a legacy key (can_manage %s)',
