@@ -112,6 +112,8 @@ for (const scenario of [
               'protocol',
               'transport',
               'interrupted',
+              'region',
+              'unavailable',
               'Future service reason',
             ].map((safe_detail, index) => ({
               id: 'iss_' + String(index).padEnd(22, 'A'),
@@ -128,7 +130,7 @@ for (const scenario of [
             })),
             next_cursor: null,
             projection_incomplete: false,
-            pagination: { page: '1', page_size: 20, total_items: '7', total_pages: '1' },
+            pagination: { page: '1', page_size: 20, total_items: '9', total_pages: '1' },
           },
         }),
       );
@@ -306,11 +308,20 @@ for (const scenario of [
           await expect(
             page.getByText(
               zh
-                ? '服务商拒绝了这把密钥。请检查密钥是否有效、是否有权使用该模型。'
-                : 'The provider rejected the key. Check that it is valid and has access to this model.',
+                ? '服务商未允许读取模型列表。请核对密钥、项目权限和关联账号状态。'
+                : 'The provider did not grant permission to list models. Check the key, project permissions and associated account status.',
             ),
           ).toBeVisible();
-          await expect(page.getByText('auth', { exact: true })).toHaveCount(0);
+          await expect(
+            page.getByText(zh ? /服务商返回 429/ : /provider returned 429/),
+          ).toBeVisible();
+          await expect(
+            page.getByText(zh ? /不支持本站服务器所在的地区/ : /does not serve the site's region/),
+          ).toBeVisible();
+          await expect(
+            page.getByText(zh ? /服务商暂时不可用/ : /provider is unavailable/),
+          ).toBeVisible();
+          await expect(page.getByText(/^(auth|rate_limit|region|unavailable)$/)).toHaveCount(0);
         }
         if (name === 'picturebook') {
           const prompt = page.getByRole('textbox', { name: zh ? /^提示词/ : /^Prompt/ });
