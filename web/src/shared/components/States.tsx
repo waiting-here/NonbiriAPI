@@ -10,6 +10,7 @@ import {
   isStewardPermissionDenied,
 } from '@shared/query/http';
 import { usePublicConfig } from '@shared/query/publicConfig';
+import { actionLabel } from './actionLabel';
 import { Icon, type IconName } from './Icon';
 import { Illustration, type IllustrationName } from './Illustration';
 
@@ -328,7 +329,7 @@ export function NoticePage({
         </span>
       )}
       <div>
-        <h1>{t(titleKey)}</h1>
+        <h1>{actionLabel(t(titleKey))}</h1>
         <p>{t(bodyKey)}</p>
         {actions ? <div className="state-actions">{actions}</div> : null}
       </div>

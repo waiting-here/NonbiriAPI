@@ -166,11 +166,11 @@
 }
 
 .notice-page.nb-state h1:lang(en) {
-  font-size: clamp(var(--nb-font-size-xs), 14cqi, 1.65rem);
+  font-size: 1.65rem;
 }
 
-.notice-page.nb-state :is(h1, p):lang(en) {
-  hyphens: auto;
+.notice-page.nb-state h1:lang(zh) {
+  word-break: keep-all;
 }
 
 .notice-page.nb-state .state-actions > .nb-btn {
@@ -188,13 +188,43 @@
   }
 }
 
+/* Fit the longest word in each title. With zoom, WebKit can size cqi
+   against the physical width instead of the space available to the text. */
+@container notice (width < 11rem) {
+  .notice-page.nb-state h1:lang(en) {
+    font-size: 1.3rem;
+  }
+}
+
+@container notice (width < 8.75rem) {
+  .notice-page.nb-state h1:lang(en) {
+    font-size: 1rem;
+  }
+}
+
 @container notice (width < 7rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: 1.2rem;
+  }
+  .notice-page.nb-state h1:lang(en),
   .notice-page.nb-state p {
     font-size: var(--nb-font-size-sm);
   }
   .notice-page.nb-state .state-actions > .nb-btn {
     padding-inline: 1%;
     font-size: var(--nb-font-size-xs);
+  }
+}
+
+@container notice (width < 6rem) {
+  .notice-page.nb-state :is(h1, p):lang(en) {
+    font-size: min(var(--nb-font-size-xs), 22px);
+  }
+}
+
+@container notice (width < 5rem) {
+  .notice-page.nb-state :is(h1, p):lang(en) {
+    font-size: min(var(--nb-font-size-xs), 19px);
   }
 }
 

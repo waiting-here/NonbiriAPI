@@ -535,9 +535,11 @@ test('maintenance, registration and sign-in fit enlarged public notices', async 
     for (const [width, mode] of [
       [320, 'text'],
       [360, 'both'],
+      [280, 'both'],
     ] as const) {
       await withEnlargedView(page, width, mode, async () => {
         await expectWholeWords(heading);
+        await expectWholeWords(notice.locator('p'));
         await expectControlsInFrame(notice.locator('h1, p, svg, a'), '.notice-page');
         expect(
           await page.evaluate(
@@ -551,6 +553,22 @@ test('maintenance, registration and sign-in fit enlarged public notices', async 
         }
       });
     }
+  }
+});
+
+test('Chinese public notices keep the words in each title together', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', { maintenance_mode: true });
+  for (const path of ['/registration-closed', '/maintenance']) {
+    await page.goto(USER_ORIGIN + path);
+    const heading = page.locator('main .notice-page h1');
+    const title = path === '/registration-closed' ? '注册已关闭' : '站点维护中';
+    await expect(heading).toHaveAccessibleName(title);
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(heading, '注册|关闭|站点|维护');
+      await expectControlsInFrame(heading, '.notice-page');
+    });
   }
 });
 
