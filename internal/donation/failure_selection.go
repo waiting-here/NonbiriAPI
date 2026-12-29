@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -14,6 +15,8 @@ import (
 
 const failureSelectionScope = "donation-failure-reset-selection"
 const failureSelectionLifetime = 3600
+
+var errSelectionNeedsHoldCheck = errors.New("donation: failure selection needs a held read")
 
 type failureSelection struct {
 	scopeModelID int64
@@ -29,10 +32,20 @@ type FailureResetSelection struct {
 }
 
 func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, userID int64, selection failureSelection, token string) (FailureResetSelection, error) {
-	var empty FailureResetSelection
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	tx, scope, err := s.beginScopedTx(ctx, role, userID, selection.View != "donation_keys")
+	page, err := s.failureSelectionPage(ctx, role, userID, selection, token, true)
+	if !errors.Is(err, errSelectionNeedsHoldCheck) {
+		return page, err
+	}
+	// The read snapshot is closed. Recheck authority, cursor and visibility
+	// in the same write transaction that records a held read or expiry.
+	return s.failureSelectionPage(ctx, role, userID, selection, token, false)
+}
+
+func (s *Service) failureSelectionPage(ctx context.Context, role reviewerRole, userID int64, selection failureSelection, token string, readOnly bool) (FailureResetSelection, error) {
+	var empty FailureResetSelection
+	tx, scope, err := s.beginScopedTx(ctx, role, userID, readOnly)
 	if err != nil {
 		return empty, err
 	}
@@ -89,6 +102,9 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 			return empty, err
 		}
 		if !visible && !scope.RestrictedKeys() {
+			if readOnly {
+				return empty, errSelectionNeedsHoldCheck
+			}
 			visible, err = s.managementHeldRead(ctx, tx, role, actorID, selection.DonationID, now)
 			if err != nil {
 				return empty, err
