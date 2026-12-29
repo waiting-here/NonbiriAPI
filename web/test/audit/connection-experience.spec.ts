@@ -2580,6 +2580,11 @@ test('key and catalog details leave room for the actual actions in each table', 
     await withEnlargedView(page, 1024, 'text', () =>
       expectSingleLineActions(button(note, copy.save)),
     );
+    await withEnlargedView(page, 640, 'text', async () => {
+      const last = detail.getByRole('tab', { name: copy.discoverySources, exact: true });
+      await expect(last).toBeVisible();
+      await expectControlsInFrame(page.getByRole('tab'), '[role="tablist"]');
+    });
     await withEnlargedView(page, 320, 'text', async () => {
       await expectSingleLineActions(button(note, copy.save));
       await expectSingleLineActions(disable);

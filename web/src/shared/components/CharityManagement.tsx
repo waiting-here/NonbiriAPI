@@ -301,7 +301,7 @@ function CharityManagementAccount({
           <UpdatedPermissionsNotice />
         ) : null}
         <Tabs
-          className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
+          className="nb-tabs nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}
           value={section}
           onChange={setSection}

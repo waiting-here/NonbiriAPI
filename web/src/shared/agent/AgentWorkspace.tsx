@@ -62,7 +62,6 @@ export function AgentWorkspace({
       />
       {subnav}
       <Tabs
-        className="nb-tabs nb-tabs--wrap"
         label={t('common.agent.title')}
         value={value}
         onChange={select}

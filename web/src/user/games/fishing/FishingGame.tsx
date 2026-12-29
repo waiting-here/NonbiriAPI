@@ -703,7 +703,6 @@ function FishingSingleBoards() {
   return (
     <div className="fishing-board-switch">
       <Tabs
-        className="nb-tabs nb-tabs--wrap"
         label={text('fishing.leaderboard.single')}
         value={board}
         onChange={setBoard}

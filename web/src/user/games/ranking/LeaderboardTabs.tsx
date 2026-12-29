@@ -19,7 +19,6 @@ export function LeaderboardTabs({
   return (
     <section className="rank-switcher" aria-label={text('ranking.leaderboards')}>
       <Tabs
-        className="nb-tabs nb-tabs--wrap"
         label={text('ranking.chooseALeaderboard')}
         value={active.id}
         onChange={setSelected}
