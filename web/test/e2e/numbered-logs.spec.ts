@@ -792,7 +792,13 @@ test('request and attempt counters and copied values fit the enlarged log inspec
 }) => {
   const { origin, guard } = await prepare(page, 'admin', 'en', 390);
   const input = '9007199254740993';
-  const measured = { ...usage, uncached_input_tokens: input, total_tokens: '9007199254740994' };
+  const measured = {
+    ...usage,
+    uncached_input_tokens: input,
+    cache_write_input_tokens: '201',
+    cache_read_input_tokens: '1010',
+    total_tokens: '9007199254742205',
+  };
   const request = { ...row('admin', 1), usage: measured, attempt_count: '1' };
   const path = '/admin/api/logs';
   await page.route(origin + path + '**', (route) => {
@@ -814,13 +820,23 @@ test('request and attempt counters and copied values fit the enlarged log inspec
     return route.fallback();
   });
   await page.goto(origin + '/logs');
+  const summary = page.locator('.log-table .log-usage');
+  await expect(summary).toContainText('Total input 9007199254742204');
+  await expect(summary).toContainText('Cache read 1010');
+  await expect(summary).toContainText('Cache write 201');
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await clickDisclosure(dialog.locator('summary').filter({ hasText: 'Service call attempts' }));
   const groups = dialog.locator('.token-buckets');
   await expect(groups).toHaveCount(2);
   for (const list of await groups.all()) {
-    await expect(list.locator('li .mono')).toHaveText([input, '0', '0', '1']);
+    await expect(list.locator('li .token-bucket-label')).toHaveText([
+      'Uncached input',
+      'Cache write',
+      'Cache read',
+      'Output',
+    ]);
+    await expect(list.locator('li .mono')).toHaveText([input, '201', '1010', '1']);
   }
   const copies = dialog.locator('.log-attempt-facts .nb-copy-value > button');
   await expect(copies).toHaveCount(3);
@@ -837,6 +853,7 @@ test('request and attempt counters and copied values fit the enlarged log inspec
   });
   await withEnlargedView(page, 320, 'both', async () => {
     await expectControlsInFrame(groups, 'dd');
+    await expectWholeWords(groups.locator('.token-bucket-label'));
     await expectControlsInFrame(copies, 'dd');
     await copies.nth(1).click();
     await expect(copies.nth(1)).toHaveText('Copied');

@@ -43,6 +43,9 @@
   .log-record-time {
     font-size: min(1em, 17px);
   }
+  .log-usage__pair {
+    font-size: min(1em, 24px);
+  }
 }
 @container nb-facts (width < 9rem) {
   .log-record-time {
@@ -53,16 +56,19 @@
   .log-record-time {
     font-size: min(1em, 16px);
   }
+  .token-bucket-label {
+    font-size: min(1em, 24px);
+  }
 }
 .log-origin-compact {
   min-width: 6.5rem;
 }
-@container inspection-list (width < 56rem) {
+@container inspection-list (width < 62rem) {
   :is(.log-panel--admin, .log-panel--steward) .log-table .nb-table-wrap {
     container: nb-card-table / inline-size;
   }
 }
-@container inspection-list (width < 48rem) {
+@container inspection-list (width < 54rem) {
   .log-panel--user .log-table .nb-table-wrap {
     container: nb-card-table / inline-size;
   }
@@ -87,6 +93,22 @@
 .log-usage,
 .log-result {
   display: block;
+}
+.log-usage {
+  min-inline-size: 7.5rem;
+}
+.log-usage__pair,
+.log-usage__pair > span {
+  display: inline-block;
+  max-inline-size: 100%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.log-usage__pair > span:first-child {
+  text-wrap: balance;
+}
+.log-usage__pair > span:last-child {
+  overflow-wrap: break-word;
 }
 .log-result__field {
   display: block;
@@ -702,7 +724,7 @@
   .log-table .nb-table td {
     max-width: none;
   }
-  .log-table :is(.log-model, .log-origin-compact) {
+  .log-table :is(.log-model, .log-origin-compact, .log-usage) {
     min-width: 0;
   }
   .log-table .nb-table td[data-cell='status'] {

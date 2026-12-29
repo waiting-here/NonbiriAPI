@@ -155,6 +155,14 @@ function LogTime({ at }: { at: number }) {
   );
 }
 
+function UsagePair({ label, count }: { label: string; count: string }) {
+  return (
+    <span className="log-usage__pair">
+      <span>{label}</span> <span>{count}</span>
+    </span>
+  );
+}
+
 function UsageMismatchBadge({ visible }: { visible: boolean }) {
   const { t } = useTranslation();
 
@@ -1016,30 +1024,26 @@ function ScopedRoleLogPanel({
   };
   const usageCell = (row: RoleLogRow) => {
     if (row.usage.usage_unknown) return '—';
+    const read = row.usage.cache_read_input_tokens;
+    const write = row.usage.cache_write_input_tokens;
     const input = (
       BigInt(row.usage.uncached_input_tokens) +
-      BigInt(row.usage.cache_read_input_tokens) +
-      BigInt(row.usage.cache_write_input_tokens)
+      BigInt(read) +
+      BigInt(write)
     ).toString();
     return (
       <span className="log-usage">
-        {t('common.operations.logs.presentation.usage', { input, output: row.usage.output_tokens })}
-        {row.usage.cache_read_input_tokens !== '0' || row.usage.cache_write_input_tokens !== '0' ? (
+        <UsagePair label={t('common.operations.logs.presentation.totalInput')} count={input} />{' '}
+        <UsagePair label={t('common.usageDetails.output')} count={row.usage.output_tokens} />
+        {read !== '0' || write !== '0' ? (
           <span className="nb-sub">
-            {[
-              row.usage.cache_read_input_tokens !== '0'
-                ? t('common.operations.logs.presentation.cacheRead', {
-                    tokens: row.usage.cache_read_input_tokens,
-                  })
-                : '',
-              row.usage.cache_write_input_tokens !== '0'
-                ? t('common.operations.logs.presentation.cacheWrite', {
-                    tokens: row.usage.cache_write_input_tokens,
-                  })
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {read !== '0' && (
+              <UsagePair label={t('common.usageDetails.cache_read_input')} count={read} />
+            )}
+            {read !== '0' && write !== '0' && ' '}
+            {write !== '0' && (
+              <UsagePair label={t('common.usageDetails.cache_write_input')} count={write} />
+            )}
           </span>
         ) : null}
       </span>
