@@ -1123,17 +1123,29 @@ test('a refused quota save keeps the steward in the donation detail', async ({ c
   const label = alert.getByText(permission, { exact: true });
   const words = '循环|限量|模型|独立|额度';
   await expectWholeWords(label, words);
-  await expect
-    .poll(() =>
-      alert.evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        return [rect.top + 4, rect.bottom - 4].every((y) =>
-          element.contains(document.elementFromPoint(x, y)),
-        );
-      }),
-    )
-    .toBe(true);
+  const noticeInView = () =>
+    alert.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      return [rect.top + 4, rect.bottom - 4].every((y) =>
+        element.contains(document.elementFromPoint(x, y)),
+      );
+    });
+  await expect.poll(noticeInView).toBe(true);
+  // Returning to portrait can clamp scrolling against the old landscape page.
+  for (const [width, height] of [
+    [568, 320],
+    [390, 741],
+    [390, 398],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(noticeInView).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 741 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '16px';
+  });
+  await expect.poll(noticeInView).toBe(true);
   await expect(key.getByRole('button', { name: '拉取模型列表', exact: true })).toBeVisible();
   await expect(key.locator('.recurring-limits-disclosure, .model-limits')).toHaveCount(0);
   await withEnlargedView(page, 320, 'both', () => expectWholeWords(label, words));

@@ -20,7 +20,7 @@ export function focusAndReveal(
 }
 
 // A dialog can return focus to a step without another button click. Keep that
-// line visible when the viewport changes width, but never follow background
+// line visible through changes in viewport or type size. Never follow background
 // progress or reclaim the position after the reader scrolls or leaves.
 export function useBatchStepFocus() {
   const cancel = useRef<(() => void) | null>(null);
@@ -32,45 +32,62 @@ export function useBatchStepFocus() {
     if (!view?.ResizeObserver) return;
     const root = doc.documentElement;
     let width = root.clientWidth;
+    let height = view.innerHeight;
+    let fontSize = view.getComputedStyle(root).fontSize;
     let extent = root.scrollHeight;
     let offset: number | undefined;
     const stop = () => {
       observer.disconnect();
       step.removeEventListener('blur', stop);
       view.removeEventListener('scroll', onScroll);
+      view.removeEventListener('resize', align);
       if (cancel.current === stop) cancel.current = null;
     };
     const inset = () => parseFloat(view.getComputedStyle(step).scrollMarginBlockStart) || 0;
     const onScroll = () => {
-      if (offset === undefined || view.scrollY === offset || root.clientWidth !== width) return;
+      if (
+        offset === undefined ||
+        view.scrollY === offset ||
+        root.clientWidth !== width ||
+        view.innerHeight !== height
+      )
+        return;
       // WebKit can restore the dialog's original position while the results
       // resize the page. Scroll anchoring may also move the focused line.
       if (root.scrollHeight === extent && Math.abs(step.getBoundingClientRect().top - inset()) > 1)
         return stop();
       offset = view.scrollY;
     };
-    const observer = new view.ResizeObserver(() => {
+    const align = () => {
       if (!step.isConnected || doc.activeElement !== step) return stop();
+      const previousExtent = extent;
       extent = root.scrollHeight;
-      const next = root.clientWidth;
-      const height = view.innerHeight;
+      const nextWidth = root.clientWidth;
+      const nextHeight = view.innerHeight;
+      const nextSize = view.getComputedStyle(root).fontSize;
       // The first observation follows the initial reveal or dialog restoration.
       if (offset === undefined) offset = view.scrollY;
-      if (width === next) return;
-      width = next;
+      if (width === nextWidth && height === nextHeight && fontSize === nextSize) return;
+      width = nextWidth;
+      height = nextHeight;
+      fontSize = nextSize;
       const rect = step.getBoundingClientRect();
       const top = inset();
-      // WebKit can snap to the start or clamp to the new end during reflow.
-      // Otherwise a scroll and resize delivered together may mean the reader
-      // has already left the step.
-      const clamped =
-        view.scrollY === 0 || (offset > extent - height && view.scrollY + height >= extent - 1);
+      // WebKit can clamp to either document height when a new viewport
+      // height takes effect before the new width has reflowed the page.
+      const last = offset;
+      const atEnd = (length: number) =>
+        last > length - height && Math.abs(view.scrollY + height - length) <= 1;
+      const clamped = view.scrollY === 0 || atEnd(extent) || atEnd(previousExtent);
       if (!clamped && view.scrollY !== offset && (rect.bottom <= 0 || rect.top >= height))
         return stop();
       if (rect.top < top - 1 || (rect.bottom > height && rect.top > top + 1))
         step.scrollIntoView({ block: 'start', behavior: 'instant' });
       offset = view.scrollY;
-    });
+    };
+    const observer = new view.ResizeObserver(align);
+    // A height-only change may leave the document's dimensions untouched.
+    view.addEventListener('resize', align);
     observer.observe(root);
     step.addEventListener('blur', stop);
     view.addEventListener('scroll', onScroll, { passive: true });
