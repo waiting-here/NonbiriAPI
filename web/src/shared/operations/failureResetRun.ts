@@ -47,7 +47,18 @@ export class FailureResetRun {
     private confirmationRequired = false,
   ) {}
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
+    if (this.running) this.io.progress();
+  }
+  get pausing() {
+    return this.running && this.stopped;
+  }
+  get needsConfirmation() {
+    return this.confirmationRequired;
+  }
+  get unconfirmed() {
+    return this.pending?.key ? this.pending.items.length : 0;
   }
   get counts() {
     return {

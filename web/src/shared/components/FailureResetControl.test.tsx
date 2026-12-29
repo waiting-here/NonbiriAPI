@@ -51,6 +51,55 @@ describe('failure reset controls', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     },
   );
+  it('pauses selection before confirmation and finishes on the last pending reset', async () => {
+    let answer!: (response: Response) => void;
+    const fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const view = await renderWithProviders(
+      <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />,
+      { station: 'admin', locale: 'en' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    await view.user.click(screen.getByText('Reset failure count'));
+    await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+    const pause = async () => {
+      const button = await screen.findByRole('button', { name: 'Pause' });
+      await view.user.click(button);
+      expect(button).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent(/Pausing/);
+    };
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await pause();
+    answer(
+      json({
+        items: [{ donation_id: '9', key_id: '12', expected_revision: '7' }],
+        next_cursor: null,
+      }),
+    );
+    const resume = await screen.findByRole('button', { name: 'Continue' });
+    expect(screen.getByText(/confirm before resetting/)).toBeVisible();
+    await view.user.click(resume);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Donation 9 · key 12')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await view.user.click(dialog.getByRole('button', { name: 'Reset failure count' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await pause();
+    answer(
+      json({
+        results: [{ donation_id: '9', key_id: '12', status: 'reset', revision: '8' }],
+        counts: { processed: '1', reset: '1', skipped: '0' },
+      }),
+    );
+    await screen.findByText('Finished · 1 selected · 1 reset · 0 skipped');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it.each([false, true])(
     'checks all 101 keys before retrying the original batch, last skipped = %s',
     async (skipLast) => {
@@ -118,6 +167,7 @@ describe('failure reset controls', () => {
       expect(calls).toHaveLength(2);
       await view.user.click(dialog.getByRole('button', { name: 'Reset failure count' }));
       await screen.findByRole('button', { name: 'Continue' });
+      expect(screen.getByText(/Unconfirmed reset results \(100\)/)).toBeVisible();
       expect(calls.map((call) => call.path.endsWith('/selection'))).toEqual([true, true, false]);
       expect(calls[0].key).toBeNull();
       expect(calls[0].body.selection).toEqual({ view: 'donations', status: 'approved' });

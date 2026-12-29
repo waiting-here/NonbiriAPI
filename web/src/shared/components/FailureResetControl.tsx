@@ -25,6 +25,14 @@ import './FailureResetControl.css';
 import { ChoiceRow, Fold } from './ui';
 import { FailureResetList } from './FailureResetList';
 
+const phaseLabel = {
+  selecting: 'common.failureReset.selecting',
+  confirming: 'common.failureReset.selecting',
+  resetting: 'common.failureReset.resetting',
+  paused: 'common.failureReset.paused',
+  done: 'common.failureReset.done',
+} as const;
+
 export interface FailureResetChoice {
   id: string;
   label: string;
@@ -241,26 +249,30 @@ export function FailureResetControl({
             <FailureResetList run={job} preview />
           </ConfirmDialog>
           <p role="status" aria-live="polite">
-            {t(
-              job.phase === 'selecting' || job.phase === 'confirming'
-                ? 'common.failureReset.selecting'
-                : job.phase === 'resetting'
-                  ? 'common.failureReset.resetting'
-                  : job.phase === 'paused'
-                    ? 'common.failureReset.paused'
-                    : 'common.failureReset.done',
-              counts!,
-            )}
+            {t(job.pausing ? 'common.failureReset.pausing' : phaseLabel[job.phase], counts!)}
           </p>
           {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
             <p>{t('common.failureReset.recoveryCounts', counts)}</p>
           ) : null}
           {job.error ? <ErrorState error={job.error} /> : null}
-          {job.phase === 'paused' ? <p>{t('common.failureReset.resumeHelp')}</p> : null}
+          {job.phase === 'paused' ? (
+            <p>
+              {job.needsConfirmation
+                ? t('common.failureReset.resumeSelection')
+                : job.unconfirmed
+                  ? t('common.failureReset.resumePending', { count: job.unconfirmed })
+                  : t('common.failureReset.resumeHelp')}
+            </p>
+          ) : null}
           <div className="form-actions">
             {working ? (
-              <Button type="button" variant="ghost" onClick={() => job.stop()}>
-                {t('common.cancel')}
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={job.pausing}
+                onClick={() => job.stop()}
+              >
+                {t('common.failureReset.pause')}
               </Button>
             ) : null}
             {job.phase === 'paused' ? (
