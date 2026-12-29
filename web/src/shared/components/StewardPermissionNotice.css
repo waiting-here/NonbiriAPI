@@ -1,0 +1,21 @@
+.steward-permission-message,
+.steward-permission-required {
+  word-break: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.steward-permission-message {
+  display: block;
+}
+
+.steward-permission-required {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5em;
+  margin-block-start: 0.35em;
+}
+
+.steward-permission-required > span:has(wbr) {
+  word-break: keep-all;
+}

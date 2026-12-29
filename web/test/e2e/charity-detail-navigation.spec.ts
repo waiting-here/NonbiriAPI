@@ -1116,8 +1116,13 @@ test('a refused quota save keeps the steward in the donation detail', async ({ c
   await panel.getByLabel('时区', { exact: true }).fill('UTC');
   await panel.getByLabel('上限', { exact: true }).fill('101');
   await panel.getByRole('button', { name: '保存循环限量' }).click();
-  const alert = key.getByRole('alert').filter({ hasText: '查看与修改循环限量和模型独立额度' });
+  const permission = '查看与修改循环限量和模型独立额度';
+  const alert = key.getByRole('alert').filter({ hasText: permission });
   await expect(alert).toBeVisible();
+  await expect(alert.getByText('所需权限', { exact: true })).toBeVisible();
+  const label = alert.getByText(permission, { exact: true });
+  const words = '循环|限量|模型|独立|额度';
+  await expectWholeWords(label, words);
   await expect
     .poll(() =>
       alert.evaluate((element) => {
@@ -1131,6 +1136,7 @@ test('a refused quota save keeps the steward in the donation detail', async ({ c
     .toBe(true);
   await expect(key.getByRole('button', { name: '拉取模型列表', exact: true })).toBeVisible();
   await expect(key.locator('.recurring-limits-disclosure, .model-limits')).toHaveCount(0);
+  await withEnlargedView(page, 320, 'both', () => expectWholeWords(label, words));
   await expect.poll(() => actions).toEqual(['GET', 'PUT', 'recheck']);
   await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
 });

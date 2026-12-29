@@ -16,7 +16,7 @@ export function actionLabel(label: ReactNode) {
     index > 0 &&
     label[index] !== '，' &&
     label[index] !== '、' &&
-    !/^(密钥|手动|整把|端点)$/u.test(label.slice(index - 1, index + 1)) &&
+    !/^(密钥|手动|整把|端点|绑定|账号|额度)$/u.test(label.slice(index - 1, index + 1)) &&
     !(
       label[index] === '名' &&
       label[index + 1] !== '称' &&

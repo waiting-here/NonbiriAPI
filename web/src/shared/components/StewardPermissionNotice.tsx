@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
+import { actionLabel } from './actionLabel';
 import { Note } from './ui';
+import './StewardPermissionNotice.css';
 
 export function StewardPermissionNotice(props: { permission?: string }) {
   return (
@@ -13,13 +15,14 @@ export function StewardPermissionText({ permission }: { permission?: string }) {
   const { t } = useTranslation();
   return (
     <>
-      <span>{t('management.permissions.denied')}</span>
+      <span className="steward-permission-message">{t('management.permissions.denied')}</span>
       {permission && (
-        <>
-          {' '}
-          · {t('common.governance.needed')} ·{' '}
-          {t(`management.permissions.labels.${permission.replaceAll('.', '_')}`)}
-        </>
+        <span className="steward-permission-required">
+          <b>{t('common.governance.needed')}</b>{' '}
+          <span>
+            {actionLabel(t(`management.permissions.labels.${permission.replaceAll('.', '_')}`))}
+          </span>
+        </span>
       )}
     </>
   );

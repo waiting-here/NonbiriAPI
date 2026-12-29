@@ -221,7 +221,11 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope>
       <div className="nb-stack charity-management">
-        {permissionsChanged ? <Note>{t('management.permissions.reopen')}</Note> : null}
+        {permissionsChanged ? (
+          <Note>
+            <span className="steward-permission-message">{t('management.permissions.reopen')}</span>
+          </Note>
+        ) : null}
         <Tabs
           className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}
