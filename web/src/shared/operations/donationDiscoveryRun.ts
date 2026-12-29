@@ -92,10 +92,7 @@ export class DonationDiscoveryRun {
         this.io.guard();
         if (!this.pending) {
           if (this.queue.length === 0) {
-            if (this.selectionDone) {
-              this.phase = 'done';
-              break;
-            }
+            if (this.selectionDone) break;
             const page = await this.io.select(this.target.donation_id, this.cursor);
             this.io.guard();
             if (page.next_cursor !== null && page.next_cursor === this.cursor)
@@ -124,7 +121,7 @@ export class DonationDiscoveryRun {
           if (evidence.revision !== this.pending.revision) this.finish('superseded');
           else if (evidence.state === 'succeeded') this.finish('succeeded', evidence);
           else if (evidence.state === 'failed') this.finish('failed', evidence);
-          else {
+          else if (!this.stopped) {
             if (++polls >= 60)
               throw new ApiError(
                 'discovery_pending',
@@ -144,6 +141,9 @@ export class DonationDiscoveryRun {
           else throw error;
         }
       }
+      // A stop prevents further work, but the in-flight read may have settled
+      // the last key. An unread selection page still needs a resume.
+      if (this.selectionDone && !this.pending && this.queue.length === 0) this.phase = 'done';
     } catch (error) {
       this.error = error;
     } finally {

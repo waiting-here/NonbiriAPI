@@ -117,6 +117,64 @@ describe('managed donation discovery', () => {
     expect(io.start.mock.calls.map((call) => call[0])).toEqual([item, next]);
     expect(run.counts.succeeded).toBe(2);
   });
+  it('finishes after a stop if the last result arrived and selection ended', async () => {
+    const io = transport();
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return empty;
+    });
+    await run.resume();
+    expect(run.counts).toMatchObject({ processed: 1, succeeded: 1 });
+    expect(run.phase).toBe('done');
+    await run.resume();
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(1);
+  });
+  it('does not complete a stopped batch with an unread page or an accepted result', async () => {
+    const io = transport();
+    io.select
+      .mockResolvedValueOnce({ items: [item], next_cursor: 'more' })
+      .mockResolvedValueOnce({ items: [], next_cursor: null });
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.start.mockImplementationOnce(async () => {
+      run.stop();
+      return checking;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.awaitingResult).toBe(true);
+    expect(io.read).not.toHaveBeenCalled();
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return empty;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.counts.processed).toBe(1);
+    expect(io.select).toHaveBeenCalledTimes(1);
+    await run.resume();
+    expect(run.phase).toBe('done');
+    expect(io.select).toHaveBeenLastCalledWith('2', 'more');
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(1);
+  });
+  it('pauses an unfinished read without polling again after a stop', async () => {
+    const io = transport();
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return checking;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.awaitingResult).toBe(true);
+    expect(io.wait).not.toHaveBeenCalled();
+    await run.resume();
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(2);
+    expect(run.phase).toBe('done');
+  });
   it('distinguishes unavailable, concurrent, superseded, and failed results', async () => {
     const io = transport();
     io.select.mockResolvedValue({
