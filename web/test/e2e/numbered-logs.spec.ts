@@ -1425,6 +1425,18 @@ for (const role of ['admin', 'steward', 'user'] as const)
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
+      if (role === 'user') {
+        await page.setViewportSize({ width: 816, height: 900 });
+        const times = page.locator('.log-table tbody tr time');
+        const clock = /\d{2}:\d{2}:\d{2}\s[AP]M/;
+        await expect(times).toHaveText([clock, clock, clock]);
+        await expectWholeWords(times, clock.source);
+        expect(
+          await page
+            .locator('.log-table .nb-table-wrap')
+            .evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+      }
       if (theme === 'light') {
         await page.setViewportSize({ width: 320, height: 720 });
         const requestID = page.locator('.log-lookup').getByRole('textbox', { name: 'Request ID' });

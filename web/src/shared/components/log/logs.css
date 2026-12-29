@@ -62,7 +62,7 @@
     container: nb-card-table / inline-size;
   }
 }
-@container inspection-list (width < 44rem) {
+@container inspection-list (width < 48rem) {
   .log-panel--user .log-table .nb-table-wrap {
     container: nb-card-table / inline-size;
   }
