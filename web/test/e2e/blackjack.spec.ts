@@ -26,6 +26,7 @@ async function checkTableEdges(board: Locator) {
           outside.push(item.className);
       }
       for (const card of region.querySelectorAll('.bj-card:not(.bj-card--back)')) {
+        const face = card.getBoundingClientRect();
         const parts = Array.from(card.children).filter(
           (part) => part.getBoundingClientRect().width > 0,
         );
@@ -34,6 +35,13 @@ async function checkTableEdges(board: Locator) {
           outside.push('missing rank or suit');
         for (const [i, part] of parts.entries()) {
           const a = part.getBoundingClientRect();
+          if (
+            a.left < face.left - 1 ||
+            a.right > face.right + 1 ||
+            a.top < face.top - 1 ||
+            a.bottom > face.bottom + 1
+          )
+            outside.push('mark outside card');
           for (const other of parts.slice(i + 1)) {
             const b = other.getBoundingClientRect();
             if (
@@ -273,7 +281,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('.bj-mine')).toBeVisible();
       await expect(page.locator('.bj-seat')).toHaveCount(8);
       await checkTableEdges(page.locator('.bj-board'));
-      if (width === 320) {
+      if (width <= 390) {
         await withEnlargedView(page, width, 'both', async () => {
           await checkTableEdges(page.locator('.bj-board'));
         });

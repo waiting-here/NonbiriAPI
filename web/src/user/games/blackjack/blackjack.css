@@ -208,6 +208,7 @@
 .blackjack-game .bj-card {
   container: bj-card / inline-size;
   flex: 0 0 auto;
+  min-width: min(1.8rem, 100%);
   max-width: 49%;
   display: inline-flex;
   width: clamp(3.4rem, 7vw, 5.2rem);
@@ -232,16 +233,15 @@
   color: #ad3549;
 }
 .bj-card .bid-reward__corner {
-  left: 0.32rem;
-  top: 0.22rem;
+  left: 0.37em;
+  top: 0.25em;
   font-size: 0.86rem;
 }
 .bj-card .bid-reward__corner--bottom {
   left: auto;
   top: auto;
-  right: 0.32rem;
-  bottom: 0.22rem;
-  font-size: 0.86rem;
+  right: 0.37em;
+  bottom: 0.25em;
 }
 .bj-card .bid-reward__suit {
   font-size: 1.75rem;
@@ -484,13 +484,23 @@
 .bj-seat .bj-hand-score strong {
   font-size: 1.05rem;
 }
+/* Container units can scale twice under page zoom in WebKit. Match
+   both marks to the space available on the card, including at 200%. */
+@container bj-card (width < 3.05rem) {
+  .bj-card .bid-reward__corner {
+    font-size: 0.62rem;
+  }
+  .bj-card .bid-reward__suit {
+    font-size: 1.18rem;
+  }
+}
 .bj-card.bj-card--small {
   width: 2.25rem;
   border-radius: 0.28rem;
 }
 .bj-card--small .bid-reward__corner {
-  left: 0.15rem;
-  top: 0.14rem;
+  left: 0.25em;
+  top: 0.23em;
   font-size: 0.6rem;
 }
 .bj-card--small .bid-reward__corner small,
@@ -510,24 +520,13 @@
   .bj-card > strong {
     display: none;
   }
-  .bj-card:not(.bj-card--small) .bid-reward__corner {
-    font-size: min(0.86rem, 29cqi);
-    inset: min(0.22rem, 7cqi) auto auto min(0.32rem, 9cqi);
-  }
-  .bj-card:not(.bj-card--small) .bid-reward__corner--bottom {
-    inset: auto min(0.32rem, 9cqi) min(0.22rem, 7cqi) auto;
-  }
-  .bj-card:not(.bj-card--small) .bid-reward__suit {
-    font-size: min(1.75rem, 51cqi);
-  }
 }
 @container bj-card (width < 2.1rem) {
-  .bj-card--small .bid-reward__corner {
-    font-size: min(0.6rem, 28cqi);
-    top: min(0.14rem, 7cqi);
+  .bj-card .bid-reward__corner {
+    font-size: 0.47rem;
   }
-  .bj-card--small .bid-reward__suit {
-    font-size: min(1.08rem, 50cqi);
+  .bj-card .bid-reward__suit {
+    font-size: 0.9rem;
   }
 }
 .bj-seat-waiting {
