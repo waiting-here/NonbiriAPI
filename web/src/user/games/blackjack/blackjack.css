@@ -842,6 +842,10 @@
   font-size: var(--nb-font-size-sm);
 }
 
+.duel-dialog.bj-history {
+  /* Keep the outer gutter from taking the last digits of a payout at high zoom. */
+  max-width: max(94%, calc(100% - 0.75rem));
+}
 .bj-history-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1006,8 +1010,8 @@
 .bj-history .blackjack-game {
   padding: 0;
 }
-.bj-history .duel-dialog__body p {
-  hyphens: auto;
+.bj-history .duel-dialog__body > p {
+  hyphens: manual;
 }
 @container duel-dialog (width < 16rem) {
   .bj-history > header,
@@ -1041,6 +1045,17 @@
   .bj-history-list button > span {
     flex-basis: 100%;
     text-align: start;
+    font-size: var(--nb-font-size-xs);
+  }
+}
+@container duel-dialog (width < 5.5rem) {
+  .bj-history > header h2 {
+    font-size: 0.8125rem;
+  }
+  .bj-history .duel-dialog__body > p {
+    font-size: var(--nb-font-size-sm);
+  }
+  .bj-history .duel-actions button {
     font-size: var(--nb-font-size-xs);
   }
 }
@@ -1100,6 +1115,11 @@
   }
   .bj-net dd {
     font-size: var(--nb-font-size-xs);
+  }
+}
+@container bj-game (width < 6rem) {
+  .bj-settlement h2 {
+    font-size: 1rem;
   }
 }
 @container bj-board (width < 35rem) {

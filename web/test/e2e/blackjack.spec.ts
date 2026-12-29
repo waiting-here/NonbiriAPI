@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from './test';
-import { withEnlargedView } from '../controls';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession, collectConsoleViolations } from './support';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
@@ -147,11 +147,13 @@ test('Blackjack retries the current history page and returns to the selected gam
   await expect(rows).toHaveCount(11);
   await expect(rows.first()).toBeFocused();
   for (const [width, height] of [
+    [280, 650],
     [320, 844],
     [568, 320],
   ]) {
     await withEnlargedView(page, width, 'both', async () => {
       await page.setViewportSize({ width, height });
+      await expectWholeWords(dialog.locator(':scope > header h2, .duel-actions button'));
       expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       expect(
         await rows.evaluateAll((items) =>
@@ -170,16 +172,18 @@ test('Blackjack retries the current history page and returns to the selected gam
   const board = dialog.locator('.bj-board');
   await expect(board).toBeVisible();
   await expect(board.locator('.bj-seat').nth(3).locator('.bj-card')).toHaveCount(7);
-  await withEnlargedView(page, 320, 'both', async () => {
-    await checkTableEdges(board);
-    await expect(dialog.locator('.bj-net dd')).toContainText('9,696.625');
-    expect(
-      await dialog
-        .locator('.bj-payout dd')
-        .evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth + 1)),
-    ).toBe(true);
-    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  });
+  for (const width of [280, 320]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await checkTableEdges(board);
+      await expect(dialog.locator('.bj-net dd')).toContainText('9,696.625');
+      expect(
+        await dialog
+          .locator('.bj-payout dd')
+          .evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth + 1)),
+      ).toBe(true);
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+  }
   await page.keyboard.press('Enter');
   await expect(rows.nth(9)).toBeFocused();
   await expect(rows.nth(9)).toBeInViewport({ ratio: 1 });
