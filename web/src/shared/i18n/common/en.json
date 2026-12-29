@@ -4727,6 +4727,7 @@
     "permissions": {
       "title": "Steward permissions",
       "description": "Choose which pages this level 5 steward can see, which actions they can take and how much they may change.",
+      "reopen": "Your steward permissions have changed. Reopen the item you want to work on.",
       "denied": "You do not have this permission yet. Ask an administrator or a level-6 steward to adjust your access.",
       "sourceScope": "Your access is limited to assigned charity models. Select one to view or manage its sources and keys. Ask an administrator or level 6 steward about broader access.",
       "hardLimit": "Stewards can manage only users below their own level. Removing all permissions keeps the level 5 title and access to charity models available at that level.",

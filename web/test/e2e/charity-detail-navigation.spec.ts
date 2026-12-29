@@ -1135,6 +1135,87 @@ test('a refused quota save keeps the steward in the donation detail', async ({ c
   await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
 });
 
+for (const switched of [false, true]) {
+  test(`rechecking the quota grant clears the old detail (account changed ${switched})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['donations.recurring'] = true;
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    const next = structuredClone(body);
+    next.user.steward_permissions.revision = '2';
+    next.user.steward_permissions.permissions['donations.recurring'] = false;
+    if (switched) next.user.id = '2';
+    let reads = 0;
+    let checks = 0;
+    for (const path of ['/api/session', '/api/me']) {
+      await page.route(setup.origin + path, async (route) => {
+        if (reads) checks++;
+        await fulfillJSON(route, reads ? next : body);
+      });
+    }
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const viewers: string[] = [];
+    page.on('request', (request) => {
+      if (request.url() === setup.origin + '/api/appearance')
+        viewers.push(request.headers()['x-expected-user-id']);
+    });
+    await page.route(
+      setup.origin + setup.root + '/donations/20/keys/1019/model-limits?*',
+      async (route) => {
+        reads++;
+        await fulfillJSON(
+          route,
+          { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+          403,
+        );
+      },
+    );
+    await page.goto(
+      setup.origin +
+        '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+    );
+    const key = page.locator('.donation-key-editor').first();
+    const changed = page.getByText(
+      'Your steward permissions have changed. Reopen the item you want to work on.',
+      { exact: true },
+    );
+    await expect(key).toBeVisible();
+    await expect(changed).toHaveCount(0);
+    const detailReads = state.detailReads.length;
+    await key.locator('.model-limits > summary').click();
+    await expect.poll(() => checks).toBe(1);
+    await expect(key).toHaveCount(0);
+    await expect(page).not.toHaveURL(/donation_(key|id)=/);
+    if (switched) {
+      await expect.poll(() => viewers).toContain(next.user.id);
+      await expect(
+        page.getByRole('tab', { name: 'Donation review queue', exact: true }),
+      ).toHaveAttribute('aria-selected', 'true');
+      await expect(changed).toHaveCount(0);
+    } else {
+      await expect(changed).toBeVisible();
+      await expect(changed).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('button', { name: 'Fetch model list', exact: true })).toHaveCount(
+        0,
+      );
+      const search = page.getByRole('searchbox', {
+        name: 'Search public description or donation ID',
+      });
+      await search.fill('Reviewable');
+      await search.press('Enter');
+      await expect(changed).toHaveCount(0);
+    }
+    expect([reads, checks]).toEqual([1, 1]);
+    expect(state.detailReads).toHaveLength(detailReads);
+    await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  });
+}
+
 test('the focused batch prompt stays below the header on resize until the reader moves', async ({
   context,
   page,

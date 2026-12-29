@@ -88,17 +88,27 @@ export function CharityManagement(props: {
 }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const identity = props.accountId
-    ? `${props.frame}:${props.accountId}:${props.actorLevel ?? (props.trainee ? 5 : 6)}:${props.permissions?.revision ?? '0'}`
+  const subject = props.accountId
+    ? `${props.frame}:${props.accountId}:${props.actorLevel ?? (props.trainee ? 5 : 6)}:`
     : '';
-  const [navigationIdentity, setNavigationIdentity] = useState(
-    () => workflowNavigationSubjects.get(client) ?? identity,
-  );
+  const identity = subject ? `${subject}${props.permissions?.revision ?? '0'}` : '';
+  const [navigation, setNavigation] = useState(() => ({
+    identity: workflowNavigationSubjects.get(client) ?? identity,
+    permissionsChanged: false,
+  }));
   const identityChanged = Boolean(
-    identity && navigationIdentity && navigationIdentity !== identity,
+    identity && navigation.identity && navigation.identity !== identity,
   );
-  const needsCleanup = identityChanged && workflowSearchParameters.some((name) => params.has(name));
-  if (identity && navigationIdentity !== identity && !needsCleanup) setNavigationIdentity(identity);
+  const hasSelection = workflowSearchParameters.some((name) => params.has(name));
+  const needsCleanup = identityChanged && hasSelection;
+  if (identity && navigation.identity !== identity && !needsCleanup) {
+    setNavigation({
+      identity,
+      permissionsChanged: props.frame === 'steward' && navigation.identity.startsWith(subject),
+    });
+  } else if (navigation.permissionsChanged && hasSelection) {
+    setNavigation({ ...navigation, permissionsChanged: false });
+  }
   useEffect(() => {
     if (!identity) return;
     if (needsCleanup) {
@@ -115,10 +125,18 @@ export function CharityManagement(props: {
     workflowNavigationSubjects.set(client, identity);
   }, [client, identity, needsCleanup, setParams]);
   if (!props.accountId || identityChanged) return <LoadingState />;
-  return <CharityManagementAccount key={identity} {...props} accountId={props.accountId} />;
+  return (
+    <CharityManagementAccount
+      key={identity}
+      {...props}
+      accountId={props.accountId}
+      permissionsChanged={navigation.permissionsChanged}
+    />
+  );
 }
 
 function CharityManagementAccount({
+  permissionsChanged,
   frame,
   accountId,
   onCapabilityLoss,
@@ -128,6 +146,7 @@ function CharityManagementAccount({
 }: {
   frame: CharityRole;
   accountId: string;
+  permissionsChanged: boolean;
   onCapabilityLoss?: () => void;
   trainee?: boolean;
   actorLevel?: 5 | 6;
@@ -202,6 +221,7 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope>
       <div className="nb-stack charity-management">
+        {permissionsChanged ? <Note>{t('management.permissions.reopen')}</Note> : null}
         <Tabs
           className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}
