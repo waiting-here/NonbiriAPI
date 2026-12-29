@@ -27,6 +27,7 @@ export function SourceAssociations({
     <div className="nb-stack">
       <Note>{t('common.connections.sourceAssociationNote')}</Note>
       <Fold
+        lazy
         title={actionLabel(t('common.connections.chooseOtherConnection'))}
         defaultOpen={!connectionId}
       >

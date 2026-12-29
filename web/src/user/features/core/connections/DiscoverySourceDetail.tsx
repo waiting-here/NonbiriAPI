@@ -253,7 +253,7 @@ function SourceDetails({
         </PanelBody>
       </Panel>
       {editor}
-      <Fold title={actionLabel(t('common.connections.associateEntries'))}>
+      <Fold lazy title={actionLabel(t('common.connections.associateEntries'))}>
         <SourceAssociations accountId={accountId} source={source} />
       </Fold>
       <SourceModelMapping accountId={accountId} source={source} />

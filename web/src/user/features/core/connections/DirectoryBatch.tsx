@@ -116,7 +116,7 @@ export function DirectoryBatch({
   return (
     <div className="nb-stack model-directory">
       {!initialTarget ? (
-        <Fold title={t('common.connections.chooseEntry')}>
+        <Fold lazy title={t('common.connections.chooseEntry')}>
           <Note>{t('common.connections.batchTargetHelp')}</Note>
           <ManualCatalog
             disabled={locked}

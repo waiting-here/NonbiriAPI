@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { DiscoverySourceDetail } from './DiscoverySourceDetail';
@@ -89,5 +89,44 @@ it('continues to check a pending catalog through a transient outage', async () =
   await screen.findByText(source.name);
   await act(() => vi.advanceTimersByTimeAsync(4500));
   expect(reads).toEqual([200, 503, 200]);
+  view.unmount();
+});
+
+it('waits for each endpoint picker before reading its list and keeps it mounted', async () => {
+  const paths: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'https://app.example');
+      paths.push(url.pathname);
+      if (url.pathname === '/api/discovery-sources/51')
+        return Response.json({ ...source, state: 'succeeded' });
+      return Response.json({
+        data: [],
+        next_cursor: null,
+        pagination: {
+          page: '1',
+          page_size: Number(url.searchParams.get('page_size')),
+          total_items: '0',
+          total_pages: '1',
+        },
+      });
+    }),
+  );
+  const view = await renderWithProviders(
+    <DiscoverySourceDetail accountId="1" id="51" onBack={vi.fn()} />,
+    { station: 'user', role: 'user' },
+  );
+  const picker = await screen.findByText('Choose model lists for endpoints');
+  await waitFor(() => expect(paths).toContain('/api/discovery-sources/51/models'));
+  expect(paths).toEqual(['/api/discovery-sources/51', '/api/discovery-sources/51/models']);
+  await view.user.click(picker);
+  await waitFor(() => expect(paths.at(-1)).toBe('/api/connections/1/entries'));
+  expect(paths).not.toContain('/api/connections');
+  await view.user.click(screen.getByText('Choose from another connection'));
+  await waitFor(() => expect(paths.at(-1)).toBe('/api/connections'));
+  await view.user.click(picker);
+  await view.user.click(picker);
+  expect(paths).toHaveLength(4);
   view.unmount();
 });
