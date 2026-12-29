@@ -183,9 +183,14 @@ for (const scenario of [
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true]);
     await confirmation.getByRole('button', { name: copy.title, exact: true }).click();
     await expect(control.getByRole('button', { name: copy.resume, exact: true })).toBeVisible();
+    const progress = control.getByRole('status');
+    await expect(progress).toBeFocused();
+    await expect(progress).toBeInViewport({ ratio: 1 });
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true, false]);
     await control.getByRole('button', { name: copy.resume, exact: true }).click();
-    await expect(control.getByRole('status')).toContainText(conflict ? '100 reset' : '重置 101 项');
+    await expect(progress).toContainText(conflict ? '100 reset' : '重置 101 项');
+    await expect(progress).toBeFocused();
+    await expect(progress).toBeInViewport({ ratio: 1 });
     expect(requests).toHaveLength(5);
     expect(requests[3]).toEqual(requests[2]);
     expect(requests[4].items?.[0].expected_revision).toBe('107');

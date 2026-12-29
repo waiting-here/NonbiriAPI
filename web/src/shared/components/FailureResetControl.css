@@ -6,6 +6,9 @@
 .failure-reset-control > .nb-fold__body {
   grid-template-columns: minmax(0, 1fr);
 }
+.failure-reset-control > .nb-fold__body > p[tabindex] {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
 .failure-reset-control .nb-btn {
   max-width: 100%;
   padding-inline: min(1rem, 5%);

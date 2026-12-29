@@ -2,7 +2,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { actionLabel } from './actionLabel';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -20,6 +20,7 @@ import {
   type FailureResetTarget,
   type FailureSelection,
 } from '@shared/operations/failureReset';
+import { revealAfterLayout } from '@shared/operations/useDetailNavigation';
 import { FailureResetRun } from '@shared/operations/failureResetRun';
 import { ErrorState } from './States';
 import './FailureResetControl.css';
@@ -77,6 +78,20 @@ export function FailureResetControl({
     setChosen(next);
   };
   const [job, setJob] = useState<FailureResetRun | null>(null);
+  const step = useRef<HTMLParagraphElement>(null);
+  const reselecting = useRef(false);
+  // The previous action is removed as soon as the next step starts. Only move
+  // focus on user actions, never on later progress or a background response.
+  const showStep = () => {
+    const node = step.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    revealAfterLayout(node);
+  };
+  useLayoutEffect(() => {
+    if (reselecting.current || (job && job.phase !== 'confirming')) showStep();
+    reselecting.current = false;
+  }, [job]);
   const [, render] = useState(0);
   const [lost, setLost] = useState(false);
   const active = useRef<FailureResetRun | null>(null);
@@ -159,7 +174,9 @@ export function FailureResetControl({
   return (
     <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
       <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
-      <p>{t('common.failureReset.help')}</p>
+      <p ref={job ? undefined : step} tabIndex={-1}>
+        {t('common.failureReset.help')}
+      </p>
       {!job ? (
         <>
           <div className="form-actions">
@@ -236,6 +253,7 @@ export function FailureResetControl({
         <>
           <ConfirmDialog
             open={job.phase === 'confirming'}
+            returnFocusRef={step}
             title={t('common.failureReset.title')}
             description={t('common.governance.resetScope', {
               count: counts ? counts.selected - counts.skipped : 0,
@@ -249,7 +267,7 @@ export function FailureResetControl({
           >
             <FailureResetList run={job} preview />
           </ConfirmDialog>
-          <p role="status" aria-live="polite">
+          <p ref={step} role="status" aria-live="polite" tabIndex={-1}>
             {t(job.pausing ? 'common.failureReset.pausing' : phaseLabel[job.phase], counts!)}
           </p>
           {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
@@ -271,13 +289,22 @@ export function FailureResetControl({
                 type="button"
                 variant="ghost"
                 disabled={job.pausing}
-                onClick={() => job.stop()}
+                onClick={() => {
+                  showStep();
+                  job.stop();
+                }}
               >
                 {t('common.failureReset.pause')}
               </Button>
             ) : null}
             {job.phase === 'paused' ? (
-              <Button type="button" onClick={() => void job.resume()}>
+              <Button
+                type="button"
+                onClick={() => {
+                  showStep();
+                  void job.resume();
+                }}
+              >
                 {t('common.failureReset.resume')}
               </Button>
             ) : null}
@@ -287,6 +314,7 @@ export function FailureResetControl({
                 variant="ghost"
                 onClick={() => {
                   active.current = null;
+                  reselecting.current = true;
                   setJob(null);
                   setChosen(new Map());
                   void refresh();

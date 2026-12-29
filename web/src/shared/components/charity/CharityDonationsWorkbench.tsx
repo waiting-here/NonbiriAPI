@@ -1064,7 +1064,8 @@ export function DonationsPanel({
     const details = panel?.querySelector('details');
     if (details) details.open = true;
     focusBatchControl(
-      panel?.querySelector<HTMLElement>('summary, button:enabled, [role="status"]'),
+      panel?.querySelector<HTMLElement>('[role="status"][tabindex]') ??
+        panel?.querySelector<HTMLElement>('summary, button:enabled, [role="status"]'),
     );
   }, [batch]);
   const client = useQueryClient();
