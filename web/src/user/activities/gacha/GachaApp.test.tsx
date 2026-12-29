@@ -456,6 +456,80 @@ it.each([false, true])(
     }
   },
 );
+it.each(['standard', 'limited', 'once', 'ten'] as const)(
+  'marks only the active pool control while waiting for %s',
+  async (kind) => {
+    const state = snapshot();
+    state.tickets.limited = 10;
+    state.pools.push({
+      ...state.pools[0],
+      id: 'summer',
+      name: '夏夜花火',
+      kind: 'limited',
+      cover: 'i',
+      featured: ['i-chatgpt'],
+      starts_at: state.server_time - 10,
+      ends_at: state.server_time + 60,
+    });
+    let complete!: (result: Outcome) => void;
+    const action = vi.fn<GachaPort['act']>(async (input) => {
+      if (input.action === 'enter') return { snapshot: state };
+      return new Promise<Outcome>((resolve) => {
+        complete = resolve;
+      });
+    });
+    render(
+      <GachaApp
+        port={{
+          scope: 'waiting:' + kind,
+          load: async () => state,
+          act: action,
+          history: async () => ({ items: [] }),
+        }}
+      />,
+    );
+    const controls = {
+      standard: await screen.findByRole('button', { name: /签到 · 常驻券/ }),
+      limited: screen.getByRole('button', { name: /签到 · 限定券/ }),
+      once: screen.getByRole('button', { name: /召唤一次/ }),
+      ten: screen.getByRole('button', { name: /十次召唤/ }),
+    };
+    const names = {
+      standard: '常驻券 · 领取中…',
+      limited: '限定券 · 领取中…',
+      once: '单抽中…',
+      ten: '十连中…',
+    };
+    const before = Object.values(controls).map((b) => b.textContent);
+    fireEvent.click(controls[kind]);
+    Object.entries(controls).forEach(([id, button], i) => {
+      expect(button).toBeDisabled();
+      if (id === kind) {
+        expect(button).toHaveAttribute('aria-busy', 'true');
+        expect(button).toHaveTextContent(names[kind]);
+      } else {
+        expect(button).not.toHaveAttribute('aria-busy', 'true');
+        expect(button.textContent).toBe(before[i]);
+      }
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '夏夜花火' }));
+    expect(controls.once).toHaveTextContent('召唤一次');
+    expect(controls.ten).toHaveTextContent('十次召唤');
+    if (kind === 'limited' || kind === 'standard') {
+      expect(controls[kind]).toHaveAttribute('aria-busy', 'true');
+    }
+    fireEvent.click(screen.getByRole('tab', { name: '永续智能' }));
+    expect(controls[kind]).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(controls[kind]);
+    await act(async () => {
+      complete({ snapshot: state });
+    });
+    expect(controls[kind]).toBeEnabled();
+    expect(controls[kind]).not.toHaveAttribute('aria-busy', 'true');
+    expect(action).toHaveBeenCalledTimes(2);
+  },
+);
+
 it('claims both daily tickets independently', async () => {
   const state = snapshot();
   const port: GachaPort = {

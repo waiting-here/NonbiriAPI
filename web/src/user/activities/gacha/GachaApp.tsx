@@ -334,6 +334,7 @@ export function GachaApp({
     inFlight.current = true;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       void audio.playMusic(preferences.music);
       const result = await port.act(operation.input, operation.key);
@@ -499,6 +500,10 @@ export function GachaApp({
     poolOpen(repeatPool, currentTime) &&
     state.tickets[repeatPool.kind] >= repeatQuantity;
   const previous = pendingState?.input;
+  const active = working ? previous : undefined;
+  const drawing = active?.action === 'draw' && active.pool_id === pool.id ? active.quantity : null;
+  const checkingStandard = active?.action === 'check-in';
+  const checkingLimited = active?.action === 'limited-check-in';
   const originalPurchase = previous?.action === 'buy' ? previous : null;
   const recovery =
     pendingState && !working ? (
@@ -719,13 +724,16 @@ export function GachaApp({
                         t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
                       )
                     }
+                    aria-busy={checkingStandard || undefined}
                     data-claimed={state.checked_in || undefined}
                     disabled={busy || state.checked_in}
                   >
                     <Icon name={state.checked_in ? 'check' : 'credits'} />
                     {state.checked_in
                       ? t('常驻券已领取', 'Standard claimed')
-                      : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
+                      : checkingStandard
+                        ? t('常驻券 · 领取中…', 'Claiming standard')
+                        : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
                   </Button>
                   <Button
                     size="sm"
@@ -735,13 +743,16 @@ export function GachaApp({
                         t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
                       )
                     }
+                    aria-busy={checkingLimited || undefined}
                     data-claimed={state.limited_checked_in || undefined}
                     disabled={busy || state.limited_checked_in}
                   >
                     <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
                     {state.limited_checked_in
                       ? t('限定券已领取', 'Limited claimed')
-                      : t('签到 · 限定券 +1', 'Check in · +1 limited')}
+                      : checkingLimited
+                        ? t('限定券 · 领取中…', 'Claiming limited')
+                        : t('签到 · 限定券 +1', 'Check in · +1 limited')}
                   </Button>
                 </div>
               </div>
@@ -908,6 +919,7 @@ export function GachaApp({
                       </p>
                     )}
                     <Button
+                      aria-busy={drawing === 1 || undefined}
                       aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
                       disabled={busy || status !== 'open'}
                       onClick={() =>
@@ -918,7 +930,9 @@ export function GachaApp({
                     >
                       <Icon name="spark" />
                       <span>
-                        {t('召唤一次', 'Summon once')}
+                        {drawing === 1
+                          ? t('单抽中…', 'Drawing one…')
+                          : t('召唤一次', 'Summon once')}
                         <small>
                           1{' '}
                           {pool.kind === 'permanent'
@@ -929,6 +943,7 @@ export function GachaApp({
                     </Button>
                     <Button
                       variant="primary"
+                      aria-busy={drawing === 10 || undefined}
                       aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
                       disabled={busy || status !== 'open'}
                       onClick={() =>
@@ -941,7 +956,9 @@ export function GachaApp({
                     >
                       <Icon name="spark" />
                       <span>
-                        {working ? t('召唤中…', 'Summoning…') : t('十次召唤', 'Summon ten')}
+                        {drawing === 10
+                          ? t('十连中…', 'Drawing ten…')
+                          : t('十次召唤', 'Summon ten')}
                         <small>
                           10{' '}
                           {pool.kind === 'permanent'
