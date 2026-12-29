@@ -1247,9 +1247,7 @@ function ScopedRoleLogPanel({
             attempt.role !== 'user' && detailRequest && isCharityRoute(detailRequest.route_kind)
               ? attemptHealthSummary(attempt, t, formatDateTime)
               : undefined,
-          ]
-            .filter(Boolean)
-            .join(' · ');
+          ].filter(Boolean);
         })
       : [];
   const detailFields =
@@ -1538,7 +1536,7 @@ function ScopedRoleLogPanel({
                         detailRequest.rejection_detail?.field,
                         detailRequest.rejection_detail &&
                           rejectionDescription(detailRequest.rejection_detail.reason),
-                        ...attemptSummaries,
+                        ...attemptSummaries.map((parts) => parts.join(' · ')),
                       ]
                         .filter((value) => value != null)
                         .join('\n'),
@@ -1622,27 +1620,43 @@ function ScopedRoleLogPanel({
                     {detailData && 'attempts' in detailData && (
                       <>
                         {attemptSummaries.length > 0 && (
-                          <ol className="log-attempt-summary" aria-label={t('logs.attemptSummary')}>
-                            {attemptSummaries.map((line, index) => (
-                              <li key={index}>
-                                {failedAttempt(detailData.attempts.data[index]) ? (
-                                  <button
-                                    type="button"
-                                    className="nb-btn nb-btn--ghost"
-                                    onClick={() =>
-                                      setJump({
-                                        request: detailRequest.id,
-                                        seq: detailData.attempts.data[index].attempt_seq,
-                                      })
-                                    }
-                                  >
-                                    {line}
-                                  </button>
-                                ) : (
-                                  line
-                                )}
-                              </li>
-                            ))}
+                          <ol
+                            className="log-attempt-summary"
+                            role="list"
+                            aria-label={t('logs.attemptSummary')}
+                          >
+                            {attemptSummaries.map((parts, index) => {
+                              const line = (
+                                <span className="log-attempt-line">
+                                  {parts.map((part, i) => (
+                                    <span key={i}>
+                                      {i > 0 && <span> · </span>}
+                                      {part}
+                                    </span>
+                                  ))}
+                                </span>
+                              );
+                              return (
+                                <li key={index}>
+                                  {failedAttempt(detailData.attempts.data[index]) ? (
+                                    <button
+                                      type="button"
+                                      className="nb-btn nb-btn--ghost"
+                                      onClick={() =>
+                                        setJump({
+                                          request: detailRequest.id,
+                                          seq: detailData.attempts.data[index].attempt_seq,
+                                        })
+                                      }
+                                    >
+                                      {line}
+                                    </button>
+                                  ) : (
+                                    line
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ol>
                         )}
                         <AttemptTable

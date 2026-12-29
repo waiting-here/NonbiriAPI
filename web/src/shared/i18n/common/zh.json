@@ -715,7 +715,7 @@
             "reset": "连续失败次数已清零",
             "unchanged": "连续失败次数未变",
             "pending": "连续失败次数待按调用顺序结算",
-            "unknown": "未记录连续失败次数变化"
+            "unknown": "连续失败次数变化未记录"
           },
           "before": "调用前 {{count}} 次",
           "after": "调用后 {{count}} 次",

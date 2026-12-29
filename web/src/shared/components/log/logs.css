@@ -90,11 +90,28 @@
   }
 }
 @container nb-facts (width < 9rem) {
+  .log-detail-facts dt {
+    font-size: min(var(--nb-font-size-xs), 17px);
+    text-wrap: balance;
+  }
   .log-record-time {
     font-size: min(1em, 18px);
   }
 }
 @container log-attempt (width < 9rem) {
+  .log-attempt .log-attempt-streak,
+  .log-attempt .log-attempt-notice {
+    font-size: min(1em, 16px);
+    text-wrap: balance;
+  }
+  .log-attempt-facts dt {
+    font-size: min(var(--nb-font-size-xs), 17px);
+    text-wrap: balance;
+  }
+  .log-attempt-heading h3 {
+    font-size: min(0.95rem, 19px);
+    overflow-wrap: anywhere;
+  }
   .log-record-time {
     font-size: min(1em, 16px);
   }
@@ -325,6 +342,11 @@
   }
 }
 @container (width < 9rem) {
+  .log-detail-content > .nb-note {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    padding-inline: 4%;
+    column-gap: 6px;
+  }
   .log-detail-content .nb-copy-value > .nb-btn {
     font-size: min(1em, 18px);
   }
@@ -891,9 +913,39 @@
   display: grid;
   gap: var(--nb-space-2);
   margin: 0;
-  padding-inline-start: var(--nb-space-5);
+  padding: 0;
+  list-style: none;
+  container: log-summary / inline-size;
   font-size: var(--nb-font-size-sm);
   overflow-wrap: anywhere;
+}
+.log-attempt-line {
+  display: flex;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  column-gap: 0.25em;
+}
+.log-attempt-line > span {
+  max-inline-size: 100%;
+  text-wrap: balance;
+}
+@container log-summary (width < 18rem) {
+  .log-attempt-summary .nb-btn {
+    padding-inline: min(0.4em, 5px);
+    font-size: inherit;
+    line-height: 1.45;
+  }
+  .log-attempt-line {
+    column-gap: 0.65em;
+  }
+  .log-attempt-line > span > span {
+    display: none;
+  }
+}
+@container log-summary (width < 9rem) {
+  .log-attempt-summary li {
+    font-size: min(1em, 16px);
+  }
 }
 
 .log-search-feedback {

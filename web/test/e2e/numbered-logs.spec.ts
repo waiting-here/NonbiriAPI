@@ -1266,7 +1266,22 @@ for (const scenario of [
       .filter({ has: page.locator('.log-attempts') });
     await expect(firstAttempt).toBeInViewport();
     await expect(results).toBeFocused();
-    await dialog.locator('.log-attempt-summary button').first().click();
+    const attempts = dialog.getByRole('list', {
+      name: locale === 'zh' ? '本页尝试摘要' : 'Attempts on this page',
+    });
+    const failure = attempts.getByRole('button', { name: /HTTP 503/ });
+    await expect(attempts.getByRole('listitem')).toHaveCount(10);
+    await withEnlargedView(page, 320, 'both', async () => {
+      const labels = '第 \\d+ 次调用|Attempt \\d+|HTTP \\d{3}';
+      await expectWholeWords(dialog.locator('.log-attempt-heading h3'), labels);
+      await expectWholeWords(attempts.getByRole('listitem'), labels);
+      await expectControlsInFrame(failure, 'li');
+      await expectWholeWords(
+        dialog.locator('.log-detail-content > .nb-note strong'),
+        '成功|Success',
+      );
+    });
+    await failure.click();
     await expect(firstAttempt).toBeFocused();
     if (role !== 'user') await expect.poll(() => metadataReads).toEqual(['?after=0']);
     for (let step = 0; step < 2; step++) {
