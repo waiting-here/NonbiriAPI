@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
 func TestInferenceRetryCountsStayWithTheCompletedRequest(t *testing.T) {
@@ -106,5 +108,74 @@ func TestInferenceRetriesDoNotAppearBeforeCompletionOrInLaterWindows(t *testing.
 		if i == 0 && !strings.Contains(string(raw), `"retries":{`) {
 			t.Fatalf("missing retry: %s", raw)
 		}
+	}
+}
+
+func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
+	for path, field := range map[string]string{
+		chatPath: "chat", embeddingsPath: "embeddings", imageGenerationsPath: "image_generations",
+	} {
+		t.Run(field, func(t *testing.T) {
+			p := NewPerformance()
+			// Swap the two upstream responses. The status and retry totals
+			// alone are identical, though only one retried request returned 503.
+			for _, pair := range [][2]int{{503, 502}, {502, 503}} {
+				send := func(attempts, status int, mode string) {
+					h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						MarkInferenceIdentity(r.Context())
+						for range attempts {
+							MarkInferenceAttempt(r.Context())
+						}
+						switch mode {
+						case "rewritten":
+							w = refusedRejectionWriter{w}
+						case "late":
+							w.WriteHeader(200)
+							MarkInferenceFailure(r.Context(), 503)
+						case "unclassified":
+							w.WriteHeader(status)
+							return
+						}
+						httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), status)
+					}))
+					h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
+				}
+				send(3, pair[0], "")
+				send(1, pair[1], "")
+				send(2, 503, "rewritten")
+				send(2, 503, "late")
+				send(2, 503, "unclassified")
+
+				rows := p.Drain()
+				if len(rows) != 1 || rows[0].Completed != 5 {
+					t.Fatal(rows)
+				}
+				raw, err := json.Marshal(rows[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Retries   map[string]int             `json:"retries"`
+					Responses map[int]InferenceResponses `json:"responses"`
+				}
+				if err := json.Unmarshal(fields[field], &got); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]int{
+					"total": 4, "three_or_more": 1, "status_200": 1, "status_5xx": 3, "recorded_after_200": 1,
+				}
+				if pair[0] == 503 {
+					want["upstream_503"] = 1
+				}
+				sources := InferenceResponses{Total: 3, Upstream: 1, AfterAttempt: 1, Unclassified: 1}
+				if got.Responses[503] != sources || !maps.Equal(got.Retries, want) {
+					t.Fatalf("retried response %d: %+v, want %v", pair[0], got, want)
+				}
+			}
+		})
 	}
 }
