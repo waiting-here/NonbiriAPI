@@ -25,6 +25,31 @@
   display: block;
   min-width: 11rem;
 }
+.log-model__kind {
+  display: block;
+}
+.log-table :is(.log-model__kind, td[data-column='result'] .nb-sub):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.log-table
+  :is(
+    .log-model__kind,
+    .log-origin-compact > span,
+    td[data-column='result'] .nb-sub,
+    .log-result .nb-badge
+  ) {
+  text-wrap: balance;
+}
+.log-table .log-result__action {
+  display: inline-block;
+  max-inline-size: 100%;
+  word-break: normal;
+  text-wrap: balance;
+}
+.log-table .log-result__action:not(:last-child) {
+  margin-inline-end: 0.25em;
+}
 .log-model > .mono {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -50,6 +75,10 @@
   .log-usage__pair {
     font-size: min(1em, 24px);
   }
+  .log-table :is(.log-model__kind, .log-origin-compact > span) {
+    font-size: min(1em, 17px);
+  }
+  .log-table td[data-column='result'] .nb-sub,
   .log-table .nb-table td[data-column='elapsed'] {
     font-size: min(1em, 16px);
   }

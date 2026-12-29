@@ -821,6 +821,40 @@ for (const locale of ['zh', 'en'] as const) {
   });
 }
 
+for (const locale of ['zh', 'en'] as const) {
+  test(`enlarged log cards keep operation and action labels readable (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 320);
+    const rows = [
+      { ...row('steward', 1), requested_streaming: null },
+      {
+        ...row('steward', 2),
+        requested_streaming: false,
+        automatic_actions: ['short_content_suspension', 'short_content_deduction'],
+      },
+      { ...row('steward', 3), route_kind: 'charity_audio_transcriptions' },
+    ];
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs');
+    const operations = page.locator('.log-table td[data-column="model"]');
+    const results = page.locator('.log-table td[data-column="result"]');
+    await expect(operations).toHaveCount(3);
+    await expect(operations.nth(1)).toContainText(locale === 'zh' ? '非流式' : 'Non-streaming');
+    await expect(results.nth(1)).toContainText(locale === 'zh' ? '短请求扣分' : 'deduction');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(operations, '非流式|请求方式未知|语音转写|[A-Za-z]{3,}');
+      await expectWholeWords(results, '处罚情况未知|短请求扣分|[A-Za-z]{3,}');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
+  });
+}
+
 test('enlarged log cards keep the charge and its credit unit together', async ({ page }) => {
   const { origin, guard } = await prepare(page, 'steward', 'zh', 320);
   await page.route(origin + '/api/steward/logs?*', (route) =>

@@ -1010,7 +1010,7 @@ function ScopedRoleLogPanel({
             {model}
           </span>
         )}
-        <span className={model ? 'nb-sub' : undefined}>
+        <span className={model ? 'log-model__kind nb-sub' : 'log-model__kind'}>
           {kind}
           {mode && (
             <>
@@ -1065,12 +1065,17 @@ function ScopedRoleLogPanel({
     client_rule_ban: t('common.operations.logs.facts.client_rule_ban'),
     context_penalty: t('common.operations.logs.facts.context_penalty'),
   };
-  const actionText = (row: RoleLogRow) =>
+  const actionList = (row: RoleLogRow) =>
     row.automatic_actions == null
       ? t('common.operations.logs.facts.unknown')
       : row.automatic_actions.length === 0
         ? t('common.operations.logs.facts.noActions')
-        : row.automatic_actions.map((action) => actionLabels[action]).join(' · ');
+        : row.automatic_actions.map((action, index, actions) => (
+            <span className="log-result__action" key={`${action}:${index}`}>
+              {actionLabels[action]}
+              {index < actions.length - 1 && ' · '}
+            </span>
+          ));
   function duration(row: RoleLogRow) {
     if (row.completed_at === null) return '—';
     const seconds = row.completed_at - row.started_at;
@@ -1135,7 +1140,7 @@ function ScopedRoleLogPanel({
           )}
           {row.route_kind.startsWith('charity_') && row.automatic_actions?.length !== 0 && (
             <span className="nb-sub">
-              {row.automatic_actions == null ? t('logs.actionsUnknown') : actionText(row)}
+              {row.automatic_actions == null ? t('logs.actionsUnknown') : actionList(row)}
             </span>
           )}
         </>
@@ -1314,7 +1319,7 @@ function ScopedRoleLogPanel({
                 },
                 {
                   label: t('common.operations.logs.facts.actions'),
-                  value: actionText(detailRequest),
+                  value: actionList(detailRequest),
                 },
               ]
             : []),
