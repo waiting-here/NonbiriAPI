@@ -144,30 +144,48 @@ describe('account MFA recovery', () => {
     },
   );
 
-  it('closes only the current account after its event stream loses authorization', async () => {
-    const { queryClient } = await setup();
-    const key = ['user', 'session'];
-    const saved = queryClient.getQueryData(key);
-    queryClient.setQueryData(['user', 'activities'], { private: true });
-    act(() => {
-      captureSessionChallenge('/api/draft')(401, 'unauthorized');
-      captureSessionChallenge('/api/debug/events')(401, 'unauthorized');
-      captureSessionChallenge('/api/events', '876')(401, 'unauthorized');
-      captureSessionChallenge('/api/events', envelope.user.id)(503, 'unauthorized');
-    });
-    expect(queryClient.getQueryData(key)).toBe(saved);
-    act(() => {
-      captureSessionChallenge('/api/events', envelope.user.id)(401, 'unauthorized');
-    });
-    expect(queryClient.getQueryData(key)).toBeNull();
-    expect(queryClient.getQueryData(['user', 'activities'])).toBeUndefined();
-  });
-
-  it.each([true, false])(
-    'ignores an event stream denial after another login, same account=%s',
-    async (sameAccount) => {
+  it.each(['/api/events', '/api/games', '/api/games/blackjack/state'])(
+    'clears the current account after a confirmed login denial from %s',
+    async (path) => {
       const { queryClient } = await setup();
-      const notify = captureSessionChallenge('/api/events', envelope.user.id);
+      const key = ['user', 'session'];
+      const saved = queryClient.getQueryData(key);
+      queryClient.setQueryData(['user', 'activities'], { private: true });
+      act(() => {
+        captureSessionChallenge('/api/draft')(401, 'unauthorized');
+        captureSessionChallenge('/api/debug/events')(401, 'unauthorized');
+        captureSessionChallenge('/api/games-extra')(401, 'unauthorized');
+        captureSessionChallenge('/admin/api/games/config')(401, 'unauthorized');
+        captureSessionChallenge(path, '876')(401, 'unauthorized');
+        captureSessionChallenge(path, envelope.user.id)(503, 'unauthorized');
+        captureSessionChallenge(path)(401, 'http_401');
+        captureSessionChallenge(path)(401, undefined);
+      });
+      expect(queryClient.getQueryData(key)).toBe(saved);
+      act(() => {
+        captureSessionChallenge(path, path === '/api/events' ? envelope.user.id : undefined)(
+          401,
+          'unauthorized',
+        );
+      });
+      expect(queryClient.getQueryData(key)).toBeNull();
+      expect(queryClient.getQueryData(['user', 'activities'])).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['/api/events', true],
+    ['/api/events', false],
+    ['/api/games/blackjack/state', true],
+    ['/api/games/blackjack/state', false],
+  ] as const)(
+    'ignores a denial from %s after another login, same account=%s',
+    async (path, sameAccount) => {
+      const { queryClient } = await setup();
+      const notify = captureSessionChallenge(
+        path,
+        path === '/api/events' ? envelope.user.id : undefined,
+      );
       const next = sameAccount
         ? { ...envelope, mfaSession: 'c'.repeat(43) }
         : { user: { ...envelope.user, id: '876', username: 'next-fixture' }, mfaSession: check };

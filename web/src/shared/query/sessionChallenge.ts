@@ -1,3 +1,5 @@
+import { isGamePath } from './gameAccount';
+
 type Challenge =
   | 'unauthorized'
   | 'account_changed'
@@ -15,7 +17,9 @@ export function captureSessionChallenge(path: string, account?: string) {
     : [];
   return (status: number, code: string | undefined) => {
     if (
-      (path === '/api/events' && status === 401 && code === 'unauthorized') ||
+      // The account stream and game routes use this code for a lost login.
+      // An unrecognized 401 or a rejected credential elsewhere is not enough.
+      (status === 401 && code === 'unauthorized' && (path === '/api/events' || isGamePath(path))) ||
       (status === 409 && code === 'account_changed') ||
       (status === 403 && (code === 'mfa_required' || code === 'discord_access_frozen')) ||
       (status === 503 && code === 'discord_access_unavailable')

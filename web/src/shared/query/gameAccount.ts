@@ -6,6 +6,10 @@ const sessionKey = ['user', 'session'] as const;
 // original player until the document is reloaded, including during retries.
 export class GameAccountChanged extends Error {}
 
+export function isGamePath(path: string) {
+  return /^\/api\/games(?:[/?#]|$)/.test(path);
+}
+
 class GameAccount {
   private client?: QueryClient;
   private player?: string;
@@ -29,7 +33,7 @@ class GameAccount {
 
   prepare(path: string, headers: Headers, method = 'GET') {
     const client = this.client;
-    if (!client || !/^\/api\/games(?:[/?#]|$)/.test(path)) return;
+    if (!client || !isGamePath(path)) return;
     const current = () => client.getQueryData<{ user: { id: string } }>(sessionKey)?.user.id;
     const account = current();
     // The home page also reads this status. It has no game callbacks to

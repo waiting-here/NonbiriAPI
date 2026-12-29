@@ -133,3 +133,36 @@ it('distinguishes a rule update from a different cookie and stops later automati
   expect(fetch).toHaveBeenCalledTimes(3);
   unsubscribe();
 });
+
+it('only reports an explicit login denial from a game response in either transport', async () => {
+  const { apiFetch, gameRequest, change } = await open();
+  const { observeSessionChallenge } = await import('@shared/query/sessionChallenge');
+  change('42');
+  const denied = vi.fn();
+  const remove = observeSessionChallenge(() => denied);
+  let status = 401;
+  let code: string | undefined;
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ error: { code, message: 'Fixture' } }, { status }),
+  );
+  try {
+    for (const call of [apiFetch, gameRequest]) {
+      denied.mockClear();
+      status = 401;
+      code = undefined;
+      await expect(call('/api/games/blackjack/state')).rejects.toMatchObject({ status });
+      code = 'unauthorized';
+      await expect(call('/api/games-extra')).rejects.toMatchObject({ status });
+      status = 503;
+      await expect(call('/api/games')).rejects.toMatchObject({ status });
+      expect(denied).not.toHaveBeenCalled();
+      status = 401;
+      await expect(call('/api/games/blackjack/state')).rejects.toMatchObject({ status });
+      await expect(call('/api/games?info=1')).rejects.toMatchObject({ status });
+      expect(denied).toHaveBeenCalledTimes(2);
+      expect(denied).toHaveBeenCalledWith('unauthorized');
+    }
+  } finally {
+    remove();
+  }
+});

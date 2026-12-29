@@ -183,6 +183,41 @@ test('Blackjack retries the current history page and returns to the selected gam
   errors.assertNone();
 });
 
+test('Blackjack removes the old table and stops polling when its login expires', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.clock.install();
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  let reads = 0;
+  let laterRequests = 0;
+  await page.route('**/api/games**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    expect(route.request().method()).toBe('GET');
+    if (reads >= 2) laterRequests++;
+    if (path === '/api/games') return route.fulfill({ json: gamesSnapshotWire() });
+    if (path !== '/api/games/blackjack/state') return route.fallback();
+    if (++reads === 1) return route.fulfill({ json: blackjackWire('seating', null) });
+    await route.fulfill({
+      status: 401,
+      json: { error: { code: 'unauthorized', message: 'Sign in required' } },
+    });
+  });
+
+  await page.goto(USER_ORIGIN + '/games/blackjack');
+  const table = page.locator('.blackjack-game');
+  await expect(table).toBeVisible();
+  await page.clock.fastForward(5_100);
+  await expect(page.locator('main a[href="/api/auth/discord/start"]').first()).toBeVisible();
+  await expect(table).toBeHidden();
+  await expect(page.locator('.nb-account-trigger')).toBeHidden();
+  await page.clock.fastForward(11_000);
+  expect(reads).toBe(2);
+  expect(laterRequests).toBe(0);
+  errors.assertSingleResourceError(401);
+});
+
 test('Blackjack replaces the selected grouped stake on the first edit', async ({ page }) => {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
