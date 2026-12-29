@@ -46,6 +46,9 @@
   .log-usage__pair {
     font-size: min(1em, 24px);
   }
+  .log-table td[data-column='usage']::before {
+    word-break: keep-all;
+  }
 }
 @container nb-facts (width < 9rem) {
   .log-record-time {

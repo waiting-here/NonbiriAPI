@@ -787,6 +787,31 @@ for (const role of ['admin', 'steward'] as const) {
   });
 }
 
+test('enlarged log cards keep the charge and its credit unit together', async ({ page }) => {
+  const { origin, guard } = await prepare(page, 'steward', 'zh', 320);
+  await page.route(origin + '/api/steward/logs?*', (route) =>
+    route.fulfill({
+      json: { data: [row('steward', 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+    }),
+  );
+  await page.goto(origin + '/steward?tab=logs');
+  const charge = page.locator('.log-table td[data-column="charge"]');
+  await expect(charge).toBeVisible();
+  await expect(charge).toHaveAttribute('data-label', /积分/);
+  for (const width of [320, 305]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      // The card heading comes from ::before and has no text node to select with Range.
+      const lines = await charge.evaluate((cell) => {
+        const label = getComputedStyle(cell, '::before');
+        return parseFloat(label.height) / parseFloat(label.lineHeight);
+      });
+      expect(lines).toBeCloseTo(1, 1);
+      await expectPageToFit(page);
+    });
+  }
+  guard.assertNone();
+});
+
 test('request and attempt counters and copied values fit the enlarged log inspector', async ({
   page,
 }) => {

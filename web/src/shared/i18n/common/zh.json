@@ -671,7 +671,7 @@
           "cancelled": "已取消",
           "pending": "处理中"
         },
-        "charge": "扣费（积分）",
+        "charge": "已扣积分",
         "request": "请求",
         "callerResult": "本站记录的结果",
         "discoveryAccepted": "任务已受理",

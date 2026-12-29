@@ -1807,6 +1807,11 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
     flex-basis: 100%;
   }
 }
+@container nb-card-table (width < 4rem) {
+  .nb-table td[data-cell='meta']::before {
+    font-size: min(1em, 24px);
+  }
+}
 
 .nb-list {
   display: grid;
