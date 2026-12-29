@@ -171,11 +171,13 @@ export function IssuesPage() {
                           </div>
                           <div>
                             <dt>{t('user.issues.firstSeen')}</dt>
-                            <dd>{formatDateTime(issue.first_seen_at)}</dd>
+                            <dd className="nb-facts__time">
+                              {formatDateTime(issue.first_seen_at)}
+                            </dd>
                           </div>
                           <div>
                             <dt>{t('user.issues.lastSeen')}</dt>
-                            <dd>{formatDateTime(issue.last_seen_at)}</dd>
+                            <dd className="nb-facts__time">{formatDateTime(issue.last_seen_at)}</dd>
                           </div>
                           <div>
                             <dt>{t('user.issues.observations')}</dt>
@@ -184,7 +186,7 @@ export function IssuesPage() {
                           {issue.closed_at !== null ? (
                             <div>
                               <dt>{t('user.issues.closedAt')}</dt>
-                              <dd>{formatDateTime(issue.closed_at)}</dd>
+                              <dd className="nb-facts__time">{formatDateTime(issue.closed_at)}</dd>
                             </div>
                           ) : null}
                         </dl>

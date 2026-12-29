@@ -1922,6 +1922,15 @@ button.nb-row:hover {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.nb-facts__time {
+  text-wrap: balance;
+  word-break: keep-all;
+}
+@container nb-facts (width < 6em) {
+  .nb-facts__time {
+    font-size: min(1em, 20px);
+  }
+}
 /* Both direct dt/dd pairs and groups using display: contents occur in cards. */
 @container nb-facts (width < 18rem) {
   .nb-facts--inline :is(dt, dd) {

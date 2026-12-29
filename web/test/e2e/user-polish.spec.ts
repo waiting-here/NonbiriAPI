@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
@@ -124,7 +125,7 @@ for (const scenario of [
               safe_detail,
               deep_link: null,
               first_seen_at: 1800000000,
-              last_seen_at: 1800000001,
+              last_seen_at: 1800043201,
               count: '1',
               closed_at: null,
             })),
@@ -322,6 +323,26 @@ for (const scenario of [
             page.getByText(zh ? /服务商暂时不可用/ : /provider is unavailable/),
           ).toBeVisible();
           await expect(page.getByText(/^(auth|rate_limit|region|unavailable)$/)).toHaveCount(0);
+          if (scenario.width === 390) {
+            const clock = zh ? /\d\d:\d\d/ : /\d\d:\d\d\s+[AP]M/;
+            const dates = page.locator('.records-issue').first().locator('dd').filter({
+              hasText: clock,
+            });
+            await expect(dates).toHaveCount(2);
+            if (!zh) {
+              const times = await dates.allTextContents();
+              expect(times.join(' ')).toMatch(/AM.*PM|PM.*AM/);
+            }
+            for (const [width, mode] of [
+              [390, 'text'],
+              [320, 'both'],
+            ] as const) {
+              await withEnlargedView(page, width, mode, async () => {
+                await expectWholeWords(dates, clock.source);
+                await expectWholeWords(dates, String.raw`\d{2,4}/\d{2}/\d{2,4}`);
+              });
+            }
+          }
         }
         if (name === 'picturebook') {
           const prompt = page.getByRole('textbox', { name: zh ? /^提示词/ : /^Prompt/ });
