@@ -660,7 +660,30 @@ function DonationReview({
   );
 }
 
+function clearDonationBinding(params: URLSearchParams) {
+  params.delete('binding_donation');
+  params.delete('binding_key');
+  params.delete('binding_target');
+  params.delete('binding_use');
+  params.delete('binding_service');
+}
+
+function bindingUnavailableReason(donation: ManagedDonation, id: string) {
+  const key = donation.keys.find((entry) => entry.id === id);
+  if (!key) return 'common.operations.charity.selectedKeyMissing';
+  if (managedKeyEnded(key, donation.status))
+    return 'common.operations.charity.sourceBrowser.stateReason.ended';
+  // A pending donation may already contain approved keys. Check the individual
+  // key, including when the reviewer only has the separate binding grant.
+  if (key.charity_state === 'pending')
+    return 'common.operations.charity.sourceBrowser.stateReason.pending';
+  return null;
+}
+
 function shouldFocusDonationKey(params: URLSearchParams, count: number) {
+  // A stale binding may point elsewhere. Show its notice before the selected key.
+  const binding = selectedID(params, 'binding_key');
+  if (binding && binding !== selectedID(params, 'donation_key')) return false;
   // A model shortcut names a specific key, even in a single-key donation.
   // Opening the donation itself still starts at its review and return link.
   return count > 1 || oneParam(params, 'donation_from') === 'models';
@@ -769,6 +792,13 @@ function DonationKeyPages({
     ready: navigationReady,
     enabled: !bindingKey && shouldFocusDonationKey(params, item.keys.length),
   });
+  const requestedBinding = selectedID(params, 'binding_key');
+  const missingAtReview =
+    lookup.missing &&
+    manageBindings &&
+    readModels &&
+    requestedBinding &&
+    requestedBinding === selectedID(params, 'donation_key');
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
     (bindingSnapshot?.key_id === bindingKey ? bindingSnapshot : null);
@@ -810,10 +840,7 @@ function DonationKeyPages({
       if (bindingPage && !next.has('donation_key') && bindingPage !== lookup.page) {
         next.set('donation_keys_page', bindingPage);
       }
-      next.delete('binding_key');
-      next.delete('binding_target');
-      next.delete('binding_use');
-      next.delete('binding_service');
+      clearDonationBinding(next);
       return next;
     });
   if (bindingItem && !managedKeyEnded(bindingItem, item.status))
@@ -869,7 +896,7 @@ function DonationKeyPages({
         <Note>{t('common.donationHistory.maintenanceScope')}</Note>
       ) : null}
       <DonationKeyFinder
-        onChoose={lookup.choose}
+        onChoose={(id) => lookup.choose(id, clearDonationBinding)}
         entries={item.keys.map((key) => ({
           id: key.id,
           head: key.display_head,
@@ -912,7 +939,7 @@ function DonationKeyPages({
         />
       ) : null}
       <div {...results} ref={resultsRef}>
-        {missing ? (
+        {missing && !missingAtReview ? (
           <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
         ) : null}
         {keys.isPending ? (
@@ -967,8 +994,8 @@ function DonationKeyPages({
                               setParams((current) => {
                                 const next = new URLSearchParams(current);
                                 next.set('donation_key', key.id);
+                                clearDonationBinding(next);
                                 next.set('binding_key', key.key_id);
-                                next.delete('binding_target');
                                 return next;
                               });
                             }}
@@ -1271,15 +1298,10 @@ export function DonationsPanel({
       const next = new URLSearchParams(current);
       if (id) next.set('donation_id', id);
       else next.delete('donation_id');
-      for (const name of [
-        'donation_key',
-        'donation_keys_page',
-        'donation_keys_page_size',
-        'binding_donation',
-        'binding_key',
-        'binding_target',
-      ])
-        next.delete(name);
+      clearDonationBinding(next);
+      next.delete('donation_key');
+      next.delete('donation_keys_page');
+      next.delete('donation_keys_page_size');
       const from = oneParam(current, 'donation_from');
       if (!id && (from === 'sources' || from === 'models')) next.set('charity_section', from);
       next.delete('donation_from');
@@ -1342,18 +1364,17 @@ export function DonationsPanel({
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const requestedKey = selectedID(searchParams, 'donation_key');
   const donation = detail.data;
-  const bindingTarget = donation?.keys.find((key) => key.id === requestedBinding);
-  // A pending donation may already contain approved keys. Only a pending key
-  // has no approved service, even for someone with the separate binding grant.
-  const awaitingApproval = canBind && bindingTarget?.charity_state === 'pending';
-  const binding = Boolean(selected && requestedBinding && canBind && !awaitingApproval);
+  const bindingNotice =
+    requestedBinding && canBind && donation
+      ? bindingUnavailableReason(donation, requestedBinding)
+      : null;
+  const binding = Boolean(selected && requestedBinding && canBind && !bindingNotice);
   const keyDestination =
     !detail.error &&
     donation &&
-    (binding
-      ? bindingTarget && !managedKeyEnded(bindingTarget, donation.status)
-      : shouldFocusDonationKey(searchParams, donation.keys.length) &&
-        donation.keys.some((key) => key.id === requestedKey));
+    (binding ||
+      (shouldFocusDonationKey(searchParams, donation.keys.length) &&
+        donation.keys.some((key) => key.id === requestedKey)));
   const { listRef, detailRef, remember } = useDetailNavigation(
     selected,
     navigationReady && keyDestination ? 'nested' : navigationReady,
@@ -1432,10 +1453,8 @@ export function DonationsPanel({
               const next = new URLSearchParams(current);
               next.set('donation_id', useReceipt.donationId);
               next.set('donation_key', label.donation_key_id);
+              clearDonationBinding(next);
               next.set('binding_key', label.donation_key_id);
-              next.delete('binding_use');
-              next.delete('binding_service');
-              next.delete('binding_target');
               next.delete('donation_keys_page');
               return next;
             })
@@ -1933,11 +1952,7 @@ export function DonationsPanel({
                       busy={detail.isFetching}
                       onCapabilityLoss={onCapabilityLoss}
                     />
-                    {awaitingApproval ? (
-                      <Note>
-                        {t('common.operations.charity.sourceBrowser.stateReason.pending')}
-                      </Note>
-                    ) : null}
+                    {bindingNotice ? <Note>{t(bindingNotice)}</Note> : null}
                     {requestedBinding && !canBind ? (
                       <StewardPermissionNotice
                         permission={manageBindings ? 'charity.read' : 'charity.manage'}

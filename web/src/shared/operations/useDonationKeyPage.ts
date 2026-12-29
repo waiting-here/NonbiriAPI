@@ -34,11 +34,12 @@ export function useDonationKeyPage(
     return target < 0 ? undefined : pageFor(target);
   }
 
-  function choose(id: string) {
+  function choose(id: string, reset?: (params: URLSearchParams) => void) {
     const targetPage = pageForKey(id);
     if (!targetPage) return;
     if (id === focusKey) setVisit((current) => current + 1);
     setParams((next) => {
+      reset?.(next);
       next.set('donation_key', id);
       next.set('donation_keys_page', targetPage);
       return next;

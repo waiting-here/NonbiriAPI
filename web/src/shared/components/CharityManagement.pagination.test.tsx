@@ -187,6 +187,9 @@ function install(pending = false, role: 'admin' | 'steward' = 'admin', keyCount 
   return {
     requests,
     reviews,
+    expireKey: (index: number) => {
+      current.keys[index]!.charity_state = 'expired';
+    },
     approveKey: (index: number) => {
       Object.assign(current.keys[index]!, { charity_state: 'available', can_manage: true });
     },
@@ -597,6 +600,77 @@ describe('managed donation page integration', () => {
       }
     },
   );
+
+  it.each([
+    ['admin', '99', 'The selected key isn’t in this view.'],
+    ['steward', '98', 'The selected key isn’t in this view.'],
+    ['steward', '12', 'Charity sharing has ended for this key.'],
+  ] as const)(
+    'keeps the %s review and queue available for a stale binding link to key %s',
+    async (role, id, reason) => {
+      const { requests, expireKey } = install(false, role, 2);
+      expireKey(1);
+      const view = await renderWithProviders(
+        <>
+          <CharityManagement frame={role} accountId="review-account" />
+          <Probe />
+        </>,
+        {
+          station: role === 'admin' ? 'admin' : 'user',
+          role: role === 'admin' ? 'admin' : 'level6',
+          route:
+            '/charity?charity_section=donations&donation_id=7&donation_status=approved' +
+            `&binding_donation=7&binding_key=${id}&binding_target=3&binding_use=5` +
+            '&binding_service=chat_completions&keep=other' +
+            (id === '98' ? '&donation_key=98' : id === '99' ? '&donation_key=11' : ''),
+        },
+      );
+      const back = await screen.findByRole('button', { name: 'Return to list' });
+      await waitFor(() => expect(back.closest('.nb-detail-target')).toHaveFocus());
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Donation review' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Return to donation settings' })).toBeNull();
+      expect(requests.some((url) => url.pathname.endsWith('/binding-options'))).toBe(false);
+
+      await view.user.click(back);
+      const url = screen.getByTestId('url');
+      expect(url).not.toHaveTextContent('binding_');
+      expect(url).toHaveTextContent('donation_status=approved');
+      expect(url).toHaveTextContent('keep=other');
+      expect(screen.queryByText(reason)).toBeNull();
+    },
+  );
+
+  it('drops a stale binding when the reviewer chooses another key in the finder', async () => {
+    const { requests } = install(false, 'admin', 21);
+    const view = await renderWithProviders(
+      <>
+        <CharityManagement frame="admin" accountId="review-account" />
+        <Probe />
+      </>,
+      {
+        station: 'admin',
+        role: 'admin',
+        route:
+          '/charity?charity_section=donations&donation_id=7&donation_keys_page_size=10' +
+          '&binding_key=99&binding_service=chat_completions&keep=active',
+      },
+    );
+    const notice = await screen.findByText('The selected key isn’t in this view.');
+    const finder = screen.getByRole('searchbox', { name: 'Find a key' });
+    await view.user.type(finder, '#31{Enter}');
+    const target = await screen.findByRole('heading', { name: /head31/ });
+    await waitFor(() => expect(target).toHaveFocus());
+    expect(notice).not.toBeInTheDocument();
+    const url = screen.getByTestId('url');
+    expect(url).toHaveTextContent('donation_key=31');
+    expect(url).toHaveTextContent('donation_keys_page=3');
+    expect(url).toHaveTextContent('keep=active');
+    expect(url).not.toHaveTextContent('binding_');
+    expect(requests.some((entry) => entry.pathname.endsWith('/binding-options'))).toBe(false);
+    await view.user.click(screen.getByText('Browser back', { exact: true }));
+    expect(await screen.findByText('The selected key isn’t in this view.')).toBeVisible();
+  });
 
   it('focuses the review instead of a binding form for a key awaiting approval', async () => {
     const { requests } = install(true, 'admin', 1);
