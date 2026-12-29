@@ -847,22 +847,92 @@ it('lets the reader move focus while waiting for more history', async () => {
   expect(close).toHaveFocus();
 });
 
+function summerSnapshot() {
+  const state = snapshot();
+  state.tickets.limited = 10;
+  state.pools.push({
+    ...state.pools[0],
+    id: 'summer',
+    name: '夏夜花火',
+    name_en: 'Summer lights',
+    kind: 'limited',
+    cover: 'i',
+    featured: ['i-chatgpt'],
+    starts_at: state.server_time - 60,
+    ends_at: state.server_time + 60,
+  });
+  return state;
+}
+
+it.each([false, true])(
+  'asks for a new pool before drawing from a stale link, English=%s',
+  async (english) => {
+    const state = english ? summerSnapshot() : snapshot();
+    state.pools[0].name_en = 'Standard collection';
+    const send = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+    const port: GachaPort = {
+      scope: 'missing-pool:' + String(english),
+      load: async () => state,
+      history: async () => ({ items: [] }),
+      act: send,
+    };
+    render(<GachaApp port={port} initialPoolId="missing-id" english={english} />);
+    const choose = await screen.findByRole('button', {
+      name: english ? /Summer lights/ : /永续智能/,
+    });
+    expect(
+      screen.getByText(english ? /original pool is no longer listed/i : /原奖池已不在列表中/),
+    ).toBeVisible();
+    expect(screen.queryByText(/missing-id/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Summon once|Summon ten|召唤一次|十次召唤/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(choose);
+    expect(
+      screen.getByRole('heading', { name: english ? 'Summer lights' : '永续智能' }),
+    ).toHaveFocus();
+    expect(send.mock.calls.map(([v]) => v.action)).toEqual(['enter']);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: english ? /Summon once/ : /召唤一次/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1][0]).toEqual({
+      action: 'draw',
+      pool_id: english ? 'summer' : 'permanent',
+      quantity: 1,
+    });
+  },
+);
+
+it('keeps a removed pool distinct from the standard pool after a rejected draw', async () => {
+  const state = summerSnapshot();
+  const fresh = snapshot();
+  fresh.tickets.permanent = 0;
+  const send = vi.fn<GachaPort['act']>(async (input) => {
+    if (input.action === 'draw') throw new Error('pool-closed');
+    return { snapshot: state };
+  });
+  const port: GachaPort = {
+    scope: 'closed-pool',
+    load: async () => fresh,
+    history: async () => ({ items: [] }),
+    act: send,
+  };
+  render(<GachaApp port={port} initialPoolId="summer" />);
+  fireEvent.click(await screen.findByRole('button', { name: /十次召唤/ }));
+  const select = await screen.findByRole('button', { name: /永续智能/ });
+  expect(screen.queryByRole('button', { name: /召唤一次|十次召唤/ })).not.toBeInTheDocument();
+  expect(send.mock.calls[1][0]).toEqual({ action: 'draw', pool_id: 'summer', quantity: 10 });
+  fireEvent.click(select);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /十次召唤/ }));
+  expect(await screen.findByRole('dialog', { name: '兑换抽奖券' })).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it.each([false, true])(
   'reviews the original pool after switching pools without retrying on focus, English=%s',
   async (english) => {
-    const state = snapshot();
-    state.tickets.limited = 10;
-    state.pools.push({
-      ...state.pools[0],
-      id: 'summer',
-      name: '夏夜花火',
-      name_en: 'Summer lights',
-      kind: 'limited',
-      cover: 'i',
-      featured: ['i-chatgpt'],
-      starts_at: state.server_time - 60,
-      ends_at: state.server_time + 60,
-    });
+    const state = summerSnapshot();
     const keys: string[] = [];
     const port: GachaPort = {
       scope: 'original-pool:' + String(english),
@@ -904,6 +974,37 @@ it.each([false, true])(
     expect(original).toHaveAttribute('aria-selected', 'true');
   },
 );
+
+it('retains the exact pending draw if the linked pool is no longer listed', async () => {
+  const state = snapshot();
+  const scope = 'pending-missing-pool';
+  const input = { action: 'draw', pool_id: 'summer', quantity: 10 };
+  const key = crypto.randomUUID();
+  sessionStorage.setItem('nb.gacha.pending:' + scope, JSON.stringify({ input, key, message: '' }));
+  const send = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+  render(
+    <GachaApp
+      initialPoolId="summer"
+      port={{
+        scope,
+        load: async () => state,
+        history: async () => ({ items: [] }),
+        act: send,
+      }}
+    />,
+  );
+  const retry = await screen.findByRole('button', { name: '重试原操作' });
+  expect(screen.getByRole('group', { name: '未确认的操作' })).toHaveTextContent(
+    '原奖池已不在列表中 · 召唤 10 次',
+  );
+  fireEvent.click(screen.getByRole('button', { name: /永续智能/ }));
+  expect(screen.queryByRole('button', { name: /召唤一次|十次召唤/ })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  expect(await screen.findByRole('button', { name: /召唤一次/ })).toBeEnabled();
+  expect(send.mock.calls).toEqual([[input, key]]);
+  expect(sessionStorage.getItem('nb.gacha.pending:' + scope)).toBeNull();
+});
 
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),

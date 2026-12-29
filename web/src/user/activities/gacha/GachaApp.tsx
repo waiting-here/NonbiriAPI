@@ -100,6 +100,10 @@ function ticketPayment(input: string, unitPrice: string, spendableGame: bigint) 
   return { quantity, total, game, general: total - game };
 }
 
+function poolArtwork(pool: Snapshot['pools'][number]) {
+  return ['cover:' + pool.cover, ...pool.featured.map((id) => 'card:' + id)];
+}
+
 export function GachaApp({
   port,
   english = false,
@@ -194,6 +198,7 @@ export function GachaApp({
   );
   const pending = useRef(pendingState);
   const recoveryDetails = useRef<HTMLDivElement | null>(null);
+  const focusChosenPool = useRef(false);
   const mounted = useRef(true);
   const busy = working || pendingState !== null;
   const [historyPage, setHistoryPage] = useState<{
@@ -444,7 +449,13 @@ export function GachaApp({
         )}
       </div>
     );
-  const pool = state.pools.find((p) => p.id === poolId) ?? state.pools[0];
+  const selectedPool = state.pools.find((p) => p.id === poolId);
+  // Keep the standard pool's rules available, but never switch a draw to it.
+  const pool = selectedPool ?? state.pools[0];
+  function selectPool(id: string) {
+    setPoolId(id);
+    setHeroIndex(0);
+  }
   const collection = collectionProgress(state, artwork.allowed);
   const pity = state.pity[pool.group] ?? freshPity(pool.rules);
   const highlighted =
@@ -573,6 +584,48 @@ export function GachaApp({
         </div>
       </Note>
     ) : null;
+  const checkins = (
+    <div className="gacha-checkins" role="group" aria-label={t('每日签到', 'Daily check-in')}>
+      <Button
+        size="sm"
+        onClick={() =>
+          void act(
+            { action: 'check-in' },
+            t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
+          )
+        }
+        aria-busy={checkingStandard || undefined}
+        data-claimed={state.checked_in || undefined}
+        disabled={busy || state.checked_in}
+      >
+        <Icon name={state.checked_in ? 'check' : 'credits'} />
+        {state.checked_in
+          ? t('常驻券已领取', 'Standard claimed')
+          : checkingStandard
+            ? t('常驻券 · 领取中…', 'Claiming standard')
+            : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
+      </Button>
+      <Button
+        size="sm"
+        onClick={() =>
+          void act(
+            { action: 'limited-check-in' },
+            t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
+          )
+        }
+        aria-busy={checkingLimited || undefined}
+        data-claimed={state.limited_checked_in || undefined}
+        disabled={busy || state.limited_checked_in}
+      >
+        <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
+        {state.limited_checked_in
+          ? t('限定券已领取', 'Limited claimed')
+          : checkingLimited
+            ? t('限定券 · 领取中…', 'Claiming limited')
+            : t('签到 · 限定券 +1', 'Check in · +1 limited')}
+      </Button>
+    </div>
+  );
   const priceNotice = shopStale ? (
     <Note
       tone="warn"
@@ -716,89 +769,62 @@ export function GachaApp({
         >
           {error && <Note tone="bad">{error}</Note>}
           {dialog !== 'buy' && (recovery ?? priceNotice)}
-          {page === 'pools' && (
+          {page === 'pools' && !selectedPool && (
+            <div className="gacha-pool-nav">
+              <div className="gacha-pool-choice" role="group" aria-labelledby="gacha-pool-missing">
+                <p id="gacha-pool-missing" role="status">
+                  {t(
+                    '原奖池已不在列表中。请选择要查看的奖池。',
+                    'The original pool is no longer listed. Choose a pool to view.',
+                  )}
+                </p>
+                {state.pools.map((p) => (
+                  <Button
+                    key={p.id}
+                    onClick={() => {
+                      focusChosenPool.current = true;
+                      selectPool(p.id);
+                    }}
+                  >
+                    <span>
+                      {p.kind === 'permanent' ? t('常驻', 'Standard') : t('限定', 'Limited')}
+                      {' · '}
+                      <bdi>{english && p.name_en ? p.name_en : p.name}</bdi>
+                    </span>
+                    <ArtworkBadge artworkKey={poolArtwork(p)} />
+                  </Button>
+                ))}
+              </div>
+              {checkins}
+            </div>
+          )}
+          {page === 'pools' && selectedPool && (
             <>
               <div className="gacha-pool-nav">
                 {state.pools.length === 1 ? (
                   <div className="gacha-pool-single" id={'gacha-pool-tab-' + pool.id}>
                     <span>{english && pool.name_en ? pool.name_en : pool.name}</span>
-                    <ArtworkBadge
-                      artworkKey={[
-                        'cover:' + pool.cover,
-                        ...pool.featured.map((id) => 'card:' + id),
-                      ]}
-                    />
+                    <ArtworkBadge artworkKey={poolArtwork(pool)} />
                   </div>
                 ) : (
                   <Tabs
                     label={t('选择奖池', 'Choose a pool')}
                     value={pool.id}
-                    onChange={(id) => {
-                      setPoolId(id);
-                      setHeroIndex(0);
-                    }}
+                    onChange={selectPool}
                     tabs={state.pools.map((p) => ({
                       value: p.id,
                       id: 'gacha-pool-tab-' + p.id,
                       label: (
                         <>
                           <span>{english && p.name_en ? p.name_en : p.name}</span>
-                          <ArtworkBadge
-                            artworkKey={[
-                              'cover:' + p.cover,
-                              ...p.featured.map((id) => 'card:' + id),
-                            ]}
-                          />
+                          <ArtworkBadge artworkKey={poolArtwork(p)} />
                         </>
                       ),
                     }))}
                     panelId="gacha-panel-1"
                   />
                 )}
-                <div
-                  className="gacha-checkins"
-                  role="group"
-                  aria-label={t('每日签到', 'Daily check-in')}
-                >
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      void act(
-                        { action: 'check-in' },
-                        t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
-                      )
-                    }
-                    aria-busy={checkingStandard || undefined}
-                    data-claimed={state.checked_in || undefined}
-                    disabled={busy || state.checked_in}
-                  >
-                    <Icon name={state.checked_in ? 'check' : 'credits'} />
-                    {state.checked_in
-                      ? t('常驻券已领取', 'Standard claimed')
-                      : checkingStandard
-                        ? t('常驻券 · 领取中…', 'Claiming standard')
-                        : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      void act(
-                        { action: 'limited-check-in' },
-                        t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
-                      )
-                    }
-                    aria-busy={checkingLimited || undefined}
-                    data-claimed={state.limited_checked_in || undefined}
-                    disabled={busy || state.limited_checked_in}
-                  >
-                    <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
-                    {state.limited_checked_in
-                      ? t('限定券已领取', 'Limited claimed')
-                      : checkingLimited
-                        ? t('限定券 · 领取中…', 'Claiming limited')
-                        : t('签到 · 限定券 +1', 'Check in · +1 limited')}
-                  </Button>
-                </div>
+                {checkins}
               </div>
               <div
                 className="nb-tab-content"
@@ -828,7 +854,17 @@ export function GachaApp({
                     <span className="gacha-kicker">{poolLabel}</span>
                     <ArtworkBadge artworkKey={'cover:' + pool.cover} />
                     <ArtworkUnavailable artworkKey={'cover:' + pool.cover} />
-                    <h2 id="gacha-pool-title">
+                    <h2
+                      id="gacha-pool-title"
+                      tabIndex={-1}
+                      ref={(heading) => {
+                        if (heading && focusChosenPool.current) {
+                          focusChosenPool.current = false;
+                          heading.focus({ preventScroll: true });
+                          heading.scrollIntoView?.({ block: 'center' });
+                        }
+                      }}
+                    >
                       {english && pool.name_en ? pool.name_en : pool.name}
                     </h2>
                     <p className="gacha-banner__tagline">
@@ -1460,7 +1496,10 @@ export function GachaApp({
           className="gacha-rules"
           closeLabel={t('关闭', 'Close')}
         >
-          <h3>{english && pool.name_en ? pool.name_en : pool.name}</h3>
+          <h3>
+            {!selectedPool && t('常驻池 · ', 'Standard pool · ')}
+            {english && pool.name_en ? pool.name_en : pool.name}
+          </h3>
           <div className="gacha-rates">
             {rarities.map((r, i) => (
               <div key={r}>

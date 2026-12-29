@@ -455,6 +455,34 @@ test('pool names and the rating fit the same control when zoomed', async ({ page
   expect(enters()).toBe(1);
 });
 
+test('a missing pool has no draw controls until a player picks a replacement', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  const entries = await ratedFixture(page, 'light', true, snapshot);
+  snapshot.pools[0].name_en = 'Standard collection';
+  const name = 'LongUnbrokenPoolName'.repeat(3);
+  snapshot.pools[1].name_en = name;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=missing');
+  const choices = page.getByRole('group', { name: /original pool is no longer listed/i });
+  await expect(choices).toBeVisible();
+  await expect(choices.getByText('R-18', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Summon once|Summon ten/ })).toHaveCount(0);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectControlsInFrame(choices.getByRole('button'), '.gacha-pool-choice');
+  });
+  await choices.getByRole('button', { name: /LongUnbrokenPoolName/ }).press('Enter');
+  const heading = page.getByRole('heading', { name, exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const bar = page.locator('.gacha-draw-actions');
+  expect(await heading.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    await bar.evaluate((el) => el.getBoundingClientRect().top),
+  );
+  await expect(page.getByRole('button', { name: /Summon once.*limited ticket/ })).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(entries()).toBe(1);
+});
+
 test('the draw bar leads back to the pending action without sending a second draw', async ({
   page,
 }) => {
