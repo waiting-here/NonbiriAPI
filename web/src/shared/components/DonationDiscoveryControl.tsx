@@ -13,7 +13,7 @@ import {
   stationSessionMatches,
   StationSessionChangedError,
 } from '@shared/charityManagement';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { isAccountChanged, isForbidden, isUnauthorized } from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 import { focusAndReveal } from '@shared/operations/useDetailNavigation';
@@ -180,6 +180,8 @@ export function DonationDiscoveryControl({
     setConfirming(false);
     void run.resume();
   };
+  if (isAccountChanged(job?.error))
+    return <p role="alert">{t('common.checkAccountBeforeRetry')}</p>;
   if (lost)
     return (
       <p className="field-error" role="alert">

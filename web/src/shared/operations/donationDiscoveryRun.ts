@@ -1,4 +1,4 @@
-import { ApiError } from '@shared/query/http';
+import { ApiError, isAccountChanged } from '@shared/query/http';
 import { operationKey } from './api';
 import type {
   DiscoveryEvidence,
@@ -65,6 +65,7 @@ export class DonationDiscoveryRun {
   }
   async skipResult() {
     if (this.phase !== 'paused' || !this.error || !this.awaitingResult) return;
+    if (isAccountChanged(this.error)) return;
     this.finish('unconfirmed');
     await this.resume();
   }
@@ -88,7 +89,7 @@ export class DonationDiscoveryRun {
     this.io.progress();
   }
   async resume() {
-    if (this.running || this.phase === 'done') return;
+    if (this.running || this.phase === 'done' || isAccountChanged(this.error)) return;
     this.running = true;
     this.stopped = false;
     this.error = null;
@@ -143,7 +144,9 @@ export class DonationDiscoveryRun {
         } catch (error) {
           // The read rechecks eligibility. Its rejection cannot tell us whether
           // the accepted operation reached the provider. Preserve the revision.
-          if (this.awaitingResult) throw error;
+          // A stale account rejects the whole selection. The session notice
+          // may not have unmounted this control before the next iteration.
+          if (this.awaitingResult || isAccountChanged(error)) throw error;
           if (error instanceof ApiError && error.code === 'resource_locked')
             this.finish('ineligible');
           else if (error instanceof ApiError && error.status === 409) this.finish('conflict');

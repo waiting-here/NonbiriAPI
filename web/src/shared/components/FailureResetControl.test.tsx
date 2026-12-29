@@ -396,6 +396,42 @@ describe('failure reset controls', () => {
     await screen.findByText('Failure count reset.');
     expect(calls[1]).toEqual(calls[0]);
   });
+  it.each(['discovery', 'reset'] as const)(
+    'asks to check the account without offering to continue a stale %s batch',
+    async (kind) => {
+      const request = vi.fn(async () =>
+        json({ error: { code: 'account_changed', message: 'Account changed' } }, 409),
+      );
+      vi.stubGlobal('fetch', request);
+      const view = await renderWithProviders(
+        kind === 'discovery' ? (
+          <DonationDiscoveryControl role="steward" accountId="3" target={{ donation_id: null }} />
+        ) : (
+          <FailureResetControl role="steward" selection={{ view: 'donations' }} choices={[]} />
+        ),
+        { station: 'user', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 6 },
+      });
+      const refresh = vi.spyOn(view.queryClient, 'invalidateQueries');
+      if (kind === 'discovery') {
+        await view.user.click(
+          screen.getByRole('button', { name: 'Fetch models for all available donation keys' }),
+        );
+        await view.user.click(screen.getByRole('button', { name: 'Start fetching' }));
+      } else {
+        await view.user.click(screen.getByText('Reset failure count'));
+        await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Reload to check who’s signed in.',
+      );
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
   it('clears an operation when a management request loses its current role', async () => {
     vi.stubGlobal(
       'fetch',

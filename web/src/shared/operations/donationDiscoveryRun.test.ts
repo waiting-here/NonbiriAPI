@@ -199,6 +199,25 @@ describe('managed donation discovery', () => {
     expect(run.counts.processed).toBe(2);
     expect(run.needsRequestKey).toBe(false);
   });
+  it.each(['select', 'start', 'read'] as const)(
+    'stops the whole batch on account change during %s without counting a conflict',
+    async (step) => {
+      const io = transport();
+      io.select.mockResolvedValue({ items: [item, { ...item, key_id: '4' }], next_cursor: null });
+      const changed = new ApiError('account_changed', 'Account changed', 409);
+      io[step].mockRejectedValueOnce(changed);
+      const run = new DonationDiscoveryRun({ donation_id: null }, io);
+      await run.resume();
+      await run.skipResult();
+      await run.resume();
+      expect(run.error).toBe(changed);
+      expect(run.counts.processed).toBe(0);
+      expect(run.results).toEqual([]);
+      expect(io.select).toHaveBeenCalledOnce();
+      expect(io.start).toHaveBeenCalledTimes(step === 'select' ? 0 : 1);
+      expect(io.read).toHaveBeenCalledTimes(step === 'read' ? 1 : 0);
+    },
+  );
   it('distinguishes unavailable, concurrent, superseded, and failed results', async () => {
     const io = transport();
     io.select.mockResolvedValue({

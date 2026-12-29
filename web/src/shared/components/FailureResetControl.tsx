@@ -13,7 +13,7 @@ import {
   stationSessionMatches,
   StationSessionChangedError,
 } from '@shared/charityManagement';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import { isAccountChanged, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   resetFailures,
@@ -163,6 +163,7 @@ export function FailureResetControl({
             return;
           }
           render((n) => n + 1);
+          if (isAccountChanged(run.error)) return;
           if (run.phase === 'done' || run.phase === 'paused') void refresh();
         },
       },
@@ -180,6 +181,8 @@ export function FailureResetControl({
     if (run.unconfirmed) return t('common.failureReset.resumePending', { count: run.unconfirmed });
     return t('common.failureReset.resumeHelp');
   };
+  if (isAccountChanged(job?.error))
+    return <p role="alert">{t('common.checkAccountBeforeRetry')}</p>;
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>

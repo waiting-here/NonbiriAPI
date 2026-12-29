@@ -21,6 +21,29 @@ const success = (items: FailureResetRef[], revision: string): FailureResetBatch 
 const noop = () => {};
 const yieldNow = async () => {};
 describe('failure reset selection and execution', () => {
+  it.each(['select', 'reset'] as const)(
+    'does not resume a previous account’s selection after %s reports a switch',
+    async (step) => {
+      const changed = new ApiError('account_changed', 'Account changed', 409);
+      const select = vi.fn(async () => ({ items: refs(1, 101), next_cursor: null }));
+      const reset = vi.fn(async (items: FailureResetRef[]) => success(items, '9'));
+      if (step === 'select') select.mockRejectedValueOnce(changed);
+      else reset.mockRejectedValueOnce(changed);
+      const run = new FailureResetRun([{ view: 'sources' }], {
+        select,
+        reset,
+        guard: noop,
+        progress: noop,
+        yield: yieldNow,
+      });
+      await run.resume();
+      await run.resume();
+      expect(run.error).toBe(changed);
+      expect(run.counts.processed).toBe(0);
+      expect(select).toHaveBeenCalledOnce();
+      expect(reset).toHaveBeenCalledTimes(step === 'select' ? 0 : 1);
+    },
+  );
   it('finishes enumeration before writes and carries only its own revisions across 100-item chunks', async () => {
     const events: string[] = [];
     const select = vi.fn(async (_query, cursor: string | null): Promise<FailureSelectionPage> => {
