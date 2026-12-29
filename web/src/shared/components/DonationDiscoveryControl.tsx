@@ -54,9 +54,12 @@ function CheckResult({ item }: { item: DiscoveryResult }) {
       {item.status === 'failed' && item.reason && item.reason !== 'none'
         ? ` · ${t(`common.donationDiscovery.reasons.${item.reason}`)}`
         : null}
-      {item.status === 'failed' && item.observedAt !== undefined
-        ? ` · ${formatDateTime(item.observedAt, undefined, time, 'second')}`
-        : null}
+      {item.status === 'failed' && item.observedAt !== undefined ? (
+        <span className="donation-discovery-time">
+          {' '}
+          {formatDateTime(item.observedAt, undefined, time, 'second')}
+        </span>
+      ) : null}
     </>
   );
 }

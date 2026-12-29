@@ -1240,6 +1240,7 @@ for (const station of ['admin', 'user'] as const) {
     await installManagementRoutes(page, station, initialState());
     const selections: unknown[] = [];
     const starts: string[] = [];
+    let providerLimited = false;
     await page.route(setup.origin + setup.root + '/**', async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -1277,12 +1278,12 @@ for (const station of ['admin', 'user'] as const) {
         );
       } else if (path.endsWith('/models/discovery')) {
         await fulfillJSON(route, {
-          state: 'succeeded',
+          state: providerLimited ? 'failed' : 'succeeded',
           revision: '2',
-          result: 'empty',
-          safe_class: 'none',
+          result: providerLimited ? null : 'empty',
+          safe_class: providerLimited ? 'rate_limit' : 'none',
           observed_at: NOW,
-          count: '0',
+          count: providerLimited ? null : '0',
         });
       } else await route.fallback();
     });
@@ -1327,13 +1328,40 @@ for (const station of ['admin', 'user'] as const) {
     const batchResults = page.getByText('Recent results (up to 100)', { exact: true });
     await expect(batchResults).toHaveCount(1);
     await clickDisclosure(batchResults);
-    await expect(
-      page.getByRole('listitem').filter({ hasText: 'Models fetched (0)' }),
-    ).toBeVisible();
+    const entry = page.getByRole('listitem').filter({ hasText: 'Models fetched (0)' });
+    await expect(entry).toBeVisible();
+    // The list can hold 100 entries. An outside marker can be clipped without
+    // changing scrollWidth, even though the contents themselves still fit.
+    expect(
+      await entry.evaluate((row) => {
+        const style = getComputedStyle(row);
+        if (style.listStyleType === 'none') return false;
+        if (style.listStylePosition === 'inside') return true;
+        const marker = document.createElement('span');
+        marker.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+        marker.style.font = getComputedStyle(row, '::marker').font;
+        marker.textContent = '100. ';
+        row.append(marker);
+        const need = marker.getBoundingClientRect().width;
+        marker.remove();
+        const inset =
+          row.getBoundingClientRect().left - row.parentElement!.getBoundingClientRect().left;
+        return inset >= need;
+      }),
+    ).toBe(true);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
     await saveScreenshot(page, station + '-donation-model-discovery');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    providerLimited = true;
+    await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
+    const failure = page.getByRole('status').filter({ hasText: 'provider returned 429' });
+    const stamp = /\d\d\/\d\d\/\d{4},\s+\d\d:\d\d:\d\d\s+[AP]M/;
+    await expect(failure).toContainText(stamp);
+    await expectWholeWords(failure, stamp.source);
+    expect(starts).toHaveLength(4);
     await assertStationClean(page, setup);
   });
 }

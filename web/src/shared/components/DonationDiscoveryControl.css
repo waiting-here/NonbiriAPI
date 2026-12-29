@@ -13,6 +13,7 @@
   text-align: start;
 }
 .donation-discovery-progress {
+  container-type: inline-size;
   display: grid;
   gap: 0.5rem;
   min-width: 0;
@@ -24,6 +25,20 @@
 .donation-discovery-progress ol {
   max-height: 18rem;
   overflow: auto;
-  padding-inline-start: 1.5rem;
+  padding-inline-start: 0;
+  list-style-position: inside;
   overflow-wrap: anywhere;
+}
+.donation-discovery-progress li + li {
+  margin-block-start: var(--nb-space-2);
+}
+@container (width < 7em) {
+  .donation-discovery-progress :is(li, p) {
+    font-size: min(1em, 15px);
+  }
+}
+.donation-discovery-time {
+  display: block;
+  text-wrap: balance;
+  word-break: keep-all;
 }
