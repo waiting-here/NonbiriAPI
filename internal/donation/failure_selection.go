@@ -95,6 +95,10 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 			}
 		}
 		if !visible {
+			// The hold check can expire a due hold even when it denies access.
+			if err := tx.Commit(); err != nil {
+				return empty, err
+			}
 			return empty, ErrNotFound
 		}
 		donationID = selection.DonationID
@@ -111,7 +115,7 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 	}
 	out := FailureResetSelection{Items: []FailureResetRef{}}
 	if len(ids) == 0 {
-		return out, nil
+		return out, tx.Commit()
 	}
 	query, args := failureSelectionSQL(selection, now, ids)
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -139,6 +143,10 @@ func (s *Service) selectFailureReset(ctx context.Context, role reviewerRole, use
 			return empty, ErrUnavailable
 		}
 		out.NextCursor = &cursor
+	}
+	// A successful held read and its audit must commit before disclosure.
+	if err := tx.Commit(); err != nil {
+		return empty, err
 	}
 	return out, nil
 }
