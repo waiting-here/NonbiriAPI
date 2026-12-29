@@ -100,10 +100,11 @@ export function formatDateTime(
 }
 
 /** Bind formatting to the nearest station; context changes rerender consumers. */
-export function useDateTimeFormatter(): typeof formatDateTime {
+export function useDateTimeFormatter(precision: TimePrecision = 'minute') {
   const context = useDisplayTimeContext();
   return useCallback(
-    (value: unknown, locale: Locale = currentLocale()) => formatDateTime(value, locale, context),
-    [context],
+    (value: unknown, locale: Locale = currentLocale()) =>
+      formatDateTime(value, locale, context, precision),
+    [context, precision],
   );
 }

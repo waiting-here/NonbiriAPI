@@ -133,6 +133,46 @@ function queryFromProbe(view: HTMLElement): URLSearchParams {
 }
 
 describe('numbered role log panel', () => {
+  it('distinguishes starts and service calls within one minute in the list and detail', async () => {
+    const latest = { ...adminRow(2), started_at: 1_800_000_053, completed_at: 1_800_000_056 };
+    const earlier = { ...adminRow(1), started_at: 1_800_000_035, completed_at: 1_800_000_038 };
+    installJsonFetchFixtures([
+      timeZoneFixture('/admin/api/time-zones'),
+      {
+        method: 'GET',
+        path: '/admin/api/logs?page=1&page_size=20',
+        body: listBody([latest, earlier], pagination('1', 20, 2)),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/logs/' + latest.id + '?attempt_page=1&attempt_page_size=20',
+        body: detailBody(latest, [
+          { ...attempt(1), started_at: latest.started_at + 1, completed_at: latest.completed_at },
+        ]),
+      },
+    ]);
+    const view = await renderWithProviders(<RoleLogPanel accountId="viewer" role="admin" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/logs',
+    });
+    const details = await screen.findAllByRole('button', { name: 'Details' });
+    const times = view.container.querySelectorAll('.log-table time');
+    expect(times).toHaveLength(2);
+    expect(times[0]).toHaveTextContent(/:\d\d:53/);
+    expect(times[0]).toHaveAttribute('title', times[0].textContent);
+    expect(times[1]).toHaveTextContent(/:\d\d:35/);
+    await view.user.click(details[0]);
+    const reader = await screen.findByRole('dialog', { name: /Log details/ });
+    await view.user.click(
+      await within(reader).findByText('Service call attempts', { selector: 'strong' }),
+    );
+    expect(reader.querySelector('.log-detail-facts')).toHaveTextContent(times[0].textContent!);
+    expect(reader.querySelector('.log-attempt-facts')).toHaveTextContent(/:\d\d:54.*2s/);
+    expect(reader.querySelector('.log-detail-diagnostics pre')).toHaveTextContent(
+      times[0].textContent!,
+    );
+  });
   it.each([
     ['synthetic', null, 'model discovery DNS lookup failed'],
     ['synthetic', 502, 'discovery outcome unavailable after restart'],

@@ -12,8 +12,7 @@ import {
   isMfaRequired,
 } from '@shared/query/http';
 import { SimplePager } from '@shared/operations/SimplePager';
-import { formatDateTime } from '@shared/utils/datetime';
-import { useDisplayTimeContext } from '@shared/components/timeContextValue';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { RawErrorViewer, RequestSourceDetails } from './RequestDiagnostics';
 import type { DiagnosticRole } from './api';
 import {
@@ -72,7 +71,7 @@ function ScopedDiagnostics({
   initialQuery,
   remember,
 }: Pick<Props, 'role' | 'storage' | 'initialQuery' | 'remember'>) {
-  const time = useDisplayTimeContext();
+  const formatDateTime = useDateTimeFormatter('second');
   const words = useWords();
   const [kind, setKind] = useState<IndependentKind>(initialQuery?.filter.kind ?? 'all');
   const [user, setUser] = useState(initialQuery?.filter.user_id ?? '');
@@ -387,7 +386,7 @@ function ScopedDiagnostics({
                 </span>
                 {' · '}
                 <span className="independent-diagnostics__part">
-                  {formatDateTime(entry.created_at, undefined, time, 'second')}
+                  {formatDateTime(entry.created_at)}
                 </span>
                 {' · '}
                 <span className="independent-diagnostics__part">

@@ -147,9 +147,9 @@ function requestFrom(detail: NumberedRoleLogDetail): RoleLogRow {
 }
 
 function LogTime({ at }: { at: number }) {
-  const full = useDateTimeFormatter()(at);
+  const full = useDateTimeFormatter('second')(at);
   return (
-    <time dateTime={new Date(at * 1000).toISOString()} title={full}>
+    <time className="log-record-time" dateTime={new Date(at * 1000).toISOString()} title={full}>
       {full}
     </time>
   );
@@ -248,7 +248,6 @@ function AttemptTable({
   filterBy: (field: string, value: string) => void;
   canReadModels: boolean;
 }) {
-  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const location = useLocation();
   const attemptResults = usePageResults(t('common.operations.logs.attempts'));
@@ -458,7 +457,7 @@ function AttemptTable({
                 <div>
                   <dt>{t('logs.time')}</dt>
                   <dd>
-                    {formatDateTime(attempt.started_at)} ·{' '}
+                    <LogTime at={attempt.started_at} /> ·{' '}
                     {Math.max(0, attempt.completed_at - attempt.started_at)}s
                   </dd>
                 </div>
@@ -609,7 +608,7 @@ function ScopedRoleLogPanel({
   scopeReady: boolean;
   sessionError: unknown;
 }) {
-  const formatDateTime = useDateTimeFormatter();
+  const formatDateTime = useDateTimeFormatter('second');
   const { t } = useTranslation();
   const location = useLocation();
   const logReturnTo = location.pathname + location.search;
@@ -1269,7 +1268,7 @@ function ScopedRoleLogPanel({
                 },
               ]
             : []),
-          { label: t('logs.time'), value: formatDateTime(detailRequest.started_at) },
+          { label: t('logs.time'), value: <LogTime at={detailRequest.started_at} /> },
           {
             label: t('common.model'),
             value:

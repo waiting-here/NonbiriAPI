@@ -31,6 +31,29 @@
   white-space: normal;
   overflow-wrap: normal;
 }
+.log-record-time {
+  display: inline-block;
+  max-inline-size: 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container nb-card-table (width < 10rem) {
+  .log-record-time {
+    font-size: min(1em, 17px);
+  }
+}
+@container nb-facts (width < 9rem) {
+  .log-record-time {
+    font-size: min(1em, 18px);
+  }
+}
+@container log-attempt (width < 9rem) {
+  .log-record-time {
+    font-size: min(1em, 16px);
+  }
+}
 .log-origin-compact {
   min-width: 6.5rem;
 }
