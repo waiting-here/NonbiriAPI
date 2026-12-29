@@ -8,6 +8,8 @@ import { OwnerFailureReset } from '../../user/features/economy/OwnerFailureReset
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+const expectSummary = (text: string) =>
+  waitFor(() => expect(screen.getByRole('status').textContent).toBe(text));
 describe('failure reset controls', () => {
   it.each(['discovery', 'reset'] as const)(
     'protects the active %s batch when leaving',
@@ -135,7 +137,7 @@ describe('failure reset controls', () => {
         counts: { processed: '1', reset: '1', skipped: '0' },
       }),
     );
-    await screen.findByText('Finished · 1 selected · 1 reset · 0 skipped');
+    await expectSummary('Finished · 1 selected · 1 reset · 0 skipped');
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -211,7 +213,7 @@ describe('failure reset controls', () => {
       expect(calls[0].key).toBeNull();
       expect(calls[0].body.selection).toEqual({ view: 'donations', status: 'approved' });
       await view.user.click(screen.getByRole('button', { name: 'Continue' }));
-      await screen.findByText(
+      await expectSummary(
         skipLast
           ? 'Finished · 101 selected · 100 reset · 1 skipped'
           : 'Finished · 101 selected · 101 reset · 0 skipped',
@@ -302,7 +304,7 @@ describe('failure reset controls', () => {
         screen.getByRole('button', { name: 'Reset selected (' + choices.length + ')' }),
       );
       if (allConflicted) {
-        await screen.findByText('Finished · 2 selected · 0 reset · 2 skipped');
+        await expectSummary('Finished · 2 selected · 0 reset · 2 skipped');
         expect(screen.queryByRole('alertdialog')).toBeNull();
       } else {
         const dialog = within(await screen.findByRole('alertdialog'));
@@ -362,7 +364,7 @@ describe('failure reset controls', () => {
         name: 'Reset failure count',
       }),
     );
-    await screen.findByText('Finished · 2 selected · 0 reset · 2 skipped');
+    await expectSummary('Finished · 2 selected · 0 reset · 2 skipped');
     expect(writes).toEqual([[first.target, second.target]]);
     expect(screen.getAllByText(/Changed during selection or reset/)).toHaveLength(2);
   });
@@ -472,7 +474,8 @@ describe('failure reset controls', () => {
         name: 'Reset failure count',
       }),
     );
-    await screen.findByText('Failures cleared: 1 · Already clear: 1');
+    const cleared = await screen.findByText(/Failures cleared: 1/);
+    expect(cleared.parentElement).toHaveTextContent('Failures cleared: 1 · Already clear: 1');
     expect(screen.getByText(/Already clear; counters reset/)).toBeVisible();
     expect(screen.getByText('No eligible approved service', { exact: false })).toBeVisible();
     expect(screen.getByText('Consecutive failures cleared (10)', { exact: false })).toBeVisible();

@@ -1,4 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
+import { BatchCounts } from './BatchCounts';
 import { actionLabel } from './actionLabel';
 import { Fold } from '@shared/components/ui/Fold';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
@@ -240,7 +241,11 @@ export function DonationDiscoveryControl({
               t(`common.donationDiscovery.${job.phase}`, job.counts)
             )}
           </p>
-          {!single ? <p>{t('common.donationDiscovery.counts', job.counts)}</p> : null}
+          {!single ? (
+            <p>
+              <BatchCounts text={t('common.donationDiscovery.counts', job.counts)} />
+            </p>
+          ) : null}
           {job.current ? (
             <p id={currentId} className="donation-discovery-current">
               {t('common.donationDiscovery.current', {

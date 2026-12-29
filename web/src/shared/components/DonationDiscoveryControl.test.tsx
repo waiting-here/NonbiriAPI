@@ -224,7 +224,9 @@ describe('donation model checks', () => {
     });
     await user.click(screen.getByRole('button', { name: '拉取本捐赠全部有效密钥的模型列表' }));
     await user.click(screen.getByRole('button', { name: '开始拉取' }));
-    expect(await screen.findByText(/成功 0 · 失败 1 · 跳过 0/)).toBeVisible();
+    const failures = await screen.findByText(/失败 1/);
+    expect(failures).toBeVisible();
+    expect(failures.parentElement).toHaveTextContent('成功 0 · 失败 1 · 跳过 0');
     await user.click(screen.getByText(/最近结果/));
     expect(screen.getByRole('listitem')).toHaveTextContent(/服务商返回 429.*频率.*并发.*额度/);
     expect(screen.getByText(/模型拉取与活动诊断/)).toBeVisible();

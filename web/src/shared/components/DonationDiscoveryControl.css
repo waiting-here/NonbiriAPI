@@ -43,6 +43,13 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.donation-discovery-progress > p[role='status'],
+.donation-discovery-progress summary strong,
+.donation-discovery-progress li {
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .donation-discovery-progress ol {
   max-height: 18rem;
   overflow: auto;
@@ -56,6 +63,15 @@
 @container (width < 7em) {
   .donation-discovery-progress :is(li, p) {
     font-size: min(1em, 15px);
+  }
+  .donation-discovery-progress .batch-count:lang(en) {
+    font-size: min(1em, 14px);
+    word-spacing: -0.05em;
+  }
+  .donation-discovery-progress summary strong:lang(zh) {
+    max-inline-size: 5em;
+    word-break: normal;
+    text-wrap: wrap;
   }
 }
 .donation-discovery-current,

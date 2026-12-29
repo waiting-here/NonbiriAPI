@@ -191,6 +191,7 @@ for (const scenario of [
     await expect(progress).toContainText(conflict ? '100 reset' : '重置 101 项');
     await expect(progress).toBeFocused();
     await expect(progress).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(progress, '[0-9]+ (selected|reset|skipped|项)');
     expect(requests).toHaveLength(5);
     expect(requests[3]).toEqual(requests[2]);
     expect(requests[4].items?.[0].expected_revision).toBe('107');

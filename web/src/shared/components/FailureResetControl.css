@@ -42,6 +42,13 @@
 }
 .failure-reset-list li {
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.failure-reset-list > [role='group'] > ul > li {
+  word-break: keep-all;
+}
+.failure-reset-list li li {
+  word-break: normal;
 }
 @container (width < 220px) {
   .failure-reset-control > .nb-fold__body {

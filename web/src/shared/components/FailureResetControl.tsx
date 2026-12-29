@@ -1,4 +1,5 @@
 import { ConfirmDialog } from './ConfirmDialog';
+import { BatchCounts } from './BatchCounts';
 import { actionLabel } from './actionLabel';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { Button } from '@shared/components/ui/Button';
@@ -277,10 +278,16 @@ export function FailureResetControl({
             <FailureResetList run={job} preview />
           </ConfirmDialog>
           <p ref={step} role="status" aria-live="polite" tabIndex={-1}>
-            {t(job.pausing ? 'common.failureReset.pausing' : phaseLabel[job.phase], counts!)}
+            {job.pausing ? (
+              t('common.failureReset.pausing')
+            ) : (
+              <BatchCounts text={t(phaseLabel[job.phase], counts!)} />
+            )}
           </p>
           {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
-            <p>{t('common.failureReset.recoveryCounts', counts)}</p>
+            <p>
+              <BatchCounts text={t('common.failureReset.recoveryCounts', counts)} />
+            </p>
           ) : null}
           {job.error ? <ErrorState error={job.error} /> : null}
           {job.phase === 'paused' ? <p>{resumeHelp(job)}</p> : null}

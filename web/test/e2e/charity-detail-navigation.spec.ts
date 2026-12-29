@@ -1313,6 +1313,10 @@ for (const station of ['admin', 'user'] as const) {
     const finished = page.getByText('Fetch complete · Keys processed (1)', { exact: true });
     await expect(finished).toBeFocused();
     await expect(finished).toBeInViewport({ ratio: 1 });
+    const totals = page.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true });
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(totals, '[0-9]+ (succeeded|failed|skipped)');
+    });
     expect(selections).toEqual([{ donation_id: null, cursor: null }]);
     expect(starts[0]).toContain('/donations/91/keys/9191/');
     await page.goto(setup.origin + root + 'charity_section=donations&donation_id=20');
