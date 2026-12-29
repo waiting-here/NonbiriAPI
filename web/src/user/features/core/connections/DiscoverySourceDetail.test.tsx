@@ -1,0 +1,93 @@
+import { act, fireEvent, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '../../../../../test/unit/support';
+import { DiscoverySourceDetail } from './DiscoverySourceDetail';
+
+const source = {
+  id: '51',
+  connection_id: '1',
+  name: 'Test catalog',
+  base_url: 'https://catalog.example/v1/models',
+  models_url: 'https://catalog.example/v1/models',
+  list_format: 'openai',
+  credential_id: '31',
+  credential_version: '1',
+  revision: '1',
+  discovery_source_revision: '1',
+  enabled: true,
+  checked_at: 1700000000,
+  safe_class: 'none',
+  safe_diag: '',
+  created_at: 1700000000,
+  updated_at: 1700000001,
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function showPending(status: number, code: string) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const reads: number[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, options) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (options?.method && options.method !== 'GET') throw Error('Unexpected write');
+      if (url.pathname === '/api/discovery-sources/51/models') {
+        return Response.json({
+          data: [],
+          next_cursor: null,
+          pagination: {
+            page: '1',
+            page_size: Number(url.searchParams.get('page_size')),
+            total_items: '0',
+            total_pages: '1',
+          },
+        });
+      }
+      if (url.pathname !== '/api/discovery-sources/51') throw Error('Unexpected read');
+      if (reads.length === 1) {
+        reads.push(status);
+        return Response.json({ error: { code, message: 'Read failed' } }, { status });
+      }
+      reads.push(200);
+      return Response.json({ ...source, state: reads.length === 1 ? 'checking' : 'succeeded' });
+    }),
+  );
+  const view = await renderWithProviders(
+    <DiscoverySourceDetail accountId="1" id="51" onBack={vi.fn()} />,
+    { station: 'user', role: 'user' },
+  );
+  await screen.findByText('Refreshing');
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  await screen.findByRole('alert');
+  return { reads, view };
+}
+
+it.each([
+  [401, 'unauthorized'],
+  [403, 'forbidden'],
+  [404, 'not_found'],
+  [429, 'rate_limited'],
+] as const)('stops automatic source reads after %i', async (status, code) => {
+  const { reads, view } = await showPending(status, code);
+  await act(() => vi.advanceTimersByTimeAsync(4500));
+  expect(reads).toEqual([200, status]);
+  if (status !== 401) {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText(source.name);
+    expect(reads).toEqual([200, status, 200]);
+  }
+  view.unmount();
+});
+
+it('continues to check a pending catalog through a transient outage', async () => {
+  const { reads, view } = await showPending(503, 'service_unavailable');
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  await screen.findByText(source.name);
+  await act(() => vi.advanceTimersByTimeAsync(4500));
+  expect(reads).toEqual([200, 503, 200]);
+  view.unmount();
+});

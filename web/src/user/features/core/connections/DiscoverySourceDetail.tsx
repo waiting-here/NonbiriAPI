@@ -13,6 +13,7 @@ import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
 import { SourceForm } from './SourceForm';
 import type { DraftReadback } from './draftState';
+import { shouldRetry } from '@shared/query/client';
 import { isTemporaryReadError } from '@shared/query/http';
 import { SourceAssociations } from './SourceAssociations';
 import { SourceModelMapping } from './SourceModelMapping';
@@ -33,8 +34,10 @@ export function DiscoverySourceDetail({
     queryKey: [...connectionKeys.root(accountId), 'source', id],
     queryFn: ({ signal }) => connectionAPI.source(id, signal),
     refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data || data.state !== 'checking') return false;
+      const { data, error } = query.state;
+      // A failed read can retain an earlier pending result. Don't let the
+      // interval retry a request the query client has declined to repeat.
+      if (data?.state !== 'checking' || (error && !shouldRetry(0, error))) return false;
       const marker = data.revision + ':' + data.updated_at;
       if (polling.current.marker !== marker) polling.current = { marker, started: Date.now() };
       return Date.now() - polling.current.started < 30000 ? 1500 : false;
