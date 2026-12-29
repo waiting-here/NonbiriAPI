@@ -16,7 +16,8 @@
   display: contents;
 }
 .activity-slot.is-available > summary {
-  display: none;
+  /* Never revive the closed-state label when compact folds change layout. */
+  display: none !important;
 }
 .activity-slot > .nb-fold__body {
   padding: 0;

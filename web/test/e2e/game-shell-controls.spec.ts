@@ -782,10 +782,13 @@ for (const width of [1440, 768, 390])
         const slots = page.locator('.activity-slot');
         await expect(slots).toHaveCount(2);
         await expect(page.locator('.activity-slot.is-available')).toHaveCount(open ? 2 : 0);
+        const headings = slots.locator(':scope > summary:visible');
+        await expect(headings).toHaveCount(open ? 0 : 2);
         if (open && width === 390) {
           const stats = slots.locator('.economy-stat-grid');
           for (const narrow of [280, 320, 390, 615]) {
             await withEnlargedView(page, narrow, 'both', async () => {
+              await expect(headings).toHaveCount(0);
               await expectControlsInFrame(
                 stats.locator('strong, .nb-amount__unit, .core-number'),
                 '.economy-stat-grid > section',
@@ -878,6 +881,7 @@ for (const width of [1440, 768, 390])
           });
           await enter.click();
           await expect(page.locator('.activity-slot.is-available')).toHaveCount(0);
+          await expect(headings).toHaveCount(2);
           await expect(
             card.getByText(
               locale === 'zh' ? '已记为本期第 2 次投入。' : 'Entry #2 accepted for this round.',
