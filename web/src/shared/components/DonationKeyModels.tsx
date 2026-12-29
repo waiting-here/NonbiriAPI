@@ -4,7 +4,7 @@ import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
-  getDonationKeyModels,
+  donationKeyModelsQuery,
   getDonationKeyModelBindings,
 } from '@shared/operations/donationKeyModels';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -99,29 +99,9 @@ function KeyModelPages({
     pageParam: `${prefix}_page`,
     pageSizeParam: `${prefix}_page_size`,
   });
-  const query = useQuery({
-    queryKey: [
-      ...charityKeys.root(role),
-      'key-models',
-      charityModelID,
-      accountId,
-      donationId,
-      keyId,
-      pager.page,
-      pager.pageSize,
-    ],
-    queryFn: ({ signal }) =>
-      getDonationKeyModels(
-        role,
-        donationId,
-        keyId,
-        pager.page,
-        pager.pageSize,
-        signal,
-        charityModelID,
-      ),
-    retry: false,
-  });
+  const query = useQuery(
+    donationKeyModelsQuery(role, accountId, donationId, keyId, pager, charityModelID),
+  );
   const lost = isForbidden(query.error) || isUnauthorized(query.error);
   useEffect(() => {
     if (lost) onCapabilityLoss?.();

@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   addDonationManualModels,
-  getDonationKeyModels,
+  donationKeyModelsQuery,
   removeDonationManualModel,
   type ManualCatalog,
 } from '@shared/operations/donationKeyModels';
@@ -60,21 +60,8 @@ export function DonationManualCandidates({
     pageSizeParam: `${prefix}_page_size`,
   });
   const query = useQuery({
-    queryKey: [
-      ...charityKeys.root(role),
-      'manual-candidates',
-      accountId,
-      donationId,
-      keyId,
-      scope,
-      q,
-      pager.page,
-      pager.pageSize,
-    ],
-    queryFn: ({ signal }) =>
-      getDonationKeyModels(role, donationId, keyId, pager.page, pager.pageSize, signal, scope, q),
+    ...donationKeyModelsQuery(role, accountId, donationId, keyId, pager, scope, q),
     enabled: queryValid,
-    retry: false,
   });
   const mutation = useRetainedOperation<Intent, ManualCatalog>(
     (intent, operationKey, context) =>

@@ -604,6 +604,7 @@ describe('models linked from a donation key', () => {
       }
       expect(await screen.findByText('candidate')).toBeVisible();
       expect(await screen.findByText('linked-model')).toBeVisible();
+      expect(reads).toHaveLength(1);
       expect(
         screen.getByRole('button', { name: grant === 'read' ? 'View model' : 'Manage model' }),
       ).toBeVisible();

@@ -1,7 +1,8 @@
+import { queryOptions } from '@tanstack/react-query';
 import { readSnapshot } from '@shared/query/readSnapshot';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { charityScopePath } from './charityScope';
-import { type CharityRole } from './charity';
+import { charityKeys, type CharityRole } from './charity';
 import { normalizeBindingAvailability, type BindingAvailability } from './resourceHealth';
 import {
   normalizeNumberedPage,
@@ -97,6 +98,35 @@ function path(role: CharityRole, donationId: string, keyId: string): string {
   if (role !== 'admin' && role !== 'steward') invalidRequest();
   const base = role === 'admin' ? '/admin/api' : '/api/steward';
   return `${base}/donations/${decimalID(donationId, 'donation id')}/keys/${decimalID(keyId, 'donation key id')}/models`;
+}
+
+// The API returns both linked models and candidates. Each section keeps
+// its own pager, but matching requests share a single read and refresh.
+export function donationKeyModelsQuery(
+  role: CharityRole,
+  accountId: string,
+  donationId: string,
+  keyId: string,
+  { page, pageSize }: { page: string; pageSize: PageSize },
+  scope?: string,
+  q = '',
+) {
+  return queryOptions({
+    queryKey: [
+      ...charityKeys.root(role),
+      'key-models',
+      accountId,
+      donationId,
+      keyId,
+      scope,
+      q,
+      page,
+      pageSize,
+    ],
+    queryFn: ({ signal }) =>
+      getDonationKeyModels(role, donationId, keyId, page, pageSize, signal, scope, q),
+    retry: false,
+  });
 }
 
 export function getDonationKeyModels(
