@@ -9,11 +9,13 @@ import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/
 export const DonationActionAccess = createContext<{
   discover: boolean;
   manageKeys: boolean;
+  hasDonationScope: boolean;
   quotas: boolean;
   onSourceDenied?: (() => void) | undefined;
 }>({
   discover: true,
   manageKeys: true,
+  hasDonationScope: true,
   quotas: true,
 });
 

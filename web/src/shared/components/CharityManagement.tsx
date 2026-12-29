@@ -440,6 +440,7 @@ function CharityManagementAccount({
         value={{
           discover: donationsAllowed && has('donations.discover'),
           manageKeys,
+          hasDonationScope: donationsAllowed,
           onSourceDenied,
           quotas: donationsAllowed && has('donations.recurring'),
         }}

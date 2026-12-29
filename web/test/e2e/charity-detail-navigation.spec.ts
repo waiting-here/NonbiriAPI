@@ -1109,7 +1109,69 @@ test('read-only model navigation distinguishes a filtered list and hidden source
   await assertStationClean(page, setup);
 });
 
-for (const mode of ['read', 'bind', 'none'] as const) {
+for (const grant of ['manage', 'request_adaptation'] as const) {
+  test(`a steward with no donation scope can still use model ${grant}`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 375);
+    const policy = defaultStewardPermissions(5);
+    policy.donation_scope = 'none';
+    policy.permissions['charity.read'] = grant === 'manage';
+    policy.permissions['charity.manage'] = grant === 'manage';
+    policy.permissions['charity.request_adaptation'] = grant === 'request_adaptation';
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    await installManagementRoutes(page, 'user', initialState());
+    const base = setup.origin + setup.root + '/charity-models/20';
+    const reads: string[] = [];
+    let adaptations = 0;
+    await page.route(base + '/bindings', (route) =>
+      fulfillJSON(route, { error: { code: 'steward_permission_denied', message: 'Denied.' } }, 403),
+    );
+    await page.route(base + '/request-adaptation', (route) => {
+      adaptations++;
+      return fulfillJSON(route, {
+        revision: '1',
+        forward_headers: { mode: 'replace', values: [] },
+        fixed_headers: { mode: 'replace', values: {} },
+        body_defaults: { mode: 'replace', values: {} },
+        body_forced: { mode: 'replace', values: {} },
+        native_extension_paths: { mode: 'replace', values: [] },
+        excluded_request_fields: [],
+      });
+    });
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/\/(bindings|binding-candidates|donation-sources)(\/|$)/.test(path)) reads.push(path);
+    });
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+    await expect(
+      page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' }),
+    ).toBeVisible();
+    await expect(page.getByText(/Your donation scope is set to/)).toBeVisible();
+    await expect(page.locator('.charity-model-bindings')).toHaveCount(0);
+    expect(adaptations).toBe(0);
+    if (grant === 'request_adaptation') {
+      await page.locator('summary').filter({ hasText: 'Request adaptation' }).first().click();
+      await expect(
+        page.getByRole('button', { name: 'Save request adaptation', exact: true }),
+      ).toBeVisible();
+      expect(adaptations).toBe(1);
+    }
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(page.locator('.charity-model-editor')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save model #20' })).toHaveCount(
+      grant === 'manage' ? 1 : 0,
+    );
+    expect(reads).toEqual([]);
+    await assertStationClean(page, setup);
+  });
+}
+
+for (const mode of ['read', 'bind'] as const) {
   test(`a steward can inspect models without access to donation sources (${mode})`, async ({
     context,
     page,
@@ -1117,8 +1179,7 @@ for (const mode of ['read', 'bind', 'none'] as const) {
     const setup = await prepareStation(context, page, 'user', 390);
     const policy = defaultStewardPermissions(5);
     policy.permissions['charity.manage'] = mode !== 'read';
-    policy.permissions['donations.manage_keys'] = mode === 'none';
-    if (mode === 'none') policy.donation_scope = 'none';
+    policy.permissions['donations.manage_keys'] = false;
     const session = userSession('level5');
     const body = { ...session, user: { ...session.user, steward_permissions: policy } };
     for (const path of ['/api/session', '/api/me'])

@@ -1012,6 +1012,7 @@
         "noVisibleSources": "没有可见的来源",
         "sourceVisibility": "这里只显示你有权查看的捐赠来源。",
         "noConnectedSources": "这个模型还没有关联来源。",
+        "noDonationScope": "你的捐赠范围为“无”，无法查看或修改这个模型的捐赠来源。",
         "addGroupSource": "可选择“{{mode}}”添加来源。",
         "noModelsInScope": "当前没有你可以查看的公益模型。",
         "createModelHelp": "点击“新建公益模型”添加第一个模型。",

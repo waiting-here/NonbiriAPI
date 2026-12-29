@@ -123,6 +123,10 @@ function CharityCallName({ value }: { value: string }) {
   );
 }
 
+function supportsChatRequests(types: readonly string[]) {
+  return types.includes('chat_completions') || types.includes('responses');
+}
+
 function ModelForm({
   readback,
   canDelete = true,
@@ -293,14 +297,13 @@ function ModelForm({
   const locked = fieldsDisabled || save.isPending;
   const blocked = locked || needsReload || unresolved;
   const dirty = modelSignature(draft) !== savedDraft;
-  const supportsChatRequests =
-    draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses');
+  const hasChat = supportsChatRequests(draft.modelTypes);
   const canSave =
     !model ||
     canEditSettings ||
     canEditPricing ||
     canEditAffinity ||
-    (canManageBindings && supportsChatRequests);
+    (canManageBindings && hasChat);
   const accept = (result: CharityModel) => {
     if (!model) {
       setSavedDraft(modelSignature(draft));
@@ -631,9 +634,7 @@ function ModelForm({
 
         <Fold
           title={t('common.operations.charity.advancedRequests')}
-          summary={
-            supportsChatRequests ? t('common.operations.charity.advancedSampling') : undefined
-          }
+          summary={hasChat ? t('common.operations.charity.advancedSampling') : undefined}
           defaultOpen={Boolean(
             base?.session_headers?.length ||
             draft.sessionHeaders.length ||
@@ -660,7 +661,7 @@ function ModelForm({
               value={draft.sessionHeaders}
               onChange={(sessionHeaders) => setDraft((value) => ({ ...value, sessionHeaders }))}
             />
-            {supportsChatRequests ? (
+            {hasChat ? (
               <>
                 <TransportRuleField
                   disabled={fieldsDisabled}
@@ -695,7 +696,7 @@ function ModelForm({
               )}
             </Field>
           </fieldset>
-          {supportsChatRequests ? (
+          {hasChat ? (
             <RolePolicyEditor
               value={draft.rolePolicy}
               onChange={(rolePolicy) => {
@@ -904,18 +905,7 @@ function bindingHealthTone(value: BindingAvailability) {
   return 'neutral' as const;
 }
 
-function BindingsPanel({
-  canManage,
-  disabled = false,
-  role,
-  accountId,
-  refresh,
-  model,
-  onCapabilityLoss,
-  showAdaptation,
-  canEditAdaptation = role === 'admin',
-  renderKeyManager,
-}: {
+type BindingsPanelProps = {
   role: CharityRole;
   accountId: string;
   disabled?: boolean;
@@ -926,7 +916,55 @@ function BindingsPanel({
   canManage: boolean;
   canEditAdaptation?: boolean;
   renderKeyManager: (props: CharityPickerKeyManagerProps) => ReactNode;
-}) {
+};
+
+function BindingsPanel(props: BindingsPanelProps) {
+  const { t } = useTranslation();
+  const { hasDonationScope } = useDonationActionAccess();
+  const { accountId, role, model, showAdaptation, canEditAdaptation = role === 'admin' } = props;
+  const renderModelAdaptation = (gatewayCacheDefaults = false) =>
+    showAdaptation ? (
+      <Fold
+        lazy
+        title={t('requestAdaptation.model.title')}
+        summary={t('requestAdaptation.model.saveHelp')}
+      >
+        <RequestAdaptationEditor
+          key={`${accountId}:${role}:${model.id}`}
+          url={`${role === 'admin' ? '/admin/api' : '/api/steward'}/charity-models/${encodeURIComponent(model.id)}/request-adaptation`}
+          scope="charity-model"
+          gatewayCacheDefaults={gatewayCacheDefaults}
+          editable={canEditAdaptation}
+        />
+      </Fold>
+    ) : null;
+
+  // A steward can still edit model-wide adaptation without access to any
+  // donated keys. Even reading the binding list requires a donation scope.
+  if (!hasDonationScope) {
+    return (
+      <>
+        {renderModelAdaptation()}
+        <Note>{t('common.operations.charity.noDonationScope')}</Note>
+      </>
+    );
+  }
+  return <VisibleBindings {...props} renderModelAdaptation={renderModelAdaptation} />;
+}
+
+function VisibleBindings({
+  canManage,
+  disabled = false,
+  role,
+  accountId,
+  refresh,
+  model,
+  onCapabilityLoss,
+  showAdaptation,
+  canEditAdaptation = role === 'admin',
+  renderKeyManager,
+  renderModelAdaptation,
+}: BindingsPanelProps & { renderModelAdaptation: (gatewayCacheDefaults: boolean) => ReactNode }) {
   const { t } = useTranslation();
   const adaptationCopy = useRequestAdaptationCopy();
   const [adaptationBinding, setAdaptationBinding] = useState('');
@@ -1028,23 +1066,9 @@ function BindingsPanel({
   }
   return (
     <>
-      {showAdaptation ? (
-        <Fold
-          lazy
-          title={t('requestAdaptation.model.title')}
-          summary={t('requestAdaptation.model.saveHelp')}
-        >
-          <RequestAdaptationEditor
-            key={`${accountId}:${role}:${model.id}`}
-            url={`${role === 'admin' ? '/admin/api' : '/api/steward'}/charity-models/${encodeURIComponent(model.id)}/request-adaptation`}
-            scope="charity-model"
-            gatewayCacheDefaults={Boolean(
-              targetConnectors?.length && targetConnectors.every(isAISDKGateway),
-            )}
-            editable={canEditAdaptation}
-          />
-        </Fold>
-      ) : null}
+      {renderModelAdaptation(
+        Boolean(targetConnectors?.length && targetConnectors.every(isAISDKGateway)),
+      )}
       <Card className="charity-model-bindings">
         <ConfirmDialog
           open={removal !== null}
@@ -1549,9 +1573,15 @@ export function ModelsPanel({
   } = modelListParams(params);
   const queryValid = validManagementSearch(query);
   const filtered = Boolean(query || enabled);
-  const canEditModel =
-    canEditSettings || canEditPricing || canManageBindings || canEditAffinity || canEditAdaptation;
-  const modelAction = canEditModel ? 'common.workflow.editModel' : 'common.workflow.viewModel';
+  const { hasDonationScope } = useDonationActionAccess();
+  const canAddBindings = canManageBindings && hasDonationScope;
+  const canEditModel = (model: CharityModel | undefined) =>
+    canEditSettings ||
+    canEditPricing ||
+    canEditAffinity ||
+    canEditAdaptation ||
+    canAddBindings ||
+    (canManageBindings && model && supportsChatRequests(model.model_types));
   const managedDonation = selectedID(params, 'managed_donation');
   const managedKey = selectedID(params, 'managed_key');
   const origin = modelOrigin(params);
@@ -1712,7 +1742,7 @@ export function ModelsPanel({
           creating
             ? t('common.workflow.newModel')
             : selectedId && !managingKey
-              ? `${t(modelAction)} #${selectedId}`
+              ? `${t(canEditModel(selected) ? 'common.workflow.editModel' : 'common.workflow.viewModel')} #${selectedId}`
               : t('common.workflow.models')
         }
         description={
@@ -1833,7 +1863,7 @@ export function ModelsPanel({
                     ? t('common.workflow.trySearch')
                     : !canCreate
                       ? t('common.operations.charity.noModelsInScope')
-                      : canManageBindings
+                      : canAddBindings
                         ? t(charityCopyKey(role, 'noModelsBody'))
                         : t('common.operations.charity.createModelHelp')
                 }
@@ -1922,7 +1952,7 @@ export function ModelsPanel({
                         onClick={(event) => setSelected(model.id, event.currentTarget)}
                       >
                         {t(
-                          canEditModel
+                          canEditModel(model)
                             ? 'common.operations.charity.manage'
                             : 'common.operations.charity.view',
                         )}

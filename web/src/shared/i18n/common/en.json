@@ -1012,6 +1012,7 @@
         "noVisibleSources": "No visible sources",
         "sourceVisibility": "Only donated sources you have access to appear here.",
         "noConnectedSources": "This model has no connected sources.",
+        "noDonationScope": "Your donation scope is set to None. You cannot view or change the donated sources for this model.",
         "addGroupSource": "Select “{{mode}}” to add sources.",
         "noModelsInScope": "There are currently no charity models you can view.",
         "createModelHelp": "Select “Create charity model” to add your first model.",
