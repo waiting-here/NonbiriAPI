@@ -2793,7 +2793,7 @@
       "endpoints.discoveryReasonUnavailable": "The provider is unavailable. Try again shortly.",
       "endpoints.discoveryFailedTitle": "Could not load the model list",
       "endpoints.discoveryReasonAuth": "The provider did not grant permission to list models. Check the key, project permissions and associated account status.",
-      "endpoints.discoveryReasonRateLimit": "The provider returned 429. Check the request rate, concurrency and remaining quota.",
+      "endpoints.discoveryReasonRateLimit": "The gateway or provider returned 429. Wait before retrying. Check the request rate, concurrency and remaining quota.",
       "endpoints.discoveryReasonTimeout": "The provider timed out. Try again shortly.",
       "endpoints.discoveryReasonProtocol": "The provider rejected the request or returned an unrecognized list. Check the protocol and address.",
       "endpoints.discoveryReasonTransport": "Could not reach the provider. Check the address or contact the site administrator.",

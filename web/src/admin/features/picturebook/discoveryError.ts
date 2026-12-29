@@ -17,8 +17,8 @@ export function discoveryError(
     );
   if (status === 429)
     return t(
-      '服务商返回 429。请核对请求频率、并发数和剩余额度。',
-      'The provider returned 429. Check the request rate, concurrency and remaining quota.',
+      '网关或服务商返回 429。请稍后再试，并核对请求频率、并发数和剩余额度。',
+      'The gateway or provider returned 429. Wait before retrying. Check the request rate, concurrency and remaining quota.',
     );
   if (status && status >= 300 && status < 400)
     return t(

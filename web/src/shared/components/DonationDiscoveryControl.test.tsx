@@ -223,7 +223,9 @@ describe('donation model checks', () => {
     expect(screen.queryByText(/provider returned 429/i)).toBeNull();
     await user.click(check);
     expect(
-      await screen.findByText(/provider returned 429.*rate.*concurrency.*quota/i),
+      await screen.findByText(
+        /gateway or provider returned 429.*Wait before retrying.*rate.*concurrency.*quota/i,
+      ),
     ).toBeVisible();
     expect(screen.queryByText(/private detail/)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -252,7 +254,9 @@ describe('donation model checks', () => {
     expect(failures).toBeVisible();
     expect(failures.parentElement).toHaveTextContent('成功 0 · 失败 1 · 跳过 0');
     await user.click(screen.getByText(/最近结果/));
-    expect(screen.getByRole('listitem')).toHaveTextContent(/服务商返回 429.*频率.*并发.*额度/);
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      /网关或服务商返回 429.*稍后.*频率.*并发.*额度/,
+    );
     expect(screen.getByText(/模型拉取与活动诊断/)).toBeVisible();
     const action = screen.getByRole('button', { name: '拉取本捐赠全部有效密钥的模型列表' });
     await user.click(action);

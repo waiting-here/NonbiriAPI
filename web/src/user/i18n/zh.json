@@ -2793,7 +2793,7 @@
       "endpoints.discoveryReasonUnavailable": "服务商暂时不可用。请稍后重试。",
       "endpoints.discoveryFailedTitle": "未能获取模型列表",
       "endpoints.discoveryReasonAuth": "服务商未允许读取模型列表。请核对密钥、项目权限和关联账号状态。",
-      "endpoints.discoveryReasonRateLimit": "服务商返回 429。请核对请求频率、并发数和剩余额度。",
+      "endpoints.discoveryReasonRateLimit": "网关或服务商返回 429。请稍后再试，并核对请求频率、并发数和剩余额度。",
       "endpoints.discoveryReasonTimeout": "服务商响应超时。请稍后重试。",
       "endpoints.discoveryReasonProtocol": "服务商拒绝了请求，或列表格式无法识别。请核对协议和地址。",
       "endpoints.discoveryReasonTransport": "连不上服务商。请核对地址，或联系管理员。",

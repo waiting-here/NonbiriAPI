@@ -139,7 +139,7 @@ describe('user issues page', () => {
         locale === 'zh'
           ? [
               '服务商未允许读取模型列表。请核对密钥、项目权限和关联账号状态。',
-              '服务商返回 429。请核对请求频率、并发数和剩余额度。',
+              '网关或服务商返回 429。请稍后再试，并核对请求频率、并发数和剩余额度。',
               '服务商响应超时。请稍后重试。',
               '服务商拒绝了请求，或列表格式无法识别。请核对协议和地址。',
               '连不上服务商。请核对地址，或联系管理员。',
@@ -149,7 +149,7 @@ describe('user issues page', () => {
             ]
           : [
               'The provider did not grant permission to list models. Check the key, project permissions and associated account status.',
-              'The provider returned 429. Check the request rate, concurrency and remaining quota.',
+              'The gateway or provider returned 429. Wait before retrying. Check the request rate, concurrency and remaining quota.',
               'The provider timed out. Try again shortly.',
               'The provider rejected the request or returned an unrecognized list. Check the protocol and address.',
               'Could not reach the provider. Check the address or contact the site administrator.',
