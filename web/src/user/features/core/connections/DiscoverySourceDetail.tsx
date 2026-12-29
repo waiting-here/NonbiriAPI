@@ -220,7 +220,7 @@ function SourceDetails({
           <div className="nb-actions">
             {source.state === 'checking' ? (
               <button type="button" className="nb-btn nb-btn--secondary" onClick={onCheck}>
-                {t('common.connections.checkResult')}
+                {t('common.connections.checkRefresh')}
               </button>
             ) : null}
             <button
