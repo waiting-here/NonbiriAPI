@@ -76,6 +76,15 @@ for (const station of ['admin', 'user'] as const)
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(nav).toBeHidden();
     await expect(toggle).toBeFocused();
+    // A virtual click, like a WebKit pointer click, can leave the previous
+    // control focused until the account popover takes focus.
+    const account = page.locator('.nb-account-trigger');
+    await account.dispatchEvent('click');
+    const menu = page.locator('.nb-account-popover');
+    await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(account).toBeFocused();
+    await toggle.focus();
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(toggle).toBeHidden();
     await expect.poll(() => nav.evaluate((n) => n.contains(document.activeElement))).toBe(true);

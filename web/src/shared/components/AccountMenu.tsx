@@ -46,7 +46,12 @@ export function AccountMenu({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={menuId}
-        onClick={() => setOpen((current) => !current)}
+        onClick={(event) => {
+          // WebKit can dispatch a click without focusing its button. Capture
+          // the trigger before the popover records where to restore focus.
+          if (!open) event.currentTarget.focus({ preventScroll: true });
+          setOpen((current) => !current);
+        }}
       >
         {avatarURL ? (
           <img
