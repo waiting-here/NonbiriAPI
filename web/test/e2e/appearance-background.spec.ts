@@ -274,7 +274,7 @@ for (const lang of ['zh', 'en']) {
     const select = panel.locator('select.theme-select');
     const save = panel.locator('.nb-sheet__foot button');
     await expect(panel.locator('[data-preview="amber"] input')).toBeDisabled();
-    for (const width of [320, 540, 820, 1200]) {
+    for (const width of [280, 320, 432, 540, 820, 1200]) {
       await withEnlargedView(page, width, 'both', async () => {
         await expectControlsInFrame(
           panel.locator(
@@ -290,7 +290,7 @@ for (const lang of ['zh', 'en']) {
           panel.locator(
             '.nb-sheet__title, .nb-seg label, .nb-appearance-setting > strong, .nb-appearance-option__copy, .nb-sheet__foot button, .nb-background-view-in-sheet:visible',
           ),
-          '[A-Za-z]{3,}|已选择|跟随系统|均衡|应用装扮|欣赏背景',
+          '[A-Za-z]{3,}|已选择|跟随系统|完整动效|静态画面|均衡|应用装扮|欣赏背景',
         );
       });
     }

@@ -653,9 +653,14 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
     word-break: keep-all;
   }
 }
-@container sheet-space (width < 10rem) {
+/* Use the sheet's available width. Some WebKit versions scale cqi a
+   second time when both the page and its text are enlarged. */
+@container sheet-space (width < 258px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 25px;
+  }
   .nb-sheet:has(.nb-appearance-options) .nb-sheet__title h2:lang(en) {
-    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-xl));
+    font-size: min(var(--appearance-type-limit), var(--nb-font-size-xl));
   }
   .nb-sheet:has(.nb-appearance-options)
     :is(
@@ -663,7 +668,7 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
       .nb-appearance-option__copy > span,
       .nb-appearance-intensity > .nb-small
     ) {
-    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-sm));
+    font-size: min(var(--appearance-type-limit), var(--nb-font-size-sm));
   }
   .nb-sheet:has(.nb-appearance-options)
     :is(
@@ -673,7 +678,17 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
       .nb-appearance-option__copy strong,
       .nb-seg label > span
     ) {
-    font-size: clamp(var(--nb-font-size-xs), 15cqi, 1rem);
+    font-size: min(var(--appearance-type-limit), 1rem);
+  }
+}
+@container sheet-space (width < 194px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 21px;
+  }
+}
+@container sheet-space (width < 157px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 18px;
   }
 }
 @container sheet-space (width < 8rem) {
