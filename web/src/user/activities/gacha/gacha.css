@@ -601,8 +601,15 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--nb-space-3);
 }
-.gacha-recovery {
+.gacha-recovery,
+.gacha-wallet,
+.gacha-draw-actions {
   scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-5));
+}
+.gacha-wallet:focus-visible,
+.gacha-draw-actions:focus-visible {
+  outline: 2px solid var(--nb-color-accent);
+  outline-offset: -2px;
 }
 .gacha-draw-actions__review {
   grid-column: 1 / -1;

@@ -578,6 +578,10 @@ test('the draw bar leads back to the pending action without sending a second dra
   await retry.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Previous draw' })).toBeVisible();
   expect(keys).toEqual([keys[0], keys[0]]);
+  await page.getByRole('button', { name: 'Got it' }).press('Enter');
+  const wallet = page.getByRole('group', { name: 'Ticket balances' });
+  await expect(wallet).toBeFocused();
+  await expect(wallet).toBeInViewport();
 });
 
 test('a recovered ten-pull names the original pool and price before a fresh draw', async ({
@@ -645,6 +649,30 @@ test('a recovered ten-pull names the original pool and price before a fresh draw
   expect(calls[2].body).toEqual(calls[0].body);
   await results.getByRole('button', { name: 'Keep these memories' }).press('Enter');
   await expect(standard).toHaveAttribute('aria-selected', 'true');
+  const wallet = page.getByRole('group', { name: 'Ticket balances' });
+  await expect(wallet).toBeFocused();
+  await expect(wallet).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(wallet.getByRole('button').first()).toBeFocused();
+  expect(calls).toHaveLength(3);
+});
+
+test('a keyboard user returns to the card after replaying a memory', async ({ page }) => {
+  const state = gachaSnapshot();
+  state.visible_themes.push('n');
+  state.owned['n-gemini'] = { at: state.server_time, source: 'draw' };
+  const enters = await ratedFixture(page, 'dark', false, state);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await page.getByRole('tab', { name: /^Collection/ }).click();
+  const card = page.getByRole('button', { name: /Across the Mirror Sea · Gemini/ });
+  await card.press('Enter');
+  await page.getByRole('button', { name: 'Replay reunion' }).press('Enter');
+  await page.getByRole('button', { name: 'Close replay' }).press('Enter');
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport();
+  expect(enters()).toBe(1);
 });
 
 test('draw buttons keep the action and ticket type readable when enlarged', async ({ page }) => {

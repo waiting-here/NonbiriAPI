@@ -28,7 +28,7 @@ export function Collection({
   english: boolean;
   busy: boolean;
   act: (action: Action, message: string) => void;
-  inspect: (card: Card) => void;
+  inspect: (card: Card, trigger: HTMLButtonElement) => void;
   viewGroup: (theme: Theme) => void;
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
@@ -172,7 +172,7 @@ export function Collection({
                   note={
                     state.owned[card.id] ? t('已珍藏', 'Collected') : t('未收集', 'Not collected')
                   }
-                  onClick={() => inspect(card)}
+                  onClick={(event) => inspect(card, event.currentTarget)}
                 />
               ))}
             </div>
@@ -280,7 +280,7 @@ export function Collection({
                           title={c.character}
                           aria-label={t(c.name, c.name_en)}
                           className={state.owned[c.id] ? 'is-owned' : ''}
-                          onClick={() => inspect(c)}
+                          onClick={(event) => inspect(c, event.currentTarget)}
                         >
                           <ArtworkImage
                             artworkKey={'card:' + c.id}

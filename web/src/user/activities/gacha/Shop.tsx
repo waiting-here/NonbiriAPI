@@ -50,7 +50,7 @@ export function Shop({
   busy: boolean;
   english: boolean;
   act: (action: Action, message: string) => void;
-  inspect: (card: Card) => void;
+  inspect: (card: Card, trigger: HTMLButtonElement) => void;
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const s = state.shop;
@@ -348,7 +348,7 @@ export function Shop({
                         card={card}
                         english={english}
                         owned={owned}
-                        onClick={() => inspect(card)}
+                        onClick={(event) => inspect(card, event.currentTarget)}
                       />
                       <p className="gacha-shop-card__price">
                         {t('兑换需要：', 'Cost: ')}

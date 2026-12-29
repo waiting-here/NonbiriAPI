@@ -119,7 +119,12 @@ export function GachaApp({
 }) {
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
+  const drawActions = useRef<HTMLDivElement | null>(null);
+  const wallet = useRef<HTMLDivElement | null>(null);
+  const cardTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnAfterReveal = useRef<HTMLElement | null>(null);
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
+    drawActions.current = bar;
     if (!bar) return;
     const root = bar.ownerDocument.documentElement;
     const measure = () => {
@@ -161,6 +166,26 @@ export function GachaApp({
   const [draw, setDraw] = useState<DrawReceipt | null>(null),
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
+  useEffect(() => {
+    const target = returnAfterReveal.current;
+    if (!target) return;
+    returnAfterReveal.current = null;
+    // The submit or retry button may be gone when the response arrives.
+    // Finish after native dialog restoration, without leaving another open dialog.
+    queueMicrotask(() => {
+      if (!target.isConnected) return;
+      const activeDialog = document.activeElement?.closest('dialog[open]');
+      if (activeDialog && !activeDialog.contains(target)) return;
+      target.focus({ preventScroll: true });
+      if (target === document.activeElement && getComputedStyle(target).position !== 'fixed') {
+        target.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+  }, [draw, replay, dialog]);
+  function closePreviousDraw() {
+    returnAfterReveal.current = wallet.current;
+    setDialog(null);
+  }
   const [shopStale, setShopStale] = useState(false);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [working, setBusy] = useState(false),
@@ -431,7 +456,8 @@ export function GachaApp({
       if (historyRequest.current === request) historyRequest.current = null;
     }
   }
-  const inspect = (value: Card) => {
+  const inspect = (value: Card, trigger: HTMLButtonElement) => {
+    cardTrigger.current = trigger;
     setCard(value);
     setMotion(!preferences.reduced);
   };
@@ -727,7 +753,13 @@ export function GachaApp({
             ]}
             panelId="gacha-panel-0"
           />
-          <div className="gacha-wallet">
+          <div
+            className="gacha-wallet"
+            ref={wallet}
+            tabIndex={-1}
+            role="group"
+            aria-label={t('抽奖券余额', 'Ticket balances')}
+          >
             <Button
               variant="ghost"
               disabled={busy}
@@ -919,7 +951,7 @@ export function GachaApp({
                     <div className="gacha-halo" />
                     <button
                       className={'gacha-hero-card gacha-card--' + hero.rarity}
-                      onClick={() => inspect(hero)}
+                      onClick={(event) => inspect(hero, event.currentTarget)}
                       aria-label={t('查看 ', 'Inspect ') + (english ? hero.name_en : hero.name)}
                     >
                       <Artwork key={hero.id} card={hero} full />
@@ -991,6 +1023,9 @@ export function GachaApp({
                   </div>
                   <div
                     ref={measureDrawActions}
+                    tabIndex={-1}
+                    role="group"
+                    aria-labelledby="gacha-pool-title"
                     className={
                       'gacha-draw-actions' + (poolNotice ? ' gacha-draw-actions--unavailable' : '')
                     }
@@ -1154,7 +1189,11 @@ export function GachaApp({
           preferences={preferences}
           audio={audio}
           english={english}
-          onClose={() => setDraw(null)}
+          onClose={() => {
+            returnAfterReveal.current =
+              draw.pool_id === poolId && drawActions.current ? drawActions.current : wallet.current;
+            setDraw(null);
+          }}
           repeat={
             canRepeat
               ? {
@@ -1176,7 +1215,11 @@ export function GachaApp({
           preferences={preferences}
           audio={audio}
           english={english}
-          onClose={() => setReplay(null)}
+          onClose={() => {
+            returnAfterReveal.current = cardTrigger.current;
+            cardTrigger.current = null;
+            setReplay(null);
+          }}
           replay
         />
       )}
@@ -1184,7 +1227,10 @@ export function GachaApp({
         <GachaDialog
           title={t(card.name, card.name_en)}
           closeLabel={t('关闭', 'Close')}
-          onClose={() => setCard(null)}
+          onClose={() => {
+            cardTrigger.current = null;
+            setCard(null);
+          }}
           className={state.owned[card.id] ? 'gacha-spotlight' : 'gacha-card-info'}
         >
           {state.owned[card.id] ? (
@@ -1609,7 +1655,7 @@ export function GachaApp({
       {dialog === 'previous-draw' && (
         <GachaDialog
           title={t('上次抽卡', 'Previous draw')}
-          onClose={() => setDialog(null)}
+          onClose={closePreviousDraw}
           closeLabel={t('关闭', 'Close')}
         >
           <p>
@@ -1619,7 +1665,7 @@ export function GachaApp({
             )}
           </p>
           <p>{t('抽卡明细只保留 180 天，现已过期。', 'Draw details expire after 180 days.')}</p>
-          <Button onClick={() => setDialog(null)}>{t('知道了', 'Got it')}</Button>
+          <Button onClick={closePreviousDraw}>{t('知道了', 'Got it')}</Button>
         </GachaDialog>
       )}
       {dialog === 'history' && (
@@ -1670,7 +1716,7 @@ export function GachaApp({
                             }
                           : undefined
                       }
-                      onClick={() => inspect(cardById[item.card_id])}
+                      onClick={(event) => inspect(cardById[item.card_id], event.currentTarget)}
                     >
                       <span
                         className={'gacha-rarity gacha-rarity--' + cardById[item.card_id].rarity}
