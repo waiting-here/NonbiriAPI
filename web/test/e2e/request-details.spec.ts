@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { expectWholeWords } from '../controls';
 import { expect, test } from './test';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -285,6 +286,93 @@ test('management diagnostics use shared buttons and recover without refreshing',
   }
   errors.assertNone();
 });
+
+for (const role of ['admin', 'level5'] as const) {
+  test(
+    role + ' can match discovery times and read the source for one failure',
+    async ({ page }) => {
+      const guard = collectConsoleViolations(page);
+      const admin = role === 'admin';
+      const station = admin ? 'admin' : 'user';
+      const origin = admin ? ADMIN_ORIGIN : USER_ORIGIN;
+      const root = origin + (admin ? '/admin/api' : '/api/steward') + '/diagnostics';
+      await mockRoleSession(page, station, role);
+      await mockPublicConfig(page, station);
+      await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+      const data = [53, 35].map((second, index) => ({
+        id: String(2 - index),
+        kind: 'model_discovery',
+        subject_id: 'req_' + (index ? 'B' : 'A').repeat(21) + 'A',
+        user_id: '17',
+        attempt_seq: 1,
+        event_seq: 1,
+        http_status: 429,
+        content_type: 'text/plain',
+        bytes_saved: 0,
+        truncated: false,
+        save_state: 'unavailable',
+        failure_reason: 'read_failure',
+        created_at: 1_800_000_000 + second,
+        expires_at: 1_802_592_000 + second,
+        synthetic: false,
+      }));
+      await page.route(root + '?*', async (route) => {
+        expect(new URL(route.request().url()).searchParams.get('kind')).toBe('model_discovery');
+        const to = 1_800_000_060;
+        await route.fulfill({ json: { data, next_before: null, from: to - 86400, to } });
+      });
+      let reads = 0;
+      await page.route(root + '/1', async (route) => {
+        reads++;
+        await route.fulfill({
+          json: {
+            item: data[1],
+            body: { ...data[1], encoding: 'utf-8', body: '' },
+            source: {
+              effective_ip: '192.0.2.17',
+              ip_quality: 'direct_peer',
+              user_agent: 'Browser example',
+              origin: 'https://client.example.test',
+            },
+          },
+        });
+      });
+      await page.goto(origin + (admin ? '/logs?' : '/steward?tab=logs&') + 'log_view=activity');
+      const section = page.getByRole('region', { name: 'Discovery and activity diagnostics' });
+      await section.getByRole('combobox', { name: 'Category' }).selectOption('model_discovery');
+      const rows = section.locator('summary').filter({ hasText: 'HTTP 429' });
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText(/04:00:53\s+PM/);
+      await expect(rows.last()).toContainText(/04:00:35\s+PM/);
+      await rows.last().click();
+      const reason = section.getByText('The upstream body could not be read.', { exact: true });
+      await expect(reason).toBeVisible();
+      expect(reads).toBe(0);
+      await section.getByRole('button', { name: 'Load error details and source' }).click();
+      const source = section.getByRole('region', { name: 'Request source' });
+      await expect(source.getByText('Browser example')).toBeVisible();
+      await expect(reason).toHaveCount(1);
+      expect(reads).toBe(1);
+      for (const width of [816, 390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectWholeWords(rows, String.raw`\d\d:\d\d:\d\d\s+[AP]M|HTTP \d{3}|1 / 1|User 17`);
+        await expectWholeWords(source.locator('dd'));
+        const facts = await source.locator('dt').evaluateAll((labels) =>
+          labels.map((label) => ({
+            top: label.getBoundingClientRect().top,
+            bottom: label.nextElementSibling!.getBoundingClientRect().bottom,
+          })),
+        );
+        expect(facts).toHaveLength(4);
+        expect(facts.every((fact, i) => i === 0 || fact.top >= facts[i - 1].bottom - 1)).toBe(true);
+        expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+      }
+      guard.assertNone();
+    },
+  );
+}
 
 test('keeps list geometry stable and returns to the last inspected row across resizes', async ({
   page,

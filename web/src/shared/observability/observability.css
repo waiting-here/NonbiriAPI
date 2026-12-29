@@ -2,7 +2,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.request-diagnostics dl > div {
+.request-diagnostics :where(dl:not(.nb-facts--inline)) > div {
   display: grid;
   grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
   gap: 0.75rem;
@@ -28,7 +28,7 @@
   gap: 0.5rem;
 }
 @media (width <= 40rem) {
-  .request-diagnostics dl > div {
+  .request-diagnostics :where(dl:not(.nb-facts--inline)) > div {
     grid-template-columns: 1fr;
     gap: 0.2rem;
   }
@@ -36,6 +36,12 @@
 
 .independent-diagnostics summary {
   overflow-wrap: anywhere;
+}
+.independent-diagnostics__part {
+  display: inline-block;
+  max-inline-size: 100%;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 .independent-diagnostics {
   display: grid;

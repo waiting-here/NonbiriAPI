@@ -12,7 +12,8 @@ import {
   isMfaRequired,
 } from '@shared/query/http';
 import { SimplePager } from '@shared/operations/SimplePager';
-import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { formatDateTime } from '@shared/utils/datetime';
+import { useDisplayTimeContext } from '@shared/components/timeContextValue';
 import { RawErrorViewer } from './RequestDiagnostics';
 import type { DiagnosticRole } from './api';
 import {
@@ -21,6 +22,7 @@ import {
   validDiagnosticSubject,
   type IndependentDetail,
   type IndependentFilter,
+  type IndependentItem,
   type IndependentKind,
   type IndependentPage,
 } from './independentApi';
@@ -70,7 +72,7 @@ function ScopedDiagnostics({
   initialQuery,
   remember,
 }: Pick<Props, 'role' | 'storage' | 'initialQuery' | 'remember'>) {
-  const formatDateTime = useDateTimeFormatter();
+  const time = useDisplayTimeContext();
   const words = useWords();
   const [kind, setKind] = useState<IndependentKind>(initialQuery?.filter.kind ?? 'all');
   const [user, setUser] = useState(initialQuery?.filter.user_id ?? '');
@@ -380,22 +382,34 @@ function ScopedDiagnostics({
             plain
             title={
               <>
-                {labels[entry.kind]} · {entry.subject_id} · {words('User', '用户')} {entry.user_id}{' '}
-                · {formatDateTime(entry.created_at)}
+                {labels[entry.kind]} · {entry.subject_id} ·{' '}
+                <span className="independent-diagnostics__part">
+                  {words('User', '用户')} {entry.user_id}
+                </span>
                 {' · '}
-                {words('Attempt', '尝试')} {entry.attempt_seq} / {entry.event_seq} · HTTP{' '}
-                {entry.http_status ?? '—'}
+                <span className="independent-diagnostics__part">
+                  {formatDateTime(entry.created_at, undefined, time, 'second')}
+                </span>
+                {' · '}
+                <span className="independent-diagnostics__part">
+                  {words('Attempt', '尝试')} {entry.attempt_seq} / {entry.event_seq}
+                </span>
+                {' · '}
+                <span className="independent-diagnostics__part">
+                  HTTP {entry.http_status ?? '—'}
+                </span>
                 {entry.truncated ? words(' · truncated', ' · 已截断') : ''}
                 {entry.synthetic ? words(' · safe diagnostic', ' · 安全诊断') : ''}
               </>
             }
           >
-            {entry.save_state !== 'saved' && (
-              <OmittedBody state={entry.save_state} reason={entry.failure_reason} />
+            {busy ? (
+              entry.save_state !== 'saved' && (
+                <OmittedBody state={entry.save_state} reason={entry.failure_reason} />
+              )
+            ) : (
+              <Detail role={role} entry={entry} onReadFailure={fail} />
             )}
-            {!busy ? (
-              <Detail role={role} id={entry.id} synthetic={entry.synthetic} onReadFailure={fail} />
-            ) : null}
           </Fold>
         ))}
       </div>
@@ -433,17 +447,17 @@ export function OmittedBody({ state, reason }: { state: string; reason?: string 
 }
 function Detail({
   role,
-  id,
-  synthetic,
+  entry,
   onReadFailure,
 }: {
   role: DiagnosticRole;
-  id: string;
-  synthetic: boolean;
+  entry: IndependentItem;
   onReadFailure: (error: unknown) => void;
 }) {
   const words = useWords();
+  const { id, synthetic } = entry;
   const [detail, setDetail] = useState<IndependentDetail>();
+  const body = detail?.body ?? entry;
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -464,6 +478,9 @@ function Detail({
   }
   return (
     <div>
+      {body.save_state !== 'saved' && (
+        <OmittedBody state={body.save_state} reason={body.failure_reason} />
+      )}
       {!detail && (
         <button
           className="nb-btn nb-btn--secondary"
@@ -478,15 +495,11 @@ function Detail({
       )}
       {detail && (
         <>
-          <FailureDetails failure={detail.error_diagnostics} />
+          <FailureDetails failure={detail.error_diagnostics} showMissing={false} />
           {detail.item.kind === 'image_discovery' && (
             <DispatchDetails dispatch={detail.item.dispatch} />
           )}
-          {detail.body.save_state === 'saved' ? (
-            <RawErrorViewer key={id} body={detail.body} />
-          ) : (
-            <OmittedBody state={detail.body.save_state} reason={detail.body.failure_reason} />
-          )}
+          {detail.body.save_state === 'saved' && <RawErrorViewer key={id} body={detail.body} />}
           {detail.source && (
             <section aria-label={words('Request source', '请求来源')}>
               <p>

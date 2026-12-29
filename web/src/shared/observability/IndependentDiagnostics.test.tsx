@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DisplayTimeContext } from '@shared/components/timeContextValue';
 import { ApiError } from '@shared/query/http';
 import { IndependentDiagnostics } from './IndependentDiagnostics';
 import {
@@ -50,7 +51,87 @@ function entry(id = '3', body = '<script>untrusted</script>') {
 function page(data = [entry()], next_before: string | null = null) {
   return { data, next_before, from: 1800000001 - 86400, to: 1800000001 };
 }
+function diagnosticTitle(pattern: RegExp) {
+  return (_: string, node: Element | null) =>
+    node?.tagName === 'SUMMARY' && pattern.test(node.textContent ?? '');
+}
 describe('independent management diagnostics', () => {
+  it('distinguishes failures in the same minute using the station time and seconds', async () => {
+    const events = [53, 35].map((seconds, index) => ({
+      ...entry(String(3 - index)),
+      kind: 'model_discovery',
+      subject_id: 'req_' + (index ? 'B' : 'A').repeat(21) + 'A',
+      created_at: 1_800_000_000 + seconds,
+      http_status: 429,
+    }));
+    request.apiFetch.mockResolvedValueOnce({
+      ...page(events),
+      from: 1_800_000_060 - 86400,
+      to: 1_800_000_060,
+    });
+    render(
+      <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: 345 }}>
+        <IndependentDiagnostics role="steward" accountId="a" scopeReady />
+      </DisplayTimeContext.Provider>,
+    );
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'model_discovery' } });
+    const first = (await screen.findByText(/req_AAAA/)).closest('summary');
+    const second = screen.getByText(/req_BBBB/).closest('summary');
+    expect(first).toHaveTextContent(/(?:01|13):45:53.*HTTP 429/);
+    expect(second).toHaveTextContent(/(?:01|13):45:35.*HTTP 429/);
+    expect(request.apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['unavailable', 'read_failure', 'The upstream body could not be read.'],
+    ['unavailable', 'storage_failure', 'The body was read but could not be stored.'],
+    [
+      'capacity_exhausted',
+      undefined,
+      'Raw body was not saved because the storage budget was full.',
+    ],
+  ] as const)(
+    'explains %s / %s once before and after loading source',
+    async (state, reason, note) => {
+      const missing = {
+        ...entry('3', ''),
+        save_state: state,
+        failure_reason: reason,
+        kind: 'model_discovery',
+        subject_id: 'req_AAAAAAAAAAAAAAAAAAAAAA',
+      };
+      request.apiFetch.mockResolvedValueOnce(page([missing])).mockResolvedValueOnce({
+        item: missing,
+        body: { ...missing, encoding: 'utf-8', body: '' },
+        source: { effective_ip: '192.0.2.17', ip_quality: 'direct_peer' },
+      });
+      render(<IndependentDiagnostics role="admin" accountId="a" scopeReady storage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      fireEvent.click(await screen.findByText(/req_AAAA/));
+      expect(screen.getByText(note)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
+      expect(await screen.findByText('192.0.2.17')).toBeVisible();
+      expect(screen.getByText(note)).toBeVisible();
+      expect(screen.queryByText(/No structured failure details/)).toBeNull();
+      expect(request.apiFetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('shows a saved body without implying the diagnostic is missing', async () => {
+    const saved = entry('7', 'Example response');
+    request.apiFetch.mockResolvedValueOnce(page([saved])).mockResolvedValueOnce({
+      item: saved,
+      body: { ...saved, encoding: 'utf-8', body: 'Example response' },
+      source: null,
+    });
+    render(<IndependentDiagnostics role="steward" accountId="a" scopeReady />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(await screen.findByText(/img_AAAA/));
+    fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
+    expect(await screen.findByText('Example response')).toBeVisible();
+    expect(screen.queryByText(/No structured failure details/)).toBeNull();
+  });
+
   it('uses the visible identifiers when changing a category, reason or period', async () => {
     request.apiFetch.mockResolvedValue(page([]));
     render(<IndependentDiagnostics role="steward" accountId="a" scopeReady storage />);
@@ -126,7 +207,7 @@ describe('independent management diagnostics', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: '168' } });
-    await screen.findByText(/img_AAAAA.*Attempt 3/);
+    await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/));
     await act(async () => release(page([])));
     expect(screen.queryByText('No matching diagnostics.')).toBeNull();
     const saved = remember.mock.lastCall![0];
@@ -134,7 +215,7 @@ describe('independent management diagnostics', () => {
     expect(saved.filter.lookback_hours).toBeUndefined();
     view.unmount();
     render(<IndependentDiagnostics role="admin" accountId="a" scopeReady initialQuery={saved} />);
-    await screen.findByText(/img_AAAAA.*Attempt 3/);
+    await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/));
     expect(screen.getByLabelText('Period')).toHaveValue('168');
     const url = new URL(request.apiFetch.mock.lastCall![0], 'https://example.test');
     expect(url.searchParams.get('to')).toBe('1800000001');
@@ -178,7 +259,7 @@ describe('independent management diagnostics', () => {
     const view = render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
     expect(request.apiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    const summary = await screen.findByText(/img_AAAAA.*Attempt 3/);
+    const summary = await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/));
     expect(request.apiFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(summary);
     fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
@@ -253,7 +334,7 @@ describe('independent management diagnostics', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
     expect(screen.getByText('Page 1')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
-    expect(screen.getAllByText(/img_AAAAA.*Attempt 3/)).toHaveLength(1);
+    expect(screen.getAllByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toHaveLength(1);
     expect(request.apiFetch).toHaveBeenCalledTimes(5);
     const queries = request.apiFetch.mock.calls.map(
       ([url]) => new URL(String(url), 'https://example.invalid').searchParams,
@@ -323,7 +404,7 @@ describe('independent management diagnostics', () => {
     await screen.findByRole('alert');
     expect(screen.getByText('Page 2')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
-    expect(screen.queryByText(/img_AAAAA.*Attempt 3/)).toBeNull();
+    expect(screen.queryByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
@@ -353,9 +434,9 @@ describe('independent management diagnostics', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('alert');
     expect(screen.queryByRole('navigation')).toBeNull();
-    expect(screen.queryByText(/img_AAAAA.*Attempt 3/)).toBeNull();
+    expect(screen.queryByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText(/img_AAAAA.*Attempt 3/);
+    await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/));
     const restarted = new URL(String(request.apiFetch.mock.calls[3][0]), 'https://example.invalid');
     expect(restarted.searchParams.get('before')).toBeNull();
   });
@@ -371,7 +452,7 @@ describe('independent management diagnostics', () => {
       .mockRejectedValueOnce(new ApiError('forbidden', 'Access changed', 403));
     render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    fireEvent.click(await screen.findByText(/img_AAAAA.*Attempt 3/));
+    fireEvent.click(await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/)));
     fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
     await screen.findByText('<script>untrusted</script>');
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -391,15 +472,17 @@ describe('independent management diagnostics', () => {
       .mockRejectedValueOnce(new ApiError('forbidden', 'Access changed', 403));
     render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(screen.getAllByText(/img_AAAAA.*Attempt 3/)).toHaveLength(2));
-    fireEvent.click(screen.getAllByText(/img_AAAAA.*Attempt 3/)[0]);
+    await waitFor(() =>
+      expect(screen.getAllByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toHaveLength(2),
+    );
+    fireEvent.click(screen.getAllByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Load error details and source' })[0]);
     expect(await screen.findByText('<script>untrusted</script>')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText(/img_AAAAA.*Attempt 3/)[1]);
+    fireEvent.click(screen.getAllByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))[1]);
     fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
     await screen.findByRole('alert');
     expect(screen.queryByText('<script>untrusted</script>')).toBeNull();
-    expect(screen.queryByText(/img_AAAAA.*Attempt 3/)).toBeNull();
+    expect(screen.queryByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toBeNull();
   });
   it('shows the saved dispatch only in detail and labels historical omissions', async () => {
     const current = {
@@ -433,7 +516,7 @@ describe('independent management diagnostics', () => {
       });
     render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    fireEvent.click(await screen.findByText(/op_AAAAA.*Attempt 3/));
+    fireEvent.click(await screen.findByText(diagnosticTitle(/op_AAAAA.*Attempt 3/)));
     expect(screen.queryByText('https://sent.example.invalid/models?revision=1')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Load error details and source' })[0]);
     expect(
@@ -441,7 +524,7 @@ describe('independent management diagnostics', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Actual upstream dispatch' })).toHaveLength(1);
     expect(screen.getByText('Empty (GET request)')).toBeInTheDocument();
-    fireEvent.click(screen.getByText(/op_BBBBB.*Attempt 3/));
+    fireEvent.click(screen.getByText(diagnosticTitle(/op_BBBBB.*Attempt 3/)));
     fireEvent.click(screen.getAllByRole('button', { name: 'Load error details and source' })[0]);
     expect(
       await screen.findByText('The actual upstream dispatch was not recorded for this operation.'),
@@ -509,9 +592,9 @@ it('keeps prior diagnostic metadata visible while a replacement query is pending
   );
   render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
   fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-  await screen.findByText(/img_AAAAA.*Attempt 3/);
+  await screen.findByText(diagnosticTitle(/img_AAAAA.*Attempt 3/));
   fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-  expect(screen.getByText(/img_AAAAA.*Attempt 3/)).toBeInTheDocument();
+  expect(screen.getByText(diagnosticTitle(/img_AAAAA.*Attempt 3/))).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Updating results');
   expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
   finish(page([entry('2')]));
