@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function showPending(status: number, code: string) {
+async function showPending(status: number, code: string, beforeFailure?: () => void) {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const reads: number[] = [];
   vi.stubGlobal(
@@ -62,6 +62,7 @@ async function showPending(status: number, code: string) {
     { station: 'user', role: 'user' },
   );
   await screen.findByText('Refreshing');
+  beforeFailure?.();
   await act(() => vi.advanceTimersByTimeAsync(1500));
   await screen.findByRole('alert');
   return { reads, view };
@@ -83,6 +84,28 @@ it.each([
   }
   view.unmount();
 });
+
+it.each([
+  [429, 'rate_limited', true],
+  [403, 'forbidden', false],
+  [404, 'not_found', false],
+] as const)(
+  'only restores the manual model after a temporary read failure (%i)',
+  async (status, code, keep) => {
+    const manual = () => screen.getByText('Add a model manually');
+    const input = () => screen.getByRole('textbox', { name: 'Provider model name' });
+    const { view } = await showPending(status, code, () => {
+      fireEvent.click(manual());
+      fireEvent.change(input(), { target: { value: 'draft-model' } });
+    });
+    expect(screen.queryByRole('textbox', { name: 'Provider model name' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText(source.name);
+    if (!keep) fireEvent.click(manual());
+    expect(input()).toHaveValue(keep ? 'draft-model' : '');
+    view.unmount();
+  },
+);
 
 it('continues to check a pending catalog through a transient outage', async () => {
   const { reads, view } = await showPending(503, 'service_unavailable');

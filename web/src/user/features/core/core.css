@@ -1388,7 +1388,8 @@
     padding-inline: min(var(--nb-space-2), 2dvw);
   }
 }
-.connection-resource-detail > .nb-fold {
+.connection-resource-detail > .nb-fold,
+.connection-source-lists > .nb-fold {
   container: connection-fold / inline-size;
 }
 @container connection-fold (width < 30rem) {

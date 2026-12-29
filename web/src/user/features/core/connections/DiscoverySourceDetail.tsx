@@ -154,11 +154,22 @@ function SourceDetails({
       {actionLabel(t('common.connections.backToSources'))}
     </button>
   );
+  // Keep drafts mounted but inaccessible while a temporary read fails.
+  // Loss of access or a missing source still unmounts the whole detail.
+  const catalog = (
+    <div key="catalog" className="nb-stack connection-source-lists" hidden={!!readback.error}>
+      <Fold lazy title={actionLabel(t('common.connections.associateEntries'))}>
+        <SourceAssociations accountId={accountId} source={source} />
+      </Fold>
+      <SourceModelMapping accountId={accountId} source={source} />
+    </div>
+  );
   if (readback.error)
     return (
       <div className="nb-stack connection-resource-detail">
         {back}
         {editor ?? <CoreErrorPanel error={readback.error} onRetry={onCheck} />}
+        {catalog}
       </div>
     );
   return (
@@ -266,10 +277,7 @@ function SourceDetails({
         </PanelBody>
       </Panel>
       {editor}
-      <Fold lazy title={actionLabel(t('common.connections.associateEntries'))}>
-        <SourceAssociations accountId={accountId} source={source} />
-      </Fold>
-      <SourceModelMapping accountId={accountId} source={source} />
+      {catalog}
       <ConfirmDialog
         open={disabling !== null}
         title={t('common.connections.disable')}
