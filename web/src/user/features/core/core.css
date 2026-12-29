@@ -1400,8 +1400,9 @@
 .connection-resource-detail > .nb-panel .nb-actions .nb-btn {
   padding-inline: min(1rem, 2dvw);
 }
-/* A one-percent action column needs the full label until its table becomes cards. */
-:is(.services-page, .connection-resource-detail) [data-page-results]:has(> .nb-table-wrap) {
+/* The six-column key table uses its own wider breakpoint in nb-key-area. */
+:is(.services-page, .connection-resource-detail)
+  [data-page-results]:has(> .nb-table-wrap:not(.services-key-table)) {
   container: connection-table / inline-size;
 }
 @container connection-table (width < 24rem) {
@@ -1414,6 +1415,7 @@
     container: nb-card-table / inline-size;
   }
 }
+/* A one-percent action column needs the full label until its table becomes cards. */
 @container connection-table (width >= 42rem) {
   .connection-resource-detail td[data-cell='action'] > .nb-stack {
     grid-template-columns: auto;

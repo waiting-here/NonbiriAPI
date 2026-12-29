@@ -2581,6 +2581,7 @@ test('key and catalog details leave room for the actual actions in each table', 
       expectSingleLineActions(button(note, copy.save)),
     );
     await withEnlargedView(page, 320, 'text', async () => {
+      await expectSingleLineActions(button(note, copy.save));
       await expectSingleLineActions(disable);
       await expectWholeWords(scope, '查看|使用|范围');
       const remove = button(detail, copy.deleteCredential);
