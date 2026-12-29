@@ -293,6 +293,14 @@ function ModelForm({
   const locked = fieldsDisabled || save.isPending;
   const blocked = locked || needsReload || unresolved;
   const dirty = modelSignature(draft) !== savedDraft;
+  const supportsChatRequests =
+    draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses');
+  const canSave =
+    !model ||
+    canEditSettings ||
+    canEditPricing ||
+    canEditAffinity ||
+    (canManageBindings && supportsChatRequests);
   const accept = (result: CharityModel) => {
     if (!model) {
       setSavedDraft(modelSignature(draft));
@@ -624,9 +632,7 @@ function ModelForm({
         <Fold
           title={t('common.operations.charity.advancedRequests')}
           summary={
-            draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses')
-              ? t('common.operations.charity.advancedSampling')
-              : undefined
+            supportsChatRequests ? t('common.operations.charity.advancedSampling') : undefined
           }
           defaultOpen={Boolean(
             base?.session_headers?.length ||
@@ -654,8 +660,7 @@ function ModelForm({
               value={draft.sessionHeaders}
               onChange={(sessionHeaders) => setDraft((value) => ({ ...value, sessionHeaders }))}
             />
-            {draft.modelTypes.includes('chat_completions') ||
-            draft.modelTypes.includes('responses') ? (
+            {supportsChatRequests ? (
               <>
                 <TransportRuleField
                   disabled={fieldsDisabled}
@@ -690,8 +695,7 @@ function ModelForm({
               )}
             </Field>
           </fieldset>
-          {draft.modelTypes.includes('chat_completions') ||
-          draft.modelTypes.includes('responses') ? (
+          {supportsChatRequests ? (
             <RolePolicyEditor
               value={draft.rolePolicy}
               onChange={(rolePolicy) => {
@@ -774,63 +778,67 @@ function ModelForm({
                       : t(`common.operations.charity.validation.${validationError}`)}
         </p>
       ) : null}
-      <FormActions>
-        <button
-          className="nb-btn nb-btn--primary"
-          type="button"
-          disabled={blocked || !!validationError || (!!model && !dirty)}
-          onClick={() => {
-            if (blocked || validationError) return;
-            const body = changedModelFields(draft, base, canEditAffinity);
-            if (!Object.keys(body).length) return;
-            remove.reset();
-            submitted.current = draft;
-            save.mutate({ body, revision: base?.revision }, { onSuccess: accept });
-          }}
-        >
-          {model
-            ? t('common.workflow.saveTarget', { id: model.id })
-            : t(charityCopyKey(role, 'newModel'))}
-        </button>
-        {unknownSave && save.variables ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={disabled || save.isPending || remove.isPending}
-            onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
-          >
-            {t('common.operations.charity.retrySavedModel')}
-          </button>
-        ) : null}
-        {unknownRemove && remove.variables && canDelete && (
-          <Button
-            disabled={disabled || save.isPending || remove.isPending}
-            onClick={() => remove.mutate(remove.variables!, { onSuccess: onDeleted })}
-          >
-            {t('common.donationReview.retrySame')}
-          </Button>
-        )}
-        {model && base ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={locked || !!readback?.error}
-            onClick={() => load(newer ? model : base, false)}
-          >
-            {t('common.operations.charity.reloadModel')}
-          </button>
-        ) : null}
-        {model && canDelete ? (
-          <button
-            className="nb-btn nb-btn--danger"
-            type="button"
-            disabled={blocked}
-            onClick={() => setConfirmDelete(true)}
-          >
-            {t('common.operations.charity.deleteModel')}
-          </button>
-        ) : null}
-      </FormActions>
+      {(canSave || canDelete || unknownSave || unknownRemove) && (
+        <FormActions>
+          {canSave && (
+            <button
+              className="nb-btn nb-btn--primary"
+              type="button"
+              disabled={blocked || !!validationError || (!!model && !dirty)}
+              onClick={() => {
+                if (blocked || validationError) return;
+                const body = changedModelFields(draft, base, canEditAffinity);
+                if (!Object.keys(body).length) return;
+                remove.reset();
+                submitted.current = draft;
+                save.mutate({ body, revision: base?.revision }, { onSuccess: accept });
+              }}
+            >
+              {model
+                ? t('common.workflow.saveTarget', { id: model.id })
+                : t(charityCopyKey(role, 'newModel'))}
+            </button>
+          )}
+          {unknownSave && save.variables ? (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={disabled || save.isPending || remove.isPending}
+              onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
+            >
+              {t('common.operations.charity.retrySavedModel')}
+            </button>
+          ) : null}
+          {unknownRemove && remove.variables && canDelete && (
+            <Button
+              disabled={disabled || save.isPending || remove.isPending}
+              onClick={() => remove.mutate(remove.variables!, { onSuccess: onDeleted })}
+            >
+              {t('common.donationReview.retrySame')}
+            </Button>
+          )}
+          {model && base && canSave ? (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={locked || !!readback?.error}
+              onClick={() => load(newer ? model : base, false)}
+            >
+              {t('common.operations.charity.reloadModel')}
+            </button>
+          ) : null}
+          {model && canDelete ? (
+            <button
+              className="nb-btn nb-btn--danger"
+              type="button"
+              disabled={blocked}
+              onClick={() => setConfirmDelete(true)}
+            >
+              {t('common.operations.charity.deleteModel')}
+            </button>
+          ) : null}
+        </FormActions>
+      )}
       {canDelete && confirmDelete && model && base ? (
         <ConfirmDialog
           open
@@ -1070,8 +1078,22 @@ function BindingsPanel({
             <ErrorState error={bindings.error} onRetry={() => void bindings.refetch()} />
           ) : bindings.data.bindings.length === 0 ? (
             <EmptyState
-              title={t(charityCopyKey(role, 'noBindings'))}
-              body={t('common.operations.charity.noBindingsBody')}
+              title={
+                bindings.data.can_reorder === false
+                  ? t('common.operations.charity.noVisibleSources')
+                  : t(charityCopyKey(role, 'noBindings'))
+              }
+              body={
+                bindings.data.can_reorder === false
+                  ? t('common.operations.charity.sourceVisibility')
+                  : !canManage
+                    ? t('common.operations.charity.noConnectedSources')
+                    : manageKeys
+                      ? t('common.operations.charity.noBindingsBody')
+                      : t('common.operations.charity.addGroupSource', {
+                          mode: t('common.connections.combineSources'),
+                        })
+              }
             />
           ) : (
             <div className="nb-wide-table-region charity-bindings-table">
@@ -1526,6 +1548,10 @@ export function ModelsPanel({
     charity_model: selectedId,
   } = modelListParams(params);
   const queryValid = validManagementSearch(query);
+  const filtered = Boolean(query || enabled);
+  const canEditModel =
+    canEditSettings || canEditPricing || canManageBindings || canEditAffinity || canEditAdaptation;
+  const modelAction = canEditModel ? 'common.workflow.editModel' : 'common.workflow.viewModel';
   const managedDonation = selectedID(params, 'managed_donation');
   const managedKey = selectedID(params, 'managed_key');
   const origin = modelOrigin(params);
@@ -1686,7 +1712,7 @@ export function ModelsPanel({
           creating
             ? t('common.workflow.newModel')
             : selectedId && !managingKey
-              ? `${t('common.workflow.editModel')} #${selectedId}`
+              ? `${t(modelAction)} #${selectedId}`
               : t('common.workflow.models')
         }
         description={
@@ -1799,8 +1825,18 @@ export function ModelsPanel({
               <ErrorState error={models.error} onRetry={() => void models.refetch()} />
             ) : models.data.data.length === 0 ? (
               <EmptyState
-                title={t(charityCopyKey(role, 'noModels'))}
-                body={t(charityCopyKey(role, 'noModelsBody'))}
+                title={
+                  filtered ? t('common.workflow.noModels') : t(charityCopyKey(role, 'noModels'))
+                }
+                body={
+                  filtered
+                    ? t('common.workflow.trySearch')
+                    : !canCreate
+                      ? t('common.operations.charity.noModelsInScope')
+                      : canManageBindings
+                        ? t(charityCopyKey(role, 'noModelsBody'))
+                        : t('common.operations.charity.createModelHelp')
+                }
               />
             ) : (
               <DataTable
@@ -1885,7 +1921,11 @@ export function ModelsPanel({
                         disabled={models.isFetching}
                         onClick={(event) => setSelected(model.id, event.currentTarget)}
                       >
-                        {t('common.operations.charity.manage')}
+                        {t(
+                          canEditModel
+                            ? 'common.operations.charity.manage'
+                            : 'common.operations.charity.view',
+                        )}
                       </Button>
                     ),
                   },
@@ -2020,7 +2060,10 @@ function CharityModelDetailTabs({
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const defaultTab: 'connections' | 'settings' =
-    !canManageBindings && (canEditSettings || canEditPricing) ? 'settings' : 'connections';
+    !canManageBindings &&
+    (canEditSettings || canEditPricing || (canEditAffinity && !canEditAdaptation))
+      ? 'settings'
+      : 'connections';
   const paramTab = params.get('model_tab');
   const activeTab: 'connections' | 'settings' =
     paramTab === 'settings' || paramTab === 'connections' ? paramTab : defaultTab;

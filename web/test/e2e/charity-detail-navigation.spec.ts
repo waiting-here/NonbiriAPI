@@ -1064,6 +1064,51 @@ for (const [discover, reset, quotas] of [
   });
 }
 
+test('read-only model navigation distinguishes a filtered list and hidden sources', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 375);
+  const policy = defaultStewardPermissions(5);
+  policy.permissions['charity.manage'] = false;
+  policy.permissions['donations.manage_keys'] = false;
+  const session = userSession('level5');
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  for (const path of ['/api/session', '/api/me'])
+    await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+  await installManagementRoutes(page, 'user', initialState());
+  const root = setup.origin + setup.root + '/charity-models';
+  const row = { ...model(19), binding_count: '1' };
+  let populated = false;
+  await page.route(root + '?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    return fulfillJSON(route, numberedPage(populated && !params.has('q') ? [row] : [], params));
+  });
+  await page.route(root + '/20', (route) => fulfillJSON(route, row));
+  await page.route(root + '/20/bindings', (route) =>
+    fulfillJSON(route, { bindings: [], can_reorder: false, binding_revision: '1' }),
+  );
+  const url = setup.origin + '/steward?tab=charity&charity_section=models';
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'No charity models' })).toBeVisible();
+  await expect(page.getByText(/Create a charity model, then/)).toHaveCount(0);
+  populated = true;
+  await page.goto(url + '&model_q=nomatch');
+  await expect(page.getByRole('heading', { name: 'No matching charity models' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  const open = modelListRow(page).getByRole('button', { name: 'View', exact: true });
+  await open.click();
+  await expect(page.getByRole('heading', { name: 'View charity model #20' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No visible sources' })).toBeVisible();
+  await expect(page.getByText(/Add one or more candidates/)).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+  await expect(page.locator('.charity-model-editor')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Save model|Discard edits/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Return to list', exact: true }).click();
+  await assertListButtonFocus(open);
+  await assertStationClean(page, setup);
+});
+
 for (const mode of ['read', 'bind', 'none'] as const) {
   test(`a steward can inspect models without access to donation sources (${mode})`, async ({
     context,
@@ -1094,6 +1139,7 @@ for (const mode of ['read', 'bind', 'none'] as const) {
     const modes = page.getByRole('combobox', { name: 'Add sources', exact: true });
     if (mode === 'read') {
       await expect(modes).toHaveCount(0);
+      await expect(page.getByText('This model has no connected sources.')).toBeVisible();
     } else {
       const note = page.getByText(/Selecting models from a source requires/);
       await expect(note).toBeVisible();
