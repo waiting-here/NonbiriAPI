@@ -45,7 +45,12 @@ export function SourceModelMapping({
       return next;
     });
   const [manual, setManual] = useState('');
-  const manualError = catalogTextError(t, manual);
+  const manualId = 'manual:' + manual;
+  const manualError =
+    catalogTextError(t, manual) ??
+    (selected.some((row) => row.id === manualId)
+      ? t('common.connections.manualModelSelected')
+      : undefined);
   const canAdd = Boolean(manual && !manualError);
   const add = (row: DiscoveryModel) =>
     setSelected((previous) =>
@@ -126,7 +131,7 @@ export function SourceModelMapping({
             event.preventDefault();
             if (!canAdd) return;
             add({
-              id: 'manual:' + manual,
+              id: manualId,
               upstream_model_id: manual,
               provider: '',
               native_services: [],
@@ -155,7 +160,12 @@ export function SourceModelMapping({
         </form>
       </Fold>
       {selected.length ? (
-        <DirectoryBatch accountId={accountId} rows={selected} initialTarget={initialTarget} />
+        <DirectoryBatch
+          accountId={accountId}
+          rows={selected}
+          initialTarget={initialTarget}
+          onRemove={(id) => setSelected((current) => current.filter((item) => item.id !== id))}
+        />
       ) : null}
     </div>
   );

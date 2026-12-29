@@ -2850,6 +2850,7 @@
       "mainstream": "主流预置",
       "manage": "管理",
       "manualModel": "手动添加模型",
+      "manualModelSelected": "这个模型已在下方的设置列表中。",
       "manualModelNote": "没有模型列表也可以创建模型。请为每个端点填写服务商给出的模型名，选择支持的接口。",
       "manualTargetNote": "这个模型名只会加到所选端点和密钥的列表。保存后，请选择它支持的接口。",
       "model": "模型名称",

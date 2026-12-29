@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { DiscoverySourceDetail } from './DiscoverySourceDetail';
@@ -116,7 +116,7 @@ it('continues to check a pending catalog through a transient outage', async () =
   view.unmount();
 });
 
-it('waits for each endpoint picker before reading its list and keeps it mounted', async () => {
+async function showEmptyCatalog() {
   const paths: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -141,7 +141,13 @@ it('waits for each endpoint picker before reading its list and keeps it mounted'
     <DiscoverySourceDetail accountId="1" id="51" onBack={vi.fn()} />,
     { station: 'user', role: 'user' },
   );
-  const picker = await screen.findByText('Choose model lists for endpoints');
+  await screen.findByText(source.name);
+  return { view, paths };
+}
+
+it('waits for each endpoint picker before reading its list and keeps it mounted', async () => {
+  const { view, paths } = await showEmptyCatalog();
+  const picker = screen.getByText('Choose model lists for endpoints');
   await waitFor(() => expect(paths).toContain('/api/discovery-sources/51/models'));
   expect(paths).toEqual(['/api/discovery-sources/51', '/api/discovery-sources/51/models']);
   await view.user.click(picker);
@@ -152,6 +158,28 @@ it('waits for each endpoint picker before reading its list and keeps it mounted'
   await view.user.click(picker);
   await view.user.click(picker);
   expect(paths).toHaveLength(4);
+  view.unmount();
+});
+
+it('keeps a repeated model name until the first selection is removed', async () => {
+  const { view, paths } = await showEmptyCatalog();
+  await view.user.click(screen.getByText('Add a model manually'));
+  const input = screen.getByRole('textbox', { name: 'Provider model name' });
+  const form = input.closest('form')!;
+  const add = within(form).getByRole('button');
+  await view.user.type(input, 'my-model');
+  await view.user.click(add);
+  expect(input).toHaveValue('');
+  await view.user.type(input, 'my-model');
+  expect(add).toBeDisabled();
+  expect(input).toHaveAccessibleDescription('This model is already in the setup list below.');
+  await view.user.click(screen.getByRole('button', { name: 'Remove my-model' }));
+  expect(screen.queryByRole('group', { name: 'my-model' })).not.toBeInTheDocument();
+  expect(input).toHaveValue('my-model');
+  expect(add).toBeEnabled();
+  await view.user.click(add);
+  expect(screen.getByRole('group', { name: 'my-model' })).toBeVisible();
+  expect(paths).toEqual(['/api/discovery-sources/51', '/api/discovery-sources/51/models']);
   view.unmount();
 });
 

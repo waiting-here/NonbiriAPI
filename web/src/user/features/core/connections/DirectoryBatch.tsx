@@ -3,6 +3,7 @@ import { actionLabel } from '@shared/components/actionLabel';
 import type { NativeService } from '@shared/nativeServices';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateConnectionResources } from '../queries';
+import { useCoreCopy } from '../copy';
 import { personalNameError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import { proposedName, useModelNameChecks } from './modelNames';
@@ -30,6 +31,7 @@ export function DirectoryBatch({
   initialTarget?: { entry: Endpoint; key: EndpointKey };
 }) {
   const { t } = useTranslation();
+  const { t: coreText } = useCoreCopy();
   const [entries, setEntries] = useState<Record<string, Endpoint>>(() =>
     initialTarget ? { [initialTarget.key.id]: initialTarget.entry } : {},
   );
@@ -155,7 +157,7 @@ export function DirectoryBatch({
                 disabled={locked}
                 onClick={() => onRemove(row.id)}
               >
-                {t('common.remove')}
+                {coreText('common.remove')}
               </button>
             ) : null;
           const settings = (
