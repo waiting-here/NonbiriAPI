@@ -357,8 +357,8 @@ it.each([
       expect(screen.getByText(notice)).toBeVisible();
       expect(once).toBeDisabled();
       expect(ten).toBeDisabled();
-      expect(once).toHaveAttribute('aria-describedby', 'gacha-upcoming-notice');
-      expect(ten).toHaveAttribute('aria-describedby', 'gacha-upcoming-notice');
+      expect(once).toHaveAccessibleDescription(notice);
+      expect(ten).toHaveAccessibleDescription(notice);
 
       clock.mockReturnValue(localNow + 59_000);
       await act(async () => {
@@ -373,10 +373,20 @@ it.each([
       });
       expect(screen.queryByText(status)).not.toBeInTheDocument();
       expect(screen.queryByText(notice)).not.toBeInTheDocument();
+      const open = english ? 'LIMITED · OPEN NOW' : '限定召唤 · 限时开放';
       if (paused) {
+        const reason = english ? 'This pool is paused.' : '奖池已暂停，暂不可召唤。';
+        expect(screen.queryByText(open)).not.toBeInTheDocument();
+        expect(screen.getByText(english ? 'LIMITED · PAUSED' : '限定召唤 · 已暂停')).toBeVisible();
+        expect(screen.getByText(reason)).toBeVisible();
+        expect(once).toHaveAccessibleDescription(reason);
+        expect(ten).toHaveAccessibleDescription(reason);
         expect(once).toBeDisabled();
         expect(ten).toBeDisabled();
       } else {
+        expect(screen.getByText(open)).toBeVisible();
+        expect(once).not.toHaveAttribute('aria-describedby');
+        expect(ten).not.toHaveAttribute('aria-describedby');
         expect(once).toBeEnabled();
         expect(ten).toBeEnabled();
       }
@@ -385,9 +395,28 @@ it.each([
       await act(async () => {
         fireEvent.focus(window);
       });
-      expect(screen.queryByText(status)).not.toBeInTheDocument();
+      expect(screen.queryByText(open)).not.toBeInTheDocument();
+      expect(screen.getByText(english ? 'LIMITED · ENDED' : '限定召唤 · 已结束')).toBeVisible();
+      expect(
+        screen.getByText(
+          (english ? 'Ended ' : '结束时间 ') +
+            formatDateTime(state.pools[1].ends_at).replace(/\s+/g, ' '),
+        ),
+      ).toBeVisible();
+      const ended = english ? 'This pool has ended.' : '奖池已结束，不可召唤。';
+      expect(screen.getByText(ended)).toBeVisible();
+      expect(once).toHaveAccessibleDescription(ended);
+      expect(ten).toHaveAccessibleDescription(ended);
       expect(once).toBeDisabled();
       expect(ten).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('tab', { name: '永续智能' }));
+      expect(
+        screen.getByText(english ? 'STANDARD · ALWAYS OPEN' : '常驻召唤 · 永久开放'),
+      ).toBeVisible();
+      expect(screen.queryByText(ended)).not.toBeInTheDocument();
+      expect(once).toBeEnabled();
+      expect(ten).toBeEnabled();
       expect(action).toHaveBeenCalledTimes(1);
     } finally {
       document.documentElement.lang = originalLang;

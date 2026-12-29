@@ -30,7 +30,7 @@ import { voiceLines } from './voice';
 import { GachaDialog } from './GachaDialog';
 import { isGachaAccountChange } from './session';
 import { GachaAudio } from './audio';
-import { freshPity, poolOpen } from './rules';
+import { freshPity, poolOpen, poolStatus } from './rules';
 import type {
   Action,
   Card,
@@ -469,8 +469,27 @@ export function GachaApp({
     gameBalance: state.credits.game,
   });
   const currentTime = state.server_time + Math.max(0, Math.floor((clock - receivedAt) / 1000));
-  const upcoming =
-    pool.kind === 'limited' && pool.starts_at !== null && currentTime < pool.starts_at;
+  const status = poolStatus(pool, currentTime);
+  const poolLabel = {
+    upcoming: t('限定召唤 · 尚未开始', 'LIMITED · NOT STARTED'),
+    ended: t('限定召唤 · 已结束', 'LIMITED · ENDED'),
+    paused:
+      pool.kind === 'permanent'
+        ? t('常驻召唤 · 已暂停', 'STANDARD · PAUSED')
+        : t('限定召唤 · 已暂停', 'LIMITED · PAUSED'),
+    closed: t('限定召唤 · 未开放', 'LIMITED · CLOSED'),
+    open:
+      pool.kind === 'permanent'
+        ? t('常驻召唤 · 永久开放', 'STANDARD · ALWAYS OPEN')
+        : t('限定召唤 · 限时开放', 'LIMITED · OPEN NOW'),
+  }[status];
+  const poolNotice = {
+    upcoming: t('奖池尚未开始，暂不可召唤。', 'Pool not started yet. Summoning unavailable.'),
+    ended: t('奖池已结束，不可召唤。', 'This pool has ended.'),
+    paused: t('奖池已暂停，暂不可召唤。', 'This pool is paused.'),
+    closed: t('奖池未开放，暂不可召唤。', 'This pool is closed.'),
+    open: null,
+  }[status];
   const currentState = { ...state, server_time: currentTime };
   const repeatPool = draw && state.pools.find((value) => value.id === draw.pool_id);
   const repeatQuantity = draw?.items.length === 10 ? 10 : 1;
@@ -751,13 +770,7 @@ export function GachaApp({
                   />
                   <div className="gacha-banner__haze" />
                   <div className="gacha-banner__copy">
-                    <span className="gacha-kicker">
-                      {pool.kind === 'permanent'
-                        ? t('常驻召唤 · 永久开放', 'STANDARD · ALWAYS OPEN')
-                        : upcoming
-                          ? t('限定召唤 · 尚未开始', 'LIMITED · NOT STARTED')
-                          : t('限定召唤 · 限时开放', 'LIMITED · OPEN NOW')}
-                    </span>
+                    <span className="gacha-kicker">{poolLabel}</span>
                     <ArtworkBadge artworkKey={'cover:' + pool.cover} />
                     <ArtworkUnavailable artworkKey={'cover:' + pool.cover} />
                     <h2 id="gacha-pool-title">
@@ -787,15 +800,15 @@ export function GachaApp({
                         ? t('全部常驻卡牌', 'All permanent cards')
                         : t('规则相同的限定池共享保底', 'Shared pity for matching limited pools')}
                     </span>
-                    {upcoming && (
+                    {status === 'upcoming' && (
                       <p className="gacha-banner__time">
                         {t('开始时间 ', 'Starts ')}
                         {formatDateTime(pool.starts_at)}
                       </p>
                     )}
-                    {pool.ends_at && (
+                    {pool.ends_at !== null && (
                       <p className="gacha-banner__time">
-                        {t('开放至 ', 'Until ')}
+                        {status === 'ended' ? t('结束时间 ', 'Ended ') : t('开放至 ', 'Until ')}
                         {formatDateTime(pool.ends_at)}
                       </p>
                     )}
@@ -886,20 +899,17 @@ export function GachaApp({
                   <div
                     ref={measureDrawActions}
                     className={
-                      'gacha-draw-actions' + (upcoming ? ' gacha-draw-actions--upcoming' : '')
+                      'gacha-draw-actions' + (poolNotice ? ' gacha-draw-actions--unavailable' : '')
                     }
                   >
-                    {upcoming && (
-                      <p className="gacha-draw-actions__notice" id="gacha-upcoming-notice">
-                        {t(
-                          '奖池尚未开始，暂不可召唤。',
-                          'Pool not started yet. Summoning unavailable.',
-                        )}
+                    {poolNotice && (
+                      <p className="gacha-draw-actions__notice" id="gacha-pool-notice">
+                        {poolNotice}
                       </p>
                     )}
                     <Button
-                      aria-describedby={upcoming ? 'gacha-upcoming-notice' : undefined}
-                      disabled={busy || !poolOpen(pool, currentTime)}
+                      aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                      disabled={busy || status !== 'open'}
                       onClick={() =>
                         state.tickets[pool.kind] < 1
                           ? (setTicket(pool.kind), setQuantity('1'), setDialog('buy'))
@@ -919,8 +929,8 @@ export function GachaApp({
                     </Button>
                     <Button
                       variant="primary"
-                      aria-describedby={upcoming ? 'gacha-upcoming-notice' : undefined}
-                      disabled={busy || !poolOpen(pool, currentTime)}
+                      aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                      disabled={busy || status !== 'open'}
                       onClick={() =>
                         state.tickets[pool.kind] < 10
                           ? (setTicket(pool.kind),

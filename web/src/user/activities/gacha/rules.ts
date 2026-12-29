@@ -32,6 +32,14 @@ export function poolOpen(pool: Pool, now: number) {
         now < pool.ends_at))
   );
 }
+export function poolStatus(pool: Pool, now: number) {
+  if (poolOpen(pool, now)) return 'open';
+  if (pool.kind === 'limited') {
+    if (pool.starts_at !== null && now < pool.starts_at) return 'upcoming';
+    if (pool.ends_at !== null && now >= pool.ends_at) return 'ended';
+  }
+  return pool.paused ? 'paused' : 'closed';
+}
 export function protectPity(pity: Pity, rules: Rules): Pity {
   return {
     ...pity,

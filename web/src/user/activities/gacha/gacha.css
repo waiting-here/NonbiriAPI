@@ -573,7 +573,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--nb-space-3);
 }
-.gacha-draw-actions--upcoming {
+.gacha-draw-actions--unavailable {
   row-gap: var(--nb-space-1);
 }
 .gacha-draw-actions__notice {
