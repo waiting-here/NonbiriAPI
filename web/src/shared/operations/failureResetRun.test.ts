@@ -86,6 +86,57 @@ describe('failure reset selection and execution', () => {
     expect(select.mock.calls.map(([, cursor]) => cursor)).toEqual([null, 'next']);
     expect(run.counts.reset).toBe(2);
   });
+  it.each([1, 100, 101])(
+    'finishes on pause only after all results arrive (selection size %i)',
+    async (count) => {
+      const reset = vi.fn(async (items: FailureResetRef[]): Promise<FailureResetBatch> => {
+        run.stop();
+        return success(items, String(BigInt(items[0].expected_revision) + BigInt(items.length)));
+      });
+      const run = new FailureResetRun(refs(1, count), {
+        select: vi.fn(),
+        reset,
+        guard: noop,
+        progress: noop,
+        yield: yieldNow,
+      });
+      await run.resume();
+      expect(run.phase).toBe(count > 100 ? 'paused' : 'done');
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(run.counts.processed).toBe(Math.min(count, 100));
+      await run.resume();
+      expect(run.phase).toBe('done');
+      expect(reset).toHaveBeenCalledTimes(Math.ceil(count / 100));
+      expect(reset.mock.calls.flatMap(([items]) => items.map((item) => item.key_id))).toEqual(
+        refs(1, count).map((item) => item.key_id),
+      );
+    },
+  );
+  it('waits for confirmation after a pause during the last selection read', async () => {
+    const reset = vi.fn(async (items: FailureResetRef[]) => success(items, '8'));
+    const run = new FailureResetRun(
+      [{ view: 'donations' }],
+      {
+        select: async () => {
+          run.stop();
+          return { items: refs(1, 1), next_cursor: null };
+        },
+        reset,
+        guard: noop,
+        progress: noop,
+        yield: yieldNow,
+      },
+      true,
+    );
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    await run.resume();
+    expect(run.phase).toBe('confirming');
+    expect(reset).not.toHaveBeenCalled();
+    await run.confirm();
+    expect(run.phase).toBe('done');
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
   it('retains exact items and idempotency key after a lost response', async () => {
     const reset = vi.fn(
       async (items: FailureResetRef[], key: string): Promise<FailureResetBatch> => {

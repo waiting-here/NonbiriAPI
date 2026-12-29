@@ -141,10 +141,7 @@ export class FailureResetRun {
                 expected_revision: donation.revision,
               });
           }
-          if (items.length === 0) {
-            this.phase = 'done';
-            break;
-          }
+          if (items.length === 0) break;
           this.pending = { items, key: '' };
         }
         if (!this.pending.key) this.pending.key = operationKey();
@@ -170,7 +167,10 @@ export class FailureResetRun {
         this.io.progress();
         await this.io.yield();
       }
-      if (this.phase !== 'done') this.phase = 'paused';
+      this.phase =
+        this.selectionDone && !this.pending && this.processed === this.entries.size
+          ? 'done'
+          : 'paused';
     } catch (error) {
       this.phase = 'paused';
       this.error = error;
