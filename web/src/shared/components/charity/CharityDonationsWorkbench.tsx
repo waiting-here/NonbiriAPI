@@ -205,6 +205,7 @@ function DonationReview({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
+  const { review: canReview, forceReject } = useDonationActionAccess();
   const reviewPager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'donation-review-keys',
@@ -212,7 +213,10 @@ function DonationReview({
   });
   const reviewPage = snapshotPage(item.keys, reviewPager.page, reviewPager.pageSize);
   const legacyPendingReview =
-    !item.use_summary && item.status === 'pending' && !item.can_force_reject;
+    canReview && !item.use_summary && item.status === 'pending' && !item.can_force_reject;
+  const pendingReview =
+    (item.status === 'pending' || item.status === 'approved') &&
+    (item.use_summary ? item.use_summary.pending !== '0' : item.status === 'pending');
   const [pendingDecision, setPendingDecision] = useState<'approve' | 'reject'>('approve');
   const decision = legacyPendingReview ? pendingDecision : 'force_reject';
   const [reason, setReason] = useState('');
@@ -305,17 +309,21 @@ function DonationReview({
   return (
     <fieldset className="nb-stack nb-unframed" disabled={busy || review.isPending}>
       <Card>
-        <h3>{t('common.donationReview.title')}</h3>
+        <h3>{t(canReview ? 'common.donationReview.title' : 'common.donationHistory.detail')}</h3>
+        {pendingReview && !canReview ? (
+          <p className="nb-muted">
+            {t('common.donationReview.permission', {
+              permission: t('management.permissions.labels.donations_review'),
+            })}
+          </p>
+        ) : null}
         {item.use_summary ? (
           <DonationUsesPanel
             role={role}
             accountId={accountId}
             donationId={item.id}
             donationRevision={item.revision}
-            reviewable={
-              (item.status === 'pending' || item.status === 'approved') &&
-              item.use_summary.pending !== '0'
-            }
+            reviewable={canReview && pendingReview}
             onReviewed={onUsesReviewed}
             onPendingChange={setUseReviewPending}
           />
@@ -369,7 +377,8 @@ function DonationReview({
           ) : null}
         </dl>
       </Card>
-      {!item.can_force_reject &&
+      {forceReject &&
+      !item.can_force_reject &&
       item.force_reject_unavailable_reason !== 'not_approved' &&
       item.force_reject_unavailable_reason ? (
         <p role="note">
@@ -379,7 +388,7 @@ function DonationReview({
           )}
         </p>
       ) : null}
-      {legacyPendingReview || item.can_force_reject ? (
+      {legacyPendingReview || (forceReject && item.can_force_reject) ? (
         <Card>
           <h3>
             {t(
@@ -1049,7 +1058,7 @@ export function DonationsPanel({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
-  const { discover, manageKeys } = useDonationActionAccess();
+  const { discover, manageKeys, review: canReview } = useDonationActionAccess();
   // Choosing the same action again should bring its retained panel back into view.
   const [batch, setBatch] = useState<{ kind: 'discovery' | 'reset' } | null>(null);
   const [receipt, setReceipt] = useState<ManagedDonation | null>(null);
@@ -1794,7 +1803,11 @@ export function DonationsPanel({
                           title={t('common.workflow.openDonationHandling')}
                           onClick={(event) => setSelected(item.id, event.currentTarget)}
                         >
-                          {t('common.operations.charity.openReview')}
+                          {t(
+                            canReview
+                              ? 'common.operations.charity.openReview'
+                              : 'common.operations.charity.view',
+                          )}
                         </button>
                       ),
                     },

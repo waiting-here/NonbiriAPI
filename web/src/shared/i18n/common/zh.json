@@ -410,6 +410,7 @@
       "help": {
         "legacy": "既有捐赠不进入捐赠待办。",
         "pending": "管理员和协管共用这份待办。审核、编辑或绑定后，它还会留在队列里。处理完请点「标记为已处理」。",
+        "readOnly": "审核、编辑或绑定后，这份捐赠仍在待办队列。标记完成需要“{{permission}}”权限。",
         "processed": "管理员和有权查看这份捐赠的协管都会看到「已处理」。",
         "closed": "此捐赠已结束，已自动退出待办。"
       },
@@ -1300,6 +1301,7 @@
       "summary": "默认：{{action}}；{{count}} 条角色规则"
     },
     "donationReview": {
+      "permission": "这份捐赠有待审核的内容。审核需要“{{permission}}”权限。",
       "previousApproval": "原批准保留",
       "rejectedChange": "变更已驳回",
       "replacementRejected": "本次提交已驳回，原有批准仍然有效",

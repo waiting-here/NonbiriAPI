@@ -233,13 +233,11 @@ function CharityManagementAccount({
         });
   const donationsAllowed = donationScope !== 'none';
   const manageKeys = !sourceDenied && donationsAllowed && has('donations.manage_keys');
-  const canOpenDonation =
-    donationsAllowed &&
-    (has('donations.review') ||
-      manageKeys ||
-      has('donations.handle') ||
-      has('donations.discover') ||
-      has('donations.recurring'));
+  const review = donationsAllowed && has('donations.review');
+  const handle = donationsAllowed && has('donations.handle');
+  const discover = donationsAllowed && has('donations.discover');
+  const quotas = donationsAllowed && has('donations.recurring');
+  const canOpenDonation = review || manageKeys || handle || discover || quotas;
   const allowed = {
     donations: canOpenDonation,
     models:
@@ -438,11 +436,14 @@ function CharityManagementAccount({
     <DonationKeyDetailRole.Provider value={canOpenDonation ? frame : null}>
       <DonationActionAccess.Provider
         value={{
-          discover: donationsAllowed && has('donations.discover'),
+          review,
+          forceReject: review && has('donations.force_reject'),
+          handle,
+          discover,
           manageKeys,
           hasDonationScope: donationsAllowed,
           onSourceDenied,
-          quotas: donationsAllowed && has('donations.recurring'),
+          quotas,
         }}
       >
         {workspaceContent}

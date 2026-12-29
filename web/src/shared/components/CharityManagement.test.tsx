@@ -498,6 +498,52 @@ describe('donation review result copy', () => {
   });
 });
 
+describe('donation review and follow-up grants', () => {
+  it.each([
+    ['uses', true, false],
+    ['uses', false, true],
+    ['uses', false, false],
+    ['legacy', true, true],
+    ['legacy', false, true],
+  ] as const)(
+    'keeps %s actions separate for review=%s and follow-up=%s',
+    async (kind, review, handle) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.review'] = review;
+      policy.permissions['donations.handle'] = handle;
+      const current = pendingDonation();
+      if (kind === 'uses') current.use_summary = { total: '1', pending: '1', approved: '0' };
+      const requests = installDonationFetch(current);
+      const view = await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        { station: 'user', role: 'level5', route: '/steward?charity_section=donations' },
+      );
+      const open = await screen.findByRole('button', { name: /^(Review|View)$/ });
+      await view.user.click(open);
+      const section = await screen.findByRole('region', { name: 'Donation follow-up' });
+      const process = within(section).queryByRole('button', { name: 'Mark as processed' });
+      if (handle) expect(process).toBeEnabled();
+      else {
+        expect(process).toBeNull();
+        expect(section).not.toHaveTextContent(/Mark it as processed/);
+      }
+      const approve = screen.queryByRole('button', {
+        name: kind === 'uses' ? 'Approve pending content' : 'Approve donation',
+      });
+      if (review) expect(approve).toBeVisible();
+      else {
+        expect(approve).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Return pending content' })).toBeNull();
+      }
+      expect(open).toHaveAccessibleName(review ? 'Review' : 'View');
+      expect(
+        screen.getByRole('heading', { name: review ? 'Donation review' : 'Donation details' }),
+      ).toBeVisible();
+      expect(requests.reviewBodies).toHaveLength(0);
+    },
+  );
+});
+
 describe('key limit availability', () => {
   it.each([false, undefined])(
     'names the missing key grant on approved donations even with a legacy key (can_manage %s)',

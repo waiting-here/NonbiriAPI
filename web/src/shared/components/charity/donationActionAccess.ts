@@ -7,12 +7,18 @@ import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/
 // The queue, donation detail and model picker can all open the same actions.
 // The server rechecks each grant, including while polling a pending request.
 export const DonationActionAccess = createContext<{
+  review: boolean;
+  forceReject: boolean;
+  handle: boolean;
   discover: boolean;
   manageKeys: boolean;
   hasDonationScope: boolean;
   quotas: boolean;
   onSourceDenied?: (() => void) | undefined;
 }>({
+  review: true,
+  forceReject: true,
+  handle: true,
   discover: true,
   manageKeys: true,
   hasDonationScope: true,

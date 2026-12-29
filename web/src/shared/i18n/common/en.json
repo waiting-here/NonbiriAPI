@@ -410,6 +410,7 @@
       "help": {
         "legacy": "Existing donations do not enter donation follow-up.",
         "pending": "Administrators and stewards share this queue. Reviews, edits and bindings leave the item here. Mark it as processed when you're done.",
+        "readOnly": "Reviews, edits and bindings leave this donation in the queue. Marking it as processed requires “{{permission}}”.",
         "processed": "The administrator and stewards with access to this donation will see it marked as processed.",
         "closed": "This donation ended and was removed from the pending queue."
       },
@@ -1300,6 +1301,7 @@
       "summary": "Default: {{action}}; {{count}} role rules"
     },
     "donationReview": {
+      "permission": "This donation has pending content. Reviewing it requires “{{permission}}”.",
       "previousApproval": "Prior approval kept",
       "rejectedChange": "Update rejected",
       "replacementRejected": "Update rejected. The previous approval still applies",
