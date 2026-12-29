@@ -150,6 +150,7 @@
       "reject": "Reject donation",
       "saveKeyLimits": "Save key limits",
       "deleteModelTitle": "Delete this charity model?",
+      "sectionUnavailable": "This section is unavailable. Retry or open another section you can access.",
       "sensitiveStateCleared": "Sensitive information on this page has been cleared.",
       "maintenanceTab": "Maintenance",
       "usersTab": "Users",

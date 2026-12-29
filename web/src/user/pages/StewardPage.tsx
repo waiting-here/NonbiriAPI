@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Tabs } from '@shared/components/ui';
+import { Button, Note, Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
@@ -140,6 +140,12 @@ export function StewardPage() {
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const permissionButton = useRef<HTMLButtonElement>(null);
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
+  const [denied, setDenied] = useState<{ sectionScope: string; entry: string } | null>(null);
+  const revision = authority.data?.steward_permissions?.revision;
+  const authorityScope = authority.data
+    ? `${authority.data.id}:${authority.data.effective_level}:${revision ?? '0'}`
+    : '';
+  const sectionScope = `${authorityScope}:${section}`;
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
       (query.queryKey[0] === 'risk' && query.queryKey[1] === 'steward') ||
@@ -157,18 +163,27 @@ export function StewardPage() {
   const authorityLoss = useCallback(() => {
     tabQueries.current = {};
     setAuthorityRefreshing(true);
-    void clearSensitiveQueries();
-    setSearchParams({}, { replace: true });
-    void refetchAuthority().finally(() => setAuthorityRefreshing(false));
-  }, [clearSensitiveQueries, refetchAuthority, setSearchParams]);
+    setDenied({ sectionScope, entry: location.key });
+    void Promise.all([clearSensitiveQueries(), refetchAuthority()]).finally(() =>
+      setAuthorityRefreshing(false),
+    );
+  }, [clearSensitiveQueries, location.key, refetchAuthority, sectionScope]);
+
+  // A fast session check can finish before React commits the replacement
+  // route. Unmount the old readers and their draft guards before navigating.
+  const leaving =
+    denied?.entry === location.key && Boolean(location.search || location.state != null);
+  useEffect(() => {
+    if (leaving) setSearchParams({}, { replace: true, state: null });
+  }, [leaving, setSearchParams]);
 
   const allowed = Boolean(
     authority.data && [5, 6].includes(authority.data.effective_level) && !authority.data.is_banned,
   );
-  const revision = authority.data?.steward_permissions?.revision;
-  const authorityScope = authority.data
-    ? `${authority.data.id}:${authority.data.effective_level}:${revision ?? '0'}`
-    : '';
+  // The first accessible tab may itself have rejected this same authority.
+  // Let a different scope or section proceed, but never reopen it in a loop.
+  if (denied && !leaving && !authorityRefreshing && denied.sectionScope !== sectionScope)
+    setDenied(null);
   const visibleSection = access[section];
   // Mount sensitive readers only after queries from the previous policy are cleared.
   const [clearedScope, setClearedScope] = useState(authorityScope);
@@ -209,7 +224,7 @@ export function StewardPage() {
     authority.data?.steward_permissions ??
     defaultStewardPermissions(authority.data?.effective_level ?? 0);
   const permissionCopy = permissionPresentationCopy(t);
-  if (authority.isPending || authorityRefreshing)
+  if (authority.isPending || authorityRefreshing || leaving)
     return (
       <div className="page nb-stack">
         <LoadingState />
@@ -352,7 +367,19 @@ export function StewardPage() {
               };
             })}
         >
-          {access[section] ? (
+          {denied && access[section] ? (
+            <Note
+              role="alert"
+              tone="warn"
+              action={
+                <Button type="button" onClick={() => setDenied(null)}>
+                  {t('common.retry')}
+                </Button>
+              }
+            >
+              {t('user.steward.sectionUnavailable')} {t('user.steward.sensitiveStateCleared')}
+            </Note>
+          ) : access[section] ? (
             <Suspense fallback={<LoadingState />}>
               {section === 'logs' ? (
                 <OperatorLogWorkspace

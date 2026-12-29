@@ -2442,6 +2442,41 @@ test('steward resource denial clears the private donation detail and preserves n
   expect(consoleMessages[0].text).toMatch(/Failed to load resource:.*403/);
 });
 
+test('a refused default steward tab waits for an explicit retry', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 390);
+  await installManagementRoutes(page, 'user', initialState());
+  let checks = 0;
+  let reads = 0;
+  let allowed = false;
+  for (const path of ['/api/session', '/api/me']) {
+    await page.route(setup.origin + path, async (route) => {
+      if (reads) checks++;
+      await fulfillJSON(route, userSession('level6'));
+    });
+  }
+  await page.route(setup.origin + setup.root + '/logs?*', async (route) => {
+    reads++;
+    if (allowed) return route.fallback();
+    await fulfillJSON(route, { error: { code: 'forbidden', message: 'Access lost.' } }, 403);
+  });
+  await page.goto(setup.origin + '/steward?tab=logs');
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page).toHaveURL(setup.origin + '/steward');
+  await expect(page.getByRole('alert')).toContainText('This section is unavailable');
+  expect([reads, checks]).toEqual([1, 1]);
+  await retry.click();
+  await expect.poll(() => checks).toBe(2);
+  await expect(retry).toBeVisible();
+  expect(reads).toBe(2);
+  allowed = true;
+  await retry.click();
+  await expect(page.getByRole('button', { name: 'Open request', exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect([reads, checks]).toEqual([3, 2]);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+});
+
 test('steward list permission loss clears an already visible private donation detail', async ({
   context,
   page,
@@ -2459,6 +2494,12 @@ test('steward list permission loss clears an already visible private donation de
   });
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   const forbiddenResponses: string[] = [];
+  const reopened: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (forbiddenResponses.length && /^\/api\/steward\/donations\/\d/.test(path))
+      reopened.push(path);
+  });
   page.on('response', (response) => {
     const url = new URL(response.url());
     if (response.status() === 403 && url.origin === USER_ORIGIN)
@@ -2485,6 +2526,7 @@ test('steward list permission loss clears an already visible private donation de
   await expect(privateNote).toHaveCount(0);
   await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
   expect(forbiddenResponses).toEqual(['/api/steward/donations']);
+  expect(reopened).toEqual([]);
   expect(errors).toEqual([
     'error: Failed to load resource: the server responded with a status of 403 (Forbidden)',
   ]);

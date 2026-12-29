@@ -150,6 +150,7 @@
       "reject": "驳回捐赠",
       "saveKeyLimits": "保存密钥限制",
       "deleteModelTitle": "删除这个公益模型？",
+      "sectionUnavailable": "当前栏目无法访问。可以重试，或打开其他已授权的栏目。",
       "sensitiveStateCleared": "本页敏感信息已清除。",
       "maintenanceTab": "维护模式",
       "usersTab": "用户管理",
