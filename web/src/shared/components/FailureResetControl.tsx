@@ -20,7 +20,7 @@ import {
   type FailureResetTarget,
   type FailureSelection,
 } from '@shared/operations/failureReset';
-import { revealAfterLayout } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal } from '@shared/operations/useDetailNavigation';
 import { FailureResetRun } from '@shared/operations/failureResetRun';
 import { ErrorState } from './States';
 import './FailureResetControl.css';
@@ -82,14 +82,8 @@ export function FailureResetControl({
   const reselecting = useRef(false);
   // The previous action is removed as soon as the next step starts. Only move
   // focus on user actions, never on later progress or a background response.
-  const showStep = () => {
-    const node = step.current;
-    if (!node) return;
-    node.focus({ preventScroll: true });
-    revealAfterLayout(node);
-  };
   useLayoutEffect(() => {
-    if (reselecting.current || (job && job.phase !== 'confirming')) showStep();
+    if (reselecting.current || (job && job.phase !== 'confirming')) focusAndReveal(step.current);
     reselecting.current = false;
   }, [job]);
   const [, render] = useState(0);
@@ -297,7 +291,7 @@ export function FailureResetControl({
                 variant="ghost"
                 disabled={job.pausing}
                 onClick={() => {
-                  showStep();
+                  focusAndReveal(step.current);
                   job.stop();
                 }}
               >
@@ -308,7 +302,7 @@ export function FailureResetControl({
               <Button
                 type="button"
                 onClick={() => {
-                  showStep();
+                  focusAndReveal(step.current);
                   void job.resume();
                 }}
               >

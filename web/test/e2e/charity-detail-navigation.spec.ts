@@ -1295,16 +1295,24 @@ for (const station of ['admin', 'user'] as const) {
     );
     await page.getByRole('button', { name: 'Batch actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Fetch model lists', exact: true }).click();
-    await page
-      .getByRole('button', { name: 'Fetch models for all available donation keys', exact: true })
-      .click();
-    await expect(
-      page.getByText('Current filters and pagination do not limit this action.', { exact: false }),
-    ).toBeVisible();
+    const fetchAll = page.getByRole('button', {
+      name: 'Fetch models for all available donation keys',
+      exact: true,
+    });
+    await fetchAll.click();
+    const notice = page.getByText('Current filters and pagination do not limit this action.', {
+      exact: false,
+    });
+    await expect(notice).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(fetchAll).toBeFocused();
+    await expect(fetchAll).toBeInViewport({ ratio: 1 });
+    expect(selections).toHaveLength(0);
+    await fetchAll.click();
     await page.getByRole('button', { name: 'Start fetching', exact: true }).click();
-    await expect(
-      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
-    ).toBeVisible();
+    const finished = page.getByText('Fetch complete · Keys processed (1)', { exact: true });
+    await expect(finished).toBeFocused();
+    await expect(finished).toBeInViewport({ ratio: 1 });
     expect(selections).toEqual([{ donation_id: null, cursor: null }]);
     expect(starts[0]).toContain('/donations/91/keys/9191/');
     await page.goto(setup.origin + root + 'charity_section=donations&donation_id=20');
@@ -1320,9 +1328,11 @@ for (const station of ['admin', 'user'] as const) {
     ).toBeVisible();
     expect(selections.at(-1)).toEqual({ donation_id: '20', cursor: null });
     await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Donation 20 · key 1019 · Models fetched (0)' }),
-    ).toBeVisible();
+    const result = page.getByRole('status').filter({
+      hasText: 'Donation 20 · key 1019 · Models fetched (0)',
+    });
+    await expect(result).toBeFocused();
+    await expect(result).toBeInViewport({ ratio: 1 });
     expect(starts).toHaveLength(3);
     expect(starts[2]).toContain('/donations/20/keys/1019/');
     const batchResults = page.getByText('Recent results (up to 100)', { exact: true });

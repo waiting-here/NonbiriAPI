@@ -228,6 +228,13 @@ describe('donation model checks', () => {
     await user.click(screen.getByText(/最近结果/));
     expect(screen.getByRole('listitem')).toHaveTextContent(/服务商返回 429.*频率.*并发.*额度/);
     expect(screen.getByText(/模型拉取与活动诊断/)).toBeVisible();
+    const action = screen.getByRole('button', { name: '拉取本捐赠全部有效密钥的模型列表' });
+    await user.click(action);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('listitem')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(action).toHaveFocus();
+    expect(screen.getByRole('listitem')).toHaveTextContent(/服务商返回 429/);
     expect(fetch).toHaveBeenCalledTimes(3);
   });
   it('keeps the pending donation and key available when a batch read is blocked', async () => {

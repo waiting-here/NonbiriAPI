@@ -2,7 +2,7 @@ import { Button } from '@shared/components/ui/Button';
 import { actionLabel } from './actionLabel';
 import { Fold } from '@shared/components/ui/Fold';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,6 +15,7 @@ import {
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
+import { focusAndReveal } from '@shared/operations/useDetailNavigation';
 import { managedUseQueries } from '@shared/operations/useDonationUses';
 import {
   readDonationDiscovery,
@@ -81,6 +82,21 @@ export function DonationDiscoveryControl({
   const [job, setJob] = useState<DonationDiscoveryRun | null>(null);
   const [lost, setLost] = useState(false);
   const [, render] = useState(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const progress = useRef<HTMLParagraphElement>(null);
+  // A result may arrive after the operator has moved to another donation.
+  // Follow explicit steps only, never the polling updates within a job.
+  useLayoutEffect(() => {
+    if (confirming) focusAndReveal(notice.current);
+  }, [confirming]);
+  useLayoutEffect(() => {
+    if (job) focusAndReveal(progress.current);
+  }, [job]);
+  const cancel = () => {
+    setConfirming(false);
+    focusAndReveal(trigger.current, 'center');
+  };
   const active = useRef<DonationDiscoveryRun | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -184,31 +200,38 @@ export function DonationDiscoveryControl({
     <section className="donation-discovery" aria-label={t('common.donationDiscovery.title')}>
       <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
       <Button
+        ref={trigger}
         type="button"
         disabled={disabled || (job !== null && job.phase !== 'done')}
         aria-expanded={single ? undefined : confirming}
         aria-controls={single ? undefined : id}
-        onClick={() => (single ? begin() : setConfirming((value) => !value))}
+        onClick={() => {
+          if (single) begin();
+          else if (confirming) cancel();
+          else setConfirming(true);
+        }}
       >
         {single ? action : actionLabel(action)}
       </Button>
       {confirming ? (
         <div id={id} className="inline-notice">
-          <p>{t(`common.donationDiscovery.${label}Help`)}</p>
+          <p ref={notice} tabIndex={-1}>
+            {t(`common.donationDiscovery.${label}Help`)}
+          </p>
           <p>{t('common.donationDiscovery.eligibility')}</p>
           <div className="nb-actions">
             <Button type="button" variant="primary" disabled={disabled} onClick={begin}>
               {t('common.donationDiscovery.confirm')}
             </Button>
-            <Button type="button" onClick={() => setConfirming(false)}>
+            <Button type="button" onClick={cancel}>
               {t('common.cancel')}
             </Button>
           </div>
         </div>
       ) : null}
       {job ? (
-        <div className="donation-discovery-progress">
-          <p role="status" aria-live="polite" tabIndex={-1}>
+        <div className="donation-discovery-progress" hidden={confirming}>
+          <p ref={progress} role="status" aria-live="polite" tabIndex={-1}>
             {single && job.results[0] ? (
               <CheckResult item={job.results[0]} />
             ) : job.stopping ? (
@@ -227,7 +250,14 @@ export function DonationDiscoveryControl({
             </p>
           ) : null}
           {working && !single ? (
-            <Button type="button" disabled={job.stopping} onClick={() => job.stop()}>
+            <Button
+              type="button"
+              disabled={job.stopping}
+              onClick={() => {
+                focusAndReveal(progress.current);
+                job.stop();
+              }}
+            >
               {t('common.donationDiscovery.stop')}
             </Button>
           ) : null}
@@ -239,7 +269,10 @@ export function DonationDiscoveryControl({
                   type="button"
                   disabled={disabled}
                   aria-describedby={currentId}
-                  onClick={() => void job.resume()}
+                  onClick={() => {
+                    focusAndReveal(progress.current);
+                    void job.resume();
+                  }}
                 >
                   {job.awaitingResult
                     ? t(
@@ -254,7 +287,10 @@ export function DonationDiscoveryControl({
                     type="button"
                     disabled={disabled}
                     aria-describedby={currentId}
-                    onClick={() => void job.skipResult()}
+                    onClick={() => {
+                      focusAndReveal(progress.current);
+                      void job.skipResult();
+                    }}
                   >
                     {t(
                       single

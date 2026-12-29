@@ -45,7 +45,7 @@ import {
   type ManagedDonationKeySummary,
 } from '@shared/operations/donationPages';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { revealAfterLayout, useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DonationKeyFinder, keyLayout } from '../DonationKeyList';
@@ -1030,12 +1030,6 @@ function NextPendingReview({
   );
 }
 
-function focusBatchControl(target: HTMLElement | null | undefined) {
-  if (!target) return;
-  target.focus({ preventScroll: true });
-  revealAfterLayout(target, 'center');
-}
-
 export function DonationsPanel({
   role,
   accountId,
@@ -1061,11 +1055,14 @@ export function DonationsPanel({
   useEffect(() => {
     if (!batch) return;
     const panel = batch.kind === 'reset' ? resetBatchRef.current : discoveryBatchRef.current;
-    const details = panel?.querySelector('details');
-    if (details) details.open = true;
-    focusBatchControl(
-      panel?.querySelector<HTMLElement>('[role="status"][tabindex]') ??
+    const reset = panel?.querySelector<HTMLDetailsElement>('details.failure-reset-control');
+    if (reset) reset.open = true;
+    const notice = panel?.querySelector<HTMLElement>('.inline-notice > p[tabindex]');
+    focusAndReveal(
+      notice ??
+        panel?.querySelector<HTMLElement>('[role="status"][tabindex]') ??
         panel?.querySelector<HTMLElement>('summary, button:enabled, [role="status"]'),
+      notice ? 'start' : 'center',
     );
   }, [batch]);
   const client = useQueryClient();
@@ -1646,7 +1643,7 @@ export function DonationsPanel({
                 className="nb-btn nb-btn--ghost charity-batch-hide"
                 onClick={() => {
                   setBatch(null);
-                  focusBatchControl(batchTrigger.current);
+                  focusAndReveal(batchTrigger.current, 'center');
                 }}
               >
                 {actionLabel(t('common.operations.charity.hideBatch'))}

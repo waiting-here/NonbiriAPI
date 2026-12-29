@@ -10,6 +10,15 @@ export function revealAfterLayout(target: HTMLElement, block: 'start' | 'center'
   });
 }
 
+export function focusAndReveal(
+  target: HTMLElement | null | undefined,
+  block: 'start' | 'center' = 'start',
+) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  revealAfterLayout(target, block);
+}
+
 /** Keep details and their originating list reachable after navigation. */
 export function useDetailNavigation<
   ListElement extends HTMLElement = HTMLDivElement,
