@@ -117,6 +117,54 @@
     font-size: clamp(1rem, 17cqi, var(--nb-font-size-xl));
   }
 }
+/* Nested card padding can crowd out even a zero balance and its unit. */
+@container permanent-activities (width < 22rem) {
+  .economy-activities-page .activity-slot__body > .economy-activity-card {
+    padding-inline: 4%;
+  }
+}
+@container activity-card (width < 13rem) {
+  .economy-activity-card .economy-thursday-result {
+    padding-inline: 2%;
+  }
+  .economy-activities-page .economy-stat-grid > section {
+    padding-inline: 3%;
+  }
+  .economy-activities-page .economy-stat-grid > section > strong {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+}
+@container activity-card (width < 7.5rem) {
+  .economy-activity-card .economy-countdown {
+    padding-inline: 3%;
+  }
+  .economy-activity-card .economy-countdown strong,
+  .economy-activity-card .economy-countdown > span,
+  .economy-activities-page .economy-stat-grid > section > strong {
+    font-size: min(1rem, 23px);
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .economy-activity-card .economy-countdown strong,
+  .economy-activity-card .economy-countdown > span {
+    font-size: min(1rem, 18px);
+  }
+}
+@container activity-card (width < 119px) {
+  .economy-activities-page .economy-stat-grid > section > strong {
+    font-size: min(1rem, 20px);
+  }
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
 .economy-activities-page .nb-fold > summary,
 .economy-activities-page button {
   min-height: 2.5rem;

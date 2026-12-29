@@ -159,10 +159,16 @@ function formatExactDecimal(value: string): string {
   return `${negative ? '-' : ''}${groupInteger(whole)}${fraction ? `.${fraction}` : ''}`;
 }
 
-export function ExactCredits({ value }: { value: string }) {
+export function ExactCredits({
+  value,
+  wrapThousands = false,
+}: {
+  value: string;
+  wrapThousands?: boolean;
+}) {
   return (
     <span className="core-number">
-      <CreditNumber value={formatExactDecimal(value)} />
+      <CreditNumber value={formatExactDecimal(value)} wrapThousands={wrapThousands} />
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Locator } from './test';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import {
   collectConsoleViolations,
   mockPublicConfig,
@@ -782,6 +782,28 @@ for (const width of [1440, 768, 390])
         const slots = page.locator('.activity-slot');
         await expect(slots).toHaveCount(2);
         await expect(page.locator('.activity-slot.is-available')).toHaveCount(open ? 2 : 0);
+        if (open && width === 390) {
+          const stats = slots.locator('.economy-stat-grid');
+          for (const narrow of [280, 320, 390, 615]) {
+            await withEnlargedView(page, narrow, 'both', async () => {
+              await expectControlsInFrame(
+                stats.locator('strong, .nb-amount__unit, .core-number'),
+                '.economy-stat-grid > section',
+              );
+              await expectWholeWords(
+                stats.locator('section > span, .nb-amount__unit'),
+                '[A-Za-z]{3,}|积分',
+              );
+              await expectWholeWords(
+                slots.locator('.economy-countdown strong'),
+                '\\d\\d:\\d\\d:\\d\\d',
+              );
+              await expect(stats.locator('.core-number')).toContainText([
+                '12,345,678,901,234,567,890.123',
+              ]);
+            });
+          }
+        }
         if (open && width === 768) {
           // Leave room for a non-overlay scrollbar as on a desktop browser.
           const style = await page.addStyleTag({
