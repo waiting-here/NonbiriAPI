@@ -934,6 +934,7 @@ function BindingsPanel(props: BindingsPanelProps) {
           key={`${accountId}:${role}:${model.id}`}
           url={`${role === 'admin' ? '/admin/api' : '/api/steward'}/charity-models/${encodeURIComponent(model.id)}/request-adaptation`}
           scope="charity-model"
+          inFold
           gatewayCacheDefaults={gatewayCacheDefaults}
           editable={canEditAdaptation}
         />

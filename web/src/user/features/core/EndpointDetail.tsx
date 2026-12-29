@@ -2581,6 +2581,7 @@ export function EndpointDetail({
             key={`${accountId}:${endpoint.data.id}`}
             url={`/api/endpoints/${encodeURIComponent(endpoint.data.id)}/request-adaptation`}
             scope="endpoint"
+            inFold
             connectorType={endpoint.data.connector_type}
             editable
             onConfiguredCount={setAdaptationCount}

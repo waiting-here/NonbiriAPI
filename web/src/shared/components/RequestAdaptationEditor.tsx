@@ -840,6 +840,7 @@ export function RequestAdaptationEditor({
   scope,
   connectorType,
   editable,
+  inFold = false,
   gatewayCacheDefaults = false,
   onConfiguredCount,
 }: {
@@ -847,6 +848,8 @@ export function RequestAdaptationEditor({
   scope: CacheScope;
   connectorType?: string;
   editable: boolean;
+  /** The surrounding disclosure provides the title and model save hint. */
+  inFold?: boolean;
   gatewayCacheDefaults?: boolean;
   onConfiguredCount?: (count: number) => void;
 }) {
@@ -1273,8 +1276,9 @@ export function RequestAdaptationEditor({
       ) : null}
     </>
   );
+  const title = modelScope ? t('requestAdaptation.model.title') : copy('title');
   return (
-    <section className="core-card request-adaptation">
+    <section className="core-card request-adaptation" aria-label={inFold ? title : undefined}>
       <DraftLeaveGuard
         dirty={dirty}
         allowNavigation={({ currentLocation, nextLocation }) => {
@@ -1319,7 +1323,7 @@ export function RequestAdaptationEditor({
         }}
       />
       <div className="core-card__header">
-        <h3>{modelScope ? t('requestAdaptation.model.title') : copy('title')}</h3>
+        {!inFold && <h3>{title}</h3>}
         <Button
           type="button"
 
@@ -1334,7 +1338,9 @@ export function RequestAdaptationEditor({
           ? t('requestAdaptation.personal.personalDescription')
           : copy('description')}
       </p>
-      {modelScope ? <p className="nb-sub">{t('requestAdaptation.model.saveHelp')}</p> : null}
+      {modelScope && !inFold ? (
+        <p className="nb-sub">{t('requestAdaptation.model.saveHelp')}</p>
+      ) : null}
       {scope === 'endpoint' ? (
         <Fold title={t('common.operations.management.details')} plain>
           {technicalDetails}

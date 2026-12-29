@@ -380,6 +380,8 @@ describe('RequestAdaptationEditor', () => {
         { station: 'admin', role: 'admin' },
       );
       const cache = await screen.findByLabelText('Automatic cache default');
+      expect(screen.getByRole('heading', { name: 'Request adaptation' })).toBeVisible();
+      expect(screen.getByText('Save these changes separately from model settings.')).toBeVisible();
       expect(cache).toHaveValue('off');
       await view.user.selectOptions(cache, ttl);
       await view.user.click(screen.getByRole('button', { name: 'Save request adaptation' }));

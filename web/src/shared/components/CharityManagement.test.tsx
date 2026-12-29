@@ -1302,6 +1302,12 @@ describe('CharityManagement corrective controls', () => {
       ).not.toBeInTheDocument();
       await view.user.click(screen.getByText('Request adaptation', { selector: 'strong' }));
       await screen.findByRole('button', { name: 'Save request adaptation' });
+      expect(screen.getAllByText('Request adaptation')).toHaveLength(1);
+      expect(
+        screen.getAllByText('Save these changes separately from model settings.'),
+      ).toHaveLength(1);
+      const editor = screen.getByRole('region', { name: 'Request adaptation' });
+      expect(within(editor).getByRole('button', { name: 'Refresh configuration' })).toBeEnabled();
       if (mixed) expect(screen.queryByLabelText('Automatic cache default')).not.toBeInTheDocument();
       else expect(await screen.findByLabelText('Automatic cache default')).toHaveValue('off');
     },

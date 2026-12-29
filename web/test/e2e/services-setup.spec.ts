@@ -342,6 +342,9 @@ for (const locale of ['en', 'zh'] as const) {
       exact: true,
     });
     await expect(protection).toHaveValue('whole');
+    const region = fold.getByRole('region', { name: service.title, exact: true });
+    await expect(region.getByRole('button', { name: editor.refresh, exact: true })).toBeEnabled();
+    await expect(fold.getByRole('heading', { name: service.title, exact: true })).toHaveCount(0);
     const paths = fold.getByLabel(editor.protectedPaths, {
       exact: true,
     });
