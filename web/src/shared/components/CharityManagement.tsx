@@ -442,6 +442,7 @@ function CharityManagementAccount({
           discover,
           manageKeys,
           hasDonationScope: donationsAllowed,
+          readLogs: has('logs.read'),
           onSourceDenied,
           quotas,
         }}

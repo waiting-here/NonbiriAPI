@@ -703,7 +703,7 @@
         "charityModelUnavailable": "这条记录没有关联到可打开的公益模型。",
         "charityKeyUnavailable": "这次调用没有关联到可打开的捐赠密钥。",
         "returnToLogs": "返回请求日志",
-        "keyLogsUnavailable": "此记录已无可用的物理密钥 ID，无法关联请求日志。",
+        "keyLogsUnavailable": "这份记录没有提供原密钥编号，无法定位这把密钥的请求日志。",
         "attemptNumber": "第 {{number}} 次调用",
         "attemptUnavailable": "当前查看范围和日志保留期内没有找到这次调用。",
         "failureSummary": "全部调用的失败分布",

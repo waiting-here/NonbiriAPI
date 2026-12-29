@@ -1047,6 +1047,27 @@ describe('CharityManagement corrective controls', () => {
       else expect(await screen.findByLabelText('Automatic cache default')).toHaveValue('off');
     },
   );
+  it.each([true, false])(
+    'omits the key log link without request access (diagnostics=%s)',
+    async (diagnostics) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.read_all'] = true;
+      policy.permissions['logs.read'] = false;
+      policy.permissions['diagnostics.read'] = diagnostics;
+      installDonationFetch(approvedDonation());
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      expect(screen.queryByRole('link', { name: "View this key's request logs" })).toBeNull();
+      expect(screen.queryByText(/physical key ID/)).toBeNull();
+    },
+  );
   it('explains unavailable historical key IDs instead of linking all logs', async () => {
     installDonationFetch(approvedDonation(managedKey({ endpoint_key_id: null })));
     const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
@@ -1056,7 +1077,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('button', { name: 'Review' }));
     expect(
       await screen.findByText(
-        'The physical key ID is no longer available, so its request logs cannot be linked.',
+        'This record does not include the physical key ID needed to find its request logs.',
       ),
     ).toBeVisible();
     expect(

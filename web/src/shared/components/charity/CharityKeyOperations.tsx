@@ -296,7 +296,8 @@ export function DonationKeyEditor(
   const { t } = useTranslation();
   const { role, item, layout = 'standalone', target } = props;
   const modelID = useCharityModelScope();
-  const { manageKeys } = useDonationActionAccess();
+  const { manageKeys, readLogs } = useDonationActionAccess();
+  const showLogs = readLogs && !modelID;
   const ended = managedKeyEnded(item, props.donation.status);
   const editable = canMaintainDonationKey(props.donation, item, manageKeys);
   return (
@@ -337,10 +338,10 @@ export function DonationKeyEditor(
           smartBackoff={props.item.smart_backoff}
         />
       ) : null}
-      {props.binding || !modelID ? (
+      {props.binding || showLogs ? (
         <div className="nb-actions">
           {props.binding}
-          {!modelID ? (
+          {showLogs ? (
             item.endpoint_key_id ? (
               <Link
                 className="nb-btn nb-btn--secondary"

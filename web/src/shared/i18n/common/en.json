@@ -703,7 +703,7 @@
         "charityModelUnavailable": "This record has no link to a current charity model.",
         "charityKeyUnavailable": "This attempt has no link to a current donation key.",
         "returnToLogs": "Return to request logs",
-        "keyLogsUnavailable": "The physical key ID is no longer available, so its request logs cannot be linked.",
+        "keyLogsUnavailable": "This record does not include the physical key ID needed to find its request logs.",
         "attemptNumber": "Attempt {{number}}",
         "attemptUnavailable": "No matching attempt was found within your access scope and the log retention period.",
         "failureSummary": "Failures across all attempts",

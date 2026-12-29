@@ -13,6 +13,7 @@ export const DonationActionAccess = createContext<{
   discover: boolean;
   manageKeys: boolean;
   hasDonationScope: boolean;
+  readLogs: boolean;
   quotas: boolean;
   onSourceDenied?: (() => void) | undefined;
 }>({
@@ -22,6 +23,7 @@ export const DonationActionAccess = createContext<{
   discover: true,
   manageKeys: true,
   hasDonationScope: true,
+  readLogs: true,
   quotas: true,
 });
 
