@@ -295,7 +295,7 @@
           "loadingProof": "Loading proof…",
           "theProofIsTemporarilyUnavailable": "The proof is temporarily unavailable.",
           "retry": "Retry",
-          "thisGamePredatesRandomProofsAndCannot": "This game predates random proofs and cannot be verified retrospectively.",
+          "thisGamePredatesRandomProofsAndCannot": "This game predates random proofs. It can’t be verified now.",
           "thisGameHasEndedCheckTheSeed": "This game has ended. Check the seed commitment and all recorded draws locally, or download the proof for independent replay.",
           "theServerKeepsTheSeedSecretUntil": "The server keeps the seed secret until the whole game ends. Save this commitment to compare it with the final proof.",
           "openingCommitmentSHA256": "Opening commitment · SHA-256",
