@@ -732,7 +732,10 @@ function DonationKeyPages({
     clearOnWindowChange: 'donation_key',
   });
   const lookup = useDonationKeyPage(item.keys, pager);
-  const { page, focusKey } = lookup;
+  const { focusKey } = lookup;
+  // A direct binding can name a key on a different page from the list selection.
+  const bindingPage = bindingKey ? lookup.pageForKey(bindingKey) : undefined;
+  const page = bindingPage ?? lookup.page;
   const results = usePageResults(t('common.operations.charity.donationKeys'));
   const queryKey = [
     ...charityKeys.root(role),
@@ -804,6 +807,9 @@ function DonationKeyPages({
   const closeBinding = () =>
     setParams((current) => {
       const next = new URLSearchParams(current);
+      if (bindingPage && !next.has('donation_key') && bindingPage !== lookup.page) {
+        next.set('donation_keys_page', bindingPage);
+      }
       next.delete('binding_key');
       next.delete('binding_target');
       next.delete('binding_use');

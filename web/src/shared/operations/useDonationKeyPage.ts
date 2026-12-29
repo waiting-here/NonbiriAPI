@@ -29,19 +29,25 @@ export function useDonationKeyPage(
     );
   }, [focusKey, page, params, setParams]);
 
-  function choose(id: string) {
+  function pageForKey(id: string) {
     const target = keys.findIndex((key) => key.id === id);
-    if (target < 0) return;
+    return target < 0 ? undefined : pageFor(target);
+  }
+
+  function choose(id: string) {
+    const targetPage = pageForKey(id);
+    if (!targetPage) return;
     if (id === focusKey) setVisit((current) => current + 1);
     setParams((next) => {
       next.set('donation_key', id);
-      next.set('donation_keys_page', pageFor(target));
+      next.set('donation_keys_page', targetPage);
       return next;
     });
   }
 
   return {
     page,
+    pageForKey,
     focusKey,
     missing: selected.length > 0 && !focusKey,
     selection: focusKey ? `${focusKey}:${visit}` : '',

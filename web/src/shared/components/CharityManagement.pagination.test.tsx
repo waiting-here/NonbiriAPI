@@ -549,6 +549,55 @@ describe('managed donation page integration', () => {
     await waitFor(() => expect(buttons[1]).toHaveFocus());
   });
 
+  it.each([
+    ['admin', '31', '3', ''],
+    ['steward', '22', '2', '&donation_keys_page=1'],
+    ['steward', '31', '3', '&donation_key=12'],
+  ] as const)(
+    'reads the binding page before returning to the %s key list for key %s',
+    async (role, id, pageNumber, selection) => {
+      const { requests } = install(false, role, 21);
+      const view = await renderWithProviders(
+        <>
+          <CharityManagement frame={role} accountId="review-account" />
+          <Probe />
+        </>,
+        {
+          station: role === 'admin' ? 'admin' : 'user',
+          role: role === 'admin' ? 'admin' : 'level6',
+          route:
+            '/charity?charity_section=donations&donation_id=7&donation_keys_page_size=10' +
+            `&binding_key=${id}&keep=list${selection}`,
+        },
+      );
+      const title = await screen.findByRole('heading', { name: 'Add service connections' });
+      await waitFor(() => expect(title.closest('.nb-detail-target')).toHaveFocus());
+      const reads = requests.filter((url) => url.pathname.endsWith('/donations/7/keys'));
+      expect(reads.map((url) => url.searchParams.get('page'))).toEqual([pageNumber]);
+      const options = requests.filter((url) => url.pathname.endsWith('/binding-options'));
+      expect(options).toHaveLength(1);
+      expect(options[0]!.pathname).toContain(`/donations/7/keys/${id}/`);
+
+      await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+      const url = screen.getByTestId('url');
+      expect(url).toHaveTextContent('keep=list');
+      expect(url).not.toHaveTextContent('binding_key');
+      if (selection.includes('donation_key=')) {
+        expect(url).toHaveTextContent('donation_key=12');
+        expect(url).toHaveTextContent('donation_keys_page=1');
+        const heading = await screen.findByRole('heading', { name: /head12/ });
+        await waitFor(() => expect(heading).toHaveFocus());
+      } else {
+        expect(url).toHaveTextContent(`donation_keys_page=${pageNumber}`);
+        const heading = await screen.findByRole('heading', { name: new RegExp('head' + id) });
+        const trigger = within(heading.closest('section')!).getByRole('button', {
+          name: 'Bind this key to a charity model',
+        });
+        await waitFor(() => expect(trigger).toHaveFocus());
+      }
+    },
+  );
+
   it('focuses the review instead of a binding form for a key awaiting approval', async () => {
     const { requests } = install(true, 'admin', 1);
     await renderWithProviders(<CharityManagement frame="admin" accountId="review-account" />, {
