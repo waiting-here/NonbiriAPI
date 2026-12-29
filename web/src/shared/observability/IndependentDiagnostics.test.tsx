@@ -117,6 +117,51 @@ describe('independent management diagnostics', () => {
     },
   );
 
+  it.each(['admin', 'steward'] as const)(
+    'explains a reported gateway limit only after %s loads the discovery body',
+    async (role) => {
+      const raw = JSON.stringify({
+        type: 'https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/',
+        status: 429,
+        error_code: 1015,
+        error_name: 'rate_limited',
+        retryable: true,
+        retry_after: 37,
+        detail: '<a href="https://example.invalid">example</a>',
+      });
+      const item = {
+        ...entry('7', raw),
+        kind: 'model_discovery',
+        subject_id: 'req_AAAAAAAAAAAAAAAAAAAAAA',
+        http_status: 429,
+        content_type: 'application/problem+json; charset=utf-8',
+      };
+      request.apiFetch
+        .mockResolvedValueOnce(page([item]))
+        .mockResolvedValueOnce({
+          item,
+          body: { ...item, encoding: 'utf-8', body: raw, ipv4_redacted: role === 'steward' },
+          source: null,
+        })
+        .mockRejectedValueOnce(new ApiError('forbidden', 'Access changed', 403));
+      render(<IndependentDiagnostics role={role} accountId="a" scopeReady />);
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      fireEvent.click(await screen.findByText(/req_AAAA/));
+      expect(screen.queryByText(/Cloudflare rate limiting/)).toBeNull();
+      expect(request.apiFetch).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
+      const hint = await screen.findByText(/Cloudflare rate limiting \(1015\).*37 s/);
+      expect(hint).not.toHaveTextContent(/example/);
+      expect(screen.getByText(raw)).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'example' })).toBeNull();
+      expect(request.apiFetch).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await screen.findByRole('alert');
+      expect(screen.queryByText(/Cloudflare rate limiting/)).toBeNull();
+      expect(screen.queryByText(raw)).toBeNull();
+    },
+  );
+
   it('shows a saved body without implying the diagnostic is missing', async () => {
     const saved = entry('7', 'Example response');
     request.apiFetch.mockResolvedValueOnce(page([saved])).mockResolvedValueOnce({

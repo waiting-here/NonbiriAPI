@@ -285,6 +285,47 @@ function LazyErrorBody({
   );
 }
 
+// Only interpret a small, complete problem response that was explicitly loaded.
+// Keep arbitrary server text and URLs out of the hint and its actions.
+function reportedCloudflareLimit(body: ErrorBody, size: number) {
+  if (
+    body.http_status !== 429 ||
+    body.save_state !== 'saved' ||
+    body.truncated ||
+    body.failure_reason ||
+    body.encoding !== 'utf-8' ||
+    size > 16 * 1024 ||
+    !/^application\/(?:problem\+)?json(?:\s*;|$)/i.test(body.content_type)
+  )
+    return;
+  let problem: unknown;
+  try {
+    problem = JSON.parse(body.body);
+  } catch {
+    return;
+  }
+  if (!problem || typeof problem !== 'object' || Array.isArray(problem)) return;
+  const fields = problem as Record<string, unknown>;
+  if (
+    fields.status !== 429 ||
+    fields.error_code !== 1015 ||
+    fields.error_name !== 'rate_limited' ||
+    typeof fields.type !== 'string' ||
+    !fields.type.startsWith('https://developers.cloudflare.com/')
+  )
+    return;
+  const seconds = fields.retry_after;
+  return {
+    seconds:
+      fields.retryable === true &&
+      typeof seconds === 'number' &&
+      Number.isSafeInteger(seconds) &&
+      seconds > 0
+        ? seconds
+        : null,
+  };
+}
+
 export function RawErrorViewer({
   body,
   domainPrivacy = false,
@@ -297,7 +338,11 @@ export function RawErrorViewer({
     try {
       const bytes = errorBytes(body);
       let text: string | undefined;
-      return { bytes, text: () => (text ??= new TextDecoder().decode(bytes)) };
+      return {
+        bytes,
+        text: () => (text ??= new TextDecoder().decode(bytes)),
+        limit: reportedCloudflareLimit(body, bytes.length),
+      };
     } catch {
       return null;
     }
@@ -381,6 +426,13 @@ export function RawErrorViewer({
               ? 'common.diagnostics.logPrivacyRedacted'
               : 'common.diagnostics.ipv4Redacted',
           )}
+        </p>
+      )}
+      {decoded.limit && (
+        <p role="status">
+          {decoded.limit.seconds === null
+            ? t('common.diagnostics.cloudflareRateLimit')
+            : t('common.diagnostics.cloudflareRateLimitWait', { seconds: decoded.limit.seconds })}
         </p>
       )}
       {synthetic && (

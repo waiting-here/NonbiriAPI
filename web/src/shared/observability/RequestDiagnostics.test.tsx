@@ -145,6 +145,66 @@ describe('request diagnostics', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the error body.');
     expect(screen.queryByRole('button', { name: 'Download error body' })).toBeNull();
   });
+  it('keeps other 429 responses and incomplete diagnostics generic', () => {
+    const fields = {
+      type: 'https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/',
+      status: 429,
+      error_code: 1015,
+      error_name: 'rate_limited',
+      retryable: true,
+      retry_after: 30,
+    };
+    const body = {
+      event_seq: 1,
+      content_type: 'application/json',
+      http_status: 429,
+      encoding: 'utf-8',
+      save_state: 'saved',
+      truncated: false,
+      body: JSON.stringify(fields),
+    } as ErrorBody;
+    const { rerender } = render(<RawErrorViewer body={body} />);
+    expect(screen.getByText(/Cloudflare rate limiting/)).toBeVisible();
+    const other = (overrides: Record<string, unknown>) => ({
+      body: JSON.stringify({ ...fields, ...overrides }),
+    });
+    const skipped: Partial<ErrorBody>[] = [
+      { http_status: 401 },
+      { truncated: true },
+      { save_state: 'unavailable' },
+      { failure_reason: 'read_failure' },
+      { encoding: 'base64', body: btoa(body.body) },
+      { content_type: 'application/vnd.nonbiriapi.image-diagnostic+json' },
+      { body: 'not json' },
+      { body: 'null' },
+      { body: JSON.stringify([fields]) },
+      { body: '{"error":"quota exceeded"}' },
+      other({ type: 'https://developers.cloudflare.com.example.invalid/error-1015/' }),
+      other({ type: null }),
+      other({ status: 503 }),
+      other({ error_code: '1015' }),
+      other({ error_name: 'access_denied' }),
+      other({ detail: 'x'.repeat(16 * 1024) }),
+    ];
+    for (const value of skipped) {
+      rerender(<RawErrorViewer body={{ ...body, ...value }} />);
+      expect(screen.queryByText(/Cloudflare rate limiting/)).toBeNull();
+    }
+    for (const value of [
+      { retry_after: -1 },
+      { retry_after: 0 },
+      { retry_after: 0.5 },
+      { retry_after: '30' },
+      { retry_after: Number.MAX_SAFE_INTEGER + 1 },
+      { retry_after: null },
+      { retryable: false },
+    ]) {
+      rerender(<RawErrorViewer body={{ ...body, ...other(value) }} />);
+      expect(screen.getByText(/Avoid repeated retries/)).toBeVisible();
+    }
+    expect(requests.apiFetch).not.toHaveBeenCalled();
+  });
+
   it('does not label non UTF-8 or truncated bytes as formattable JSON', () => {
     const body = {
       event_seq: 2,
