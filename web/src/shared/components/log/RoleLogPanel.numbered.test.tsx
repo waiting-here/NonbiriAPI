@@ -430,13 +430,17 @@ describe('numbered role log panel', () => {
     await view.user.click(
       await within(dialog).findByText('Service call attempts', { selector: 'strong' }),
     );
-    await waitFor(() =>
-      expect(within(dialog).getAllByText('upstream-model', { exact: true })).toHaveLength(2),
-    );
+    const summary = await within(dialog).findByRole('list', { name: 'Attempts on this page' });
+    const lines = within(summary).getAllByRole('listitem');
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toHaveTextContent('upstream-model');
     expect(within(dialog).getByText('Charge (credits)').parentElement).toHaveTextContent('123.45');
     expect(dialog).not.toHaveTextContent('999.99');
     const attemptItems = Array.from(dialog.querySelectorAll('.log-attempt')) as HTMLElement[];
     expect(attemptItems).toHaveLength(2);
+    for (const item of attemptItems) {
+      expect(within(item).getByText('upstream-model', { exact: true })).toBeVisible();
+    }
     expect(within(attemptItems[0]!).getByText('2', { exact: true })).toBeVisible();
     expect(
       within(attemptItems[1]!).getByText('Endpoint key ID', { exact: true }).parentElement,

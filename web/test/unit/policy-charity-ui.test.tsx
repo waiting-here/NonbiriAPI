@@ -2647,7 +2647,12 @@ describe('experimental policy and charity controls', () => {
         name: 'Discovery and activity diagnostics',
       });
       fireEvent.click(within(diagnostics).getByRole('button', { name: 'Search' }));
-      fireEvent.click(await screen.findByText(/req_AAAAA.*Attempt 1/));
+      const result = await within(diagnostics).findByText(metadata.subject_id, {
+        exact: false,
+        selector: 'strong',
+      });
+      expect(result).toHaveTextContent('Attempt 1 / 1');
+      fireEvent.click(result.closest('summary')!);
       fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
     };
     await load();
@@ -2792,7 +2797,7 @@ describe('experimental policy and charity controls', () => {
     ).toBe(true);
   });
 
-  test('reopens the same steward user after a newer authoritative session success', async () => {
+  test('lets the same steward retry a denied section after the session check', async () => {
     const levelSix = { ...coreSession, user: { ...coreSession.user, effective_level: 6 } };
     let sessionCalls = 0;
     let logCalls = 0;
@@ -2840,11 +2845,16 @@ describe('experimental policy and charity controls', () => {
     );
     await waitFor(() => expect(sessionCalls).toBeGreaterThanOrEqual(2));
     releaseRefresh();
-    await waitFor(() =>
-      expect(screen.queryByText(/don't have steward access on this account/i)).toBeNull(),
-    );
-    await expect(screen.findByText('No logs')).resolves.toBeVisible();
+    const unavailable = await screen.findByRole('alert');
+    expect(unavailable).toHaveTextContent('This section is unavailable.');
+    expect(unavailable).toHaveTextContent('Sensitive information on this page has been cleared.');
     expect(screen.getByRole('tab', { name: 'Charity management' })).toBeVisible();
+    expect(screen.queryByText('No logs')).toBeNull();
+    expect(logCalls).toBe(2);
+    await rendered.user.click(within(unavailable).getByRole('button', { name: 'Retry' }));
+    await expect(screen.findByText('No logs')).resolves.toBeVisible();
+    expect(screen.queryByText(/This section is unavailable/)).toBeNull();
+    expect(logCalls).toBe(3);
   });
 
   test('preserves a steward model draft across session refresh but clears it for another account', async () => {
