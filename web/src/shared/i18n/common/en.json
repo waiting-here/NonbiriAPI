@@ -1345,7 +1345,8 @@
       },
       "discovered": "Present in the automatically discovered catalog",
       "unverified": "Unverified",
-      "conflictHelp": "Candidates or bindings have changed. Update the related bindings below, then try again.",
+      "conflictHelp": "Your input has been kept. Check the key status and the latest candidates before trying to add them again.",
+      "removeConflictHelp": "Check the key status and the latest candidates. If a binding still relies on this candidate, update it before removing the candidate.",
       "saved": "Candidate changes saved."
     },
     "history": {

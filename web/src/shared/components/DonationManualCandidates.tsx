@@ -119,6 +119,12 @@ export function DonationManualCandidates({
     entries.length > 100 ||
     entries.some((name) => exceedsCodePointLimit(name, 512) || /\p{Cc}/u.test(name));
   const revision = query.data?.manual_catalog_revision;
+  const submit = (intent: Intent) =>
+    mutation.mutate(intent, {
+      onSuccess: () => {
+        if ('entries' in intent) setNames('');
+      },
+    });
   const busy =
     mutation.isPending ||
     mutation.outcome === 'unknown' ||
@@ -161,7 +167,10 @@ export function DonationManualCandidates({
       <div {...pager.results(t('common.manualCandidates.title'))} className="nb-stack">
         {queryValid && query.isPending ? <LoadingState /> : null}
         {query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          <ErrorState
+            error={query.error}
+            onRetry={() => void query.refetch({ cancelRefetch: false })}
+          />
         ) : null}
         {query.data?.candidates ? (
           <>
@@ -185,9 +194,7 @@ export function DonationManualCandidates({
                         type="button"
                         variant="ghost"
                         disabled={busy}
-                        onClick={() =>
-                          mutation.mutate({ remove: candidate.manual_entry_id!, revision })
-                        }
+                        onClick={() => submit({ remove: candidate.manual_entry_id!, revision })}
                       >
                         {t('common.manualCandidates.remove', { name: candidate.display_name })}
                       </Button>
@@ -231,10 +238,7 @@ export function DonationManualCandidates({
               type="button"
               variant="primary"
               disabled={entries.length === 0 || invalidNames}
-              onClick={() =>
-                revision &&
-                mutation.mutate({ entries, revision }, { onSuccess: () => setNames('') })
-              }
+              onClick={() => revision && submit({ entries, revision })}
             >
               {t('common.manualCandidates.add')}
             </Button>
@@ -250,22 +254,36 @@ export function DonationManualCandidates({
         </p>
       )}
       {mutation.error ? <ErrorState error={mutation.error} /> : null}
-      {mutation.outcome === 'conflict' ? <p>{t('common.manualCandidates.conflictHelp')}</p> : null}
+      {mutation.outcome === 'conflict' ? (
+        <p>
+          {t(
+            mutation.variables && 'remove' in mutation.variables
+              ? 'common.manualCandidates.removeConflictHelp'
+              : 'common.manualCandidates.conflictHelp',
+          )}
+        </p>
+      ) : null}
       {editable && mutation.outcome === 'unknown' && mutation.variables ? (
         <>
           <p>{t('common.donationReview.unknown')}</p>
           <Button
             type="button"
-
-            onClick={() => mutation.variables && mutation.mutate(mutation.variables)}
+            disabled={mutation.isPending || query.isFetching}
+            onClick={() => mutation.variables && submit(mutation.variables)}
           >
             {t('common.donationReview.retrySame')}
           </Button>
         </>
       ) : null}
-      {mutation.isSuccess ? <p role="status">{t('common.manualCandidates.saved')}</p> : null}
-      {mutation.refreshError ? (
-        <ErrorState error={mutation.refreshError} onRetry={() => void mutation.refresh()} />
+      {/* Each visible list owns its read error and retry, even after a rejected write. */}
+      {mutation.isSuccess ? (
+        <p role="status">
+          {t(
+            mutation.refreshError && query.error
+              ? 'common.operation.refreshFailed'
+              : 'common.manualCandidates.saved',
+          )}
+        </p>
       ) : null}
     </section>
   );

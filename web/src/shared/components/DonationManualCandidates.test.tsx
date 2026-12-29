@@ -76,9 +76,99 @@ describe('manual donation candidates', () => {
     expect(writes[1].key).toBe(writes[0].key);
     expect(writes[0].url.pathname).toBe('/api/steward/donations/11/keys/9/models/manual');
     expect(await screen.findByRole('status')).toHaveTextContent('Candidate changes saved.');
+    await waitFor(() => expect(screen.getByLabelText('Add model names manually')).toHaveValue(''));
     await view.user.type(screen.getByLabelText('Add model names manually'), 'another-model');
     expect(screen.queryByText('Candidate changes saved.')).not.toBeInTheDocument();
     expect(writes).toHaveLength(2);
+  });
+
+  it.each([200, 409, 503])('only reloads a failed list after a %i add response', async (code) => {
+    let reads = 0;
+    const versions: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          reads += 1;
+          if (reads === 2)
+            return response({ error: { code: 'server_error', message: 'List unavailable.' } }, 503);
+          return response({ ...page(), manual_catalog_revision: reads === 1 ? '5' : '6' });
+        }
+        versions.push(JSON.parse(String(init?.body)).expected_manual_catalog_revision);
+        if (versions.length === 1 && code !== 200)
+          return response(
+            {
+              error: { code: code === 409 ? 'conflict' : 'server_error', message: 'Check state.' },
+            },
+            code,
+          );
+        return response({ entries: [candidate], manual_catalog_revision: '6' });
+      }),
+    );
+    const view = await renderWithProviders(
+      <DonationManualCandidates role="admin" accountId="fixture-admin" donationId="11" keyId="9" />,
+      { station: 'admin', role: 'admin' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await screen.findByText('model-one');
+    const input = screen.getByLabelText('Add model names manually');
+    const add = screen.getByRole('button', { name: 'Add candidates' });
+    await view.user.type(input, 'model-two');
+    await view.user.click(add);
+    await screen.findAllByRole('button', { name: 'Retry' });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1));
+    expect(input).toBeDisabled();
+    expect(add).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Remove manual candidate/ })).toBeDisabled();
+    expect(input).toHaveValue(code === 200 ? '' : 'model-two');
+    if (code === 200)
+      expect(screen.getByRole('status')).toHaveTextContent('Your change went through');
+    if (code === 409) expect(screen.getByText(/Your input has been kept/)).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
+    expect(reads).toBe(3);
+    expect(versions).toEqual(['5']);
+    expect(input).toHaveValue(code === 200 ? '' : 'model-two');
+    if (code === 200) {
+      expect(screen.getByRole('status')).toHaveTextContent('Candidate changes saved.');
+      expect(input).toBeEnabled();
+      expect(add).toBeDisabled();
+      return;
+    }
+    if (code === 409) {
+      expect(add).toBeEnabled();
+      await view.user.click(add);
+    } else {
+      expect(input).toBeDisabled();
+      await view.user.click(screen.getByRole('button', { name: 'Retry the original action' }));
+    }
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(versions).toEqual(['5', code === 409 ? '6' : '5']);
+    expect(reads).toBe(4);
+  });
+
+  it('keeps an unrelated draft when removal conflicts with a binding', async () => {
+    let writes = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') return response(page());
+        writes += 1;
+        return response({ error: { code: 'conflict', message: 'Check state.' } }, 409);
+      }),
+    );
+    const view = await renderWithProviders(
+      <DonationManualCandidates role="admin" accountId="fixture-admin" donationId="11" keyId="9" />,
+      { station: 'admin', role: 'admin' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await screen.findByText('model-one');
+    const input = screen.getByLabelText('Add model names manually');
+    await view.user.type(input, 'draft');
+    await view.user.click(screen.getByRole('button', { name: /Remove manual candidate/ }));
+    expect(await screen.findByText(/If a binding still relies/)).toBeVisible();
+    expect(input).toHaveValue('draft');
+    expect(writes).toBe(1);
   });
 
   it('updates the catalog revision across searches after adding and removing a candidate', async () => {
