@@ -450,6 +450,9 @@ func (service *Service) runAttempts(
 			} else if skipped == requestattempt.AdmissionMixed {
 				value = admissionFailure(value.code, skipped)
 			}
+			if value.code == httperr.CodeRateLimited {
+				observability.MarkInferenceModelDenial(parent, skipped)
+			}
 			run.failure = &value
 		}
 	}

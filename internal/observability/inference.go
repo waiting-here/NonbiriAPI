@@ -21,6 +21,7 @@ type InferencePerformance struct {
 	Retries           *InferenceRetries                 `json:"retries,omitempty"`
 	NoStatus          int64                             `json:"no_status,omitempty"`
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
+	BeforeAttempt429  map[string]int64                  `json:"before_attempt_429,omitempty"`
 	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
 	CanceledByElapsed map[string]InferenceCancellations `json:"canceled_by_elapsed,omitempty"`
 	SlowByElapsed     map[string]SlowEmbeddingCounts    `json:"slow_by_elapsed,omitempty"`
@@ -229,13 +230,14 @@ type inferenceSample struct {
 	succeeded       atomic.Bool
 	attemptDeadline atomic.Bool
 	attempts        atomic.Int64
+	limit           atomic.Pointer[string]
 	pending         atomic.Pointer[inferenceOrigin]
 	recorded        atomic.Int32
 }
 type inferenceOrigin struct {
 	status   int
 	upstream bool
-	code503  string
+	reason   string
 }
 
 func MarkInferenceIdentity(ctx context.Context) {
@@ -329,13 +331,16 @@ func (w *performanceWriter) ObserveErrorSource(status int, source, code string) 
 		return
 	}
 	origin := &inferenceOrigin{status: status, upstream: source == httperr.SourceUpstream}
+	if status == http.StatusTooManyRequests && !origin.upstream && code == httperr.CodeRateLimited {
+		if limit := w.inference.limit.Load(); limit != nil {
+			origin.reason = *limit
+		}
+	}
 	if status == http.StatusServiceUnavailable && !origin.upstream {
 		// Keep the set bounded even if a later release adds new wire codes.
 		switch code {
 		case httperr.CodeUnboundModel, httperr.CodeServiceUnavailable, httperr.CodeMaintenance, httperr.CodeDiscordAccessUnavailable:
-			origin.code503 = code
-		default:
-			origin.code503 = "other"
+			origin.reason = code
 		}
 	}
 	w.inference.pending.Store(origin)
@@ -387,13 +392,23 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 		counts.BeforeIdentity++
 	case attempts == 0:
 		counts.BeforeAttempt++
-		if result.status == http.StatusServiceUnavailable {
-			if window.BeforeAttempt503 == nil {
-				window.BeforeAttempt503 = make(map[string]int64)
-			}
-			window.BeforeAttempt503[origin.code503]++
+		switch result.status {
+		case http.StatusTooManyRequests:
+			addBeforeAttempt(&window.BeforeAttempt429, origin.reason)
+		case http.StatusServiceUnavailable:
+			addBeforeAttempt(&window.BeforeAttempt503, origin.reason)
 		}
 	default:
 		counts.AfterAttempt++
 	}
+}
+
+func addBeforeAttempt(counts *map[string]int64, reason string) {
+	if *counts == nil {
+		*counts = make(map[string]int64)
+	}
+	if reason == "" {
+		reason = "other"
+	}
+	(*counts)[reason]++
 }
