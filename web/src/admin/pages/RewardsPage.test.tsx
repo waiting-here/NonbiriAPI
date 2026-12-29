@@ -100,6 +100,29 @@ describe('reward management', () => {
     fireEvent.change(screen.getAllByLabelText('Threshold')[1], { target: { value: '7' } });
     expect(screen.getAllByLabelText('Threshold')[1]).toBeInvalid();
   });
+  it('keeps the next reward when removing a middle row and the prior one at the end', async () => {
+    const writes = fixture(3);
+    const user = await openEditor();
+    const add = screen.getByRole('button', { name: 'Add reward' });
+    const remove = () => screen.getAllByRole('button', { name: 'Remove' });
+    const quantities = () => screen.getAllByLabelText('Quantity');
+    await user.click(add);
+    expect(quantities()[1]).toHaveFocus();
+    await user.click(add);
+    expect(quantities()[2]).toHaveFocus();
+    fireEvent.change(quantities()[2], { target: { value: '41' } });
+    await user.click(remove()[1]);
+    expect(quantities()[1].closest('.reward-item')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(quantities()).toHaveLength(2);
+    expect(quantities()[1]).toHaveValue('41');
+    await user.click(remove()[1]);
+    expect(quantities()[0].closest('.reward-item')).toHaveFocus();
+    expect(quantities()[0]).toHaveValue('1.010');
+    expect(remove()[0]).toBeDisabled();
+    expect(writes).toHaveLength(0);
+  });
+
   it('searches a large reward catalog and checks a quantity beyond Number precision', async () => {
     fixture(32);
     const user = await openEditor();

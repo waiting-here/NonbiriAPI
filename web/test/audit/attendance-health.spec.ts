@@ -282,8 +282,28 @@ test('admin configures sparse periods and the seventh independent sign-in automa
     await expect(dialog).toContainText('the date range must cover the highest reward day');
     await expect(dialog.getByRole('textbox', { name: 'Activity title' })).toHaveValue(title);
     await dialog.getByRole('spinbutton', { name: 'Required days' }).fill('1');
+    const originalSize = admin.page.viewportSize()!;
+    await admin.page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole('button', { name: 'Add milestone' }).click();
-    await dialog.getByRole('spinbutton', { name: 'Required days' }).nth(1).fill('7');
+    const newTier = tiers.locator('.attendance-editor__tier').nth(1);
+    const days = newTier.getByRole('spinbutton', { name: 'Required days' });
+    await expect(days).toBeFocused();
+    await days.fill('7');
+    await newTier.getByRole('button', { name: 'Add reward' }).click();
+    const items = newTier.locator('.reward-item');
+    const added = items.nth(1).getByLabel('Quantity');
+    await expect(added).toBeFocused();
+    await expect(added).toBeInViewport({ ratio: 0.98 });
+    expect(
+      await added.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+      }),
+    ).toBe(true);
+    await items.nth(1).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toBeFocused();
+    await admin.page.setViewportSize(originalSize);
     await dialog.getByRole('checkbox', { name: 'Day 7', exact: true }).check();
     await dialog.getByLabel('Image source').selectOption('collection');
     await dialog.getByLabel('Image', { exact: true }).selectOption('r');

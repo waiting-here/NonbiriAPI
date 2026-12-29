@@ -339,6 +339,9 @@ for (const [width, lang, theme] of [
       .fill(text('围炉夜话', 'Winter gathering'));
     await page.getByLabel(text('数量', 'Quantity'), { exact: true }).fill('100.125');
     await page.getByRole('button', { name: text('添加奖励', 'Add reward'), exact: true }).click();
+    const added = page.getByLabel(text('数量', 'Quantity'), { exact: true }).nth(1);
+    await expect(added).toBeFocused();
+    await expect(added).toBeInViewport({ ratio: 0.98 });
     await page.getByRole('radio', { name: text('普通发放', 'Standard') }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('radio', { name: text('使用专款', 'Use fund') })).toBeChecked();

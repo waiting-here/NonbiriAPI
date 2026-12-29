@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button, Field } from '@shared/components/ui';
 import { NumberEntry } from '@shared/components/ui/NumberEntry';
+import { useRewardRowFocus } from './useRewardRowFocus';
 import type { Asset, Item } from './api';
 import { RewardAssetSelect } from './RewardAssetSelect';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -31,11 +32,12 @@ export function RewardEditor({
   disabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const { listRef, focusAdded, focusAfterRemoval } = useRewardRowFocus(value.length);
   const used = new Set(value.map((item) => item.asset));
   const available = assets.filter((asset) => !used.has(asset.id));
   const english = i18n.language.startsWith('en');
   return (
-    <div className="reward-stack">
+    <div className="reward-stack" ref={listRef}>
       {value.map((item, index) => {
         const asset = assets.find((candidate) => candidate.id === item.asset);
         const maximum =
@@ -57,7 +59,7 @@ export function RewardEditor({
             : `请填写大于 0 且不超过 ${maximum} 的数，${precision}。`
           : undefined;
         return (
-          <div className="reward-item" key={index}>
+          <div className="reward-item" key={index} tabIndex={-1}>
             <RewardAssetSelect
               assets={assets.filter((option) => option.id === item.asset || !used.has(option.id))}
               value={item.asset}
@@ -94,7 +96,10 @@ export function RewardEditor({
             <Button
               type="button"
               disabled={disabled || value.length === 1}
-              onClick={() => onChange(value.filter((_, i) => i !== index))}
+              onClick={() => {
+                focusAfterRemoval(index);
+                onChange(value.filter((_, i) => i !== index));
+              }}
             >
               {t('common.rewards.remove')}
             </Button>
@@ -107,7 +112,9 @@ export function RewardEditor({
           disabled={disabled || value.length >= 32 || available.length === 0}
           onClick={() => {
             const asset = available[0];
-            if (asset) onChange([...value, { asset: asset.id, quantity: '1' }]);
+            if (!asset) return;
+            focusAdded();
+            onChange([...value, { asset: asset.id, quantity: '1' }]);
           }}
         >
           {t('common.rewards.addReward')}
