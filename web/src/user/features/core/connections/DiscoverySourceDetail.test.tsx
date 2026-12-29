@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { DiscoverySourceDetail } from './DiscoverySourceDetail';
+import { connectionKeys } from './ResourceList';
 
 const source = {
   id: '51',
@@ -128,5 +129,61 @@ it('waits for each endpoint picker before reading its list and keeps it mounted'
   await view.user.click(picker);
   await view.user.click(picker);
   expect(paths).toHaveLength(4);
+  view.unmount();
+});
+
+it('refreshes model rows again when the same source finishes another check', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  let completed = 0;
+  let catalogs = 0;
+  const pending = { ...source, state: 'checking', checked_at: null };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname === '/api/discovery-sources/51/models') {
+        catalogs++;
+        return Response.json({
+          data: [
+            {
+              id: '1',
+              upstream_model_id: 'version-' + completed,
+              provider: 'test',
+              native_services: [],
+              service_evidence: 'unknown',
+              needs_service_selection: true,
+            },
+          ],
+          next_cursor: null,
+          pagination: {
+            page: '1',
+            page_size: Number(url.searchParams.get('page_size')),
+            total_items: '1',
+            total_pages: '1',
+          },
+        });
+      }
+      if (url.pathname !== '/api/discovery-sources/51') throw Error('Unexpected read');
+      if (!catalogs) return Response.json(pending);
+      completed++;
+      return Response.json({ ...source, state: 'succeeded' });
+    }),
+  );
+  const view = await renderWithProviders(
+    <DiscoverySourceDetail accountId="1" id="51" onBack={vi.fn()} />,
+    { station: 'user', role: 'user' },
+  );
+  await screen.findByText('version-0');
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  await screen.findByText('version-1');
+  expect(screen.queryByText('version-0')).not.toBeInTheDocument();
+  vi.setSystemTime(Date.now() + 32000);
+  act(() => {
+    view.queryClient.setQueryData([...connectionKeys.root('1'), 'source', '51'], pending);
+  });
+  await screen.findByText('Refreshing');
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  await screen.findByText('version-2');
+  expect([completed, catalogs]).toEqual([2, 3]);
   view.unmount();
 });

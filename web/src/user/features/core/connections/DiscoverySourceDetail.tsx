@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { actionLabel } from '@shared/components/actionLabel';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
@@ -29,7 +29,9 @@ export function DiscoverySourceDetail({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const polling = useRef({ marker: '', started: 0 });
+  const client = useQueryClient();
+  const polling = useRef<{ owner: string; marker: string; started: number } | null>(null);
+  const owner = accountId + ':' + id;
   const source = useQuery({
     queryKey: [...connectionKeys.root(accountId), 'source', id],
     queryFn: ({ signal }) => connectionAPI.source(id, signal),
@@ -39,10 +41,21 @@ export function DiscoverySourceDetail({
       // interval retry a request the query client has declined to repeat.
       if (data?.state !== 'checking' || (error && !shouldRetry(0, error))) return false;
       const marker = data.revision + ':' + data.updated_at;
-      if (polling.current.marker !== marker) polling.current = { marker, started: Date.now() };
+      if (polling.current?.owner !== owner || polling.current.marker !== marker)
+        polling.current = { owner, marker, started: Date.now() };
       return Date.now() - polling.current.started < 30000 ? 1500 : false;
     },
   });
+  useEffect(() => {
+    if (polling.current?.owner !== owner || !source.data || source.data.state === 'checking')
+      return;
+    // Consecutive runs share the source metadata. End the old polling window
+    // and discard any reads issued before this run published its catalog.
+    polling.current = null;
+    void client.resetQueries({
+      queryKey: [...connectionKeys.root(accountId), id, 'source-models'],
+    });
+  }, [accountId, client, id, owner, source.data]);
   const back = (
     <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
       {actionLabel(t('common.connections.backToSources'))}
