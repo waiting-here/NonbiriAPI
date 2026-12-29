@@ -12,10 +12,11 @@ import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
 import type { CharityRole } from '@shared/operations/charity';
 import '@shared/operations/operations.css';
+import { focusAndReveal, useBatchStepFocus } from '@shared/operations/useDetailNavigation';
 import { useSearchState } from '@shared/operations/useSearchState';
 import '@shared/styles/charity-management.css';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DonationsPanel } from './charity/CharityDonationsWorkbench';
 import { PickerKeyManager, ScopedKeyBrowser } from './charity/CharityKeyOperations';
@@ -135,6 +136,31 @@ export function CharityManagement(props: {
   );
 }
 
+function UpdatedPermissionsNotice() {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const trackStep = useBatchStepFocus();
+  useLayoutEffect(() => {
+    const target = ref.current;
+    if (!target) return;
+    const doc = target.ownerDocument;
+    const view = doc.defaultView;
+    if (!view || !doc.activeElement?.contains(target)) return;
+    // After a long editor disappears, the browser may stay at the end of the
+    // queue. Leave the current position alone if the explanation already fits.
+    const rect = target.getBoundingClientRect();
+    const header = parseFloat(view.getComputedStyle(target).scrollMarginBlockStart) || 0;
+    if (rect.top < header || rect.bottom > view.innerHeight) focusAndReveal(target);
+  }, []);
+  return (
+    <div className="steward-permission-update" ref={ref} tabIndex={-1} onFocus={trackStep}>
+      <Note>
+        <span className="steward-permission-message">{t('management.permissions.reopen')}</span>
+      </Note>
+    </div>
+  );
+}
+
 function CharityManagementAccount({
   permissionsChanged,
   frame,
@@ -221,11 +247,7 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope>
       <div className="nb-stack charity-management">
-        {permissionsChanged ? (
-          <Note>
-            <span className="steward-permission-message">{t('management.permissions.reopen')}</span>
-          </Note>
-        ) : null}
+        {permissionsChanged ? <UpdatedPermissionsNotice /> : null}
         <Tabs
           className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}

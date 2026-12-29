@@ -1158,7 +1158,8 @@ for (const switched of [false, true]) {
     context,
     page,
   }) => {
-    const setup = await prepareStation(context, page, 'user', 390);
+    const setup = await prepareStation(context, page, 'user', 320);
+    await page.setViewportSize({ width: 320, height: 568 });
     const session = userSession('level5');
     const policy = defaultStewardPermissions(5);
     policy.permissions['donations.recurring'] = true;
@@ -1197,6 +1198,9 @@ for (const switched of [false, true]) {
       setup.origin +
         '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
     );
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '22px';
+    });
     const key = page.locator('.donation-key-editor').first();
     const changed = page.getByText(
       'Your steward permissions have changed. Reopen the item you want to work on.',
