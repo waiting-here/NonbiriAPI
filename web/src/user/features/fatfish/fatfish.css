@@ -467,6 +467,7 @@
   flex-wrap: wrap;
 }
 .fatfish-page .fatfish-scope-filter .nb-wrapping-select {
+  container-type: inline-size;
   flex: 1 1 10rem;
   width: 21rem;
   min-width: 0;
