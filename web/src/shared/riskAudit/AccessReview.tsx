@@ -326,8 +326,11 @@ export function Access({
                         type="button"
                         className="nb-btn nb-btn--secondary nb-btn--sm"
                         data-review-id={e.user_id}
-                        onClick={() =>
-                          inspect(e.user_id, { from: events.data.from, to: events.data.to })
+                        onClick={(event) =>
+                          inspect(e.user_id, event.currentTarget, {
+                            from: events.data.from,
+                            to: events.data.to,
+                          })
                         }
                       >
                         {c.inspect}

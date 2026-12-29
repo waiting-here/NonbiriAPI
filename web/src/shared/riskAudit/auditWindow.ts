@@ -10,7 +10,7 @@ export type ReviewWindow = {
   model?: string;
   saved?: { kind: TaskKind; id: string };
 };
-export type Inspect = (id: string, period?: ReviewWindow) => void;
+export type Inspect = (id: string, trigger: HTMLButtonElement, period?: ReviewWindow) => void;
 export type ReviewSearch = {
   from?: number;
   to?: number;

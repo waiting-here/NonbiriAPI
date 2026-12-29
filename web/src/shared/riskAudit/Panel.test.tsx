@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RiskAuditPanel } from './Panel';
@@ -1343,6 +1343,50 @@ it('offers recent account usage first, counts either signal once, and opens the 
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText('17 min');
   expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
+});
+
+it('returns to the selected occurrence of an account when a click does not focus it', async () => {
+  const shared = { ...scan, kind: 'shared_ips', shared_ip_users: 3 };
+  api.recentTasks.mockResolvedValue([shared]);
+  api.taskResults.mockResolvedValue({
+    scan: shared,
+    items: ['203.0.113.1', '203.0.113.2'].map((ip) => ({
+      ip,
+      users: 3,
+      requests: 5,
+      first_seen: 1,
+      last_seen: 2,
+      associations_truncated: false,
+      associations: [
+        {
+          user_id: summary.user_id,
+          call_kind: 'self',
+          requests: 3,
+          dispatched: 2,
+          rejected: 1,
+          first_seen: 1,
+          last_seen: 2,
+        },
+      ],
+    })),
+    page: '1',
+    page_size: 20,
+    total_items: '2',
+    total_pages: '1',
+    coverage: 'complete',
+  });
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_tab=ips&audit_ips_scan=' + scanID,
+  });
+  const name = 'Inspect · User ID ' + summary.user_id;
+  const [first, second] = await screen.findAllByRole('button', { name });
+  first.focus();
+  fireEvent.click(second);
+  await view.user.click(await screen.findByRole('button', { name: 'Back to results' }));
+  const buttons = await screen.findAllByRole('button', { name });
+  expect(buttons[1]).toHaveFocus();
 });
 
 it('returns to the typed ID instead of an unrelated Inspect button in the results', async () => {

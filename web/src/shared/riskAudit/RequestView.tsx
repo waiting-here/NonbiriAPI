@@ -123,7 +123,7 @@ export function RequestView({
               type="button"
               data-review-id={item.user_id}
               className="nb-btn nb-btn--secondary nb-btn--sm"
-              onClick={() => inspect(item.user_id, period)}
+              onClick={(event) => inspect(item.user_id, event.currentTarget, period)}
             >
               {c.inspect} {item.user_id}
             </button>

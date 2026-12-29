@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef } from 'react';
 
 // Tabs can finish laying out after a form mounts, and browser Back can
 // restore an old offset. Never reclaim focus after the reader has moved.
-function revealAfterLayout(target: HTMLElement) {
+export function revealAfterLayout(target: HTMLElement, block: 'start' | 'center' = 'start') {
   requestAnimationFrame(() => {
     if (target.isConnected && target.ownerDocument.activeElement === target) {
-      target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      target.scrollIntoView?.({ block, behavior: 'instant' });
     }
   });
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { revealAfterLayout } from '@shared/operations/useDetailNavigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigationType } from 'react-router';
@@ -12,7 +13,6 @@ import type { RiskRole } from './api';
 import { riskCopy } from './copy';
 import { type Scope } from './reviewScope';
 import {
-  type Inspect,
   type ReviewWindow,
   taskPrefix,
   clearAccount,
@@ -67,7 +67,7 @@ function useAuditAuthority(role: RiskRole, scopeKey: string) {
   }, [client, role, scopeKey]);
   return error;
 }
-function Lookup({ inspect, c }: { inspect: Inspect; c: Scope['c'] }) {
+function Lookup({ inspect, c }: { inspect: (id: string) => void; c: Scope['c'] }) {
   const { t } = useTranslation();
   const [id, setId] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -174,17 +174,15 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       { state: null },
     );
   }
-  const inspect = (id: string, period?: ReviewWindow, lookup = false) => {
-    const controls = reviewButtons(panel.current, id);
+  const inspect = (id: string, trigger: HTMLButtonElement | 'lookup', period?: ReviewWindow) => {
     focus.current = {
       id,
       tab,
-      offset: lookup
-        ? 'lookup'
-        : Math.max(
-            0,
-            controls.findIndex((el) => el === document.activeElement),
-          ),
+      // A pointer activation may leave focus on another occurrence of this account.
+      offset:
+        trigger === 'lookup'
+          ? 'lookup'
+          : Math.max(0, reviewButtons(panel.current, id).indexOf(trigger)),
     };
     setParams((previous) => {
       const p = new URLSearchParams(previous);
@@ -227,15 +225,19 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
     const offset = position.offset;
     if (offset === 'lookup') {
       const input = entry.current?.querySelector('input');
-      input?.focus();
-      input?.select();
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.select();
+        revealAfterLayout(input, 'center');
+      }
       return;
     }
     const restore = () => {
       const buttons = reviewButtons(root, position.id);
       const target = buttons[offset] ?? buttons[0];
       if (!target) return false;
-      target.focus();
+      target.focus({ preventScroll: true });
+      revealAfterLayout(target, 'center');
       return true;
     };
     if (restore()) return;
@@ -312,7 +314,7 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       )}
       {tab === 'users' && (
         <div className="review-entry" ref={entry} hidden={selectedUser !== null}>
-          <Lookup inspect={(id) => inspect(id, undefined, true)} c={c} />
+          <Lookup inspect={(id) => inspect(id, 'lookup')} c={c} />
           <Fold plain className="nb-fold--inline" title={t('common.audit.presentation.basis')}>
             <p>{c.caveat}</p>
             <p>{c.configHelp}</p>
