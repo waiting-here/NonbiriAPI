@@ -2468,13 +2468,30 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
     display: none;
   }
 }
+@container gacha-shell (width < 22rem) {
+  .gacha-drawbar {
+    padding-inline: 4%;
+  }
+  .gacha-draw-actions {
+    width: 100%;
+    column-gap: var(--nb-space-2);
+  }
+  .gacha-draw-actions .nb-btn {
+    padding-inline: 3%;
+    font-size: min(var(--nb-font-size-sm), max(16px, 7cqi));
+  }
+  .gacha-draw-actions .nb-icon {
+    display: none;
+  }
+  .gacha-draw-actions .nb-btn small {
+    font-size: min(var(--nb-font-size-xs), 0.92em);
+    word-break: keep-all;
+  }
+}
 /* At large text sizes the fixed draw bar and site header can leave less
    space than the collection button itself. Let both actions scroll. */
 @container gacha-shell (width < 10rem) {
   .gacha-topbar {
-    padding-inline: 4%;
-  }
-  .gacha-drawbar {
     padding-inline: 4%;
   }
   .gacha-draw-actions {

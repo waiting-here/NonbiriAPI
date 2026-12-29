@@ -455,6 +455,20 @@ test('pool names and the rating fit the same control when zoomed', async ({ page
   expect(enters()).toBe(1);
 });
 
+test('draw buttons keep the action and ticket type readable when enlarged', async ({ page }) => {
+  const enters = await ratedFixture(page, 'dark');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
+  const draws = page.locator('.gacha-draw-actions button');
+  await expect(draws).toHaveCount(2);
+  for (const width of [320, 414, 912, 1152]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await expectWholeWords(draws);
+      await expectControlsInFrame(draws, '.gacha-draw-actions');
+    });
+  }
+  expect(enters()).toBe(1);
+});
+
 test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
   await page.setViewportSize({ width: 305, height: 568 });
   await ratedFixture(page, 'light');
