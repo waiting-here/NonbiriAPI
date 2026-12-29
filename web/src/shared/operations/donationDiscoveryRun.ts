@@ -52,6 +52,9 @@ export class DonationDiscoveryRun {
   stop() {
     this.stopped = true;
   }
+  get needsRequestKey() {
+    return this.current !== null && this.pending === null;
+  }
   get awaitingResult() {
     return this.pending?.revision !== undefined;
   }
@@ -104,10 +107,12 @@ export class DonationDiscoveryRun {
             this.io.progress();
             continue;
           }
-          this.pending = { item: this.queue.shift()!, key: operationKey() };
+          // Keep the selection intact if the browser cannot create a request ID.
+          this.current = this.queue[0]!;
+          this.pending = { item: this.current, key: operationKey() };
+          this.queue.shift();
           polls = 0;
         }
-        this.current = this.pending.item;
         this.io.progress();
         try {
           if (!this.pending.revision) {

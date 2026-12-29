@@ -175,6 +175,30 @@ describe('managed donation discovery', () => {
     expect(io.read).toHaveBeenCalledTimes(2);
     expect(run.phase).toBe('done');
   });
+  it('keeps the first key queued when creating its request ID fails', async () => {
+    const io = transport();
+    const next = { donation_id: '2', key_id: '4' };
+    io.select.mockResolvedValue({ items: [item, next], next_cursor: null });
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementationOnce(() => {
+      throw new Error('Random bytes unavailable');
+    });
+    try {
+      await run.resume();
+    } finally {
+      random.mockRestore();
+    }
+    expect(run.phase).toBe('paused');
+    expect(run.counts).toMatchObject({ selected: 2, processed: 0 });
+    expect(run.current).toEqual(item);
+    expect(run.needsRequestKey).toBe(true);
+    expect(io.start).not.toHaveBeenCalled();
+    await run.resume();
+    expect(io.start.mock.calls.map(([ref]) => ref)).toEqual([item, next]);
+    expect(run.phase).toBe('done');
+    expect(run.counts.processed).toBe(2);
+    expect(run.needsRequestKey).toBe(false);
+  });
   it('distinguishes unavailable, concurrent, superseded, and failed results', async () => {
     const io = transport();
     io.select.mockResolvedValue({
