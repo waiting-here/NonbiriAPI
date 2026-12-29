@@ -4770,7 +4770,7 @@
         "donations_handle": "处理捐赠队列与标记完成",
         "donations_manage_keys": "管理捐赠密钥与失败策略",
         "donations_discover": "拉取捐赠模型目录",
-        "donations_recurring": "查看与修改循环限量",
+        "donations_recurring": "查看与修改循环限量和模型独立额度",
         "charity_read": "查看公益模型、绑定及候选",
         "charity_create": "新建公益模型",
         "charity_delete": "删除公益模型",

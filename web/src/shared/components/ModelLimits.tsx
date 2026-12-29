@@ -1,3 +1,5 @@
+import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { useQuotaPermissionDenied } from './charity/donationActionAccess';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
@@ -18,6 +20,7 @@ import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { displayQuotaAmount, quotaInput, validQuotaInput } from '@shared/utils/quotaAmounts';
 import { exceedsSearchLimit } from '@shared/utils/textLimits';
+import { clearStationSession } from '@shared/charityManagement';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { QuotaAmountField } from './QuotaAmountField';
 import { UpstreamModelID } from './UpstreamModelID';
@@ -79,6 +82,25 @@ export function ModelLimits(props: RecurringLimitsProps) {
   );
 }
 
+function useModelLimitAccess(
+  { role, onQuotaDenied, onCapabilityLoss }: RecurringLimitsProps,
+  readError: unknown,
+  saveError?: unknown,
+) {
+  const client = useQueryClient();
+  const quotaDenied = useQuotaPermissionDenied(role, onQuotaDenied, readError, saveError);
+  const denied = [readError, saveError].some(
+    (error) => isForbidden(error) || isUnauthorized(error),
+  );
+  const unauthorizedRead = isUnauthorized(readError);
+  useEffect(() => {
+    if (!denied) return;
+    if (unauthorizedRead) clearStationSession(client, role === 'admin' ? 'admin' : 'steward');
+    onCapabilityLoss?.();
+  }, [client, denied, onCapabilityLoss, role, unauthorizedRead]);
+  return { quotaDenied, denied };
+}
+
 function ModelLimitList(props: RecurringLimitsProps) {
   const { t } = useTranslation();
   const results = usePageResults(t('common.modelLimits.title'));
@@ -120,6 +142,7 @@ function ModelLimitList(props: RecurringLimitsProps) {
       ),
     retry: false,
   });
+  const { quotaDenied, denied } = useModelLimitAccess(props, list.error);
   // A failed refresh replaces the entire table. Resolve the original model's
   // button again after Retry, unless the reader has moved away in the meantime.
   useLayoutEffect(() => {
@@ -143,6 +166,8 @@ function ModelLimitList(props: RecurringLimitsProps) {
       behavior: 'instant',
     });
   }, [selected, list.isFetching, list.data, list.error]);
+  if (quotaDenied) return <StewardPermissionNotice permission="donations.recurring" />;
+  if (denied) return <ErrorState error={list.error} />;
   return (
     <div className="nb-stack">
       <p className="field-help">{t('common.modelLimits.scope')}</p>
@@ -440,13 +465,8 @@ function ModelLimitEditor({
     button.focus({ preventScroll: true });
     button.scrollIntoView?.({ block: 'center', behavior: 'instant' });
   }, [active, read.error]);
-  const denied = [read.error, save.error].some(
-    (error) => isForbidden(error) || isUnauthorized(error),
-  );
-  const onCapabilityLoss = props.onCapabilityLoss;
-  useEffect(() => {
-    if (denied) onCapabilityLoss?.();
-  }, [denied, onCapabilityLoss]);
+  const { quotaDenied, denied } = useModelLimitAccess(props, read.error, save.error);
+  if (quotaDenied) return <StewardPermissionNotice permission="donations.recurring" />;
   if (denied)
     return (
       <>

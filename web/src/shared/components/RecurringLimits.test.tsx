@@ -117,7 +117,7 @@ function installQuotaFetch({
         ),
       });
     }
-    if (path === `${base}/time-zones` && method === 'GET') {
+    if (path === `${role === 'steward' ? '/api' : base}/time-zones` && method === 'GET') {
       const value = zoneReads[Math.min(zoneReadIndex++, zoneReads.length - 1)];
       if (value instanceof Response) return value;
       if (value instanceof Error) throw value;
@@ -166,6 +166,52 @@ async function renderAdmin(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('RecurringLimits', () => {
+  it.each(['read', 'save'] as const)(
+    'keeps other steward actions available after a quota %s refusal',
+    async (phase) => {
+      const rejected = jsonResponse(
+        { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+        403,
+      );
+      const { requests } = installQuotaFetch({
+        role: 'steward',
+        reads: phase === 'read' ? [rejected] : [response()],
+        writes: [rejected],
+      });
+      const lost = vi.fn();
+      const view = await renderWithProviders(
+        <RecurringLimits
+          role="steward"
+          donationId="7"
+          keyId="8"
+          accountId="3"
+          onCapabilityLoss={lost}
+        />,
+        { station: 'user', locale: 'en' },
+      );
+      const recheck = vi.spyOn(view.queryClient, 'invalidateQueries');
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 5 },
+      });
+      if (phase === 'save') {
+        const field = await screen.findByLabelText('Limit', { selector: 'input' });
+        fireEvent.change(field, { target: { value: '101' } });
+        await view.user.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+        await waitFor(() => expect(putRequests(requests)).toHaveLength(1));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'View and edit recurring and per-model quotas',
+      );
+      expect(lost).not.toHaveBeenCalled();
+      expect(getDetailRequests(requests)).toHaveLength(1);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(view.queryClient.getQueryState(['user', 'session'])?.isInvalidated).toBe(true);
+      expect(
+        recheck.mock.calls.filter(([options]) => options?.queryKey?.[1] === 'session'),
+      ).toHaveLength(1);
+    },
+  );
+
   it('closes a rule timezone portal when its ancestor donation read becomes locked', async () => {
     const { requests } = installQuotaFetch();
     const rendered = await renderAdmin();

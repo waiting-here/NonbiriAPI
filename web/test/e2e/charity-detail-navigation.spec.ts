@@ -1008,12 +1008,13 @@ async function useAccountArtwork(page: Page) {
   );
 }
 
-for (const [discover, reset] of [
-  [true, false],
-  [false, true],
-  [false, false],
+for (const [discover, reset, quotas] of [
+  [true, false, true],
+  [false, true, false],
+  [false, false, true],
+  [false, false, false],
 ] as const) {
-  test(`donation actions follow separate grants (discovery ${discover}, reset ${reset})`, async ({
+  test(`donation actions follow separate grants (discovery ${discover}, reset ${reset}, quotas ${quotas})`, async ({
     context,
     page,
   }) => {
@@ -1022,6 +1023,7 @@ for (const [discover, reset] of [
     const policy = defaultStewardPermissions(5);
     policy.permissions['donations.discover'] = discover;
     policy.permissions['donations.manage_keys'] = reset;
+    policy.permissions['donations.recurring'] = quotas;
     const body = { ...session, user: { ...session.user, steward_permissions: policy } };
     for (const path of ['/api/session', '/api/me'])
       await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
@@ -1041,7 +1043,10 @@ for (const [discover, reset] of [
     await expect(detail.getByRole('button', { name: 'Fetch model list', exact: true })).toHaveCount(
       Number(discover),
     );
+    await expect(detail.locator('.donation-key-editor')).toHaveCount(1);
     await expect(detail.locator('.failure-reset-control')).toHaveCount(Number(reset));
+    await expect(detail.locator('.recurring-limits-disclosure')).toHaveCount(Number(quotas));
+    await expect(detail.locator('.model-limits')).toHaveCount(Number(quotas));
     const batch = page.getByRole('button', { name: 'Batch actions', exact: true });
     if (discover || reset) {
       await batch.click();
@@ -1058,6 +1063,77 @@ for (const [discover, reset] of [
     await assertStationClean(page, setup);
   });
 }
+
+test('a refused quota save keeps the steward in the donation detail', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 320, 'zh');
+  const session = userSession('level5');
+  const policy = defaultStewardPermissions(5);
+  policy.permissions['donations.recurring'] = true;
+  policy.permissions['donations.discover'] = true;
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  const actions: string[] = [];
+  for (const path of ['/api/session', '/api/me']) {
+    await page.route(setup.origin + path, async (route) => {
+      if (actions.includes('PUT')) actions.push('recheck');
+      await fulfillJSON(route, body);
+    });
+  }
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route(
+    setup.origin + setup.root + '/donations/20/keys/1019/recurring-limits',
+    async (route) => {
+      const method = route.request().method();
+      actions.push(method);
+      if (method === 'GET') {
+        await fulfillJSON(route, {
+          donation_id: '20',
+          key_id: '1019',
+          donation_revision: '1',
+          server_now: NOW,
+          rules: [],
+        });
+        return;
+      }
+      await fulfillJSON(
+        route,
+        { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+        403,
+      );
+    },
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  const key = page.locator('.donation-key-editor').first();
+  const panel = key.locator('.recurring-limits-disclosure');
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: /每日重置/ }).click();
+  await panel.getByLabel('时区', { exact: true }).fill('UTC');
+  await panel.getByLabel('上限', { exact: true }).fill('101');
+  await panel.getByRole('button', { name: '保存循环限量' }).click();
+  const alert = key.getByRole('alert').filter({ hasText: '查看与修改循环限量和模型独立额度' });
+  await expect(alert).toBeVisible();
+  await expect
+    .poll(() =>
+      alert.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        return [rect.top + 4, rect.bottom - 4].every((y) =>
+          element.contains(document.elementFromPoint(x, y)),
+        );
+      }),
+    )
+    .toBe(true);
+  await expect(key.getByRole('button', { name: '拉取模型列表', exact: true })).toBeVisible();
+  await expect(key.locator('.recurring-limits-disclosure, .model-limits')).toHaveCount(0);
+  await expect.poll(() => actions).toEqual(['GET', 'PUT', 'recheck']);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+});
 
 test('the focused batch prompt stays below the header on resize until the reader moves', async ({
   context,

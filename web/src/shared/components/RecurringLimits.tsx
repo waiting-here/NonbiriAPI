@@ -1,3 +1,5 @@
+import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { useQuotaPermissionDenied } from './charity/donationActionAccess';
 import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
@@ -79,6 +81,7 @@ interface RecurringLimitsProps {
   readOnly?: boolean;
   onSaved?: (receipt: RecurringLimitsWriteReceipt) => void;
   onCapabilityLoss?: () => void;
+  onQuotaDenied?: () => void;
 }
 
 interface RuleCardProps {
@@ -908,6 +911,7 @@ export function RecurringLimits({
   readOnly = false,
   onSaved,
   onCapabilityLoss,
+  onQuotaDenied,
 }: RecurringLimitsProps) {
   const modelID = useCharityModelScope();
   const { t, i18n } = useTranslation();
@@ -956,7 +960,7 @@ export function RecurringLimits({
   const [authoritySyncUnavailable, setAuthoritySyncUnavailable] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState(false);
   const [savedScope, setSavedScope] = useState<string | null>(null);
-  const [capabilityRevoked, setCapabilityRevoked] = useState(false);
+  const [capabilityRevoked, setCapabilityRevoked] = useState<'quota' | 'station' | null>(null);
   const draftID = useRef(0);
   const operationRef = useRef<{
     scope: string;
@@ -1112,6 +1116,13 @@ export function RecurringLimits({
   const readCapabilityLost = readOrWriteError(read.error);
   const mutationCapabilityLost = readOrWriteError(mutationError);
   const zonesCapabilityLost = readOrWriteError(zones.error);
+  const quotaDenied = useQuotaPermissionDenied(
+    role,
+    onQuotaDenied,
+    read.error,
+    mutationError,
+    zonesCapabilityLost,
+  );
   const capabilityLost = readCapabilityLost || mutationCapabilityLost || zonesCapabilityLost;
   const dirty =
     baseline !== null && draftRules !== null
@@ -1378,7 +1389,7 @@ export function RecurringLimits({
     setAuthoritySyncUnavailable(false);
     setSaveFeedback(false);
     setSavedScope(null);
-    setCapabilityRevoked(false);
+    setCapabilityRevoked(null);
     setExpanded(new Set());
     operationRef.current = null;
     notifiedReceiptRef.current = null;
@@ -1411,7 +1422,7 @@ export function RecurringLimits({
     // Stop observers before evicting the station cache after an authority loss.
     // This state transition is intentionally driven by the external auth result.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCapabilityRevoked(true);
+    setCapabilityRevoked(quotaDenied ? 'quota' : 'station');
     if ([read.error, mutationError, zones.error].some(isUnauthorized))
       clearStationSession(client, authorityFrame(role));
     void client.cancelQueries({ queryKey: recurringLimitsKeys.root(role, accountId) });
@@ -1432,8 +1443,9 @@ export function RecurringLimits({
     setExpanded(new Set());
     operationRef.current = null;
     notifiedReceiptRef.current = null;
-    onCapabilityLoss?.();
+    if (!quotaDenied) onCapabilityLoss?.();
   }, [
+    quotaDenied,
     accountId,
     capabilityLost,
     capabilityRevoked,
@@ -1453,6 +1465,8 @@ export function RecurringLimits({
     onSaved?.(save.data);
   }, [onSaved, save.data, savedScope, scope, scopeMismatch]);
 
+  if (quotaDenied || capabilityRevoked === 'quota')
+    return <StewardPermissionNotice permission="donations.recurring" />;
   if (capabilityLost || capabilityRevoked) {
     return (
       <p className="field-error recurring-limits__access-lost" role="alert">

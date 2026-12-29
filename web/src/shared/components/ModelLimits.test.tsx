@@ -95,6 +95,100 @@ async function editor(
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([
+  [401, 'unauthorized'],
+  [403, 'forbidden'],
+] as const)(
+  'stops the quota editor and reports a station refusal at list load (%s)',
+  async (status, code) => {
+    const lost = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json({ error: { code, message: 'Access lost.' } }, status)),
+    );
+    const view = await renderWithProviders(
+      <ModelLimits role="steward" donationId="7" keyId="8" accountId="3" onCapabilityLoss={lost} />,
+      { station: 'user', locale: 'en' },
+    );
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 5 },
+    });
+    await view.user.click(screen.getByText('Per-model quotas', { exact: true }));
+    await waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    if (status === 401) expect(view.queryClient.getQueryData(['user', 'session'])).toBeNull();
+  },
+);
+
+it.each(['list', 'detail', 'save'] as const)(
+  'stops the quota editor on permission loss during %s',
+  async (phase) => {
+    const calls: string[] = [];
+    const lost = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (url.pathname !== '/api/steward/donations/7/keys/8/model-limits')
+          throw new Error('Unexpected request ' + url.pathname);
+        const kind =
+          init?.method === 'PUT'
+            ? 'save'
+            : url.searchParams.has('upstream_model_id')
+              ? 'detail'
+              : 'list';
+        calls.push(kind);
+        if (kind === phase)
+          return json(
+            { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+            403,
+          );
+        return json({
+          donation_id: '7',
+          key_id: '8',
+          donation_revision: '1',
+          data: [modelView(false)],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 10, total_items: '1', total_pages: '1' },
+        });
+      }),
+    );
+    const view = await renderWithProviders(
+      <ModelLimits role="steward" donationId="7" keyId="8" accountId="3" onCapabilityLoss={lost} />,
+      { station: 'user', locale: 'en' },
+    );
+    const recheck = vi.spyOn(view.queryClient, 'invalidateQueries');
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 5 },
+    });
+    await view.user.click(screen.getByText('Per-model quotas', { exact: true }));
+    if (phase !== 'list')
+      await view.user.click(await screen.findByRole('button', { name: 'Configure' }));
+    if (phase === 'save') {
+      const total = await screen.findByLabelText('Total tokens');
+      await waitFor(() => expect(total).toBeEnabled());
+      fireEvent.change(total, { target: { value: '0' } });
+      await view.user.click(screen.getByRole('button', { name: 'Save model quotas' }));
+    }
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'View and edit recurring and per-model quotas',
+    );
+    expect(lost).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /retry|save model quotas/i })).toBeNull();
+    expect(calls).toEqual(
+      phase === 'list'
+        ? ['list']
+        : phase === 'detail'
+          ? ['list', 'detail']
+          : ['list', 'detail', 'save'],
+    );
+    expect(view.queryClient.getQueryState(['user', 'session'])?.isInvalidated).toBe(true);
+    expect(
+      recheck.mock.calls.filter(([options]) => options?.queryKey?.[1] === 'session'),
+    ).toHaveLength(1);
+  },
+);
+
 it('replays the same token edit and keeps the other four budgets on a fresh model', async () => {
   let attempt = 0;
   const { user, requests, save } = await editor(false, () =>

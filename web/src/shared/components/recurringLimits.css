@@ -1,3 +1,7 @@
+.quota-access-lost {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
+
 .recurring-limits-disclosure {
   min-width: 0;
 }

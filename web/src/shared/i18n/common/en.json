@@ -4770,7 +4770,7 @@
         "donations_handle": "Handle donations and mark them processed",
         "donations_manage_keys": "Manage donated keys and failure policies",
         "donations_discover": "Refresh donated model catalogs",
-        "donations_recurring": "View and edit recurring quotas",
+        "donations_recurring": "View and edit recurring and per-model quotas",
         "charity_read": "View charity models, bindings, and candidates",
         "charity_create": "Create charity models",
         "charity_delete": "Delete charity models",

@@ -346,6 +346,7 @@ function CharityManagementAccount({
         value={{
           discover: donationsAllowed && has('donations.discover'),
           manageKeys: donationsAllowed && has('donations.manage_keys'),
+          quotas: donationsAllowed && has('donations.recurring'),
         }}
       >
         {workspaceContent}
