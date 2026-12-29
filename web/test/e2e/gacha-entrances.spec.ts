@@ -782,10 +782,21 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page).toHaveURL(USER_ORIGIN + '/activities/gacha?pool=gp_celestial');
       await expect(page.locator('#gacha-pool-title')).toHaveText('星月神话');
       expect(enters).toBe(1);
+      async function checkDailyTickets() {
+        if (width !== 390) return;
+        await withEnlargedView(page, 320, 'both', async () => {
+          const checks = page.locator('.gacha-checkins button');
+          await expectWholeWords(checks, '签到|常驻券|限定券|已领取|[+]1');
+          await expectControlsInFrame(checks, '.gacha-checkins');
+        });
+      }
+      await checkDailyTickets();
       await page.getByRole('button', { name: '签到 · 常驻券 +1', exact: true }).click();
       await expect(page.getByRole('button', { name: '常驻券已领取', exact: true })).toBeDisabled();
+      await checkDailyTickets();
       await page.getByRole('button', { name: '签到 · 限定券 +1', exact: true }).click();
       await expect(page.getByRole('button', { name: '限定券已领取', exact: true })).toBeDisabled();
+      await checkDailyTickets();
       expect(snapshot.tickets).toEqual({ permanent: 11, limited: 11 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

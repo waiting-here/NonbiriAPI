@@ -2588,6 +2588,9 @@ html:has(.gacha-dialog[open]) {
   .gacha-checkins .nb-btn {
     flex-direction: column;
   }
+  .gacha-checkins .nb-btn:not([data-claimed]):lang(zh) {
+    word-break: keep-all;
+  }
   .gacha-underbar p {
     font-size: min(var(--nb-font-size-xs), max(16px, 8cqi));
     overflow-wrap: anywhere;

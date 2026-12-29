@@ -700,6 +700,7 @@ export function GachaApp({
                         t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
                       )
                     }
+                    data-claimed={state.checked_in || undefined}
                     disabled={busy || state.checked_in}
                   >
                     <Icon name={state.checked_in ? 'check' : 'credits'} />
@@ -715,6 +716,7 @@ export function GachaApp({
                         t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
                       )
                     }
+                    data-claimed={state.limited_checked_in || undefined}
                     disabled={busy || state.limited_checked_in}
                   >
                     <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
