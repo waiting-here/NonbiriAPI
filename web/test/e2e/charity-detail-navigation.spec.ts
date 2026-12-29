@@ -2407,18 +2407,84 @@ for (const grant of ['read', 'review', 'recurring'] as const) {
       await page
         .getByRole('button', { name: 'Return to model configuration', exact: true })
         .click();
-      await expect(open).toBeVisible();
+      await expect(open).toBeFocused();
+      await expect(open).toBeInViewport({ ratio: 0.98 });
       await expect(page).toHaveURL(/model_q=detail/);
       await expect(page).toHaveURL(/charity_model=20/);
       await page.goBack();
       await expect(target).toBeFocused();
       await expect(target).toBeInViewport();
       await page.goForward();
-      await expect(open).toBeVisible();
+      await expect(open).toBeFocused();
+      await expect(open).toBeInViewport({ ratio: 0.98 });
     }
     await assertStationClean(page, setup);
   });
 }
+
+test('returns to the same binding when a donated key appears on several pages', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 320);
+  await installManagementRoutes(page, 'user', initialState());
+  const data = selectedBinding();
+  data.bindings = Array.from({ length: 21 }, (_, i) => ({
+    ...data.bindings[0]!,
+    id: String(i + 1),
+    ord: i,
+    upstream_model_id: 'variant-' + (i + 1),
+  }));
+  await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
+    fulfillJSON(route, data),
+  );
+  await page.route('**' + setup.root + '/donations/20', (route) =>
+    fulfillJSON(route, { ...donationDetail(19), keys: [keyForDonation(20)] }),
+  );
+  await page.route('**' + setup.root + '/donations/20/keys?*', (route) =>
+    fulfillJSON(
+      route,
+      numberedPage([keyFor(20, '20')], new URL(route.request().url()).searchParams),
+    ),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=models&models_page=2&models_page_size=10&model_q=detail&charity_model=20',
+  );
+  const bindings = page.locator('.charity-model-bindings');
+  await bindings
+    .locator(':scope > .page-pagination')
+    .getByRole('button', { name: 'Next', exact: true })
+    .click();
+  const open = bindings
+    .getByRole('row')
+    .filter({ hasText: 'variant-21' })
+    .getByRole('button', { name: 'Manage donated key #1020', exact: true });
+  await open.click();
+  const back = page.getByRole('button', { name: 'Return to model configuration', exact: true });
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await page.goForward();
+  await back.click();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await expect(page).toHaveURL(/models_page=2&models_page_size=10&model_q=detail&charity_model=20/);
+
+  // The binding can move while the donation is open. The first page also
+  // uses this key, so restoring to the first matching key would be wrong.
+  await open.press('Enter');
+  await expect(back).toBeVisible();
+  data.binding_revision = '2';
+  data.bindings = [...data.bindings].reverse().map((item, ord) => ({ ...item, ord }));
+  await page.clock.setFixedTime(new Date(Date.now() + 60_000));
+  await back.click();
+  await expect(bindings.getByRole('row').filter({ hasText: 'variant-20' })).toBeVisible();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await assertStationClean(page, setup);
+});
 
 for (const station of ['admin', 'user'] as const) {
   test(
@@ -2504,6 +2570,8 @@ for (const station of ['admin', 'user'] as const) {
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20', exact: true }),
       ).toBeVisible();
+      await expect(manageKey).toBeFocused();
+      await expect(manageKey).toBeInViewport({ ratio: 0.98 });
       const params = new URL(page.url()).searchParams;
       expect(params.get('charity_model')).toBe('20');
       expect(params.get('models_page')).toBe('2');

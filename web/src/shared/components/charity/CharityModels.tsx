@@ -77,7 +77,7 @@ import {
 } from '@shared/operations/charityModelPages';
 import '@shared/operations/operations.css';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -92,7 +92,7 @@ import { logManagementReturnPath } from '../log/managementNavigation';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
 import { useDonationActionAccess } from './donationActionAccess';
-import { DonationKeyDetailRole } from './donationKeyNavigation';
+import { BindingNavigation, DonationKeyDetailRole } from './donationKeyNavigation';
 import { BindingAddForm } from './BindingAddForm';
 import { charityControlCopy } from '../charityControlCopy';
 import { CharityModelScope } from '../CharityModelScope';
@@ -976,6 +976,12 @@ function VisibleBindings({
   const [visitedBindings, setVisitedBindings] = useState<string[]>([]);
   const { manageKeys, quotas, discover } = useDonationActionAccess();
   const canOpenDonation = useContext(DonationKeyDetailRole) === role;
+  const navigation = useContext(BindingNavigation);
+  const location = useLocation();
+  const [returnTo] = useState(() => (navigation?.model === model.id ? navigation : undefined));
+  const returnPanel = useRef<HTMLDivElement>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const restored = useRef(false);
   const keyAction =
     manageKeys || quotas || discover
       ? 'common.operations.charity.sourceBrowser.manageKey'
@@ -986,6 +992,7 @@ function VisibleBindings({
   const pager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'charity-binding-order',
+    initialPage: returnTo?.page,
     scopeKey: `${accountId}:${model.id}`,
   });
   const [orderDraft, setOrderDraft] = useState<{ revision: string; ids: string[] } | null>(null);
@@ -1054,13 +1061,65 @@ function VisibleBindings({
     bindings.data &&
     orderedBindings.some((entry, index) => entry.id !== bindings.data.bindings[index]?.id),
   );
-  const bindingPage = snapshotPage(orderedBindings, pager.page, pager.pageSize);
+  const { page, pageSize, setPage } = pager;
+  const bindingPage = snapshotPage(orderedBindings, page, pageSize);
   const busy =
     disabled ||
     bindings.isFetching ||
     Boolean(bindings.error) ||
     order.isPending ||
     remove.isPending;
+  useEffect(() => {
+    if (!returnTo || restored.current) return;
+    if (bindings.error || !canOpenDonation || mutationCapabilityLost) {
+      restored.current = true;
+      return;
+    }
+    if (busy || !bindings.data) return;
+    const items = bindings.data.bindings;
+    const frame = requestAnimationFrame(() => {
+      const panel = returnPanel.current;
+      const active = panel?.ownerDocument.activeElement;
+      restored.current = true;
+      if (!panel?.isConnected || panel.closest('[hidden], [inert]')) return;
+      if (
+        active &&
+        active !== panel.ownerDocument.body &&
+        active !== panel.closest('.nb-detail-target')
+      )
+        return;
+      const trigger = returnButton.current;
+      if (trigger) {
+        if (!trigger.matches(':disabled')) focusAndReveal(trigger, 'center');
+        return;
+      }
+      // A newer binding order or a changed page size can move the row.
+      const index = items.findIndex(
+        (item) =>
+          item.id === returnTo.binding &&
+          (item.targets.length ? item.targets : [item]).some(
+            (source) =>
+              source.donation_id === returnTo.donation && source.donation_key_id === returnTo.key,
+          ),
+      );
+      const next = String(1 + Math.floor(index / pageSize));
+      if (index >= 0 && next !== page) {
+        restored.current = false;
+        setPage(next);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    bindings.data,
+    bindings.error,
+    busy,
+    canOpenDonation,
+    mutationCapabilityLost,
+    page,
+    pageSize,
+    returnTo,
+    setPage,
+  ]);
   if (capabilityLost || mutationCapabilityLost) {
     return (
       <Card>
@@ -1101,7 +1160,7 @@ function VisibleBindings({
         {bindings.data?.coverage && !bindings.error ? (
           <ModelBindingCoverage coverage={bindings.data.coverage} />
         ) : null}
-        <div {...pager.results(t('common.operations.charity.orderedBindings'))}>
+        <div ref={returnPanel} {...pager.results(t('common.operations.charity.orderedBindings'))}>
           {bindings.isPending ? (
             <LoadingState />
           ) : bindings.error ? (
@@ -1338,21 +1397,38 @@ function VisibleBindings({
                               canOpenDonation ? (
                                 <button
                                   key={sourceKey.donation_key_id}
+                                  ref={
+                                    returnTo?.binding === entry.id &&
+                                    returnTo.donation === sourceKey.donation_id &&
+                                    returnTo.key === sourceKey.donation_key_id
+                                      ? returnButton
+                                      : undefined
+                                  }
                                   className="nb-btn nb-btn--secondary nb-btn--sm"
                                   type="button"
                                   disabled={busy || orderChanged}
-                                  onClick={() =>
-                                    setParams((current) => {
-                                      const next = new URLSearchParams(current);
-                                      next.set('charity_section', 'donations');
-                                      next.set('donation_id', sourceKey.donation_id);
-                                      next.set('donation_key', sourceKey.donation_key_id);
-                                      next.set('donation_from', 'models');
-                                      next.delete('donation_keys_page');
-                                      next.delete('donation_keys_page_size');
-                                      return next;
-                                    })
-                                  }
+                                  onClick={() => {
+                                    const bindingOrigin = {
+                                      model: model.id,
+                                      binding: entry.id,
+                                      donation: sourceKey.donation_id,
+                                      key: sourceKey.donation_key_id,
+                                      page: bindingPage.pagination.page,
+                                    };
+                                    setParams(
+                                      (current) => {
+                                        const next = new URLSearchParams(current);
+                                        next.set('charity_section', 'donations');
+                                        next.set('donation_id', sourceKey.donation_id);
+                                        next.set('donation_key', sourceKey.donation_key_id);
+                                        next.set('donation_from', 'models');
+                                        next.delete('donation_keys_page');
+                                        next.delete('donation_keys_page_size');
+                                        return next;
+                                      },
+                                      { state: { ...location.state, bindingOrigin } },
+                                    );
+                                  }}
                                 >
                                   {t(keyAction, { id: sourceKey.donation_key_id })}
                                 </button>

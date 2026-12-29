@@ -7,7 +7,11 @@ import {
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice, StewardPermissionText } from './StewardPermissionNotice';
 import { DonationActionAccess } from './charity/donationActionAccess';
-import { DonationKeyDetailRole } from './charity/donationKeyNavigation';
+import {
+  BindingNavigation,
+  DonationKeyDetailRole,
+  useBindingNavigation,
+} from './charity/donationKeyNavigation';
 import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
@@ -197,6 +201,7 @@ function CharityManagementAccount({
 }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
+  const bindingNavigation = useBindingNavigation(params);
   const rawSection = oneParam(params, 'charity_section');
   const client = useQueryClient();
   const [sourceDenied, setSourceDenied] = useState(false);
@@ -446,7 +451,9 @@ function CharityManagementAccount({
           quotas,
         }}
       >
-        {workspaceContent}
+        <BindingNavigation.Provider value={bindingNavigation}>
+          {workspaceContent}
+        </BindingNavigation.Provider>
       </DonationActionAccess.Provider>
     </DonationKeyDetailRole.Provider>
   );
