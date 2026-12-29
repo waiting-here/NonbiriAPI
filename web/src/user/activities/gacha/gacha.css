@@ -246,16 +246,9 @@
   justify-content: flex-end;
   gap: var(--nb-space-2);
 }
-.gacha-pool-nav .nb-tabs {
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-}
 .gacha-pool-nav .nb-tabs [role='tab'] {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--nb-space-2);
+  flex-wrap: wrap;
+  margin-bottom: 0;
   padding: var(--nb-space-2) var(--nb-space-4);
   font-size: var(--nb-font-size-sm);
 }
@@ -2571,10 +2564,19 @@ html:has(.gacha-dialog[open]) {
   .gacha-checkins {
     width: 100%;
   }
-  .gacha-pool-single,
   .gacha-checkins .nb-btn,
   .gacha-underbar .nb-btn {
     font-size: min(var(--nb-font-size-sm), max(16px, 9cqi));
+    text-wrap: balance;
+  }
+  .gacha-pool-single {
+    border-radius: var(--nb-radius-sm);
+    text-align: center;
+  }
+  .gacha-pool-single,
+  .gacha-pool-nav .nb-tabs [role='tab'] {
+    padding-inline: 3%;
+    font-size: min(var(--nb-font-size-sm), max(16px, 7cqi));
     text-wrap: balance;
   }
   .gacha-checkins .nb-btn,

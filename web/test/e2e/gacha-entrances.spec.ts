@@ -434,6 +434,27 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
   expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
 });
 
+test('pool names and the rating fit the same control when zoomed', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  snapshot.pools[0].name_en = 'Perpetual intelligence';
+  const enters = await ratedFixture(page, 'light', true, snapshot);
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const tabs = page.getByRole('tablist', { name: 'Choose a pool' }).getByRole('tab');
+  await expect(tabs).toHaveCount(2);
+  for (const mode of ['page', 'both'] as const) {
+    await withEnlargedView(page, 320, mode, async () => {
+      await expectWholeWords(tabs);
+      await expectControlsInFrame(tabs, '.gacha-pool-nav');
+      await expectControlsInFrame(tabs.locator('.nb-artwork-badge'), '[role="tab"]');
+      await tabs.last().click();
+      await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
+      await tabs.last().press('Home');
+      await expect(page.locator('#gacha-pool-title')).toHaveText('Perpetual intelligence');
+    });
+  }
+  expect(enters()).toBe(1);
+});
+
 test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
   await page.setViewportSize({ width: 305, height: 568 });
   await ratedFixture(page, 'light');
