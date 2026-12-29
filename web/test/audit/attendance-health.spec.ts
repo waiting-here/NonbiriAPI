@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import type { AttendancePeriod, SignInResult } from '../../src/shared/attendance/api';
 
 test.skip(process.env.NONBIRI_V136_BROWSER !== '1', 'Requires the isolated v1.3.6 fixture.');
@@ -229,6 +234,25 @@ test('admin configures sparse periods and the seventh independent sign-in automa
     await expect(management.getByText('No sign-in activities', { exact: true })).toBeVisible();
     await management.getByRole('button', { name: 'Create activity', exact: true }).click();
     const dialog = admin.page.getByRole('dialog');
+    const tiers = dialog.locator('.attendance-editor__tiers');
+    const amount = tiers.locator('.reward-item input');
+    await expect(amount).toHaveValue('100');
+    for (const mode of ['text', 'page', 'both'] as const) {
+      await withEnlargedView(admin.page, 320, mode, async () => {
+        await expectReadableNumbers(tiers.locator('input'), '.attendance-editor__tier');
+        await expectControlsInFrame(tiers.locator('button'), '.attendance-editor__tiers');
+        await expectWholeWords(tiers.locator('button, label'));
+        const overflow = await dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(1);
+        await amount.fill('8999999999999.125');
+        const reading = tiers.locator('.nb-number-entry__reading');
+        await expect(reading).toContainText('8,999,999,999,999.125');
+        await expectControlsInFrame(reading, '.attendance-editor__tier');
+        await expect(amount).toHaveValue('8999999999999.125');
+        await amount.fill('100');
+        await expect(reading).toHaveCount(0);
+      });
+    }
     const title = 'Slow afternoons · Seven days together';
     await dialog.getByRole('textbox', { name: 'Activity title' }).fill(title);
     await dialog

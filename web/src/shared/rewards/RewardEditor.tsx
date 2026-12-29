@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Button, Field } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import type { Asset, Item } from './api';
 import { RewardAssetSelect } from './RewardAssetSelect';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -69,7 +70,7 @@ export function RewardEditor({
             />
             <Field label={t('common.rewards.quantity')} error={error}>
               {(props) => (
-                <input
+                <NumberEntry
                   {...props}
                   required
                   disabled={disabled}

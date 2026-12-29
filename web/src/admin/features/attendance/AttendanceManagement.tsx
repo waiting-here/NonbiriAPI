@@ -273,9 +273,8 @@ function AttendanceEditor({
               <strong>
                 {t(draft.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
               </strong>
-              {' · '}
-              {dayCount && <>{dayCount} · </>}
-              {tierCount}
+              {dayCount && <span> · {dayCount}</span>}
+              <span> · {tierCount}</span>
               {(duplicate || invalidDays || rangeError || (editable && !assetsReady)) &&
                 !unknown && (
                   <p className="nb-small">

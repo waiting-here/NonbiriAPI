@@ -113,6 +113,8 @@
   border: 0;
 }
 .attendance-editor__rules > legend {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0 0 var(--nb-space-2);
   font-weight: var(--nb-font-weight-semibold);
 }
@@ -159,6 +161,13 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
+.attendance-editor__save > div > span {
+  display: inline-block;
+  max-width: 100%;
+  padding-inline-start: 0.25em;
+  word-break: keep-all;
+  text-wrap: balance;
+}
 .attendance-editor__save p {
   color: var(--nb-color-danger);
 }
@@ -190,5 +199,60 @@
   }
   .attendance-editor .reward-item > button {
     align-self: end;
+  }
+}
+.attendance-editor__tiers,
+.attendance-editor__tier,
+.attendance-editor__tier .reward-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.attendance-editor__tiers .nb-btn,
+.attendance-editor__rules > .nb-actions .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container milestone (width < 16rem) {
+  .attendance-editor .reward-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .attendance-editor__tier input,
+  .attendance-editor__tier .nb-btn {
+    padding-inline: 4%;
+  }
+  .attendance-editor .reward-item > button {
+    justify-self: start;
+  }
+}
+@container sheet-space (width < 15rem) {
+  .attendance-editor__tier {
+    padding-inline: 4%;
+  }
+  /* WebKit can keep the previous legend width after shrinking a grid fieldset. */
+  .attendance-editor__rules {
+    display: block;
+  }
+  .attendance-editor__rules > :not(legend) + * {
+    margin-block-start: var(--nb-space-4);
+  }
+  .attendance-editor__rules > legend {
+    width: 100%;
+    padding-inline-end: 0;
+    text-wrap: balance;
+  }
+  .attendance-editor__tiers .nb-btn,
+  .attendance-editor__rules > .nb-actions .nb-btn {
+    padding-inline: 4%;
+  }
+}
+@container sheet-space (width < 9rem) {
+  .attendance-editor__rules > legend,
+  .attendance-editor__tiers .nb-btn,
+  .attendance-editor__rules > .nb-actions .nb-btn,
+  .attendance-editor__tiers .nb-field__label,
+  .attendance-editor__tiers .reward-picker-trigger span:last-child {
+    font-size: min(1rem, 18px);
   }
 }
