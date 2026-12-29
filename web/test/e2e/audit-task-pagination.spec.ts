@@ -1,6 +1,6 @@
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN } from './ports';
-import { withEnlargedView } from '../controls';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
 const scanID = 'scn_BBBBBBBBBBBBBBBBBBBBBQ';
@@ -33,8 +33,8 @@ const user = (index: number) => ({
   concurrency_denied: 0,
   peak: 1,
   occupancy_millis: 1000,
-  complete_minutes: 1,
-  incomplete_minutes: 0,
+  complete_minutes: index === 2 ? 851 : 1,
+  incomplete_minutes: index === 2 ? 18 : 0,
   high_rpm_minutes: 0,
   high_concurrency_minutes: 0,
   rpm_risk: false,
@@ -42,7 +42,7 @@ const user = (index: number) => ({
   risk_scope: 'total',
 });
 
-test('user audit task pages restore URL state on desktop and mobile', async ({ page }) => {
+async function openAccountScan(page: Page) {
   const errors = collectConsoleViolations(page);
   await mockRoleSession(page, 'admin', 'admin');
   await mockPublicConfig(page, 'admin');
@@ -76,6 +76,26 @@ test('user audit task pages restore URL state on desktop and mobile', async ({ p
     await route.fulfill({ status: 404, json: { error: 'unmatched audit fixture' } });
   });
   await page.goto(ADMIN_ORIGIN + '/abuse-audit?audit_tab=users&audit_users_scan=' + scanID);
+  return errors;
+}
+
+test('minute counts retain their unit in enlarged audit cards', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  const errors = await openAccountScan(page);
+  const coverage = page
+    .locator('.review-accounts tbody tr')
+    .nth(1)
+    .locator('td[data-column="coverage"]');
+  await expect(coverage).toContainText('计入 851 条');
+  await expect(coverage).toContainText('未计入 18 条');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(coverage, '\\d+\\s+条');
+  });
+  await errors.assertNone();
+});
+
+test('user audit task pages restore URL state on desktop and mobile', async ({ page }) => {
+  const errors = await openAccountScan(page);
   const pager = page.getByRole('navigation', { name: 'Pagination', exact: true });
   await expect(pager).toContainText('41 items');
   await pager.getByRole('button', { name: 'Next', exact: true }).click();

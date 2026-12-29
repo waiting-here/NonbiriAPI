@@ -384,6 +384,9 @@
   overflow-wrap: normal;
   font-variant-numeric: tabular-nums;
 }
+.review-accounts td[data-column='coverage'] .review-account-value > span {
+  text-wrap: balance;
+}
 .review-accounts .review-account-usage {
   margin-block-start: var(--nb-space-1);
   font-size: var(--nb-font-size-xs);
