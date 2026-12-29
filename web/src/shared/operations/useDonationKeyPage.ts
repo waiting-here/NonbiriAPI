@@ -63,7 +63,9 @@ export function useDonationKeyTarget(
   const found = !query.error && query.data?.data.some((key) => key.id === lookup.focusKey);
   const { detailRef } = useDetailNavigation<HTMLDivElement, HTMLElement>(
     enabled ? lookup.selection : '',
-    ready && settled,
+    // Browser Back can restore the old position of the return button just
+    // after focus moves to a key. Reveal it once layout has settled.
+    ready && settled ? 'after-layout' : false,
   );
   // A stale directory or a failed read should take the reader to the notice,
   // never to a different key at the same position on the page.

@@ -888,6 +888,7 @@
           "sourceMissingBody": "This source moved to another page or is no longer visible. Go back to the list and choose again.",
           "manageDonation": "Manage donation #{{id}}",
           "manageKey": "Manage donated key #{{id}}",
+          "viewKey": "View donated key #{{id}}",
           "physicalDisabledReason": "The original key is disabled, so it cannot accept charity traffic.",
           "failureDisabledReason": "Repeated failures disabled this key. Review the call that triggered it.",
           "endedReason": "Ended: {{reason}}",

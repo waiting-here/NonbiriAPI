@@ -888,6 +888,7 @@
           "sourceMissingBody": "这个来源已移到其他页，或你已无权查看。请回到来源列表重新选择。",
           "manageDonation": "管理捐赠 #{{id}}",
           "manageKey": "管理捐赠密钥 #{{id}}",
+          "viewKey": "查看捐赠密钥 #{{id}}",
           "physicalDisabledReason": "原密钥已停用，不能接受公益调用。",
           "failureDisabledReason": "这把密钥因连续失败暂时停用。请查看触发停用的调用。",
           "endedReason": "已结束：{{reason}}",

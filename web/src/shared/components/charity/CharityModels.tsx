@@ -85,13 +85,14 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import '@shared/styles/charity-management.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
 import { useDonationActionAccess } from './donationActionAccess';
+import { DonationKeyDetailRole } from './donationKeyNavigation';
 import { BindingAddForm } from './BindingAddForm';
 import { charityControlCopy } from '../charityControlCopy';
 import { CharityModelScope } from '../CharityModelScope';
@@ -973,7 +974,12 @@ function VisibleBindings({
   );
   const [editingBinding, setEditingBinding] = useState('');
   const [visitedBindings, setVisitedBindings] = useState<string[]>([]);
-  const { manageKeys } = useDonationActionAccess();
+  const { manageKeys, quotas, discover } = useDonationActionAccess();
+  const canOpenDonation = useContext(DonationKeyDetailRole) === role;
+  const keyAction =
+    manageKeys || quotas || discover
+      ? 'common.operations.charity.sourceBrowser.manageKey'
+      : 'common.operations.charity.sourceBrowser.viewKey';
   const [addMode, setAddMode] = useState<'single' | 'group'>('single');
   const [groupVisited, setGroupVisited] = useState(false);
   const [, setParams] = useSearchState();
@@ -1277,7 +1283,10 @@ function VisibleBindings({
                     : []),
                   {
                     key: 'actions',
-                    header: t(charityCopyKey(role, 'actions')),
+                    header:
+                      canOpenDonation || canManage || showAdaptation
+                        ? t(charityCopyKey(role, 'actions'))
+                        : t('common.operations.charity.sourceBrowser.keyId'),
                     cell: 'action',
                     render: (entry) => {
                       const sourceKeys = entry.targets.length
@@ -1325,30 +1334,36 @@ function VisibleBindings({
                             )}
                           </div>
                           <div className="nb-actions">
-                            {sourceKeys.map((sourceKey) => (
-                              <button
-                                key={sourceKey.donation_key_id}
-                                className="nb-btn nb-btn--secondary nb-btn--sm"
-                                type="button"
-                                disabled={busy || orderChanged}
-                                onClick={() =>
-                                  setParams((current) => {
-                                    const next = new URLSearchParams(current);
-                                    next.set('charity_section', 'donations');
-                                    next.set('donation_id', sourceKey.donation_id);
-                                    next.set('donation_key', sourceKey.donation_key_id);
-                                    next.set('donation_from', 'models');
-                                    next.delete('donation_keys_page');
-                                    next.delete('donation_keys_page_size');
-                                    return next;
-                                  })
-                                }
-                              >
-                                {t('common.operations.charity.sourceBrowser.manageKey', {
-                                  id: sourceKey.donation_key_id,
-                                })}
-                              </button>
-                            ))}
+                            {sourceKeys.map((sourceKey) =>
+                              canOpenDonation ? (
+                                <button
+                                  key={sourceKey.donation_key_id}
+                                  className="nb-btn nb-btn--secondary nb-btn--sm"
+                                  type="button"
+                                  disabled={busy || orderChanged}
+                                  onClick={() =>
+                                    setParams((current) => {
+                                      const next = new URLSearchParams(current);
+                                      next.set('charity_section', 'donations');
+                                      next.set('donation_id', sourceKey.donation_id);
+                                      next.set('donation_key', sourceKey.donation_key_id);
+                                      next.set('donation_from', 'models');
+                                      next.delete('donation_keys_page');
+                                      next.delete('donation_keys_page_size');
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  {t(keyAction, { id: sourceKey.donation_key_id })}
+                                </button>
+                              ) : (
+                                <span className="nb-small" key={sourceKey.donation_key_id}>
+                                  {t('common.bindingBatch.keyNumber', {
+                                    id: sourceKey.donation_key_id,
+                                  })}
+                                </span>
+                              ),
+                            )}
                             {showAdaptation ? (
                               <button
                                 className="nb-btn nb-btn--secondary nb-btn--sm"

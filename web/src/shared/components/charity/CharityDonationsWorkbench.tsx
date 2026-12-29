@@ -646,6 +646,12 @@ function DonationReview({
   );
 }
 
+function shouldFocusDonationKey(params: URLSearchParams, count: number) {
+  // A model shortcut names a specific key, even in a single-key donation.
+  // Opening the donation itself still starts at its review and return link.
+  return count > 1 || oneParam(params, 'donation_from') === 'models';
+}
+
 function DonationKeyPages({
   navigationReady,
   item,
@@ -710,7 +716,7 @@ function DonationKeyPages({
   const maintenanceScopeRequired = keys.data?.data.some((key) => key.maintenance_scope_required);
   const { resultsRef, missing, targetFor } = useDonationKeyTarget(lookup, keys, {
     ready: navigationReady,
-    enabled: !bindingKey && item.keys.length > 1,
+    enabled: !bindingKey && shouldFocusDonationKey(params, item.keys.length),
   });
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
@@ -1256,7 +1262,8 @@ export function DonationsPanel({
       ? donation.keys.some(
           (key) => key.id === requestedBinding && canMaintainDonationKey(donation, key, manageKeys),
         )
-      : donation.keys.length > 1 && donation.keys.some((key) => key.id === requestedKey));
+      : shouldFocusDonationKey(searchParams, donation.keys.length) &&
+        donation.keys.some((key) => key.id === requestedKey));
   const { listRef, detailRef, remember } = useDetailNavigation(
     selected,
     navigationReady && keyDestination ? 'nested' : navigationReady,

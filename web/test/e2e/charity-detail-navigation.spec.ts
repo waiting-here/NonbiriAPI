@@ -2298,6 +2298,94 @@ test('an unavailable donation keeps the short retry action on one line and allow
   setup.consoleGuard.assertSingleResourceError(404);
 });
 
+function selectedBinding() {
+  return {
+    binding_revision: '1',
+    bindings: [
+      {
+        targets: [],
+        id: '1',
+        ord: 0,
+        donation_id: '20',
+        donation_key_id: '1020',
+        source: {
+          connector_type: 'openai-compatible',
+          canonical_base_url: 'https://detail-source-21.example.test/v1',
+          display_head: 'detail-head',
+          display_tail: '21',
+        },
+        upstream_model_id: 'embedding-model',
+        source_types: ['manual'],
+      },
+    ],
+  };
+}
+
+for (const grant of ['read', 'review', 'recurring'] as const) {
+  test(`a bound key offers only available donation actions (${grant})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 375);
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['charity.manage'] = false;
+    policy.permissions['donations.review'] = grant === 'review';
+    policy.permissions['donations.recurring'] = grant === 'recurring';
+    policy.permissions['donations.handle'] = false;
+    policy.permissions['donations.discover'] = false;
+    policy.permissions['donations.manage_keys'] = false;
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
+      fulfillJSON(route, selectedBinding()),
+    );
+    await page.route('**' + setup.root + '/donations/20', (route) =>
+      fulfillJSON(route, { ...donationDetail(19), keys: [keyForDonation(20)] }),
+    );
+    await page.route('**' + setup.root + '/donations/20/keys?*', (route) =>
+      fulfillJSON(
+        route,
+        numberedPage([keyFor(20, '20')], new URL(route.request().url()).searchParams),
+      ),
+    );
+    await page.goto(
+      setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20&model_q=detail',
+    );
+    const row = page.getByRole('row').filter({ hasText: 'embedding-model' });
+    await expect(row).toBeVisible();
+    if (grant === 'read') {
+      await expect(row.getByText('Donated key 1020', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: /donated key/i })).toHaveCount(0);
+      expect(state.listReads).toHaveLength(0);
+    } else {
+      const verb = grant === 'review' ? 'View' : 'Manage';
+      const open = row.getByRole('button', { name: verb + ' donated key #1020', exact: true });
+      await open.click();
+      const target = page
+        .locator('section.nb-subcard.is-selected')
+        .getByRole('heading', { name: 'Service key detail-head…21', exact: true });
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport();
+      await page
+        .getByRole('button', { name: 'Return to model configuration', exact: true })
+        .click();
+      await expect(open).toBeVisible();
+      await expect(page).toHaveURL(/model_q=detail/);
+      await expect(page).toHaveURL(/charity_model=20/);
+      await page.goBack();
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport();
+      await page.goForward();
+      await expect(open).toBeVisible();
+    }
+    await assertStationClean(page, setup);
+  });
+}
+
 for (const station of ['admin', 'user'] as const) {
   test(
     station + ' opens a bound donation key and returns to its model configuration',
@@ -2311,26 +2399,7 @@ for (const station of ['admin', 'user'] as const) {
         idle: false,
       }));
       await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
-        fulfillJSON(route, {
-          binding_revision: '1',
-          bindings: [
-            {
-              targets: [],
-              id: '1',
-              ord: 0,
-              donation_id: '20',
-              donation_key_id: '1020',
-              source: {
-                connector_type: 'openai-compatible',
-                canonical_base_url: 'https://detail-source-21.example.test/v1',
-                display_head: 'detail-head',
-                display_tail: '21',
-              },
-              upstream_model_id: 'embedding-model',
-              source_types: ['manual'],
-            },
-          ],
-        }),
+        fulfillJSON(route, selectedBinding()),
       );
       await page.route('**' + setup.root + '/donations/20', (route) =>
         fulfillJSON(route, { ...donationDetail(19), keys }),
