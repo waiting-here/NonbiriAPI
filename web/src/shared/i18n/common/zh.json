@@ -2919,6 +2919,7 @@
       "sourceAssociationNote": "请逐个选择要使用这份列表的端点。只有使用同一版密钥的端点才能共用列表。",
       "sourceSearch": "搜索来源名称或地址",
       "staleCatalog": "保留的上次成功结果",
+      "previousCatalog": "以下是上次成功获取的模型。",
       "status": "状态",
       "targetOrderNote": "一条连接可以选多个来源。请逐个选择模型和接口，按优先顺序排列。",
       "title": "我的服务",

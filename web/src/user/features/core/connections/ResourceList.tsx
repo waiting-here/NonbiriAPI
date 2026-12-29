@@ -37,6 +37,7 @@ export function ConnectionResourceList<T>({
   rowKey,
   searchLabel,
   emptyAction,
+  rowsNotice,
   emptyTitle,
   emptyDescription,
   refetchInterval = false,
@@ -59,6 +60,7 @@ export function ConnectionResourceList<T>({
   rowKey: (row: T) => string;
   searchLabel: string;
   emptyAction?: ReactNode;
+  rowsNotice?: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
   refetchInterval?: number | false;
@@ -195,6 +197,7 @@ export function ConnectionResourceList<T>({
             <CoreLoading />
           ) : query.data && (!query.error || isOutcomeUnknown(query.error)) ? (
             <>
+              {query.data.data.length ? rowsNotice : null}
               {query.data.data.length ? (
                 <DataTable
                   caption={title}

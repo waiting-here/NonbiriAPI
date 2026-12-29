@@ -2919,6 +2919,7 @@
       "sourceAssociationNote": "Select each endpoint that can use this list. Sharing requires the same key version.",
       "sourceSearch": "Search source names or URLs",
       "staleCatalog": "Retained last successful result",
+      "previousCatalog": "These models are from the last successful refresh.",
       "status": "Status",
       "targetOrderNote": "Choose a model and APIs for each source, then put the sources in priority order.",
       "title": "My services",

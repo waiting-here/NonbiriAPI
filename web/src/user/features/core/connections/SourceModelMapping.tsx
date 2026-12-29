@@ -87,6 +87,11 @@ export function SourceModelMapping({
         invalidFilter={Boolean(stateError)}
         clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
+        rowsNotice={
+          state !== 'current' && (source.state === 'checking' || source.state === 'failed') ? (
+            <Note>{t('common.connections.previousCatalog')}</Note>
+          ) : null
+        }
         emptyTitle={core(emptyTitles[source.state])}
         emptyDescription={t('common.connections.manualModelNote')}
         searchLabel={t('common.workflow.upstreamSearch')}
