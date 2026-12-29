@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
@@ -238,7 +239,7 @@ test('a returning player claims an old honor and a paid retired voyage records n
       'Express A0 · Returned to harbor · ' + receipt.score + ' points',
     );
     const history = page.getByRole('region', { name: 'Voyage receipts' });
-    await history.getByText('Rule change history', { exact: true }).click();
+    await clickDisclosure(history.getByText('Rule change history', { exact: true }));
     await expect(history).toContainText('No voyages ended because of a rule change');
     const boards = page.locator('#game-rankings');
     await expect(boards).toContainText('No qualifying runs match these filters.');

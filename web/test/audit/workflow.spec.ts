@@ -470,7 +470,9 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     const editedPreview = preview
       .getByRole('listitem')
       .filter({ hasText: 'provider/model-144-2026-10' });
-    for (const service of bindingServices) await expect(editedPreview).toContainText(service);
+    for (const service of bindingServices)
+      await expect(editedPreview).toContainText(modelTypes[service]);
+    await expect(editedPreview).not.toContainText('chat_completions');
     const receipt = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&

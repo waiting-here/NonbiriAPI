@@ -1174,7 +1174,7 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
     const path = '/api/endpoints/' + endpoint.id + '/request-adaptation';
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints/' + endpoint.id);
-    await page.getByText('Request rewriting (advanced)', { exact: true }).click();
+    await clickDisclosure(page.getByText('Request rewriting (advanced)', { exact: true }));
     const fixed = page.getByRole('group', {
       name: 'Headers added to requests',
       exact: true,
@@ -1208,7 +1208,7 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
     expect(await receipt.text()).not.toContain('synthetic-private-header');
     await expect(fixed.getByText('Saved value is hidden')).toBeVisible();
     await page.reload();
-    await page.getByText('Request rewriting (advanced)', { exact: true }).click();
+    await clickDisclosure(page.getByText('Request rewriting (advanced)', { exact: true }));
     await expect(fixed.getByText('Saved value is hidden')).toBeVisible();
     await expect(protection).toHaveValue('whole');
     await fixed.getByRole('combobox', { name: 'Edit', exact: true }).selectOption('replace');

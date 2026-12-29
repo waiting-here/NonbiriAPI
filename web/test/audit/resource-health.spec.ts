@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -115,7 +116,7 @@ test('current service failures are visible to owner and managers and recover thr
         await page.goto(origin + base + 'charity_section=models&charity_model=' + ids.model_id);
         await page.getByRole('button', { name: 'Edit connection', exact: true }).click();
         const draft = page.getByRole('dialog');
-        await draft.getByText('Adjust upstream services', { exact: true }).click();
+        await clickDisclosure(draft.getByText('Adjust upstream services', { exact: true }));
         const extra = draft.getByRole('checkbox', { name: 'Embeddings', exact: true });
         await extra.check();
         const [details] = await Promise.all([
@@ -152,7 +153,7 @@ test('current service failures are visible to owner and managers and recover thr
     const page = await context.newPage();
     await page.goto(`${fixture.admin_url}/charity?donation_id=${ids.donation_id}`);
     const reset = page.locator('.failure-reset-control:visible').first();
-    await reset.getByText('Reset failure count', { exact: true }).click();
+    await clickDisclosure(reset.getByText('Reset failure count', { exact: true }));
     await reset.getByRole('button', { name: 'Reset all matching keys', exact: true }).click();
     const confirmation = page.getByRole('alertdialog', { name: 'Reset failure count' });
     await expect(
