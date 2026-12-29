@@ -94,6 +94,38 @@ test('minute counts retain their unit in enlarged audit cards', async ({ page })
   await errors.assertNone();
 });
 
+for (const lang of ['zh', 'en'] as const) {
+  test(`enlarged audit cards keep scan dates, times and controls readable (${lang})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('nb.lang', value), lang);
+    const errors = await openAccountScan(page);
+    const panel = page.locator('.review-run');
+    const progress = panel.locator('.review-frozen summary');
+    await expect(progress).toBeVisible();
+    await withEnlargedView(page, 305, 'both', async () => {
+      const toggle = page.locator('.review-options-toggle');
+      await expectWholeWords(toggle, '筛选|历史|全站|查询|[A-Za-z]{3,}');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await progress.click();
+      const conditions = panel.locator('.review-frozen p');
+      await expect(conditions).toHaveCount(2);
+      await expect(conditions.last()).toBeVisible();
+      await expect(conditions.last()).toContainText(/\d{2}:\d{2}/);
+      await expectWholeWords(conditions, '(?:\\d{2,4}/){2}\\d{2,4}|\\d{2}:\\d{2}(?:\\s[AP]M)?');
+      await expectWholeWords(progress, '扫描|进度|详情|[A-Za-z]{3,}');
+      await expectWholeWords(
+        panel.getByRole('button', { name: lang === 'zh' ? '刷新' : 'Refresh' }),
+        '刷新|Refresh',
+      );
+    });
+    errors.assertNone();
+  });
+}
+
 test('user audit task pages restore URL state on desktop and mobile', async ({ page }) => {
   const errors = await openAccountScan(page);
   const pager = page.getByRole('navigation', { name: 'Pagination', exact: true });

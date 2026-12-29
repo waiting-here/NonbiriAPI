@@ -5,10 +5,9 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState } from '@shared/components/States';
 import { ModelCallName } from '@shared/components/ModelCallName';
 import { formatCount } from '@shared/utils/formatNumber';
-import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Page } from './api';
 import { ReviewFilters, ReviewOptions } from './ReviewFilters';
-import { kindLabel } from './reviewScope';
+import { kindLabel, useReviewTime } from './reviewScope';
 import { modelTooLong, usageSignal, type UsageSignal } from './auditWindow';
 import {
   automaticReads,
@@ -102,7 +101,7 @@ function LivePage<T>({
 }) {
   const { t } = useTranslation();
   const c = riskCopy(t);
-  const stamp = useDateTimeFormatter();
+  const stamp = useReviewTime();
   const { set } = useContext(Paging);
   const client = useQueryClient();
   const pages = pos?.pages ?? [];

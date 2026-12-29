@@ -8,7 +8,7 @@ import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
-import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { useReviewTime } from './reviewScope';
 import { riskAPI, type Filters, type RiskRole, type TaskKind, type TaskScan } from './api';
 import { scanReasonKey } from './scanReason';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
@@ -42,7 +42,7 @@ export function TaskScans<T>(props: TaskProps<T>) {
 function SavedResults<T>(props: TaskProps<T>) {
   const { role, scopeKey, filters, kind, userID, renderRows } = props;
   const { t } = useTranslation();
-  const formatDateTime = useDateTimeFormatter();
+  const formatDateTime = useReviewTime();
   const [params, setParams] = useSearchState();
   const search = useReviewSearch(kind);
   const { request: requestTurn, reveal } = usePageTurnOnMount();
