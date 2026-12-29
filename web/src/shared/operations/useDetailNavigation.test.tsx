@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useDetailNavigation } from './useDetailNavigation';
+import { useBatchStepFocus, useDetailNavigation } from './useDetailNavigation';
 
 function NavigationProbe({
   selection,
@@ -32,6 +32,97 @@ function NavigationProbe({
     </div>
   );
 }
+
+function FocusedStep({ followContent }: { followContent: boolean }) {
+  const onFocus = useBatchStepFocus({ followContent });
+  return (
+    <h4 onFocus={onFocus} tabIndex={-1}>
+      Selected key
+    </h4>
+  );
+}
+
+describe('useBatchStepFocus', () => {
+  it.each(['key', 'progress', 'moved', 'overlap', 'anchored', 'clamped', 'blurred'])(
+    'handles a shorter preceding card at the same viewport size for %s',
+    (scenario) => {
+      let update: (() => void) | undefined;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          callback: () => void;
+          constructor(callback: () => void) {
+            this.callback = callback;
+          }
+          observe() {
+            update = this.callback;
+          }
+          disconnect() {
+            update = undefined;
+          }
+        },
+      );
+      let height = 3000;
+      const extent = vi
+        .spyOn(document.documentElement, 'scrollHeight', 'get')
+        .mockImplementation(() => height);
+      try {
+        const view = render(<FocusedStep followContent={scenario !== 'progress'} />);
+        const heading = screen.getByRole('heading', { name: 'Selected key' });
+        heading.style.scrollMarginBlockStart = '74px';
+        let top = 74;
+        heading.getBoundingClientRect = () => new DOMRect(0, top, 200, 25);
+        const scroll = vi.fn();
+        heading.scrollIntoView = scroll;
+        if (scenario === 'clamped') vi.stubGlobal('scrollY', 2160);
+        heading.focus();
+        update!();
+        height += 120;
+        update!();
+        expect(scroll).not.toHaveBeenCalled();
+        if (scenario === 'moved') {
+          vi.stubGlobal('scrollY', 200);
+          top -= 200;
+          fireEvent.scroll(window);
+        }
+        if (scenario === 'blurred') heading.blur();
+        height -= 87;
+        top -= 87;
+        if (scenario === 'overlap') {
+          vi.stubGlobal('scrollY', 180);
+          top -= 180;
+          fireEvent.scroll(window);
+        }
+        if (scenario === 'anchored') {
+          vi.stubGlobal('scrollY', 40);
+          top = 74;
+          fireEvent.scroll(window);
+          update?.();
+          expect(scroll).not.toHaveBeenCalled();
+          height -= 60;
+          top -= 60;
+        }
+        if (scenario === 'clamped') {
+          height -= 800;
+          const end = height - window.innerHeight;
+          top += window.scrollY - end - 800;
+          vi.stubGlobal('scrollY', end);
+          fireEvent.scroll(window);
+        }
+        update?.();
+        if (['key', 'anchored', 'clamped'].includes(scenario)) {
+          expect(scroll).toHaveBeenCalledTimes(1);
+          expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+        } else expect(scroll).not.toHaveBeenCalled();
+        view.unmount();
+        expect(update).toBeUndefined();
+      } finally {
+        extent.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+});
 
 describe('useDetailNavigation', () => {
   it.each([true, false])('reveals a form after layout only if it kept focus (%s)', async (move) => {

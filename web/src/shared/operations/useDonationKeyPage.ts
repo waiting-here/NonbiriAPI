@@ -66,9 +66,8 @@ export function useDonationKeyTarget(
   },
   { ready = true, enabled = true } = {},
 ) {
-  // A font or viewport change can reflow the donation above the key
-  // after the first reveal. Stop following it as soon as the reader moves.
-  const onHeadingFocus = useBatchStepFocus();
+  // Earlier keys can change height when their service details arrive.
+  const onHeadingFocus = useBatchStepFocus({ followContent: true });
   const settled = !query.isPlaceholderData && !query.isPending;
   const found = !query.error && query.data?.data.some((key) => key.id === lookup.focusKey);
   const { detailRef } = useDetailNavigation<HTMLDivElement, HTMLElement>(
