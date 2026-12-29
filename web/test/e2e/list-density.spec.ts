@@ -382,6 +382,34 @@ for (const [timezoneId, expectedTime] of [
   });
 }
 
+for (const locale of ['en', 'zh'] as const) {
+  test(`personal service counts stay in view on an enlarged tablet (${locale})`, async ({
+    page,
+  }) => {
+    const guard = await prepare(page, 'user', locale);
+    await mockConnectionResources(page);
+    await page.goto(USER_ORIGIN + '/endpoints');
+    const table = page.locator('.services-page .nb-table-wrap');
+    const service = table.getByRole('link', { name: 'Browser connection', exact: true });
+    await expect(service).toBeVisible();
+    for (const width of [768, 960, 1280]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectWholeWords(service);
+        for (const key of ['entries', 'credentials']) {
+          const count = table.locator(`td[data-column="${key}"]`);
+          await expect(count).toHaveText('1');
+          await expectControlsInFrame(count, '.nb-table-wrap');
+        }
+        expect(
+          await table.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await fitsPage(page);
+      });
+    }
+    guard.assertNone();
+  });
+}
+
 test('mainstream resources retain their channel name and protocol when switching endpoints', async ({
   page,
 }) => {

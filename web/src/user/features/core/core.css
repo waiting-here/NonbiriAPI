@@ -1400,8 +1400,13 @@
   padding-inline: min(1rem, 2dvw);
 }
 /* A one-percent action column needs the full label until its table becomes cards. */
-.connection-resource-detail [data-page-results]:has(> .nb-table-wrap) {
+:is(.services-page, .connection-resource-detail) [data-page-results]:has(> .nb-table-wrap) {
   container: connection-table / inline-size;
+}
+@container connection-table (width < 24rem) {
+  .services-page [data-page-results] > .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
 }
 @container connection-table (width < 42rem) {
   .connection-resource-detail [data-page-results] > .nb-table-wrap {
