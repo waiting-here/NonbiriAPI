@@ -23,7 +23,7 @@ import {
 } from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
-import { focusAndReveal } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useBatchStepFocus } from '@shared/operations/useDetailNavigation';
 import { managedUseQueries } from '@shared/operations/useDonationUses';
 import {
   readDonationDiscovery,
@@ -90,6 +90,7 @@ function DiscoveryAction({
   const modelID = useCharityModelScope();
   const { t } = useTranslation();
   const client = useQueryClient();
+  const trackStep = useBatchStepFocus();
   const id = useId();
   const [confirming, setConfirming] = useState(false);
   const [job, setJob] = useState<DonationDiscoveryRun | null>(null);
@@ -233,7 +234,7 @@ function DiscoveryAction({
       </Button>
       {confirming ? (
         <div id={id} className="inline-notice">
-          <p ref={notice} tabIndex={-1}>
+          <p ref={notice} onFocus={trackStep} tabIndex={-1}>
             {t(`common.donationDiscovery.${label}Help`)}
           </p>
           <p>{t('common.donationDiscovery.eligibility')}</p>
@@ -249,14 +250,14 @@ function DiscoveryAction({
       ) : null}
       {denied ? (
         <div className="donation-discovery-progress">
-          <p ref={progress} className="field-error" role="alert" tabIndex={-1}>
+          <p ref={progress} onFocus={trackStep} className="field-error" role="alert" tabIndex={-1}>
             <StewardPermissionText permission="donations.discover" />
           </p>
           {job?.awaitingResult ? <p>{t('common.donationDiscovery.acceptedDenied')}</p> : null}
         </div>
       ) : job ? (
         <div className="donation-discovery-progress" hidden={confirming}>
-          <p ref={progress} role="status" aria-live="polite" tabIndex={-1}>
+          <p ref={progress} onFocus={trackStep} role="status" aria-live="polite" tabIndex={-1}>
             {single && job.results[0] ? (
               <CheckResult item={job.results[0]} />
             ) : job.stopping ? (

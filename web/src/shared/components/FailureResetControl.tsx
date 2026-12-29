@@ -28,7 +28,7 @@ import {
   type FailureResetTarget,
   type FailureSelection,
 } from '@shared/operations/failureReset';
-import { focusAndReveal } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useBatchStepFocus } from '@shared/operations/useDetailNavigation';
 import { FailureResetRun } from '@shared/operations/failureResetRun';
 import { ErrorState } from './States';
 import './FailureResetControl.css';
@@ -65,6 +65,7 @@ export function FailureResetControl(props: Props) {
 function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const trackStep = useBatchStepFocus();
   const [chosen, setChosen] = useState(new Map<string, FailureResetChoice>());
   const eligible = choices.filter((row) => row.eligible !== false);
   const unavailable = choices.filter((row) => row.eligible === false);
@@ -196,7 +197,7 @@ function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: P
   return (
     <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
       <DraftLeaveGuard dirty={!denied && (working || job?.phase === 'paused')} />
-      <p ref={job ? undefined : step} tabIndex={-1}>
+      <p ref={job ? undefined : step} onFocus={trackStep} tabIndex={-1}>
         {t('common.failureReset.help')}
       </p>
       {!job ? (
@@ -271,10 +272,6 @@ function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: P
             </Button>
           </div>
         </>
-      ) : denied ? (
-        <p ref={step} className="field-error" role="alert" tabIndex={-1}>
-          <StewardPermissionText permission="donations.manage_keys" />
-        </p>
       ) : (
         <>
           <ConfirmDialog
@@ -293,65 +290,80 @@ function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: P
           >
             <FailureResetList run={job} preview />
           </ConfirmDialog>
-          <p ref={step} role="status" aria-live="polite" tabIndex={-1}>
-            {job.pausing ? (
+          <p
+            ref={step}
+            onFocus={trackStep}
+            role={denied ? 'alert' : 'status'}
+            aria-live={denied ? 'assertive' : 'polite'}
+            className={denied ? 'field-error' : undefined}
+            tabIndex={-1}
+          >
+            {denied ? (
+              <StewardPermissionText permission="donations.manage_keys" />
+            ) : job.pausing ? (
               t('common.failureReset.pausing')
             ) : (
               <BatchCounts text={t(phaseLabel[job.phase], counts!)} />
             )}
           </p>
-          {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
-            <p>
-              <BatchCounts text={t('common.failureReset.recoveryCounts', counts)} />
-            </p>
+          {!denied ? (
+            <>
+              {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
+                <p>
+                  <BatchCounts text={t('common.failureReset.recoveryCounts', counts)} />
+                </p>
+              ) : null}
+              {job.error ? <ErrorState error={job.error} /> : null}
+              {job.phase === 'paused' ? <p>{resumeHelp(job)}</p> : null}
+              <div className="form-actions">
+                {working ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={job.pausing}
+                    onClick={() => {
+                      focusAndReveal(step.current);
+                      job.stop();
+                    }}
+                  >
+                    {t('common.failureReset.pause')}
+                  </Button>
+                ) : null}
+                {job.phase === 'paused' ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      focusAndReveal(step.current);
+                      void job.resume();
+                    }}
+                  >
+                    {t('common.failureReset.resume')}
+                  </Button>
+                ) : null}
+                {!working ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      active.current = null;
+                      reselecting.current = true;
+                      setJob(null);
+                      setChosen(new Map());
+                      void refresh();
+                    }}
+                  >
+                    {t('common.failureReset.newSelection')}
+                  </Button>
+                ) : null}
+              </div>
+              {counts && counts.skipped > 0 ? (
+                <p>{t('common.failureReset.skippedHelp', { count: counts.skipped })}</p>
+              ) : null}
+              {job.phase === 'paused' || job.phase === 'done' ? (
+                <FailureResetList run={job} />
+              ) : null}
+            </>
           ) : null}
-          {job.error ? <ErrorState error={job.error} /> : null}
-          {job.phase === 'paused' ? <p>{resumeHelp(job)}</p> : null}
-          <div className="form-actions">
-            {working ? (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={job.pausing}
-                onClick={() => {
-                  focusAndReveal(step.current);
-                  job.stop();
-                }}
-              >
-                {t('common.failureReset.pause')}
-              </Button>
-            ) : null}
-            {job.phase === 'paused' ? (
-              <Button
-                type="button"
-                onClick={() => {
-                  focusAndReveal(step.current);
-                  void job.resume();
-                }}
-              >
-                {t('common.failureReset.resume')}
-              </Button>
-            ) : null}
-            {!working ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  active.current = null;
-                  reselecting.current = true;
-                  setJob(null);
-                  setChosen(new Map());
-                  void refresh();
-                }}
-              >
-                {t('common.failureReset.newSelection')}
-              </Button>
-            ) : null}
-          </div>
-          {counts && counts.skipped > 0 ? (
-            <p>{t('common.failureReset.skippedHelp', { count: counts.skipped })}</p>
-          ) : null}
-          {job.phase === 'paused' || job.phase === 'done' ? <FailureResetList run={job} /> : null}
         </>
       )}
     </Fold>

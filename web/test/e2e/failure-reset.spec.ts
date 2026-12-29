@@ -21,7 +21,7 @@ for (const scenario of [
     const conflict = station === 'user';
     const last = copy.item.replace('{{donation}}', '1').replace('{{key}}', '101');
     const jump = { name: common.pageControls.jump, exact: true };
-    await page.setViewportSize({ width: scenario.width, height: 900 });
+    await page.setViewportSize({ width: scenario.width, height: 720 });
     await page.addInitScript(({ language, theme }) => {
       localStorage.setItem('nb.lang', language);
       localStorage.setItem('nb.theme', theme);
@@ -160,7 +160,7 @@ for (const scenario of [
       await page.evaluate(() => {
         document.documentElement.style.removeProperty('font-size');
       });
-      await page.setViewportSize({ width: scenario.width, height: 900 });
+      await page.setViewportSize({ width: scenario.width, height: 720 });
     };
     await checkNarrowPanel();
     const all = control.getByRole('button', { name: copy.all, exact: true });
@@ -186,6 +186,29 @@ for (const scenario of [
     const progress = control.getByRole('status');
     await expect(progress).toBeFocused();
     await expect(progress).toBeInViewport({ ratio: 1 });
+    // The dialog returned focus to this status. The sticky header can cover
+    // the first line even when the whole element is inside the viewport.
+    for (const [width, height] of [
+      [485, 720],
+      [305, 720],
+      [1280, 720],
+      [390, 568],
+      [scenario.width, 720],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(progress).toBeFocused();
+      await expect
+        .poll(() =>
+          progress.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            return [rect.top + 4, rect.bottom - 4].every((y) =>
+              element.contains(document.elementFromPoint(x, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true, false]);
     await control.getByRole('button', { name: copy.resume, exact: true }).click();
     await expect(progress).toContainText(conflict ? '100 reset' : '重置 101 项');

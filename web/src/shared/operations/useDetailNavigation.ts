@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type FocusEvent } from 'react';
 
 // Tabs can finish laying out after a form mounts, and browser Back can
 // restore an old offset. Never reclaim focus after the reader has moved.
@@ -17,6 +17,65 @@ export function focusAndReveal(
   if (!target) return;
   target.focus({ preventScroll: true });
   revealAfterLayout(target, block);
+}
+
+// A dialog can return focus to a step without another button click. Keep that
+// line visible when the viewport changes width, but never follow background
+// progress or reclaim the position after the reader scrolls or leaves.
+export function useBatchStepFocus() {
+  const cancel = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancel.current?.(), []);
+  return useCallback(({ currentTarget: step }: FocusEvent<HTMLElement>) => {
+    cancel.current?.();
+    const doc = step.ownerDocument;
+    const view = doc.defaultView;
+    if (!view?.ResizeObserver) return;
+    const root = doc.documentElement;
+    let width = root.clientWidth;
+    let extent = root.scrollHeight;
+    let offset: number | undefined;
+    const stop = () => {
+      observer.disconnect();
+      step.removeEventListener('blur', stop);
+      view.removeEventListener('scroll', onScroll);
+      if (cancel.current === stop) cancel.current = null;
+    };
+    const inset = () => parseFloat(view.getComputedStyle(step).scrollMarginBlockStart) || 0;
+    const onScroll = () => {
+      if (offset === undefined || view.scrollY === offset || root.clientWidth !== width) return;
+      // WebKit can restore the dialog's original position while the results
+      // resize the page. Scroll anchoring may also move the focused line.
+      if (root.scrollHeight === extent && Math.abs(step.getBoundingClientRect().top - inset()) > 1)
+        return stop();
+      offset = view.scrollY;
+    };
+    const observer = new view.ResizeObserver(() => {
+      if (!step.isConnected || doc.activeElement !== step) return stop();
+      extent = root.scrollHeight;
+      const next = root.clientWidth;
+      const height = view.innerHeight;
+      // The first observation follows the initial reveal or dialog restoration.
+      if (offset === undefined) offset = view.scrollY;
+      if (width === next) return;
+      width = next;
+      const rect = step.getBoundingClientRect();
+      const top = inset();
+      // WebKit can snap to the start or clamp to the new end during reflow.
+      // Otherwise a scroll and resize delivered together may mean the reader
+      // has already left the step.
+      const clamped =
+        view.scrollY === 0 || (offset > extent - height && view.scrollY + height >= extent - 1);
+      if (!clamped && view.scrollY !== offset && (rect.bottom <= 0 || rect.top >= height))
+        return stop();
+      if (rect.top < top - 1 || (rect.bottom > height && rect.top > top + 1))
+        step.scrollIntoView({ block: 'start', behavior: 'instant' });
+      offset = view.scrollY;
+    });
+    observer.observe(root);
+    step.addEventListener('blur', stop);
+    view.addEventListener('scroll', onScroll, { passive: true });
+    cancel.current = stop;
+  }, []);
 }
 
 /** Keep details and their originating list reachable after navigation. */

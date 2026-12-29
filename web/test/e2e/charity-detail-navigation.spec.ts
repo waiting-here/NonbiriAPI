@@ -1059,6 +1059,55 @@ for (const [discover, reset] of [
   });
 }
 
+test('the focused batch prompt stays below the header on resize until the reader moves', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 412, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  const resize = async (width: number) => {
+    await page.setViewportSize({ width, height: 568 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          );
+        }),
+    );
+  };
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+  await expect(page.getByText('Reviewable donation 1', { exact: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  await resize(412);
+  await page.getByRole('button', { name: '批量操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '拉取模型列表', exact: true }).click();
+  await page
+    .getByRole('button', { name: '拉取所有捐赠的有效密钥模型列表', exact: true })
+    .press('Enter');
+  const notice = page.getByText('拉取所有捐赠中有效密钥的模型列表，不受当前筛选条件或分页限制。', {
+    exact: true,
+  });
+  const firstLineVisible = () =>
+    notice.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4));
+    });
+  await expect(notice).toBeFocused();
+  await expect.poll(firstLineVisible).toBe(true);
+  await resize(485);
+  await expect(notice).toBeFocused();
+  expect(await firstLineVisible()).toBe(true);
+  await page.evaluate(() => window.scrollBy({ top: 538, behavior: 'instant' }));
+  await resize(412);
+  await resize(485);
+  await expect(notice).toBeFocused();
+  expect(await notice.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(0);
+  await assertStationClean(page, setup);
+});
+
 test('steward tools and permission limits stay readable at combined zoom', async ({
   context,
   page,
