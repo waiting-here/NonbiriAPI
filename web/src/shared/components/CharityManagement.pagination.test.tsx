@@ -187,6 +187,9 @@ function install(pending = false, role: 'admin' | 'steward' = 'admin', keyCount 
   return {
     requests,
     reviews,
+    approveKey: (index: number) => {
+      Object.assign(current.keys[index]!, { charity_state: 'available', can_manage: true });
+    },
     setRevision: (revision: string) => {
       current = { ...current, revision };
     },
@@ -558,6 +561,35 @@ describe('managed donation page integration', () => {
     expect(screen.queryByRole('heading', { name: 'Add service connections' })).toBeNull();
     expect(requests.some((url) => url.pathname.endsWith('/binding-options'))).toBe(false);
   });
+
+  it.each([
+    ['admin', '11', false],
+    ['admin', '12', true],
+    ['steward', '11', false],
+    ['steward', '12', true],
+  ] as const)(
+    'checks the requested key for a mixed %s donation before opening binding %s',
+    async (role, id, approved) => {
+      const { requests, approveKey } = install(true, role, 2);
+      approveKey(1);
+      await renderWithProviders(<CharityManagement frame={role} accountId="review-account" />, {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'level6',
+        route: `/charity?charity_section=donations&donation_id=7&binding_key=${id}`,
+      });
+      const destination = approved
+        ? await screen.findByRole('heading', { name: 'Add service connections' })
+        : await screen.findByRole('button', { name: 'Return to list' });
+      await waitFor(() => expect(destination.closest('.nb-detail-target')).toHaveFocus());
+      if (!approved) {
+        expect(await screen.findByText('This donation key is awaiting approval.')).toBeVisible();
+        expect(screen.queryByRole('heading', { name: 'Add service connections' })).toBeNull();
+      }
+      const options = requests.filter((url) => url.pathname.endsWith('/binding-options'));
+      expect(options).toHaveLength(approved ? 1 : 0);
+      if (approved) expect(options[0]!.pathname).toContain('/donations/7/keys/12/');
+    },
+  );
 
   it.each([
     ['admin', 1, '11'],

@@ -1190,7 +1190,6 @@ export function DonationsPanel({
   const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
   const requestedBinding = selectedID(searchParams, 'binding_key');
-  const binding = Boolean(selected && requestedBinding && canBind);
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
   const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
   const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
@@ -1337,13 +1336,16 @@ export function DonationsPanel({
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const requestedKey = selectedID(searchParams, 'donation_key');
   const donation = detail.data;
+  const bindingTarget = donation?.keys.find((key) => key.id === requestedBinding);
+  // A pending donation may already contain approved keys. Only a pending key
+  // has no approved service, even for someone with the separate binding grant.
+  const awaitingApproval = canBind && bindingTarget?.charity_state === 'pending';
+  const binding = Boolean(selected && requestedBinding && canBind && !awaitingApproval);
   const keyDestination =
     !detail.error &&
     donation &&
     (binding
-      ? donation.keys.some(
-          (key) => key.id === requestedBinding && !managedKeyEnded(key, donation.status),
-        )
+      ? bindingTarget && !managedKeyEnded(bindingTarget, donation.status)
       : shouldFocusDonationKey(searchParams, donation.keys.length) &&
         donation.keys.some((key) => key.id === requestedKey));
   const { listRef, detailRef, remember } = useDetailNavigation(
@@ -1925,6 +1927,11 @@ export function DonationsPanel({
                       busy={detail.isFetching}
                       onCapabilityLoss={onCapabilityLoss}
                     />
+                    {awaitingApproval ? (
+                      <Note>
+                        {t('common.operations.charity.sourceBrowser.stateReason.pending')}
+                      </Note>
+                    ) : null}
                     {requestedBinding && !canBind ? (
                       <StewardPermissionNotice
                         permission={manageBindings ? 'charity.read' : 'charity.manage'}
