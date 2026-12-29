@@ -1,5 +1,5 @@
 import { validUserID } from '@shared/utils/identifiers';
-import { Field, FilterBar, Fold } from '@shared/components/ui';
+import { Field, FilterBar, Fold, WrappingSelect } from '@shared/components/ui';
 import { FailureDetails } from './FailureDiagnostics';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -245,7 +245,7 @@ function ScopedDiagnostics({
           <>
             <Field label={words('Category', '类别')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={kind}
                   onChange={(event) => {
@@ -253,38 +253,36 @@ function ScopedDiagnostics({
                     setKind(kind);
                     search({ kind });
                   }}
-                >
-                  {(Object.keys(labels) as IndependentKind[])
+                  options={(Object.keys(labels) as IndependentKind[])
                     .filter((key) => storage || key !== 'api_request')
-                    .map((key) => (
-                      <option key={key} value={key}>
-                        {labels[key]}
-                      </option>
-                    ))}
-                </select>
+                    .map((key) => ({ value: key, label: labels[key] }))}
+                />
               )}
             </Field>
             {storage ? (
               <Field label={words('Reason', '原因')} size="short">
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={reason}
                     onChange={(event) => {
                       setReason(event.target.value);
                       search({ storage: event.target.value });
                     }}
-                  >
-                    <option value="missing">{words('All missing bodies', '全部未保存')}</option>
-                    <option value="capacity_exhausted">
-                      {words('Storage budget full', '容量不足')}
-                    </option>
-                    <option value="read_failure">{words('Read failure', '读取失败')}</option>
-                    <option value="storage_failure">{words('Storage failure', '保存失败')}</option>
-                    <option value="unspecified">
-                      {words('Unspecified older failure', '旧记录，原因未细分')}
-                    </option>
-                  </select>
+                    options={[
+                      { value: 'missing', label: words('All missing bodies', '全部未保存') },
+                      {
+                        value: 'capacity_exhausted',
+                        label: words('Storage budget full', '容量不足'),
+                      },
+                      { value: 'read_failure', label: words('Read failure', '读取失败') },
+                      { value: 'storage_failure', label: words('Storage failure', '保存失败') },
+                      {
+                        value: 'unspecified',
+                        label: words('Unspecified older failure', '旧记录，原因未细分'),
+                      },
+                    ]}
+                  />
                 )}
               </Field>
             ) : null}
@@ -332,18 +330,19 @@ function ScopedDiagnostics({
             </Field>
             <Field label={words('Period', '时间范围')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={hours}
                   onChange={(event) => {
                     setHours(event.target.value);
                     search({ lookback_hours: Number(event.target.value) });
                   }}
-                >
-                  <option value="24">{words('Last 24 hours', '最近24小时')}</option>
-                  <option value="168">{words('Last 7 days', '最近7天')}</option>
-                  <option value="720">{words('Last 30 days', '最近30天')}</option>
-                </select>
+                  options={[
+                    { value: '24', label: words('Last 24 hours', '最近24小时') },
+                    { value: '168', label: words('Last 7 days', '最近7天') },
+                    { value: '720', label: words('Last 30 days', '最近30天') },
+                  ]}
+                />
               )}
             </Field>
           </>

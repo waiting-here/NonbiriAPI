@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expectWholeWords } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -299,6 +299,7 @@ for (const role of ['admin', 'level5'] as const) {
       await mockRoleSession(page, station, role);
       await mockPublicConfig(page, station);
       await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+      const body = 'Limit reached';
       const data = [53, 35].map((second, index) => ({
         id: String(2 - index),
         kind: 'model_discovery',
@@ -308,10 +309,10 @@ for (const role of ['admin', 'level5'] as const) {
         event_seq: 1,
         http_status: 429,
         content_type: 'text/plain',
-        bytes_saved: 0,
+        bytes_saved: index ? 0 : body.length,
         truncated: false,
-        save_state: 'unavailable',
-        failure_reason: 'read_failure',
+        save_state: index ? 'unavailable' : 'saved',
+        failure_reason: index ? 'read_failure' : undefined,
         created_at: 1_800_000_000 + second,
         expires_at: 1_802_592_000 + second,
         synthetic: false,
@@ -322,6 +323,16 @@ for (const role of ['admin', 'level5'] as const) {
         await route.fulfill({ json: { data, next_before: null, from: to - 86400, to } });
       });
       let reads = 0;
+      await page.route(root + '/2', async (route) => {
+        reads++;
+        await route.fulfill({
+          json: {
+            item: data[0],
+            body: { ...data[0], encoding: 'utf-8', body },
+            source: null,
+          },
+        });
+      });
       await page.route(root + '/1', async (route) => {
         reads++;
         await route.fulfill({
@@ -369,6 +380,22 @@ for (const role of ['admin', 'level5'] as const) {
           1,
         );
       }
+      await rows.last().click();
+      await rows.first().click();
+      await section.getByRole('button', { name: 'Load error details and source' }).click();
+      await expect(section.getByText(body, { exact: true })).toBeVisible();
+      const actions = section.locator('.diagnostic-actions button');
+      const choices = section.locator('.nb-wrapping-select__label');
+      await expect(choices).toHaveText(['Model discovery', 'Last 24 hours']);
+      await expect(actions).toHaveCount(3);
+      for (const mode of ['page', 'both'] as const) {
+        await withEnlargedView(page, 320, mode, async () => {
+          await expectWholeWords(choices);
+          await expectWholeWords(actions);
+          await expectControlsInFrame(choices.or(actions), '.independent-diagnostics');
+        });
+      }
+      expect(reads).toBe(2);
       guard.assertNone();
     },
   );

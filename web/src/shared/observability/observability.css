@@ -45,6 +45,7 @@
 }
 .independent-diagnostics {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 .independent-diagnostics > :is(h2, p) {
@@ -60,6 +61,20 @@
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+@container (width < 14rem) {
+  .independent-diagnostics {
+    padding-inline: 3%;
+  }
+  .request-diagnostics :is(.btn, .nb-btn):not(.nb-filter .nb-btn) {
+    padding-inline: min(1rem, 3%);
+    text-wrap: balance;
+  }
+}
+@container (width < 10rem) {
+  .request-diagnostics :is(.btn, .nb-btn):not(.nb-filter .nb-btn) {
+    font-size: min(1rem, 16px);
+  }
 }
 .failure-diagnostics {
   display: grid;
