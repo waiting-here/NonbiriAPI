@@ -2,11 +2,12 @@ import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/text
 import { Button } from '@shared/components/ui/Button';
 import { Field, TextFilterBar, FormActions } from './ui';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   addDonationManualModels,
+  donationKeyModelPages,
   donationKeyModelsQuery,
   removeDonationManualModel,
   type ManualCatalog,
@@ -45,6 +46,7 @@ export function DonationManualCandidates({
   onCapabilityLoss,
 }: Props) {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const scope = useCharityModelScope();
   const [params, setParams] = useSearchState();
   const prefix = `key_candidates_${keyId}`;
@@ -88,9 +90,13 @@ export function DonationManualCandidates({
           ),
     async (_intent, _error, context) => {
       context.assertCurrent();
-      const result = await query.refetch();
+      // All searches and model scopes for this key share one catalog revision.
+      // Don't let an earlier in-flight page repopulate a stale revision.
+      const pages = { queryKey: donationKeyModelPages(role, accountId, donationId, keyId) };
+      await client.cancelQueries(pages);
       context.assertCurrent();
-      if (result.error) throw result.error;
+      await client.invalidateQueries(pages, { throwOnError: true });
+      context.assertCurrent();
     },
     charityKeys.root(role),
   );

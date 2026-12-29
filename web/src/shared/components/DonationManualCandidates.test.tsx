@@ -81,6 +81,71 @@ describe('manual donation candidates', () => {
     expect(writes).toHaveLength(2);
   });
 
+  it('updates the catalog revision across searches after adding and removing a candidate', async () => {
+    const extra = {
+      ...candidate,
+      upstream_model_id: 'model-two',
+      display_name: 'model-two',
+      manual_entry_id: '32',
+    };
+    let entries = [candidate];
+    let revision = 5;
+    const versions: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if ((init?.method ?? 'GET') === 'GET') {
+          const term = url.searchParams.get('q') ?? '';
+          const rows = entries.filter((entry) => entry.display_name.includes(term));
+          const value = page();
+          return response({
+            ...value,
+            candidates: rows,
+            candidates_pagination: {
+              ...value.candidates_pagination,
+              total_items: String(rows.length),
+            },
+            manual_catalog_revision: String(revision),
+          });
+        }
+        const body = JSON.parse(String(init?.body));
+        versions.push(body.expected_manual_catalog_revision);
+        if (body.expected_manual_catalog_revision !== String(revision))
+          return response({ error: { code: 'conflict', message: 'Stale revision.' } }, 409);
+        entries = init?.method === 'DELETE' ? [candidate] : [candidate, extra];
+        return response({ entries, manual_catalog_revision: String(++revision) });
+      }),
+    );
+    const view = await renderWithProviders(
+      <DonationManualCandidates role="steward" accountId="7" donationId="11" keyId="9" />,
+      { station: 'user', role: 'level5' },
+    );
+    // Returning to an earlier filter would normally reuse its still-fresh result.
+    view.queryClient.setQueryDefaults(['user'], { staleTime: 30_000 });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '7', username: 'fixture-steward', effective_level: 5 },
+    });
+    await screen.findByText('model-one');
+    const search = screen.getByRole('searchbox', { name: 'Search candidate names' });
+    const empty = 'No candidates match this search.';
+    await view.user.type(search, 'two{Enter}');
+    await screen.findByText(empty);
+    await view.user.type(screen.getByLabelText('Add model names manually'), 'model-two');
+    await view.user.click(screen.getByRole('button', { name: 'Add candidates' }));
+    await screen.findByRole('button', { name: /Remove manual candidate model-two/ });
+    await view.user.clear(search);
+    await view.user.type(search, '{Enter}');
+    await screen.findByText('model-one');
+    const remove = await screen.findByRole('button', { name: /Remove manual candidate model-two/ });
+    await waitFor(() => expect(remove).toBeEnabled());
+    await view.user.click(remove);
+    await waitFor(() => expect(screen.queryByText('model-two')).toBeNull());
+    await view.user.type(search, 'two{Enter}');
+    expect(await screen.findByText(empty)).toBeVisible();
+    expect(versions).toEqual(['5', '6']);
+  });
+
   it('keeps terminal candidates readable without exposing metadata writes', async () => {
     vi.stubGlobal(
       'fetch',

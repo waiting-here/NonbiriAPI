@@ -100,6 +100,15 @@ function path(role: CharityRole, donationId: string, keyId: string): string {
   return `${base}/donations/${decimalID(donationId, 'donation id')}/keys/${decimalID(keyId, 'donation key id')}/models`;
 }
 
+export function donationKeyModelPages(
+  role: CharityRole,
+  accountId: string,
+  donationId: string,
+  keyId: string,
+) {
+  return [...charityKeys.root(role), 'key-models', accountId, donationId, keyId] as const;
+}
+
 // The API returns both linked models and candidates. Each section keeps
 // its own pager, but matching requests share a single read and refresh.
 export function donationKeyModelsQuery(
@@ -113,11 +122,7 @@ export function donationKeyModelsQuery(
 ) {
   return queryOptions({
     queryKey: [
-      ...charityKeys.root(role),
-      'key-models',
-      accountId,
-      donationId,
-      keyId,
+      ...donationKeyModelPages(role, accountId, donationId, keyId),
       scope,
       q,
       page,
