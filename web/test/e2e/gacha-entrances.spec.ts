@@ -580,6 +580,73 @@ test('the draw bar leads back to the pending action without sending a second dra
   expect(keys).toEqual([keys[0], keys[0]]);
 });
 
+test('a recovered ten-pull names the original pool and price before a fresh draw', async ({
+  page,
+}) => {
+  const snapshot = gachaSnapshot();
+  snapshot.tickets.limited = 20;
+  snapshot.pools[0].name_en = 'Standard pool';
+  await ratedFixture(page, 'light', false, snapshot);
+  const calls: { key: string; body: string }[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const request = route.request(),
+      action = request.postDataJSON();
+    if (action.action === 'enter') return route.fallback();
+    calls.push({ key: request.headers()['idempotency-key'], body: request.postData()! });
+    if (calls.length === 1) return route.fulfill({ json: {} });
+    snapshot.tickets.limited -= 10;
+    const draw = {
+      id: 'draw-' + calls.length,
+      pool_id: action.pool_id,
+      pool_name: 'Previous name',
+      created_at: snapshot.server_time,
+      items: Array.from({ length: 10 }, (_, i) => ({
+        card_id: 'a-chatgpt',
+        duplicate: calls.length > 2 || i > 0,
+        guarantee: 'none',
+      })),
+    };
+    return route.fulfill({ json: { snapshot, draw } });
+  });
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
+  await page.getByRole('button', { name: /Summon ten/ }).click();
+  const retry = page.getByRole('button', { name: 'Retry original action' });
+  await expect(retry).toBeVisible();
+  const standard = page.getByRole('tab', { name: 'Standard pool' });
+  await standard.click();
+  await retry.press('Enter');
+  const results = page.getByRole('dialog', { name: 'Draw results' });
+  const again = results.getByRole('button', { name: 'Draw ten more' });
+  await expect(again).toHaveAccessibleDescription('Sweet Hide-and-Seek · 10 limited tickets');
+  await expect(results.getByText('Sweet Hide-and-Seek', { exact: true })).toBeVisible();
+  const slots = results.getByRole('region', { name: 'All draw results' }).getByRole('button');
+  await expect(slots).toHaveCount(10);
+  await withEnlargedView(page, 320, 'text', async () => {
+    const summary = results.locator('.gacha-draw-summary');
+    await expectWholeWords(summary.getByRole('button'));
+    await expectControlsInFrame(summary.getByRole('button'), '.gacha-draw-summary');
+    const end = await slots.last().boundingBox();
+    expect(end!.y + end!.height).toBeLessThanOrEqual((await summary.boundingBox())!.y + 1);
+    await slots.last().click();
+    await page.getByRole('button', { name: 'Close artwork' }).press('Escape');
+    await expect(again).toBeVisible();
+    await again.click({ trial: true });
+  });
+  expect(calls[0].key).toBeTruthy();
+  expect(calls).toEqual([calls[0], calls[0]]);
+  expect(JSON.parse(calls[0].body)).toEqual({ action: 'draw', pool_id: 'gp_sweet', quantity: 10 });
+  await again.click();
+  await expect(again).toHaveCount(0);
+  await expect(results.getByText('0 new cards · 10 reunion shards')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2].key).toBeTruthy();
+  expect(calls[2].key).not.toBe(calls[0].key);
+  expect(calls[2].body).toEqual(calls[0].body);
+  await results.getByRole('button', { name: 'Keep these memories' }).press('Enter');
+  await expect(standard).toHaveAttribute('aria-selected', 'true');
+});
+
 test('draw buttons keep the action and ticket type readable when enlarged', async ({ page }) => {
   const enters = await ratedFixture(page, 'dark');
   await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');

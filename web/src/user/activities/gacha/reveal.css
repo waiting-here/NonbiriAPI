@@ -1,9 +1,9 @@
 /* The draw scene owns the viewport; site layout and result order stay intact. */
 .gacha-dialog.gacha-cinema {
-  width: 100vw;
+  width: 100%;
   max-width: none;
-  height: 100dvh;
-  max-height: none;
+  height: 100%;
+  max-height: 100dvh;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -907,16 +907,16 @@
 
 /* ── 总结与控件 ── */
 .gacha-draw-summary {
-  position: absolute;
   z-index: 6;
-  left: 0;
-  right: 0;
-  bottom: 28px;
+  flex: none;
+  width: 100%;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 10px;
   text-align: center;
-  padding: 0 16px;
+  padding-inline: min(4%, 16px);
 }
 .gacha-draw-summary[hidden] {
   display: none;
@@ -938,6 +938,9 @@
 }
 .gacha-draw-summary > div {
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
   animation-delay: 0.2s;
 }
@@ -1315,7 +1318,6 @@
     padding: 10px 12px;
   }
   .gacha-draw-summary {
-    bottom: max(20px, env(safe-area-inset-bottom));
     gap: 8px;
   }
   .gacha-draw-summary h3 {
@@ -1353,6 +1355,121 @@
 .gacha-cinema.gacha-static *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* The result can outgrow a phone. Keep the cards and both actions in one scroll area. */
+.gacha-cinema--results > .gacha-dialog__inner {
+  container-type: size;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.gacha-cinema--results > .gacha-dialog__inner > header {
+  position: relative;
+  flex-wrap: nowrap;
+  padding-block: min(12px, 2dvh);
+  padding-inline: min(4%, 24px);
+}
+.gacha-draw-stage[data-phase='done'] {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(14px, 3dvh, 32px);
+  padding-block: 12px max(20px, env(safe-area-inset-bottom));
+}
+.gacha-draw-stage[data-phase='done'] .gacha-draw-board {
+  --card-w: min(15.5cqi, max(108px, 19cqb));
+  position: relative;
+  flex: none;
+  width: 100%;
+  margin-block: auto;
+  padding: 0 min(4%, 12px);
+}
+.gacha-draw-stage[data-phase='done'] .gacha-draw-board.is-single {
+  --card-w: min(max(82px, 46cqb), 360px);
+  grid-template-columns: min(65%, var(--card-w));
+}
+@container gacha-dialog (height < 280px) {
+  .gacha-draw-stage[data-phase='done'] .gacha-draw-board.is-single {
+    --card-w: 96px;
+  }
+}
+.gacha-draw-stage[data-phase='done'] .gacha-draw-burst {
+  display: none;
+}
+.gacha-cinema--results .gacha-draw-summary :is(h3, p) {
+  max-width: 100%;
+  text-wrap: balance;
+}
+.gacha-cinema--results .gacha-draw-summary .gacha-draw-summary__cost {
+  color: #ffdf9b;
+  line-height: 1.5;
+}
+.gacha-draw-summary__cost span {
+  display: inline-block;
+  max-width: 100%;
+  text-wrap: balance;
+}
+.gacha-cinema--results .gacha-draw-summary .nb-btn {
+  flex: 0 1 auto;
+  min-height: 44px;
+  padding-inline: min(1rem, 4cqi);
+}
+@container gacha-dialog (width < 768px) or (height <= 550px) {
+  .gacha-draw-stage[data-phase='done'] .gacha-draw-board:not(.is-single) {
+    --card-w: clamp(68px, min(21cqi, 18cqb), 140px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px 8px;
+    padding-inline: min(3%, 10px);
+    max-width: calc(var(--card-w) * 5 + 52px);
+  }
+  .gacha-draw-stage[data-phase='done'] .gacha-draw-board:not(.is-single) .gacha-draw-slot {
+    flex: 0 0 var(--card-w);
+    width: var(--card-w);
+  }
+  .gacha-cinema--results .gacha-draw-name {
+    font-size: 10px;
+    bottom: 4px;
+  }
+  .gacha-cinema--results .gacha-draw-name small {
+    display: none;
+  }
+  .gacha-cinema--results .gacha-draw-shard {
+    font-size: 9px;
+    padding: 3px 4px;
+    bottom: 22%;
+    gap: 2px;
+  }
+  .gacha-cinema--results .gacha-draw-shard::before {
+    display: none;
+  }
+}
+
+@container gacha-dialog (width >= 700px) and (height <= 550px) {
+  .gacha-draw-stage[data-phase='done'] {
+    flex-direction: row;
+    gap: 2%;
+    padding: 10px 0 max(12px, env(safe-area-inset-bottom));
+  }
+  .gacha-draw-stage[data-phase='done'] .gacha-draw-board {
+    width: 55%;
+    padding-inline: 6px;
+    gap: 10px 8px;
+  }
+  .gacha-cinema--results .gacha-draw-summary {
+    width: 43%;
+    margin-block: auto;
+    padding-inline: 0 min(4%, 16px);
+  }
+  .gacha-draw-stage[data-phase='done'] .gacha-draw-board:not(.is-single) {
+    --card-w: clamp(68px, min(9.3cqi, 22cqb), 104px);
+    padding-inline: 6px;
+    max-width: none;
+  }
 }
 
 .gacha-inspect .gacha-spotlight__stage {

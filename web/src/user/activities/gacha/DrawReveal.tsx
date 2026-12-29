@@ -1,7 +1,7 @@
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
 import { cardById, isRare, themeById, tierOf } from './catalog';
@@ -32,7 +32,7 @@ export function DrawReveal({
   audio,
   english,
   onClose,
-  onAgain,
+  repeat,
   replay = false,
 }: {
   receipt: DrawReceipt;
@@ -40,11 +40,12 @@ export function DrawReveal({
   audio: GachaAudio;
   english: boolean;
   onClose(): void;
-  onAgain?: () => void;
+  repeat?: { poolName: string; cost: string; run(): void };
   replay?: boolean;
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const artworkPolicy = useArtworkPolicy();
+  const repeatDescription = useId();
   const required = receipt.items.flatMap((item, i) =>
     !replay && !item.duplicate && isRare(cardById[item.card_id].rarity) ? [i] : [],
   );
@@ -187,6 +188,7 @@ export function DrawReveal({
   }, [audio, card.rarity, cueKey, hidden, paused, preferences]);
   const lines = voiceLines(card.id, english, current.duplicate);
   const newCount = receipt.items.filter((item) => !item.duplicate).length;
+  const reunions = receipt.items.length - newCount;
   const color =
     phase === 'closeup' || phase === 'prelude'
       ? card.rarity
@@ -197,7 +199,7 @@ export function DrawReveal({
     <GachaDialog
       title={
         complete
-          ? t('此次相遇', 'These encounters')
+          ? t('此次相遇', 'Draw results')
           : t('星光回应了你的期待', 'The stars have answered')
       }
       onClose={complete || replay ? onClose : skip}
@@ -209,6 +211,7 @@ export function DrawReveal({
       className={
         'gacha-cinema gacha-cinema--' +
         color +
+        (complete ? ' gacha-cinema--results' : '') +
         (preferences.reduced ? ' gacha-static' : '') +
         (suspended ? ' is-paused' : '')
       }
@@ -434,18 +437,35 @@ export function DrawReveal({
             <h3>{summaryLine(receipt, english)}</h3>
             <p>
               {t(
-                '新收入图鉴 ' +
-                  newCount +
-                  ' 张 · 重逢化为碎片 ' +
-                  (receipt.items.length - newCount) +
-                  ' 枚',
-                newCount + ' new cards · ' + (receipt.items.length - newCount) + ' reunion shards',
+                `新收入图鉴 ${newCount} 张 · 重逢化为碎片 ${reunions} 枚`,
+                `${newCount} new ${newCount === 1 ? 'card' : 'cards'} · ${reunions} reunion ${reunions === 1 ? 'shard' : 'shards'}`,
               )}
             </p>
+            {repeat && (
+              <p className="gacha-draw-summary__cost" id={repeatDescription}>
+                <bdi>{repeat.poolName}</bdi>
+                {' · '}
+                <span>{repeat.cost}</span>
+              </p>
+            )}
             <div>
-              {onAgain && <Button onClick={onAgain}>{t('再来一次', 'Draw again')}</Button>}
+              {repeat && (
+                <Button onClick={repeat.run} aria-describedby={repeatDescription}>
+                  {receipt.items.length === 10
+                    ? t('再抽十次', 'Draw ten more')
+                    : t('再抽一次', 'Draw again')}
+                </Button>
+              )}
               <Button variant="primary" onClick={onClose}>
-                {t('收下这份星光', 'Keep these memories')}
+                {english ? (
+                  'Keep these memories'
+                ) : (
+                  <span>
+                    收下
+                    <wbr />
+                    这份星光
+                  </span>
+                )}
               </Button>
             </div>
           </section>

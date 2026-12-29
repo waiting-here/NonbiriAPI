@@ -508,10 +508,17 @@ export function GachaApp({
   }[status];
   const currentState = { ...state, server_time: currentTime };
   const repeatPool = draw && state.pools.find((value) => value.id === draw.pool_id);
-  const repeatQuantity = draw?.items.length === 10 ? 10 : 1;
+  function ticketCost(kind: Ticket, count: 1 | 10) {
+    return t(
+      `${count} 张${kind === 'limited' ? '限定' : '常驻'}券`,
+      `${count} ${kind === 'limited' ? 'limited' : 'standard'} ${count === 1 ? 'ticket' : 'tickets'}`,
+    );
+  }
+  const repeatQuantity = draw?.items.length;
   const canRepeat =
     !busy &&
     repeatPool &&
+    (repeatQuantity === 1 || repeatQuantity === 10) &&
     poolOpen(repeatPool, currentTime) &&
     state.tickets[repeatPool.kind] >= repeatQuantity;
   const previous = pendingState?.input;
@@ -559,15 +566,7 @@ export function GachaApp({
                       {english && originalPool.name_en ? originalPool.name_en : originalPool.name}
                     </bdi>
                     {' · '}
-                    {originalPool.kind === 'permanent'
-                      ? t(
-                          `${previous.quantity} 张常驻券`,
-                          `${previous.quantity} standard ${previous.quantity === 1 ? 'ticket' : 'tickets'}`,
-                        )
-                      : t(
-                          `${previous.quantity} 张限定券`,
-                          `${previous.quantity} limited ${previous.quantity === 1 ? 'ticket' : 'tickets'}`,
-                        )}
+                    {ticketCost(originalPool.kind, previous.quantity)}
                   </>
                 ) : (
                   t(
@@ -1156,11 +1155,15 @@ export function GachaApp({
           audio={audio}
           english={english}
           onClose={() => setDraw(null)}
-          onAgain={
+          repeat={
             canRepeat
-              ? () => {
-                  setDraw(null);
-                  void act({ action: 'draw', pool_id: draw.pool_id, quantity: repeatQuantity });
+              ? {
+                  poolName: english && repeatPool.name_en ? repeatPool.name_en : repeatPool.name,
+                  cost: ticketCost(repeatPool.kind, repeatQuantity),
+                  run: () => {
+                    setDraw(null);
+                    void act({ action: 'draw', pool_id: draw.pool_id, quantity: repeatQuantity });
+                  },
                 }
               : undefined
           }

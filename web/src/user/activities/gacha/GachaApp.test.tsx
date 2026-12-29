@@ -1124,15 +1124,18 @@ it.each([false, true])(
     fireEvent.click(await screen.findByRole('button', { name: /十次召唤/ }));
     await screen.findByRole('dialog', { name: '此次相遇' });
     if (paused) {
-      expect(screen.queryByRole('button', { name: '再来一次' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /再抽|再来一次/ })).not.toBeInTheDocument();
       expect(keys).toHaveLength(1);
     } else {
-      fireEvent.click(screen.getByRole('button', { name: '再来一次' }));
+      const repeat = screen.getByRole('button', { name: '再抽十次' });
+      expect(repeat).toHaveAccessibleDescription('永续智能 · 10 张常驻券');
+      expect(keys).toHaveLength(1);
+      fireEvent.click(repeat);
       await waitFor(() => expect(keys).toHaveLength(2));
       await screen.findByRole('dialog', { name: '此次相遇' });
       expect(keys[1]).not.toBe(keys[0]);
       expect(state.tickets.permanent).toBe(0);
-      expect(screen.queryByRole('button', { name: '再来一次' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /再抽|再来一次/ })).not.toBeInTheDocument();
     }
   },
 );

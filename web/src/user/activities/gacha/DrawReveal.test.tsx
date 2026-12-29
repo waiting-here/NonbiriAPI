@@ -44,7 +44,11 @@ function show(draw = receipt(), prefs = preferences, onAgain?: () => void) {
         audio={audio}
         english
         onClose={close}
-        onAgain={onAgain}
+        repeat={
+          onAgain
+            ? { poolName: 'Summer Fireworks', cost: '1 limited ticket', run: onAgain }
+            : undefined
+        }
       />,
     ),
   };
@@ -193,12 +197,24 @@ it('card-back hints are optional and N/R never expose their rarity early', () =>
 
 it('reduced motion opens the final receipt without cues or haptics and supports draw again', () => {
   const again = vi.fn();
-  show(receipt(), { ...preferences, reduced: true }, again);
+  show(receipt([item('a-chatgpt')]), { ...preferences, reduced: true }, again);
   expect(phase()).toBe('done');
   expect(cue).not.toHaveBeenCalled();
   expect(vibrate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Draw again' }));
+  expect(screen.getByText('1 new card · 0 reunion shards')).toBeInTheDocument();
+  const repeat = screen.getByRole('button', { name: 'Draw again' });
+  expect(repeat).toHaveAccessibleDescription('Summer Fireworks · 1 limited ticket');
+  expect(again).not.toHaveBeenCalled();
+  fireEvent.click(repeat);
   expect(again).toHaveBeenCalledTimes(1);
+});
+
+it('summarizes a single reunion without offering a new draw', () => {
+  show(receipt([item('a-chatgpt', true)]), { ...preferences, reduced: true });
+  expect(screen.getByText('0 new cards · 1 reunion shard')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Draw again|Draw ten more/ }),
+  ).not.toBeInTheDocument();
 });
 
 it('starts the gather cue once after strict lifecycle setup', () => {
