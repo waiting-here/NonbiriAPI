@@ -455,6 +455,41 @@ test('pool names and the rating fit the same control when zoomed', async ({ page
   expect(enters()).toBe(1);
 });
 
+for (const tickets of [0, 1]) {
+  test(`a fast pool switch uses the selected ticket balance (${tickets} limited)`, async ({
+    page,
+  }) => {
+    const snapshot = gachaSnapshot();
+    snapshot.tickets.permanent = 5;
+    snapshot.tickets.limited = tickets;
+    const enters = await ratedFixture(page, 'light', false, snapshot);
+    const pools: string[] = [];
+    await page.route('**/api/gacha/actions', (route) => {
+      const input = route.request().postDataJSON();
+      if (input.action === 'enter') return route.fallback();
+      expect(input.action).toBe('draw');
+      pools.push(input.pool_id);
+      return route.fulfill({ json: { snapshot, message: 'receipt-expired' } });
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+    const once = page.getByRole('button', { name: /Summon once/ });
+    await expect(once).toContainText(/standard/i);
+    // Do not wait for a new heading or URL between the two inputs.
+    await page.getByRole('tab', { name: /Sweet Hide-and-Seek/ }).press('Enter');
+    await once.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    expect(pools).toEqual(tickets ? [ratedEntrance.id] : []);
+    await expect(dialog).toHaveAccessibleName(
+      tickets ? 'Previous draw' : 'Exchange credits for tickets',
+    );
+    if (!tickets)
+      await expect(dialog.getByRole('tab', { selected: true })).toContainText(/limited/i);
+    expect(enters()).toBe(1);
+  });
+}
+
 test('pool changes replace the old link without entering again or losing a pending draw', async ({
   page,
 }) => {

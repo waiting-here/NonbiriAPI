@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -11,8 +11,15 @@ function AccountActivity({ account }: { account: string }) {
   const client = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
-  const pool = new URLSearchParams(location.search).get('pool') || 'permanent';
+  // A second input can arrive before the router renders its replacement entry.
+  // Apply this selection now, and let the next location own its own selection.
+  const [choice, setChoice] = useState<{ entry: string; id: string }>();
+  const pool =
+    choice?.entry === location.key
+      ? choice.id
+      : new URLSearchParams(location.search).get('pool') || 'permanent';
   function changePool(id: string) {
+    setChoice({ entry: location.key, id });
     const search = new URLSearchParams(location.search);
     search.set('pool', id);
     void navigate(
