@@ -847,6 +847,64 @@ it('lets the reader move focus while waiting for more history', async () => {
   expect(close).toHaveFocus();
 });
 
+it.each([false, true])(
+  'reviews the original pool after switching pools without retrying on focus, English=%s',
+  async (english) => {
+    const state = snapshot();
+    state.tickets.limited = 10;
+    state.pools.push({
+      ...state.pools[0],
+      id: 'summer',
+      name: '夏夜花火',
+      name_en: 'Summer lights',
+      kind: 'limited',
+      cover: 'i',
+      featured: ['i-chatgpt'],
+      starts_at: state.server_time - 60,
+      ends_at: state.server_time + 60,
+    });
+    const keys: string[] = [];
+    const port: GachaPort = {
+      scope: 'original-pool:' + String(english),
+      load: async () => state,
+      history: async () => ({ items: [] }),
+      act: async (input, key) => {
+        if (input.action !== 'draw') return { snapshot: state };
+        expect(input).toEqual({ action: 'draw', pool_id: 'summer', quantity: 10 });
+        keys.push(key);
+        if (keys.length === 1) throw new Error('lost after sending');
+        return { snapshot: state };
+      },
+    };
+    render(<GachaApp port={port} initialPoolId="summer" english={english} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: english ? /Summon ten/ : /十次召唤/ }),
+    );
+    const retry = await screen.findByRole('button', {
+      name: english ? 'Retry original action' : '重试原操作',
+    });
+    const original = screen.getByRole('tab', {
+      name: english && state.pools[0].name_en ? state.pools[0].name_en : state.pools[0].name,
+    });
+    fireEvent.click(original);
+    expect(original).toHaveAttribute('aria-selected', 'true');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(english ? 'Summer lights' : '夏夜花火');
+    expect(alert).toHaveTextContent(english ? '10 limited tickets' : '10 张限定券');
+    const review = screen.getByRole('button', {
+      name: english ? 'Review pending action' : '查看未确认的操作',
+    });
+    fireEvent.click(review);
+    expect(alert).toContainElement(document.activeElement as HTMLElement);
+    expect(retry).not.toHaveFocus();
+    expect(keys).toHaveLength(1);
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(original).toHaveAttribute('aria-selected', 'true');
+  },
+);
+
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),
     keys: string[] = [];

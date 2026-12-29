@@ -193,6 +193,7 @@ export function GachaApp({
     storedAction(port.scope),
   );
   const pending = useRef(pendingState);
+  const recoveryDetails = useRef<HTMLDivElement | null>(null);
   const mounted = useRef(true);
   const busy = working || pendingState !== null;
   const [historyPage, setHistoryPage] = useState<{
@@ -505,48 +506,91 @@ export function GachaApp({
   const checkingStandard = active?.action === 'check-in';
   const checkingLimited = active?.action === 'limited-check-in';
   const originalPurchase = previous?.action === 'buy' ? previous : null;
+  const originalPool =
+    previous?.action === 'draw' ? state.pools.find((p) => p.id === previous.pool_id) : undefined;
   const recovery =
     pendingState && !working ? (
-      <Note tone="warn">
-        {originalPurchase ? (
+      <Note
+        tone="warn"
+        action={
+          <Button onClick={() => void act(pendingState.input, pendingState.message)}>
+            {t('重试原操作', 'Retry original action')}
+          </Button>
+        }
+      >
+        <div
+          className="gacha-recovery"
+          ref={recoveryDetails}
+          tabIndex={-1}
+          role="group"
+          aria-label={t('未确认的操作', 'Pending action')}
+        >
+          {originalPurchase ? (
+            <p>
+              <strong>
+                {t(
+                  `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
+                  `Exchange for ${originalPurchase.quantity} ${originalPurchase.ticket === 'limited' ? 'limited' : 'standard'} ${originalPurchase.quantity === 1 ? 'ticket' : 'tickets'}`,
+                )}
+              </strong>
+            </p>
+          ) : previous?.action === 'draw' ? (
+            <p>
+              <strong>
+                {originalPool ? (
+                  <>
+                    {t('召唤', 'Summon')}
+                    {' · '}
+                    <bdi>
+                      {english && originalPool.name_en ? originalPool.name_en : originalPool.name}
+                    </bdi>
+                    {' · '}
+                    {originalPool.kind === 'permanent'
+                      ? t(
+                          `${previous.quantity} 张常驻券`,
+                          `${previous.quantity} standard ${previous.quantity === 1 ? 'ticket' : 'tickets'}`,
+                        )
+                      : t(
+                          `${previous.quantity} 张限定券`,
+                          `${previous.quantity} limited ${previous.quantity === 1 ? 'ticket' : 'tickets'}`,
+                        )}
+                  </>
+                ) : (
+                  t(
+                    `原奖池已不在列表中 · 召唤 ${previous.quantity} 次`,
+                    `Original pool no longer listed · Draw ×${previous.quantity}`,
+                  )
+                )}
+              </strong>
+            </p>
+          ) : null}
           <p>
-            <strong>
-              {t(
-                `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
-                `Exchange for ${originalPurchase.quantity} ${originalPurchase.ticket === 'limited' ? 'limited' : 'standard'} ${originalPurchase.quantity === 1 ? 'ticket' : 'tickets'}`,
-              )}
-            </strong>
+            {t(
+              '还没收到结果。重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
+              'No result yet. Retrying completes the original request if needed. You won’t be charged twice.',
+            )}
           </p>
-        ) : previous?.action === 'draw' ? (
-          <p>
-            <strong>{t(`召唤 ${previous.quantity} 次`, `Draw ×${previous.quantity}`)}</strong>
-          </p>
-        ) : null}
-        <p>
-          {t(
-            '还没收到结果。重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
-            'No result yet. Retrying completes the original request if needed. You won’t be charged twice.',
-          )}
-        </p>
-        <Button onClick={() => void act(pendingState.input, pendingState.message)}>
-          {t('重试原操作', 'Retry original action')}
-        </Button>
+        </div>
       </Note>
     ) : null;
   const priceNotice = shopStale ? (
-    <Note tone="warn">
+    <Note
+      tone="warn"
+      action={
+        !working && (
+          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
+        )
+      }
+    >
       {working ? (
         <p role="status">{t('正在刷新价格…', 'Reloading prices…')}</p>
       ) : (
-        <>
-          <p>
-            {t(
-              '价格变了，本次没有兑换。请刷新价格后再确认。',
-              'Prices changed. Nothing was exchanged. Reload prices before confirming.',
-            )}
-          </p>
-          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
-        </>
+        <p>
+          {t(
+            '价格变了，本次没有兑换。请刷新价格后再确认。',
+            'Prices changed. Nothing was exchanged. Reload prices before confirming.',
+          )}
+        </p>
       )}
     </Note>
   ) : null;
@@ -913,60 +957,75 @@ export function GachaApp({
                       'gacha-draw-actions' + (poolNotice ? ' gacha-draw-actions--unavailable' : '')
                     }
                   >
-                    {poolNotice && (
-                      <p className="gacha-draw-actions__notice" id="gacha-pool-notice">
-                        {poolNotice}
-                      </p>
+                    {recovery ? (
+                      <Button
+                        className="gacha-draw-actions__review"
+                        onClick={() => {
+                          const details = recoveryDetails.current;
+                          details?.focus({ preventScroll: true });
+                          details?.scrollIntoView?.({ block: 'start' });
+                        }}
+                      >
+                        {t('查看未确认的操作', 'Review pending action')}
+                      </Button>
+                    ) : (
+                      <>
+                        {poolNotice && (
+                          <p className="gacha-draw-actions__notice" id="gacha-pool-notice">
+                            {poolNotice}
+                          </p>
+                        )}
+                        <Button
+                          aria-busy={drawing === 1 || undefined}
+                          aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                          disabled={busy || status !== 'open'}
+                          onClick={() =>
+                            state.tickets[pool.kind] < 1
+                              ? (setTicket(pool.kind), setQuantity('1'), setDialog('buy'))
+                              : void act({ action: 'draw', pool_id: pool.id, quantity: 1 })
+                          }
+                        >
+                          <Icon name="spark" />
+                          <span>
+                            {drawing === 1
+                              ? t('单抽中…', 'Drawing one…')
+                              : t('召唤一次', 'Summon once')}
+                            <small>
+                              1{' '}
+                              {pool.kind === 'permanent'
+                                ? t('常驻券', 'standard ticket')
+                                : t('限定券', 'limited ticket')}
+                            </small>
+                          </span>
+                        </Button>
+                        <Button
+                          variant="primary"
+                          aria-busy={drawing === 10 || undefined}
+                          aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                          disabled={busy || status !== 'open'}
+                          onClick={() =>
+                            state.tickets[pool.kind] < 10
+                              ? (setTicket(pool.kind),
+                                setQuantity(String(10 - state.tickets[pool.kind])),
+                                setDialog('buy'))
+                              : void act({ action: 'draw', pool_id: pool.id, quantity: 10 })
+                          }
+                        >
+                          <Icon name="spark" />
+                          <span>
+                            {drawing === 10
+                              ? t('十连中…', 'Drawing ten…')
+                              : t('十次召唤', 'Summon ten')}
+                            <small>
+                              10{' '}
+                              {pool.kind === 'permanent'
+                                ? t('常驻券', 'standard tickets')
+                                : t('限定券', 'limited tickets')}
+                            </small>
+                          </span>
+                        </Button>
+                      </>
                     )}
-                    <Button
-                      aria-busy={drawing === 1 || undefined}
-                      aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
-                      disabled={busy || status !== 'open'}
-                      onClick={() =>
-                        state.tickets[pool.kind] < 1
-                          ? (setTicket(pool.kind), setQuantity('1'), setDialog('buy'))
-                          : void act({ action: 'draw', pool_id: pool.id, quantity: 1 })
-                      }
-                    >
-                      <Icon name="spark" />
-                      <span>
-                        {drawing === 1
-                          ? t('单抽中…', 'Drawing one…')
-                          : t('召唤一次', 'Summon once')}
-                        <small>
-                          1{' '}
-                          {pool.kind === 'permanent'
-                            ? t('常驻券', 'standard ticket')
-                            : t('限定券', 'limited ticket')}
-                        </small>
-                      </span>
-                    </Button>
-                    <Button
-                      variant="primary"
-                      aria-busy={drawing === 10 || undefined}
-                      aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
-                      disabled={busy || status !== 'open'}
-                      onClick={() =>
-                        state.tickets[pool.kind] < 10
-                          ? (setTicket(pool.kind),
-                            setQuantity(String(10 - state.tickets[pool.kind])),
-                            setDialog('buy'))
-                          : void act({ action: 'draw', pool_id: pool.id, quantity: 10 })
-                      }
-                    >
-                      <Icon name="spark" />
-                      <span>
-                        {drawing === 10
-                          ? t('十连中…', 'Drawing ten…')
-                          : t('十次召唤', 'Summon ten')}
-                        <small>
-                          10{' '}
-                          {pool.kind === 'permanent'
-                            ? t('常驻券', 'standard tickets')
-                            : t('限定券', 'limited tickets')}
-                        </small>
-                      </span>
-                    </Button>
                   </div>
                 </div>
                 <div className="gacha-underbar">

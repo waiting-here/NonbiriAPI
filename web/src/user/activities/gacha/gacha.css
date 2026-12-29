@@ -573,6 +573,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--nb-space-3);
 }
+.gacha-recovery {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-5));
+}
+.gacha-draw-actions__review {
+  grid-column: 1 / -1;
+}
 .gacha-draw-actions--unavailable {
   row-gap: var(--nb-space-1);
 }
@@ -2457,6 +2463,15 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
     scroll-padding-bottom: calc(var(--gacha-drawbar-h, 6rem) + var(--nb-space-4));
   }
 }
+/* While the recovery text or its retry button has focus, the jump
+   button must not cover the very action it leads to. */
+.gacha-shell:has(.nb-note:focus-within) .gacha-draw-actions:has(> .gacha-draw-actions__review) {
+  position: static;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
 @media (width < 25rem) {
   .gacha-toast {
     font-size: min(var(--nb-font-size-sm), max(16px, 6vw));
@@ -2466,6 +2481,12 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
   .gacha-toast .nb-icon,
   .gacha-draw-actions .nb-icon {
     display: none;
+  }
+}
+@container (width < 22rem) {
+  :is(.gacha-shell, .gacha-dialog__inner) .nb-note:has(> .nb-btn),
+  :is(.gacha-shell, .gacha-dialog__inner) .nb-note > .nb-btn {
+    font-size: min(var(--nb-font-size-sm), max(16px, 7cqi));
   }
 }
 @container gacha-shell (width < 22rem) {

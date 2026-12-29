@@ -455,6 +455,50 @@ test('pool names and the rating fit the same control when zoomed', async ({ page
   expect(enters()).toBe(1);
 });
 
+test('the draw bar leads back to the pending action without sending a second draw', async ({
+  page,
+}) => {
+  const state = gachaSnapshot();
+  await ratedFixture(page, 'dark', false, state);
+  const keys: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const request = route.request();
+    if (request.postDataJSON().action === 'enter') return route.fallback();
+    keys.push(request.headers()['idempotency-key']);
+    return route.fulfill({
+      json: keys.length === 1 ? {} : { snapshot: state, message: 'receipt-expired' },
+    });
+  });
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const once = page.getByRole('button', { name: /Summon once/ });
+  await expect(once).toBeEnabled();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await once.click();
+  const review = page.getByRole('button', { name: 'Review pending action' });
+  await expect(review).toBeInViewport();
+  await review.press('Enter');
+  const retry = page.getByRole('button', { name: 'Retry original action' });
+  await expect(retry).toBeInViewport();
+  await expect(retry).not.toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectControlsInFrame(retry, '.nb-note');
+    await expectWholeWords(retry);
+  });
+  await withEnlargedView(page, 393, 'page', async () => {
+    await review.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(retry).toBeFocused();
+    await retry.click({ trial: true });
+  });
+  expect(keys).toHaveLength(1);
+  await retry.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Previous draw' })).toBeVisible();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
 test('draw buttons keep the action and ticket type readable when enlarged', async ({ page }) => {
   const enters = await ratedFixture(page, 'dark');
   await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
