@@ -53,6 +53,33 @@ function AdminBrand({ siteName, siteLogoURL }: { siteName: string; siteLogoURL?:
   );
 }
 
+function observeLoginFields(form: HTMLFormElement | null) {
+  const view = form?.ownerDocument.defaultView;
+  if (!form || !view) return;
+  let frame: number | undefined;
+  const reveal = () => {
+    if (frame !== undefined) return;
+    // WebKit can scroll only the caret into view. Let that scroll finish,
+    // then reveal the current field within the space below the header.
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined;
+      const field = form.ownerDocument.activeElement;
+      if (field instanceof HTMLInputElement && form.contains(field)) {
+        field.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
+    });
+  };
+  form.addEventListener('focusin', reveal);
+  view.addEventListener('resize', reveal);
+  view.visualViewport?.addEventListener('resize', reveal);
+  return () => {
+    form.removeEventListener('focusin', reveal);
+    view.removeEventListener('resize', reveal);
+    view.visualViewport?.removeEventListener('resize', reveal);
+    if (frame !== undefined) view.cancelAnimationFrame(frame);
+  };
+}
+
 function AdminLogin({
   onSignedIn,
   notice,
@@ -135,12 +162,12 @@ function AdminLogin({
           <ThemeToggle />
         </div>
       </header>
-      <main className="auth-main">
+      <main id="main" className="auth-main">
         <section className="card login-card" aria-labelledby="admin-login-title">
           <p className="eyebrow">{siteName}</p>
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>
           <p className="page-description">{t('admin.shell.loginBody')}</p>
-          <form className="login-form" onSubmit={submit} noValidate>
+          <form ref={observeLoginFields} className="login-form" onSubmit={submit} noValidate>
             <Field label={t('admin.shell.username')}>
               {(props) => (
                 <input

@@ -1125,6 +1125,25 @@ for (const locale of ['en', 'zh'] as const) {
       await expect(header).toHaveCSS('position', 'sticky');
       await expect(password).toBeFocused();
     });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await password.focus();
+    await expect(password).toBeInViewport({ ratio: 1 });
+    // The window can shrink without another focus event, e.g. on keyboard entry.
+    await page.setViewportSize({ width: 390, height: 345 });
+    await expect(password).toBeFocused();
+    await expect(password).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Shift+Tab');
+    const username = page.locator('.login-form input').first();
+    await expect(username).toBeFocused();
+    await expect
+      .poll(() =>
+        username.evaluate((field) => {
+          const r = field.getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, r.top + 3) === field;
+        }),
+      )
+      .toBe(true);
   });
 
   for (const role of ['anonymous', 'admin'] as const) {
