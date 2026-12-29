@@ -432,6 +432,58 @@ describe('failure reset controls', () => {
       expect(refresh).not.toHaveBeenCalled();
     },
   );
+  it.each(['discovery', 'reset'] as const)(
+    'refreshes only the session when a steward loses the %s grant',
+    async (kind) => {
+      const revoked = vi.fn();
+      const request = vi.fn(async () =>
+        json({ error: { code: 'steward_permission_denied', message: 'Permission denied' } }, 403),
+      );
+      vi.stubGlobal('fetch', request);
+      const view = await renderWithProviders(
+        kind === 'discovery' ? (
+          <DonationDiscoveryControl
+            role="steward"
+            accountId="3"
+            target={{ donation_id: null }}
+            onCapabilityLoss={revoked}
+          />
+        ) : (
+          <FailureResetControl
+            role="steward"
+            selection={{ view: 'donations' }}
+            choices={[]}
+            onCapabilityLoss={revoked}
+          />
+        ),
+        { station: 'user', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 5 },
+      });
+      const refresh = vi.spyOn(view.queryClient, 'invalidateQueries');
+      if (kind === 'discovery') {
+        await view.user.click(
+          screen.getByRole('button', { name: 'Fetch models for all available donation keys' }),
+        );
+        await view.user.click(screen.getByRole('button', { name: 'Start fetching' }));
+      } else {
+        await view.user.click(screen.getByText('Reset failure count'));
+        await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        kind === 'discovery'
+          ? 'Refresh donated model catalogs'
+          : 'Manage donated keys and failure policies',
+      );
+      if (kind === 'discovery') expect(screen.getByRole('button')).toBeDisabled();
+      else expect(screen.queryByRole('button')).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+      expect(revoked).not.toHaveBeenCalled();
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledWith({ queryKey: ['user', 'session'], exact: true });
+    },
+  );
   it('clears an operation when a management request loses its current role', async () => {
     vi.stubGlobal(
       'fetch',

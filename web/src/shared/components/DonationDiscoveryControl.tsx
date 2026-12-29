@@ -1,4 +1,6 @@
 import { Button } from '@shared/components/ui/Button';
+import { useDonationActionAccess } from './charity/donationActionAccess';
+import { StewardPermissionText } from './StewardPermissionNotice';
 import { BatchCounts } from './BatchCounts';
 import { actionLabel } from './actionLabel';
 import { Fold } from '@shared/components/ui/Fold';
@@ -13,7 +15,12 @@ import {
   stationSessionMatches,
   StationSessionChangedError,
 } from '@shared/charityManagement';
-import { isAccountChanged, isForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isAccountChanged,
+  isStewardPermissionDenied,
+  isForbidden,
+  isUnauthorized,
+} from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 import { focusAndReveal } from '@shared/operations/useDetailNavigation';
@@ -67,7 +74,12 @@ function CheckResult({ item }: { item: DiscoveryResult }) {
   );
 }
 
-export function DonationDiscoveryControl({
+export function DonationDiscoveryControl(props: Props) {
+  const { discover } = useDonationActionAccess();
+  return discover ? <DiscoveryAction {...props} /> : null;
+}
+
+function DiscoveryAction({
   role,
   accountId,
   target,
@@ -129,7 +141,9 @@ export function DonationDiscoveryControl({
         return result;
       } catch (error) {
         guard();
-        if (isUnauthorized(error) || isForbidden(error)) {
+        if (role === 'steward' && isStewardPermissionDenied(error)) {
+          void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
+        } else if (isUnauthorized(error) || isForbidden(error)) {
           if (isUnauthorized(error)) clearStationSession(client, role);
           setLost(true);
           onCapabilityLoss?.();
@@ -182,6 +196,7 @@ export function DonationDiscoveryControl({
   };
   if (isAccountChanged(job?.error))
     return <p role="alert">{t('common.checkAccountBeforeRetry')}</p>;
+  const denied = role === 'steward' && isStewardPermissionDenied(job?.error);
   if (lost)
     return (
       <p className="field-error" role="alert">
@@ -201,7 +216,7 @@ export function DonationDiscoveryControl({
   const action = buttonLabel ?? t(`common.donationDiscovery.${label}`);
   return (
     <section className="donation-discovery" aria-label={t('common.donationDiscovery.title')}>
-      <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
+      <DraftLeaveGuard dirty={!denied && (working || job?.phase === 'paused')} />
       <Button
         ref={trigger}
         type="button"
@@ -232,7 +247,14 @@ export function DonationDiscoveryControl({
           </div>
         </div>
       ) : null}
-      {job ? (
+      {denied ? (
+        <div className="donation-discovery-progress">
+          <p ref={progress} className="field-error" role="alert" tabIndex={-1}>
+            <StewardPermissionText permission="donations.discover" />
+          </p>
+          {job?.awaitingResult ? <p>{t('common.donationDiscovery.acceptedDenied')}</p> : null}
+        </div>
+      ) : job ? (
         <div className="donation-discovery-progress" hidden={confirming}>
           <p ref={progress} role="status" aria-live="polite" tabIndex={-1}>
             {single && job.results[0] ? (

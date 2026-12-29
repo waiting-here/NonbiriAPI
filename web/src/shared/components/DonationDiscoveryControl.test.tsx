@@ -39,6 +39,30 @@ async function fetchOne(responses: Response[]) {
 }
 
 describe('donation model checks', () => {
+  it('explains an already accepted request when a steward cannot read its result', async () => {
+    const responses = [
+      accepted(),
+      json({ error: { code: 'steward_permission_denied', message: 'Permission denied' } }, 403),
+    ];
+    const request = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal('fetch', request);
+    const view = await renderWithProviders(
+      <DonationDiscoveryControl
+        role="steward"
+        accountId="3"
+        target={{ donation_id: '7', key_id: '11' }}
+      />,
+      { station: 'user', locale: 'en' },
+    );
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 5 },
+    });
+    await view.user.click(screen.getByRole('button', { name: 'Fetch model list' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh donated model catalogs');
+    expect(screen.getByText(/already accepted/i)).toHaveTextContent('cannot check the result');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button')).toBeDisabled();
+  });
   it.each(['7', null])(
     'refreshes the selected scope once after a batch for donation %s and discards a late catalog',
     async (donationId) => {

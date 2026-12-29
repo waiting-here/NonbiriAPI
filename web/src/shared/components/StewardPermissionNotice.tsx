@@ -1,10 +1,18 @@
 import { useTranslation } from 'react-i18next';
 import { Note } from './ui';
 
-export function StewardPermissionNotice({ permission }: { permission?: string }) {
-  const { t } = useTranslation();
+export function StewardPermissionNotice(props: { permission?: string }) {
   return (
     <Note tone="warn">
+      <StewardPermissionText {...props} />
+    </Note>
+  );
+}
+
+export function StewardPermissionText({ permission }: { permission?: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
       <span>{t('management.permissions.denied')}</span>
       {permission && (
         <>
@@ -13,6 +21,6 @@ export function StewardPermissionNotice({ permission }: { permission?: string })
           {t(`management.permissions.labels.${permission.replaceAll('.', '_')}`)}
         </>
       )}
-    </Note>
+    </>
   );
 }

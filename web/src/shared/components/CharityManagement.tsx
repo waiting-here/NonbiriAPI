@@ -6,6 +6,7 @@ import {
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { DonationActionAccess } from './charity/donationActionAccess';
 import { DonationKeyDetailRole } from './charity/donationKeyNavigation';
 import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
@@ -341,7 +342,14 @@ function CharityManagementAccount({
   );
   return (
     <DonationKeyDetailRole.Provider value={canOpenDonation ? frame : null}>
-      {workspaceContent}
+      <DonationActionAccess.Provider
+        value={{
+          discover: donationsAllowed && has('donations.discover'),
+          manageKeys: donationsAllowed && has('donations.manage_keys'),
+        }}
+      >
+        {workspaceContent}
+      </DonationActionAccess.Provider>
     </DonationKeyDetailRole.Provider>
   );
 }

@@ -1008,6 +1008,57 @@ async function useAccountArtwork(page: Page) {
   );
 }
 
+for (const [discover, reset] of [
+  [true, false],
+  [false, true],
+  [false, false],
+] as const) {
+  test(`donation actions follow separate grants (discovery ${discover}, reset ${reset})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['donations.discover'] = discover;
+    policy.permissions['donations.manage_keys'] = reset;
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    await installManagementRoutes(page, 'user', initialState());
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+    const detail = page.locator('.nb-detail-target');
+    await expect(
+      detail.getByRole('heading', { name: 'Donation review', exact: true }),
+    ).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Donation keys', exact: true })).toBeVisible();
+    await expect(
+      detail.getByRole('button', {
+        name: 'Fetch models for all available keys in this donation',
+        exact: true,
+      }),
+    ).toHaveCount(Number(discover));
+    await expect(detail.getByRole('button', { name: 'Fetch model list', exact: true })).toHaveCount(
+      Number(discover),
+    );
+    await expect(detail.locator('.failure-reset-control')).toHaveCount(Number(reset));
+    const batch = page.getByRole('button', { name: 'Batch actions', exact: true });
+    if (discover || reset) {
+      await batch.click();
+      await expect(
+        page.getByRole('menuitem', { name: 'Fetch model lists', exact: true }),
+      ).toHaveCount(Number(discover));
+      await expect(
+        page.getByRole('menuitem', { name: 'Reset failure counts', exact: true }),
+      ).toHaveCount(Number(reset));
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(batch).toHaveCount(0);
+    }
+    await assertStationClean(page, setup);
+  });
+}
+
 test('steward tools and permission limits stay readable at combined zoom', async ({
   context,
   page,

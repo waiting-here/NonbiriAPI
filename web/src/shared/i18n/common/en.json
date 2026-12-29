@@ -278,6 +278,7 @@
       "current": "Donation {{donation}} · key {{key}}",
       "stop": "Stop further requests",
       "resume": "Resume",
+      "acceptedDenied": "The request was already accepted. You cannot check the result with your current permissions. The request has not been canceled.",
       "acceptedHelp": "The request was accepted. Checking the result will not fetch the model list again for this key. Ending the wait does not cancel the request.",
       "requestKeyHelp": "The browser could not create a request ID. No request was sent for this key. Select Resume to try this key again.",
       "uncertainHelp": "This request may have been accepted. Stay on this page and select Resume to use the same request ID.",

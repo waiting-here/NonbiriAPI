@@ -30,7 +30,7 @@
   }
 }
 .donation-discovery .inline-notice > p[tabindex],
-.donation-discovery-progress > p[role='status'] {
+.donation-discovery-progress > p[tabindex] {
   scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 .donation-discovery-progress {
@@ -43,7 +43,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.donation-discovery-progress > p[role='status'],
+.donation-discovery-progress > p[tabindex],
 .donation-discovery-progress summary strong,
 .donation-discovery-progress li {
   text-wrap: balance;

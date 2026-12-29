@@ -22,6 +22,7 @@ import {
   RepeatedFilterError,
   Fold,
   MoreMenu,
+  type MoreMenuItem,
   Segmented,
   Note,
   Button,
@@ -75,6 +76,7 @@ import {
   validText,
 } from './managementFields';
 import { DonationReviewFacts, DonationThanks } from '../DonationControlFacts';
+import { useDonationActionAccess } from './donationActionAccess';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
 import {
   DonationHandlingControl,
@@ -1040,6 +1042,7 @@ export function DonationsPanel({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
+  const { discover, manageKeys } = useDonationActionAccess();
   // Choosing the same action again should bring its retained panel back into view.
   const [batch, setBatch] = useState<{ kind: 'discovery' | 'reset' } | null>(null);
   const [receipt, setReceipt] = useState<ManagedDonation | null>(null);
@@ -1294,6 +1297,22 @@ export function DonationsPanel({
       </Card>
     );
   }
+  const batchItems: MoreMenuItem[] = [];
+  if (discover)
+    batchItems.push({
+      label: t('common.operations.charity.batchDiscovery', {
+        defaultValue: 'Fetch model lists',
+      }),
+      onSelect: () => setBatch({ kind: 'discovery' }),
+    });
+  if (manageKeys)
+    batchItems.push({
+      label: t('common.operations.charity.batchFailureReset', {
+        defaultValue: 'Reset failure counts',
+      }),
+      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
+      onSelect: () => setBatch({ kind: 'reset' }),
+    });
   const reviewReceipt = (
     <>
       {receipt ? <ReviewSaved receipt={receipt} /> : null}
@@ -1384,36 +1403,24 @@ export function DonationsPanel({
                   })
                 }
               />
-              <div className="charity-batch-menu">
-                <MoreMenu
-                  label={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  trigger={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  triggerClassName=""
-                  menuClassName="charity-batch-options"
-                  onOpen={(button) => {
-                    batchTrigger.current = button;
-                  }}
-                  items={[
-                    {
-                      label: t('common.operations.charity.batchDiscovery', {
-                        defaultValue: 'Fetch model lists',
-                      }),
-                      onSelect: () => setBatch({ kind: 'discovery' }),
-                    },
-                    {
-                      label: t('common.operations.charity.batchFailureReset', {
-                        defaultValue: 'Reset failure counts',
-                      }),
-                      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
-                      onSelect: () => setBatch({ kind: 'reset' }),
-                    },
-                  ]}
-                />
-              </div>
+              {batchItems.length > 0 ? (
+                <div className="charity-batch-menu">
+                  <MoreMenu
+                    label={t('common.operations.charity.batchActions', {
+                      defaultValue: 'Batch actions',
+                    })}
+                    trigger={t('common.operations.charity.batchActions', {
+                      defaultValue: 'Batch actions',
+                    })}
+                    triggerClassName=""
+                    menuClassName="charity-batch-options"
+                    onOpen={(button) => {
+                      batchTrigger.current = button;
+                    }}
+                    items={batchItems}
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="charity-donation-toolbar">
               <TextFilterBar

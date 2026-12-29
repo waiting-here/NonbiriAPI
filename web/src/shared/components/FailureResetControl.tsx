@@ -1,4 +1,6 @@
 import { ConfirmDialog } from './ConfirmDialog';
+import { useDonationActionAccess } from './charity/donationActionAccess';
+import { StewardPermissionText } from './StewardPermissionNotice';
 import { BatchCounts } from './BatchCounts';
 import { actionLabel } from './actionLabel';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
@@ -13,7 +15,12 @@ import {
   stationSessionMatches,
   StationSessionChangedError,
 } from '@shared/charityManagement';
-import { isAccountChanged, isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isAccountChanged,
+  isStewardPermissionDenied,
+  isManagementForbidden,
+  isUnauthorized,
+} from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   resetFailures,
@@ -50,13 +57,12 @@ interface Props {
   disabled?: boolean;
   onCapabilityLoss?: () => void;
 }
-export function FailureResetControl({
-  role,
-  selection,
-  choices,
-  disabled,
-  onCapabilityLoss,
-}: Props) {
+export function FailureResetControl(props: Props) {
+  const { manageKeys } = useDonationActionAccess();
+  return manageKeys ? <ResetAction {...props} /> : null;
+}
+
+function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [chosen, setChosen] = useState(new Map<string, FailureResetChoice>());
@@ -127,7 +133,9 @@ export function FailureResetControl({
         return result;
       } catch (error) {
         guard();
-        if (isUnauthorized(error) || isManagementForbidden(error)) {
+        if (role === 'steward' && isStewardPermissionDenied(error)) {
+          void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
+        } else if (isUnauthorized(error) || isManagementForbidden(error)) {
           if (isUnauthorized(error)) clearStationSession(client, role);
           setLost(true);
           onCapabilityLoss?.();
@@ -163,7 +171,7 @@ export function FailureResetControl({
             return;
           }
           render((n) => n + 1);
-          if (isAccountChanged(run.error)) return;
+          if (isAccountChanged(run.error) || isStewardPermissionDenied(run.error)) return;
           if (run.phase === 'done' || run.phase === 'paused') void refresh();
         },
       },
@@ -183,10 +191,11 @@ export function FailureResetControl({
   };
   if (isAccountChanged(job?.error))
     return <p role="alert">{t('common.checkAccountBeforeRetry')}</p>;
+  const denied = role === 'steward' && isStewardPermissionDenied(job?.error);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
-      <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
+      <DraftLeaveGuard dirty={!denied && (working || job?.phase === 'paused')} />
       <p ref={job ? undefined : step} tabIndex={-1}>
         {t('common.failureReset.help')}
       </p>
@@ -262,6 +271,10 @@ export function FailureResetControl({
             </Button>
           </div>
         </>
+      ) : denied ? (
+        <p ref={step} className="field-error" role="alert" tabIndex={-1}>
+          <StewardPermissionText permission="donations.manage_keys" />
+        </p>
       ) : (
         <>
           <ConfirmDialog

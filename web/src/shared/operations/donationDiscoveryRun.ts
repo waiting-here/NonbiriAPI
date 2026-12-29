@@ -1,4 +1,4 @@
-import { ApiError, isAccountChanged } from '@shared/query/http';
+import { ApiError, isAccountChanged, isStewardPermissionDenied } from '@shared/query/http';
 import { operationKey } from './api';
 import type {
   DiscoveryEvidence,
@@ -65,7 +65,7 @@ export class DonationDiscoveryRun {
   }
   async skipResult() {
     if (this.phase !== 'paused' || !this.error || !this.awaitingResult) return;
-    if (isAccountChanged(this.error)) return;
+    if (isAccountChanged(this.error) || isStewardPermissionDenied(this.error)) return;
     this.finish('unconfirmed');
     await this.resume();
   }
@@ -89,7 +89,13 @@ export class DonationDiscoveryRun {
     this.io.progress();
   }
   async resume() {
-    if (this.running || this.phase === 'done' || isAccountChanged(this.error)) return;
+    if (
+      this.running ||
+      this.phase === 'done' ||
+      isAccountChanged(this.error) ||
+      isStewardPermissionDenied(this.error)
+    )
+      return;
     this.running = true;
     this.stopped = false;
     this.error = null;

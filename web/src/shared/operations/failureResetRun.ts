@@ -1,4 +1,4 @@
-import { isAccountChanged } from '@shared/query/http';
+import { isAccountChanged, isStewardPermissionDenied } from '@shared/query/http';
 import { operationKey } from './api';
 import type {
   FailureResetBatch,
@@ -95,7 +95,13 @@ export class FailureResetRun {
     return this.resume();
   }
   async resume() {
-    if (this.running || this.phase === 'done' || isAccountChanged(this.error)) return;
+    if (
+      this.running ||
+      this.phase === 'done' ||
+      isAccountChanged(this.error) ||
+      isStewardPermissionDenied(this.error)
+    )
+      return;
     this.running = true;
     this.stopped = false;
     this.error = null;
