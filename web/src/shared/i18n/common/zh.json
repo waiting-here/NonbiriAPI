@@ -626,6 +626,8 @@
         "stewardEmpty": "没有日志",
         "stewardEmptyBody": "当前筛选范围内没有可见记录。",
         "attempts": "服务调用记录",
+        "attemptCount_one": "尝试 {{amount}} 次",
+        "attemptCount_other": "尝试 {{amount}} 次",
         "noAttempts": "没有记录到服务调用。",
         "noMatchingAttempts": "本页没有符合条件的服务调用。",
         "connectorModel": "服务类型 / 模型",

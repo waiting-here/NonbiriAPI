@@ -626,6 +626,8 @@
         "stewardEmpty": "No logs",
         "stewardEmptyBody": "No visible records match the current filters.",
         "attempts": "Service call attempts",
+        "attemptCount_one": "{{amount}} attempt",
+        "attemptCount_other": "{{amount}} attempts",
         "noAttempts": "No service calls were recorded.",
         "noMatchingAttempts": "There are no matching service calls on this page.",
         "connectorModel": "Service type / model",

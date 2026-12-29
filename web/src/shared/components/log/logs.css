@@ -17,6 +17,10 @@
   max-width: 18rem;
   overflow-wrap: anywhere;
 }
+.log-table td[data-column='elapsed'] .nb-sub {
+  min-inline-size: 7.75em;
+  text-wrap: balance;
+}
 .log-model {
   display: block;
   min-width: 11rem;
@@ -45,6 +49,12 @@
   }
   .log-usage__pair {
     font-size: min(1em, 24px);
+  }
+  .log-table .nb-table td[data-column='elapsed'] {
+    font-size: min(1em, 16px);
+  }
+  .log-table td[data-column='elapsed'] .nb-sub {
+    font-size: min(1em, 15px);
   }
   .log-table td[data-column='usage']::before {
     word-break: keep-all;
@@ -763,6 +773,9 @@
     :is(time, .log-usage, .log-result .nb-badge, .nb-actions .nb-btn, .nb-amount) {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .log-table td[data-column='elapsed'] .nb-sub {
+    min-inline-size: 0;
   }
   .log-table .nb-table .nb-sub {
     margin: 0;

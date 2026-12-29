@@ -1150,7 +1150,12 @@ function ScopedRoleLogPanel({
           {duration(row)}
           {'attempt_count' in row && (
             <span className="nb-sub">
-              {t('common.operations.logs.attempts')} · {row.attempt_count}
+              {t(
+                row.attempt_count === '1'
+                  ? 'common.operations.logs.attemptCount_one'
+                  : 'common.operations.logs.attemptCount_other',
+                { amount: row.attempt_count },
+              )}
             </span>
           )}
         </>

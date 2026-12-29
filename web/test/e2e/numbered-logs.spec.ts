@@ -787,6 +787,40 @@ for (const role of ['admin', 'steward'] as const) {
   });
 }
 
+for (const locale of ['zh', 'en'] as const) {
+  test(`attempt totals stay readable in log rows and enlarged cards (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 320);
+    const rows = ['1', '0', '23'].map((attempt_count, i) => {
+      const record = row('steward', i + 1);
+      return { ...record, attempt_count, completed_at: record.started_at + (i === 2 ? 1248 : i) };
+    });
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs');
+    const totals = page.locator('.log-table td[data-column="elapsed"] .nb-sub');
+    await expect(totals).toHaveText(
+      locale === 'zh'
+        ? ['尝试 1 次', '尝试 0 次', '尝试 23 次']
+        : ['1 attempt', '0 attempts', '23 attempts'],
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const elapsed = page.locator('.log-table td[data-column="elapsed"]');
+    await expect(elapsed.last()).toContainText(locale === 'zh' ? '1248 秒' : '1248 seconds');
+    await expectWholeWords(elapsed, '\\d+\\s+(?:秒|seconds?|次|attempts?)');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(totals, '\\d+\\s+(?:次|attempts?)');
+      await expectControlsInFrame(totals, 'td');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
+  });
+}
+
 test('enlarged log cards keep the charge and its credit unit together', async ({ page }) => {
   const { origin, guard } = await prepare(page, 'steward', 'zh', 320);
   await page.route(origin + '/api/steward/logs?*', (route) =>
@@ -1389,6 +1423,7 @@ test('ordinary charity log detail exposes no attempt list or attempt pagination'
     body: { request: row('user', 1, true), caller_safe_result: { class: 'success' } },
   });
   await page.goto(`${origin}/logs`);
+  await expect(page.locator('.log-table td[data-column="elapsed"]')).toHaveText('1 second');
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog).toBeVisible();
