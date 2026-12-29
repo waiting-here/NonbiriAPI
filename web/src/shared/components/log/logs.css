@@ -244,11 +244,26 @@
   container: log-attempt / inline-size;
 }
 .log-attempt-heading .nb-badge,
+.log-detail-content .nb-copy-value > .nb-btn,
 .log-attempt .nb-actions > .nb-btn {
   min-width: 0;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+@container (width < 14rem) {
+  .log-attempt {
+    padding-inline: 3%;
+  }
+  .log-detail-content .nb-copy-value > .nb-btn {
+    padding-inline: min(0.425em, 8px);
+    text-wrap: balance;
+  }
+}
+@container (width < 9rem) {
+  .log-detail-content .nb-copy-value > .nb-btn {
+    font-size: min(1em, 18px);
+  }
 }
 @container log-attempt (width < 22rem) {
   .log-attempt dl > div {

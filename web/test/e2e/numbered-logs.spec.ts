@@ -787,6 +787,68 @@ for (const role of ['admin', 'steward'] as const) {
   });
 }
 
+test('request and attempt counters and copied values fit the enlarged log inspector', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'admin', 'en', 390);
+  const input = '9007199254740993';
+  const measured = { ...usage, uncached_input_tokens: input, total_tokens: '9007199254740994' };
+  const request = { ...row('admin', 1), usage: measured, attempt_count: '1' };
+  const path = '/admin/api/logs';
+  await page.route(origin + path + '**', (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === path) {
+      return route.fulfill({
+        json: { data: [request], next_cursor: null, pagination: windowFor(1, 1, 20) },
+      });
+    }
+    if (pathname === path + '/' + request.id) {
+      return route.fulfill({
+        json: {
+          request,
+          attempts: { data: [{ ...attempt('admin', 1), usage: measured }], next_cursor: null },
+          attempt_pagination: windowFor(1, 1, 20),
+        },
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto(origin + '/logs');
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
+  await clickDisclosure(dialog.locator('summary').filter({ hasText: 'Service call attempts' }));
+  const groups = dialog.locator('.token-buckets');
+  await expect(groups).toHaveCount(2);
+  for (const list of await groups.all()) {
+    await expect(list.locator('li .mono')).toHaveText([input, '0', '0', '1']);
+  }
+  const copies = dialog.locator('.log-attempt-facts .nb-copy-value > button');
+  await expect(copies).toHaveCount(3);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        async writeText(text: string) {
+          if (text !== '2') throw new Error('Unexpected key ID');
+        },
+      },
+    });
+    document.execCommand = () => false;
+  });
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectControlsInFrame(groups, 'dd');
+    await expectControlsInFrame(copies, 'dd');
+    await copies.nth(1).click();
+    await expect(copies.nth(1)).toHaveText('Copied');
+    await expectWholeWords(copies);
+    await expectControlsInFrame(copies, 'dd');
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+  guard.assertNone();
+});
+
 test('complete header lists fetch lazily and remain usable in light and dark desktop and mobile views', async ({
   page,
 }) => {

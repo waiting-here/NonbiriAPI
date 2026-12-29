@@ -1043,7 +1043,14 @@ tr:first-child td {
   display: grid;
   gap: 0.15rem;
   font-size: 0.82rem;
-  white-space: nowrap;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.token-buckets :is(.token-bucket-label, .mono) {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 
 .token-bucket-label {
