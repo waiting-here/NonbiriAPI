@@ -170,6 +170,13 @@ export function DonationDiscoveryControl({
     );
   const single = 'key_id' in target;
   const working = job?.phase === 'running';
+  const currentId = job?.current ? `${id}-current` : undefined;
+  const pauseHelp = () => {
+    if (job?.needsRequestKey) return t('common.donationDiscovery.requestKeyHelp');
+    if (job?.awaitingResult) return t('common.donationDiscovery.acceptedHelp');
+    if (job?.current) return t('common.donationDiscovery.uncertainHelp');
+    return t('common.donationDiscovery.resumeHelp');
+  };
   const label = single ? 'one' : target.donation_id === null ? 'all' : 'donation';
   return (
     <section className="donation-discovery" aria-label={t('common.donationDiscovery.title')}>
@@ -202,13 +209,15 @@ export function DonationDiscoveryControl({
           <p role="status" aria-live="polite">
             {single && job.results[0] ? (
               <CheckResult item={job.results[0]} />
+            ) : job.stopping ? (
+              t('common.donationDiscovery.stopping', job.counts)
             ) : (
               t(`common.donationDiscovery.${job.phase}`, job.counts)
             )}
           </p>
           {!single ? <p>{t('common.donationDiscovery.counts', job.counts)}</p> : null}
-          {working && job.current ? (
-            <p>
+          {job.current ? (
+            <p id={currentId} className="donation-discovery-current">
               {t('common.donationDiscovery.current', {
                 donation: job.current.donation_id,
                 key: job.current.key_id,
@@ -216,23 +225,20 @@ export function DonationDiscoveryControl({
             </p>
           ) : null}
           {working && !single ? (
-            <Button type="button" onClick={() => job.stop()}>
+            <Button type="button" disabled={job.stopping} onClick={() => job.stop()}>
               {t('common.donationDiscovery.stop')}
             </Button>
           ) : null}
           {job.phase === 'paused' ? (
             <>
-              <p>
-                {job.awaitingResult
-                  ? t('common.donationDiscovery.acceptedHelp')
-                  : t(
-                      single
-                        ? 'common.donationDiscovery.uncertainHelp'
-                        : 'common.donationDiscovery.resumeHelp',
-                    )}
-              </p>
+              <p>{pauseHelp()}</p>
               <div className="nb-actions">
-                <Button type="button" disabled={disabled} onClick={() => void job.resume()}>
+                <Button
+                  type="button"
+                  disabled={disabled}
+                  aria-describedby={currentId}
+                  onClick={() => void job.resume()}
+                >
                   {job.awaitingResult
                     ? t(
                         single
@@ -242,7 +248,12 @@ export function DonationDiscoveryControl({
                     : t('common.donationDiscovery.resume')}
                 </Button>
                 {job.awaitingResult && job.error ? (
-                  <Button type="button" disabled={disabled} onClick={() => void job.skipResult()}>
+                  <Button
+                    type="button"
+                    disabled={disabled}
+                    aria-describedby={currentId}
+                    onClick={() => void job.skipResult()}
+                  >
                     {t(
                       single
                         ? 'common.donationDiscovery.endWait'
@@ -253,7 +264,7 @@ export function DonationDiscoveryControl({
               </div>
             </>
           ) : null}
-          {job.error ? <ErrorState error={job.error} /> : null}
+          {job.error && !job.needsRequestKey ? <ErrorState error={job.error} /> : null}
           {!single && job.results.length > 0 ? (
             <Fold plain title={t('common.donationDiscovery.results')}>
               <ol>

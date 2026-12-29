@@ -37,6 +37,7 @@
     font-size: min(1em, 15px);
   }
 }
+.donation-discovery-current,
 .donation-discovery-time {
   display: block;
   text-wrap: balance;

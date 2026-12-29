@@ -50,7 +50,12 @@ export class DonationDiscoveryRun {
     }
   }
   stop() {
+    if (this.phase !== 'running' || this.stopped) return;
     this.stopped = true;
+    this.io.progress();
+  }
+  get stopping() {
+    return this.phase === 'running' && this.stopped;
   }
   get needsRequestKey() {
     return this.current !== null && this.pending === null;

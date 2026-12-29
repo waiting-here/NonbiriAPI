@@ -230,6 +230,99 @@ describe('donation model checks', () => {
     expect(screen.getByText(/模型拉取与活动诊断/)).toBeVisible();
     expect(fetch).toHaveBeenCalledTimes(3);
   });
+  it('keeps the pending donation and key available when a batch read is blocked', async () => {
+    const responses = [
+      json({ items: [{ donation_id: '7', key_id: '11' }], next_cursor: null }),
+      accepted(),
+      locked(),
+      json({ ...checking, state: 'succeeded', result: 'nonempty', count: '8' }),
+    ];
+    const fetch = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal('fetch', fetch);
+    const { user, queryClient } = await renderWithProviders(
+      <DonationDiscoveryControl
+        role="admin"
+        accountId="admin:fixture"
+        target={{ donation_id: null }}
+      />,
+      { station: 'admin', locale: 'en' },
+    );
+    queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    await user.click(screen.getByRole('button', { name: /Fetch models for all/ }));
+    await user.click(screen.getByRole('button', { name: 'Start fetching' }));
+    const retry = await screen.findByRole('button', { name: 'Check result and continue' });
+    const skip = screen.getByRole('button', { name: 'Skip this result and continue' });
+    expect(screen.getByText('Donation 7 · key 11')).toBeVisible();
+    expect(retry).toHaveAccessibleDescription('Donation 7 · key 11');
+    expect(skip).toHaveAccessibleDescription('Donation 7 · key 11');
+    await user.click(retry);
+    expect(await screen.findByText(/1 succeeded/)).toBeVisible();
+    expect(screen.queryByText('Donation 7 · key 11')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+  it('does not let a different steward resume the previous discovery', async () => {
+    const responses = [accepted(), locked()];
+    const fetch = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal('fetch', fetch);
+    const { user, queryClient } = await renderWithProviders(
+      <DonationDiscoveryControl
+        role="steward"
+        accountId="3"
+        target={{ donation_id: '7', key_id: '11' }}
+      />,
+      { station: 'user', locale: 'en' },
+    );
+    const session = (id: string) => ({
+      user: { id, username: 'steward-' + id, effective_level: 6 },
+    });
+    queryClient.setQueryData(['user', 'session'], session('3'));
+    await user.click(screen.getByRole('button', { name: 'Fetch model list' }));
+    const retry = await screen.findByRole('button', { name: 'Check result' });
+    expect(retry).toHaveAccessibleDescription('Donation 7 · key 11');
+    queryClient.setQueryData(['user', 'session'], session('4'));
+    await user.click(retry);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('Donation 7 · key 11')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check result' })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('reports a pending stop and refreshes the catalog when the last read completes', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const responses = [
+      json({ items: [{ donation_id: '7', key_id: '11' }], next_cursor: null }),
+      accepted(),
+      pending,
+    ];
+    const fetch = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal('fetch', fetch);
+    const { user, queryClient } = await renderWithProviders(
+      <DonationDiscoveryControl role="steward" accountId="3" target={{ donation_id: '7' }} />,
+      { station: 'user', locale: 'zh' },
+    );
+    queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 6 },
+    });
+    const catalog = donationKeyCatalogKeys.page('steward', '3', '7', '11', '1', 20, '');
+    queryClient.setQueryData(catalog, 'old');
+    const trigger = screen.getByRole('button', { name: '拉取本捐赠全部有效密钥的模型列表' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: '开始拉取' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const stop = screen.getByRole('button', { name: '停止后续拉取' });
+    await user.click(stop);
+    expect(stop).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('正在等待当前操作结束');
+    expect(queryClient.getQueryState(catalog)?.isInvalidated).toBe(false);
+    finish(json({ ...checking, state: 'succeeded', result: 'nonempty', count: '9' }));
+    expect(await screen.findByText(/批量处理结束/)).toBeVisible();
+    expect(queryClient.getQueryState(catalog)?.isInvalidated).toBe(true);
+    expect(trigger).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '继续拉取' })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
   it('explains local eligibility without blaming the provider', async () => {
     const { fetch } = await fetchOne([locked()]);
     expect(await screen.findByText(/catalog source/i)).toBeVisible();
