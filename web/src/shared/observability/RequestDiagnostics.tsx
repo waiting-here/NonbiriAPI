@@ -15,7 +15,7 @@ import {
 } from './api';
 import type { FormattedError } from './formatError';
 import { sourceFlagLabel, sourceQualityLabel } from './sourceLabels';
-import { fieldLabel, riskCopy } from '@shared/riskAudit/copy';
+import { fieldLabel } from '@shared/riskAudit/copy';
 import './observability.css';
 
 export function RequestSource(props: { role: DiagnosticRole; requestID: string }) {
@@ -24,7 +24,6 @@ export function RequestSource(props: { role: DiagnosticRole; requestID: string }
 
 function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; requestID: string }) {
   const { t } = useTranslation();
-  const labels = riskCopy(t);
   const report = useContext(LogReadError);
   const [source, setSource] = useState<SourceFacts | null>();
   const [error, setError] = useState(false);
@@ -49,28 +48,36 @@ function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; reques
       </p>
     );
   if (source === null) return <p>{t('common.diagnostics.noSourceDetailsRecorded')}</p>;
+  return <RequestSourceDetails source={source} />;
+}
+
+export function RequestSourceDetails({ source }: { source: SourceFacts }) {
+  const { t } = useTranslation();
+  const labels = { ip: t('common.riskAudit.ip'), quality: t('common.riskAudit.quality') };
+  const fields = Object.entries(source).filter(([key]) => key !== 'quality');
+  // An invalid or fully truncated header can have quality flags but no stored value.
+  for (const [key, flags] of Object.entries(source.quality ?? {})) {
+    if (!Object.hasOwn(source, key) && Object.values(flags).some(Boolean)) fields.push([key, '']);
+  }
   return (
     <section className="request-diagnostics" aria-label={t('common.diagnostics.requestSource')}>
       <p>{t('common.diagnostics.clientHeadersAreSelfreportedClues')}</p>
-      <dl>
-        {Object.entries(source)
-          .filter(([key]) => key !== 'quality')
-          .map(([key, value]) => (
+      <dl className="nb-facts nb-facts--inline">
+        {fields.map(([key, value]) => {
+          const flags = Object.entries(source.quality?.[key] ?? {})
+            .filter(([, flag]) => flag)
+            .map(([flag]) => sourceFlagLabel(flag, t))
+            .join(' · ');
+          return (
             <div key={key}>
               <dt>{key === 'ip_quality' ? labels.quality : fieldLabel(key, labels)}</dt>
               <dd>
-                {key === 'ip_quality' ? sourceQualityLabel(String(value), t) : String(value)}{' '}
-                {source.quality?.[key] && (
-                  <span>
-                    {Object.entries(source.quality[key])
-                      .filter(([, flag]) => flag)
-                      .map(([flag]) => sourceFlagLabel(flag, t))
-                      .join(', ')}
-                  </span>
-                )}
+                {key === 'ip_quality' ? sourceQualityLabel(String(value), t) : String(value)}
+                {flags && <span className="nb-small">{value ? ` (${flags})` : flags}</span>}
               </dd>
             </div>
-          ))}
+          );
+        })}
       </dl>
     </section>
   );

@@ -254,7 +254,12 @@ describe('independent management diagnostics', () => {
         protocol_complete: false,
       },
       body: { ...metadata, encoding: 'utf-8', body: '<script>untrusted</script>' },
-      source: { effective_ip: '192.0.2.17', ip_quality: 'direct_peer', user_agent: '<img src=x>' },
+      source: {
+        effective_ip: '192.0.2.17',
+        ip_quality: 'direct_peer',
+        user_agent: '<img src=x>',
+        quality: { referer: { invalid: true }, user_agent: { multiple: true } },
+      },
     });
     const view = render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
     expect(request.apiFetch).not.toHaveBeenCalled();
@@ -265,6 +270,10 @@ describe('independent management diagnostics', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load error details and source' }));
     expect(await screen.findByText('<script>untrusted</script>')).toBeInTheDocument();
     expect(screen.getByText('<img src=x>')).toBeInTheDocument();
+    expect(screen.getByText('Direct connection address')).toBeVisible();
+    expect(screen.getByText('Referer').nextElementSibling).toHaveTextContent('Invalid format');
+    expect(screen.getByText('User-Agent').nextElementSibling).toHaveTextContent('Multiple values');
+    expect(screen.queryByText(/"multiple":true/)).toBeNull();
     expect(screen.getByText('The peer reset the connection')).toBeVisible();
     expect(screen.getByText('Completion was not confirmed')).toBeVisible();
     fireEvent.click(screen.getByText('Technical evidence'));
@@ -274,6 +283,7 @@ describe('independent management diagnostics', () => {
     view.rerender(<IndependentDiagnostics role="admin" accountId="b" scopeReady />);
     expect(screen.queryByText('<script>untrusted</script>')).toBeNull();
     expect(screen.queryByText('<img src=x>')).toBeNull();
+    expect(screen.queryByText('Invalid format')).toBeNull();
     expect(request.apiFetch).toHaveBeenCalledTimes(2);
     view.rerender(<IndependentDiagnostics role="admin" accountId="b" scopeReady={false} />);
     expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();

@@ -14,7 +14,7 @@ import {
 import { SimplePager } from '@shared/operations/SimplePager';
 import { formatDateTime } from '@shared/utils/datetime';
 import { useDisplayTimeContext } from '@shared/components/timeContextValue';
-import { RawErrorViewer } from './RequestDiagnostics';
+import { RawErrorViewer, RequestSourceDetails } from './RequestDiagnostics';
 import type { DiagnosticRole } from './api';
 import {
   getIndependentDiagnostic,
@@ -499,21 +499,7 @@ function Detail({
             <DispatchDetails dispatch={detail.item.dispatch} />
           )}
           {detail.body.save_state === 'saved' && <RawErrorViewer key={id} body={detail.body} />}
-          {detail.source && (
-            <section aria-label={words('Request source', '请求来源')}>
-              <p>
-                {words('Client headers are self-reported clues.', '客户端请求头是客户端自报线索。')}
-              </p>
-              <dl className="nb-facts nb-facts--inline">
-                {Object.entries(detail.source).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
+          {detail.source && <RequestSourceDetails source={detail.source} />}
         </>
       )}
     </div>

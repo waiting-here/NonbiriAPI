@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AttemptErrors, RawErrorViewer } from './RequestDiagnostics';
+import { AttemptErrors, RawErrorViewer, RequestSource } from './RequestDiagnostics';
 import { errorBytes, type ErrorBody } from './api';
 
 const requests = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -22,6 +22,33 @@ afterEach(() => {
 });
 
 describe('request diagnostics', () => {
+  it('keeps the source warning when an invalid or truncated field has no stored value', async () => {
+    requests.apiFetch.mockResolvedValueOnce({
+      effective_ip: '192.0.2.17',
+      ip_quality: 'trusted_forwarded',
+      http_referer: 'https://client.example.test',
+      origin: 'https://origin.example.test',
+      quality: {
+        referer: { invalid: true },
+        origin: { multiple: true, truncated: false },
+        user_agent: { truncated: true },
+        sdk_lang: { invalid: false },
+      },
+    });
+    const requestID = 'req_AAAAAAAAAAAAAAAAAAAAAA';
+    render(<RequestSource role="steward" requestID={requestID} />);
+    expect(await screen.findByText('Address supplied by a trusted proxy')).toBeVisible();
+    const valueFor = (field: string) => screen.getByText(field).nextElementSibling;
+    expect(valueFor('Referer')).toHaveTextContent('Invalid format');
+    expect(valueFor('HTTP-Referer')).toHaveTextContent(/^https:\/\/client\.example\.test$/);
+    expect(valueFor('User-Agent')).toHaveTextContent('Truncated');
+    expect(valueFor('Origin')).toHaveTextContent('Multiple values received');
+    expect(valueFor('Origin')).not.toHaveTextContent('Truncated');
+    expect(screen.queryByText('X-Stainless-Lang')).toBeNull();
+    expect(requests.apiFetch).toHaveBeenCalledTimes(1);
+    expect(requests.apiFetch.mock.calls[0][0]).toBe('/api/steward/logs/' + requestID + '/source');
+  });
+
   it('fetches metadata and original bodies only after explicit requests', async () => {
     const metadata = {
       event_seq: 1,
