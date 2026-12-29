@@ -142,6 +142,8 @@ for (const scenario of [
     await page.getByRole('menuitem', { name: operations.batchFailureReset, exact: true }).click();
     const control = page.locator('.failure-reset-control').first();
     await expect(control).toHaveAttribute('open', '');
+    await expect(control.locator('summary').first()).toBeFocused();
+    await expect(control.locator('summary').first()).toBeInViewport({ ratio: 1 });
     const checkNarrowPanel = async () => {
       await page.setViewportSize({ width: 320, height: 850 });
       await page.evaluate(() => {

@@ -44,7 +44,7 @@ import {
   type ManagedDonationKeySummary,
 } from '@shared/operations/donationPages';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { revealAfterLayout, useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DonationKeyFinder, keyLayout } from '../DonationKeyList';
@@ -1029,6 +1029,12 @@ function NextPendingReview({
   );
 }
 
+function focusBatchControl(target: HTMLElement | null | undefined) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  revealAfterLayout(target, 'center');
+}
+
 export function DonationsPanel({
   role,
   accountId,
@@ -1039,7 +1045,8 @@ export function DonationsPanel({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
-  const [batch, setBatch] = useState<'discovery' | 'reset' | null>(null);
+  // Choosing the same action again should bring its retained panel back into view.
+  const [batch, setBatch] = useState<{ kind: 'discovery' | 'reset' } | null>(null);
   const [receipt, setReceipt] = useState<ManagedDonation | null>(null);
   const [useReceipt, setUseReceipt] = useState<{
     donationId: string;
@@ -1047,7 +1054,18 @@ export function DonationsPanel({
     labels: ReviewedUseLabel[];
   } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
+  const batchTrigger = useRef<HTMLButtonElement>(null);
+  const discoveryBatchRef = useRef<HTMLDivElement>(null);
   const resetBatchRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!batch) return;
+    const panel = batch.kind === 'reset' ? resetBatchRef.current : discoveryBatchRef.current;
+    const details = panel?.querySelector('details');
+    if (details) details.open = true;
+    focusBatchControl(
+      panel?.querySelector<HTMLElement>('summary, button:enabled, [role="status"]'),
+    );
+  }, [batch]);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
   const rawHandling = singleFilter(searchParams, 'handling');
@@ -1377,23 +1395,22 @@ export function DonationsPanel({
                   })}
                   triggerClassName=""
                   menuClassName="charity-batch-options"
+                  onOpen={(button) => {
+                    batchTrigger.current = button;
+                  }}
                   items={[
                     {
                       label: t('common.operations.charity.batchDiscovery', {
-                        defaultValue: 'Discover all donations',
+                        defaultValue: 'Fetch model lists',
                       }),
-                      onSelect: () => setBatch('discovery'),
+                      onSelect: () => setBatch({ kind: 'discovery' }),
                     },
                     {
                       label: t('common.operations.charity.batchFailureReset', {
-                        defaultValue: 'Reset failure streaks',
+                        defaultValue: 'Reset failure counts',
                       }),
                       disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
-                      onSelect: () => {
-                        setBatch('reset');
-                        const details = resetBatchRef.current?.querySelector('details');
-                        if (details) details.open = true;
-                      },
+                      onSelect: () => setBatch({ kind: 'reset' }),
                     },
                   ]}
                 />
@@ -1575,7 +1592,11 @@ export function DonationsPanel({
                 </Field>
               </TextFilterBar>
             </div>
-            <div hidden={batch !== 'discovery'} className="charity-batch-section">
+            <div
+              hidden={batch?.kind !== 'discovery'}
+              ref={discoveryBatchRef}
+              className="charity-batch-section"
+            >
               <DonationDiscoveryControl
                 key={`discovery-all:${role}:${accountId}`}
                 accountId={accountId}
@@ -1584,7 +1605,11 @@ export function DonationsPanel({
                 onCapabilityLoss={onCapabilityLoss}
               />
             </div>
-            <div hidden={batch !== 'reset'} ref={resetBatchRef} className="charity-batch-section">
+            <div
+              hidden={batch?.kind !== 'reset'}
+              ref={resetBatchRef}
+              className="charity-batch-section"
+            >
               {filtersValid && list.data ? (
                 <FailureResetControl
                   key={`${role}:${accountId}:${status}:${handling}:${query}:${userID}:${discordID}`}
@@ -1614,8 +1639,15 @@ export function DonationsPanel({
               ) : null}
             </div>
             {batch ? (
-              <button type="button" className="nb-btn nb-btn--ghost" onClick={() => setBatch(null)}>
-                {t('common.close')}
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost"
+                onClick={() => {
+                  setBatch(null);
+                  focusBatchControl(batchTrigger.current);
+                }}
+              >
+                {t('common.operations.charity.hideBatch')}
               </button>
             ) : null}
             <div {...pager.results(t(charityCopyKey(role, 'donationsTitle')))}>

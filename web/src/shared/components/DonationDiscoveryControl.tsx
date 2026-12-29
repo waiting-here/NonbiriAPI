@@ -206,7 +206,7 @@ export function DonationDiscoveryControl({
       ) : null}
       {job ? (
         <div className="donation-discovery-progress">
-          <p role="status" aria-live="polite">
+          <p role="status" aria-live="polite" tabIndex={-1}>
             {single && job.results[0] ? (
               <CheckResult item={job.results[0]} />
             ) : job.stopping ? (

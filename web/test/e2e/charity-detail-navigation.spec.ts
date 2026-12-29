@@ -1294,7 +1294,7 @@ for (const station of ['admin', 'user'] as const) {
         'charity_section=donations&handling=pending&donations_page=2&donations_page_size=10',
     );
     await page.getByRole('button', { name: 'Batch actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Discover all donations', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Fetch model lists', exact: true }).click();
     await page
       .getByRole('button', { name: 'Fetch models for all available donation keys', exact: true })
       .click();
@@ -1578,7 +1578,7 @@ for (const locale of ['zh', 'en'] as const) {
       await batch.press('Enter');
       await expectWholeWords(
         page.getByRole('menuitem'),
-        '[A-Za-z]{2,}|发现|全部|捐赠|重置|连续|失败',
+        '[A-Za-z]{2,}|拉取|模型|列表|重置|失败|计数',
       );
       await page.keyboard.press('Escape');
       await expect(batch).toBeFocused();
@@ -1683,11 +1683,17 @@ test('a narrow donation queue can retry a search, reset, change order and leave 
     await expect(page.getByRole('menu', { name: 'Batch actions' })).toBeVisible();
     await expect(queue.locator('.charity-batch-section:visible')).toHaveCount(0);
     await expectWholeWords(page.getByRole('menuitem'));
-    await page.getByRole('menuitem', { name: 'Discover all donations' }).click();
+    await page.getByRole('menuitem', { name: 'Fetch model lists' }).click();
     const section = queue.locator('.charity-batch-section').first();
-    await expect(section).toBeVisible();
-    await queue.getByRole('button', { name: 'Close', exact: true }).click();
+    const fetchModels = section.getByRole('button', {
+      name: 'Fetch models for all available donation keys',
+    });
+    await expect(fetchModels).toBeFocused();
+    await expect(fetchModels).toBeInViewport({ ratio: 1 });
+    await queue.getByRole('button', { name: 'Hide batch actions', exact: true }).click();
     await expect(section).toBeHidden();
+    await expect(batch).toBeFocused();
+    await expect(batch).toBeInViewport({ ratio: 1 });
 
     const review = donationListRow(page).getByRole('button', { name: 'Review', exact: true });
     await expectSingleLineActions(review);
