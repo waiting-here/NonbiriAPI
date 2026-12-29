@@ -83,14 +83,17 @@
 .legal-toc--mobile {
   display: none;
 }
+/* The pinned directory already sits at the top. Focusing one of its
+   links should not make room for a second header. */
+html:has(.legal-toc--mobile :focus) {
+  scroll-padding-block-start: 0;
+}
 /* The fixed directory column is in rem. Account for both page zoom
    and larger text when deciding whether a second column still fits. */
 @container public-shell (width < 64rem) {
   .legal-layout {
     display: block;
-  }
-  /* Don't record the expanded directory's height in the previous history entry. */
-  .legal-layout:has(.legal-toc--mobile details[open]) {
+    /* Opening and closing the pinned menu must not scroll the article. */
     overflow-anchor: none;
   }
   .legal-toc--desktop {

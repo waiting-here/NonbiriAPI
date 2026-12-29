@@ -394,6 +394,103 @@ test('a delayed legal section opens at its link and the mobile directory stays w
   }
 });
 
+test('returning to the same legal section keeps separate reading positions', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', {
+    legal_terms_override_en: ['Accounts', 'Requests', 'Retention']
+      .map((name) => '## ' + name + '\n\n' + 'A short example.\n\n'.repeat(24))
+      .join('\n\n'),
+  });
+  await page.goto(USER_ORIGIN + '/terms#terms-section-2');
+  const menu = page.locator('.legal-toc--mobile');
+  const second = page.locator('#terms-section-2');
+  const top = () => second.evaluate((el) => el.getBoundingClientRect().top);
+  const visit = async (name: string, number: number) => {
+    await menu.locator('summary').click();
+    await menu.getByRole('link', { name, exact: true }).click();
+    await expect(page.locator('#terms-section-' + number)).toBeFocused();
+  };
+  await expect(second).toBeInViewport();
+  await page.evaluate(() => {
+    history.replaceState({ ...history.state, marker: 'kept' }, '');
+    window.scrollBy(0, 230);
+  });
+  const firstPosition = await top();
+  const toggle = menu.locator('summary');
+  await toggle.click();
+  await expect(menu.getByRole('link', { name: 'Accounts' })).toBeVisible();
+  await toggle.click();
+  await expect(menu.locator('details')).not.toHaveAttribute('open', '');
+  await expect.poll(top).toBeCloseTo(firstPosition, 0);
+  await visit('Accounts', 1);
+  await visit('Requests', 2);
+  await page.evaluate(() => window.scrollBy(0, 420));
+  const laterPosition = await top();
+  expect(firstPosition - laterPosition).toBeGreaterThan(150);
+  await visit('Retention', 3);
+  await page.goBack();
+  await expect(second).toBeFocused();
+  await expect.poll(top).toBeCloseTo(laterPosition, 0);
+  await page.goBack();
+  await expect(page.locator('#terms-section-1')).toBeFocused();
+  await page.goBack();
+  await expect(second).toBeFocused();
+  await expect.poll(top).toBeCloseTo(firstPosition, 0);
+  expect(await page.evaluate(() => history.state.marker)).toBe('kept');
+  await page.goForward();
+  await page.goForward();
+  await expect(second).toBeFocused();
+  await expect.poll(top).toBeCloseTo(laterPosition, 0);
+});
+
+test('returning to sign-in help follows the contact heading in the new language', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  const sections = (names: string[]) =>
+    names.map((name) => '## ' + name + '\n\n' + 'Example.\n\n'.repeat(20)).join('\n\n');
+  await mockPublicConfig(page, 'user', {
+    legal_terms_override_en: sections(['Accounts', 'Contact', 'Retention']),
+    legal_terms_override_zh: sections(['联系我们', '账号', '保存时间']),
+  });
+  await page.goto(USER_ORIGIN + '/terms#contact');
+  await expect(page.locator('#terms-section-2')).toBeFocused();
+  const menu = page.locator('.legal-toc--mobile');
+  await menu.locator('summary').click();
+  await menu.getByRole('link', { name: 'Retention' }).click();
+  await expect(page.locator('#terms-section-3')).toBeFocused();
+  await page.getByText('中文', { exact: true }).click();
+  await expect(page.locator('#terms-section-3')).toHaveAccessibleName('保存时间');
+  await page.goBack();
+  await expect(page).toHaveURL(USER_ORIGIN + '/terms#contact');
+  const contact = page.getByRole('heading', { name: '联系我们' });
+  await expect(contact).toBeFocused();
+  await expect(contact).toBeInViewport();
+});
+
+test('leaving the contact hint does not hide the requested section', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', {
+    legal_terms_override_en: '## Rules\n\n' + 'Example.\n\n'.repeat(22) + '## Privacy\n\nLast.',
+  });
+  await page.goto(USER_ORIGIN + '/terms#contact');
+  const hint = page.getByText(/Search this page for/);
+  await expect(hint).toBeInViewport();
+  const menu = page.locator('.legal-toc--mobile');
+  await menu.locator('summary').click();
+  await menu.getByRole('link', { name: 'Rules' }).click();
+  await expect(hint).not.toBeVisible();
+  await expect(page.locator('#terms-section-1')).toBeInViewport();
+  await page.goBack();
+  await expect(hint).toBeInViewport();
+});
+
 test('legal text keeps its column when zoom changes the room for the directory', async ({
   page,
 }) => {
