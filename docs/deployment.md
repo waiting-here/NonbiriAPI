@@ -281,8 +281,9 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   counts these requests once each. Divide by `attempted_requests` for the
   share of attempted requests that retried. Subtract `attempted_requests`
   from `connector_attempts` for the number of extra entries, which can
-  exceed the number of retried requests. `three_or_more` is the subset
-  with at least three entries. The first status partitions `total` into
+  exceed the number of retried requests. `three_or_more` and `four_or_more`
+  count requests with at least three and at least four entries, respectively.
+  The first HTTP status sent to the caller partitions `total` into
   `status_200`, `status_4xx`, `status_5xx`, `other_status` and `no_status`.
   `retries.upstream_503` counts retried requests whose first non-informational
   HTTP status was a 503 attributed to the upstream. Both `status_5xx` and
@@ -294,6 +295,16 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   confirmed after an initial 200. `canceled` counts retried requests whose
   outer context had ended at handler exit. These flags can overlap.
   A 200 alone cannot confirm successful stream completion.
+- On the same routes, `retry_previous_status` counts extra connector entries
+  by the preceding attempt's reported upstream status. For example, a
+  429 followed by a 503 and then success adds one to `status_429` and one
+  to `status_503`. The sum across all buckets equals `connector_attempts`
+  minus `attempted_requests`. There are separate buckets for 200, 401,
+  403, 404, 429, 500, 502 and 503. Other statuses use `other_4xx`,
+  `other_5xx` or `other_status`. Use `no_status` when the previous result
+  had no HTTP status. Skipped candidates and waits that end without
+  another connector entry contribute nothing. These counts cannot establish
+  the cause of a retry, the provider's identity or the final outcome.
 - For chat only, `chat.elapsed_ge_20m` appears in v1.6.3 when at least one
   completed POST took 20 minutes or longer from HTTP handler entry to exit.
   Each request contributes once to `total` in its completion window. The

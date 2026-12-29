@@ -15,19 +15,20 @@ import (
 // Its denominator is that row's completed requests, not connector attempts.
 // All attempts of a request are attributed to the window in which it finishes.
 type InferencePerformance struct {
-	Attempts          int64                             `json:"connector_attempts"`
-	AttemptedRequests int64                             `json:"attempted_requests"`
-	LongChats         *LongChatCounts                   `json:"elapsed_ge_20m,omitempty"`
-	Retries           *InferenceRetries                 `json:"retries,omitempty"`
-	NoStatus          int64                             `json:"no_status,omitempty"`
-	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
-	BeforeAttempt429  map[string]int64                  `json:"before_attempt_429,omitempty"`
-	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
-	CanceledByElapsed map[string]InferenceCancellations `json:"canceled_by_elapsed,omitempty"`
-	SlowByElapsed     map[string]SlowEmbeddingCounts    `json:"slow_by_elapsed,omitempty"`
-	RecordedFailures  map[int]*InferenceFailureDelivery `json:"recorded_failures,omitempty"`
-	Other5xxResponses *InferenceResponses               `json:"other_5xx_responses,omitempty"`
-	Other5xxFailures  *InferenceFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
+	Attempts            int64                             `json:"connector_attempts"`
+	AttemptedRequests   int64                             `json:"attempted_requests"`
+	LongChats           *LongChatCounts                   `json:"elapsed_ge_20m,omitempty"`
+	Retries             *InferenceRetries                 `json:"retries,omitempty"`
+	RetryPreviousStatus map[string]int64                  `json:"retry_previous_status,omitempty"`
+	NoStatus            int64                             `json:"no_status,omitempty"`
+	Responses           map[int]*InferenceResponses       `json:"responses,omitempty"`
+	BeforeAttempt429    map[string]int64                  `json:"before_attempt_429,omitempty"`
+	BeforeAttempt503    map[string]int64                  `json:"before_attempt_503,omitempty"`
+	CanceledByElapsed   map[string]InferenceCancellations `json:"canceled_by_elapsed,omitempty"`
+	SlowByElapsed       map[string]SlowEmbeddingCounts    `json:"slow_by_elapsed,omitempty"`
+	RecordedFailures    map[int]*InferenceFailureDelivery `json:"recorded_failures,omitempty"`
+	Other5xxResponses   *InferenceResponses               `json:"other_5xx_responses,omitempty"`
+	Other5xxFailures    *InferenceFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
 }
 
 // InferenceCancellations partitions the outer request's canceled count by
@@ -85,6 +86,7 @@ func (counts *InferenceStatuses) add(status int) {
 type InferenceRetries struct {
 	Total       int64 `json:"total"`
 	ThreeOrMore int64 `json:"three_or_more,omitempty"`
+	FourOrMore  int64 `json:"four_or_more,omitempty"`
 	InferenceStatuses
 	Upstream503     int64 `json:"upstream_503,omitempty"`
 	RecordedAfterOK int64 `json:"recorded_after_200,omitempty"`
@@ -99,6 +101,9 @@ func (window *InferencePerformance) addRetry(result performanceResult, attempts 
 	counts.Total++
 	if attempts >= 3 {
 		counts.ThreeOrMore++
+	}
+	if attempts >= 4 {
+		counts.FourOrMore++
 	}
 	counts.InferenceStatuses.add(result.status)
 	if recorded != 0 && result.status == http.StatusOK {
@@ -230,7 +235,8 @@ type inferenceSample struct {
 	authenticated   atomic.Bool
 	succeeded       atomic.Bool
 	attemptDeadline atomic.Bool
-	attempts        atomic.Int64
+	attempted       atomic.Bool
+	retryEntries    atomic.Pointer[retryEntries]
 	limit           atomic.Pointer[string]
 	pending         atomic.Pointer[inferenceOrigin]
 	recorded        atomic.Int32
@@ -247,11 +253,12 @@ func MarkInferenceIdentity(ctx context.Context) {
 	}
 }
 
-// Count entry into the connector. This does not assert delivery, acceptance,
-// billing, or a separate HTTP request for every internal protocol round trip.
-func MarkInferenceAttempt(ctx context.Context) {
+// MarkInferenceAttempt counts a connector entry. The first entry ignores
+// previousStatus. Later entries use the preceding result's upstream status,
+// or zero if it had none. Entry alone does not imply receipt or billing.
+func MarkInferenceAttempt(ctx context.Context, previousStatus int) {
 	if sample, ok := ctx.Value(inferenceKey{}).(*inferenceSample); ok {
-		sample.attempts.Add(1)
+		sample.markAttempt(previousStatus)
 	}
 }
 
@@ -352,7 +359,7 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 		s.inference = &InferencePerformance{}
 	}
 	window := s.inference
-	attempts := result.inference.attempts.Load()
+	attempts := window.addAttempts(result.inference)
 	window.Attempts += attempts
 	if key.route == embeddingsPath && key.method == http.MethodPost {
 		window.addSlowEmbedding(result, elapsed, first, attempts)

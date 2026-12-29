@@ -16,6 +16,14 @@ import (
 
 const chatEndpoint = "/v1/chat/completions"
 
+func inferenceWithAttempts(n int64) *inferenceSample {
+	sample := &inferenceSample{}
+	for range n {
+		sample.markAttempt(0)
+	}
+	return sample
+}
+
 func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 	for status, code := range map[int]string{
 		401: httperr.CodeUnauthorized,
@@ -33,7 +41,7 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 					MarkInferenceIdentity(r.Context())
 				}
 				if which == "local-after" || which == "provider" || which == "retry-success" {
-					MarkInferenceAttempt(r.Context())
+					MarkInferenceAttempt(r.Context(), 0)
 				}
 				switch which {
 				case "provider":
@@ -44,7 +52,7 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 					// A later error of the same status cannot change the first header.
 					httperr.WriteError(w, httperr.New(code, "later"))
 				case "retry-success":
-					MarkInferenceAttempt(r.Context())
+					MarkInferenceAttempt(r.Context(), 0)
 					w.WriteHeader(200)
 				default:
 					httperr.WriteError(w, httperr.New(code, "stub").WithSource(httperr.SourceUpstream))
@@ -83,8 +91,7 @@ func TestSlowEmbeddingRequestsCountOnceAtCompletion(t *testing.T) {
 	if row := p.Drain()[0]; row.Embeddings != nil || row.Completed != 0 {
 		t.Fatalf("reported an active request: %+v", row)
 	}
-	sample := &inferenceSample{}
-	sample.attempts.Store(3)
+	sample := inferenceWithAttempts(3)
 	finish(20*time.Second, 20*time.Second, performanceResult{inference: sample, status: 200})
 	for _, tc := range []struct {
 		elapsed, first   time.Duration
@@ -101,8 +108,7 @@ func TestSlowEmbeddingRequestsCountOnceAtCompletion(t *testing.T) {
 		{2 * time.Minute, 2 * time.Minute, 0, 0, true, true},
 		{24 * time.Hour, 0, 200, 1, false, false},
 	} {
-		inference := &inferenceSample{}
-		inference.attempts.Store(tc.attempts)
+		inference := inferenceWithAttempts(tc.attempts)
 		p.beginSample(key)(tc.elapsed, tc.first, performanceResult{inference: inference, status: tc.status, failed: tc.failed, canceled: tc.canceled})
 	}
 	row := p.Drain()[0]
@@ -163,8 +169,7 @@ func TestSlowEmbeddingDeliverySurvivesAnErrorAfterHeaders(t *testing.T) {
 	p := NewPerformance()
 	key := performanceKey{embeddingsPath, http.MethodPost}
 	for _, status := range []int{200, 202, 302, 399, 400, 499, 500, 599, 600, 0} {
-		sample := &inferenceSample{}
-		sample.attempts.Store(1)
+		sample := inferenceWithAttempts(1)
 		p.beginSample(key)(2*time.Minute, time.Second, performanceResult{inference: sample, status: status, failed: status == 200 || status >= 500})
 	}
 	slow := p.Drain()[0].Embeddings.SlowByElapsed["120s+"]
@@ -179,8 +184,7 @@ func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 	p := NewPerformance()
 	key := performanceKey{embeddingsPath, http.MethodPost}
 	finish := p.beginSample(key)
-	inFlight := &inferenceSample{}
-	inFlight.attempts.Store(2)
+	inFlight := inferenceWithAttempts(2)
 	if row := p.Drain()[0]; row.Completed != 0 || row.Canceled != 0 || row.Embeddings != nil {
 		t.Fatal("reported cancellation before completion")
 	}
@@ -198,8 +202,7 @@ func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 		{29999 * time.Millisecond, 1, true}, {30 * time.Second, 0, true}, {24 * time.Hour, 3, true},
 		{19 * time.Second, 1, false},
 	} {
-		sample := &inferenceSample{}
-		sample.attempts.Store(tc.attempts)
+		sample := inferenceWithAttempts(tc.attempts)
 		p.beginSample(key)(tc.elapsed, 0, performanceResult{inference: sample, canceled: tc.canceled})
 	}
 	row := p.Drain()[0]
@@ -243,8 +246,8 @@ func TestInferenceCancellationWrapUsesOuterContext(t *testing.T) {
 	for _, path := range []string{chatPath, embeddingsPath} {
 		r := httptest.NewRequestWithContext(expired, http.MethodPost, path+"?secret=private", nil)
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			MarkInferenceAttempt(r.Context())
-			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context(), 0)
+			MarkInferenceAttempt(r.Context(), 0)
 			w.WriteHeader(http.StatusBadGateway)
 		})).ServeHTTP(httptest.NewRecorder(), r)
 	}
@@ -291,7 +294,7 @@ func TestChatOtherServerErrorsCompareExactStatusBeforeGrouping(t *testing.T) {
 	for _, pair := range [][2]int{{522, 522}, {522, 524}, {200, 522}, {0, 504}, {501, 501}, {599, 599}, {499, 499}, {600, 600}} {
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			MarkInferenceIdentity(r.Context())
-			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context(), 0)
 			sent, recorded := pair[0], pair[1]
 			if sent == 522 {
 				httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), sent)
@@ -319,7 +322,7 @@ func TestChatRecordedFailuresPartitionByFirstHTTPStatus(t *testing.T) {
 	for _, sent := range []int{502, 200, 503, 0} {
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			MarkInferenceIdentity(r.Context())
-			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context(), 0)
 			if sent != 0 {
 				w.WriteHeader(sent)
 			}
@@ -362,7 +365,7 @@ func TestNotFoundDeliveryStaysWithItsInferenceRoute(t *testing.T) {
 	} {
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			MarkInferenceIdentity(r.Context())
-			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context(), 0)
 			if tc.sent != 0 {
 				w.WriteHeader(tc.sent)
 			}
@@ -429,7 +432,7 @@ func TestBeforeAttempt503UsesOnlyTheFinalValidatedCode(t *testing.T) {
 			case "late":
 				w.WriteHeader(200)
 			case "attempted":
-				MarkInferenceAttempt(r.Context())
+				MarkInferenceAttempt(r.Context(), 0)
 			}
 			httperr.WriteError(httperr.WithLanguage(w, "zh"), httperr.New(code, "private-message"))
 		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint+"?private-input", nil))
@@ -456,7 +459,7 @@ func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 	p := NewPerformance()
 	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		MarkInferenceIdentity(r.Context())
-		MarkInferenceAttempt(r.Context())
+		MarkInferenceAttempt(r.Context(), 0)
 		first := p.Drain()
 		if len(first) != 1 || first[0].Chat != nil || first[0].Active != 1 {
 			t.Fatal(first)
@@ -471,7 +474,7 @@ func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 	}
 	handler = p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		MarkInferenceIdentity(r.Context())
-		MarkInferenceAttempt(r.Context())
+		MarkInferenceAttempt(r.Context(), 0)
 	}))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -509,8 +512,8 @@ func TestImageGenerationPerformanceSeparatesAttemptsFromRequests(t *testing.T) {
 		case "blocked":
 			httperr.WriteError(w, httperr.New(httperr.CodeUnboundModel, "private"))
 		case "upstream":
-			MarkInferenceAttempt(r.Context())
-			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context(), 0)
+			MarkInferenceAttempt(r.Context(), 0)
 			MarkInferenceFailure(r.Context(), 503)
 			httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "private"), 503)
 			cancel()
@@ -578,8 +581,8 @@ func TestEmbeddingsAndChatReportSeparateAttemptsAndDelivery(t *testing.T) {
 			httperr.WriteError(w, httperr.New(httperr.CodeUnboundModel, "stub"))
 			return
 		}
-		MarkInferenceAttempt(r.Context())
-		MarkInferenceAttempt(r.Context())
+		MarkInferenceAttempt(r.Context(), 0)
+		MarkInferenceAttempt(r.Context(), 0)
 		MarkInferenceFailure(r.Context(), 500)
 		MarkInferenceFailure(r.Context(), 502)
 		httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), 500)

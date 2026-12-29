@@ -110,6 +110,9 @@ func TestImageMetricsSeparateRejectedRequestsAndRetriedSuccess(t *testing.T) {
 		got.BeforeAttempt503["service_unavailable"] != 1 || len(got.RecordedFailures) != 0 {
 		t.Fatalf("unexpected results: %+v", got)
 	}
+	if len(got.RetryPreviousStatus) != 1 || got.RetryPreviousStatus["status_503"] != 1 {
+		t.Fatalf("unexpected retry source: %v", got.RetryPreviousStatus)
+	}
 	if got.Retries == nil || got.Retries.Total != 1 || got.Retries.Status200 != 1 || got.Retries.RecordedAfterOK != 0 {
 		t.Fatalf("unexpected retry result: %+v", got.Retries)
 	}

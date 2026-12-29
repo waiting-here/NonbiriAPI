@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -210,6 +211,43 @@ func TestUndispatchedReleaseFailureLeavesRequestForRecovery(t *testing.T) {
 	if len(fixture.claims.requestResults) != 0 || len(fixture.claims.outcomes) != 0 || fixture.openAI.calls != 0 {
 		t.Fatalf("failed release crossed recovery boundary: requests=%d outcomes=%d connector=%d",
 			len(fixture.claims.requestResults), len(fixture.claims.outcomes), fixture.openAI.calls)
+	}
+}
+
+func TestRetryPerformanceExcludesSkippedCandidatesAndLastResult(t *testing.T) {
+	f := newServiceFixture(t, nil)
+	f.personal.preflight.SilentRetry = true
+	f.personal.snapshot.SilentRetry = true
+	base := f.personal.snapshot.Candidates[0]
+	f.personal.snapshot.Candidates = nil
+	f.claims.claimErrors = map[int]error{0: claim.ErrNotFound, 2: claim.ErrKeyRateLimited, 6: claim.ErrNotFound}
+	for i := range 7 {
+		candidate := base
+		candidate.EndpointKeyID += int64(i)
+		f.personal.snapshot.Candidates = append(f.personal.snapshot.Candidates, candidate)
+		if f.claims.claimErrors[i] == nil {
+			f.addDispatch(candidate)
+		}
+	}
+	for _, status := range []int{429, 0, 503, 502} {
+		f.openAI.results = append(f.openAI.results, connectorcontract.AttemptResult{
+			Failure: connectorcontract.FailureUpstream, UpstreamStatus: status,
+		})
+	}
+	p := observability.NewPerformance()
+	rec := httptest.NewRecorder()
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.MarkInferenceIdentity(r.Context())
+		request := decodeChatForTest(t, `{"model":"provider/model","messages":[]}`)
+		defer request.Clear()
+		f.service.Chat(r.Context(), w, 1, request, nil, "application/json", "en")
+	})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
+	got := p.Drain()[0].Chat
+	want := map[string]int64{"status_429": 1, "no_status": 1, "status_503": 1}
+	if len(f.claims.claims) != 7 || f.openAI.calls != 4 || rec.Code != 502 || got == nil ||
+		got.Attempts != 4 || got.AttemptedRequests != 1 || !maps.Equal(got.RetryPreviousStatus, want) ||
+		got.Retries == nil || got.Retries.Total != 1 || got.Retries.FourOrMore != 1 || got.Retries.Upstream503 != 0 {
+		t.Fatalf("claims=%d calls=%d status=%d counts=%+v", len(f.claims.claims), f.openAI.calls, rec.Code, got)
 	}
 }
 

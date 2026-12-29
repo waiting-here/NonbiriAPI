@@ -32,9 +32,9 @@ func TestBeforeAttempt429RequiresFinalPlatformResponse(t *testing.T) {
 				w.WriteHeader(429)
 				return
 			case "attempted":
-				MarkInferenceAttempt(ctx)
+				MarkInferenceAttempt(ctx, 0)
 			case "upstream":
-				MarkInferenceAttempt(ctx)
+				MarkInferenceAttempt(ctx, 0)
 				httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "private-body"), 429)
 				return
 			case "untrusted":

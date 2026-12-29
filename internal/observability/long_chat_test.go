@@ -18,9 +18,9 @@ func TestLongChatCountsOnlyCompletedChatPosts(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				MarkInferenceAttempt(r.Context())
+				MarkInferenceAttempt(r.Context(), 0)
 				time.Sleep(wait / 2)
-				MarkInferenceAttempt(r.Context())
+				MarkInferenceAttempt(r.Context(), 0)
 				for _, row := range p.Drain() {
 					if row.Completed != 0 || row.Chat != nil {
 						t.Fatalf("in flight: %+v", row)

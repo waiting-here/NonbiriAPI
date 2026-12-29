@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
@@ -29,7 +30,7 @@ func TestInferenceRetryCountsStayWithTheCompletedRequest(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					for range tc.attempts {
-						MarkInferenceAttempt(r.Context())
+						MarkInferenceAttempt(r.Context(), 0)
 					}
 					if tc.status != 0 {
 						w.WriteHeader(tc.status)
@@ -61,15 +62,17 @@ func TestInferenceRetryCountsStayWithTheCompletedRequest(t *testing.T) {
 				Attempted int            `json:"attempted_requests"`
 				Entries   int            `json:"connector_attempts"`
 				Retried   map[string]int `json:"retries"`
+				Previous  map[string]int `json:"retry_previous_status"`
 			}
 			if err := json.Unmarshal(object[field], &result); err != nil {
 				t.Fatal(err)
 			}
 			want := map[string]int{
-				"total": 6, "three_or_more": 3, "status_200": 2, "status_4xx": 1,
+				"total": 6, "three_or_more": 3, "four_or_more": 2, "status_200": 2, "status_4xx": 1,
 				"status_5xx": 1, "other_status": 1, "no_status": 1, "recorded_after_200": 1, "canceled": 2,
 			}
-			if result.Attempted != 8 || result.Entries != 23 || !maps.Equal(result.Retried, want) {
+			if result.Attempted != 8 || result.Entries != 23 || !maps.Equal(result.Retried, want) ||
+				!maps.Equal(result.Previous, map[string]int{"no_status": 15}) {
 				t.Fatalf("unexpected request or retry totals: %+v", result)
 			}
 		})
@@ -81,7 +84,7 @@ func TestInferenceRetriesDoNotAppearBeforeCompletionOrInLaterWindows(t *testing.
 	post := func(attempts int, inFlight bool) {
 		h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			for range attempts {
-				MarkInferenceAttempt(r.Context())
+				MarkInferenceAttempt(r.Context(), 0)
 			}
 			if inFlight {
 				rows := p.Drain()
@@ -102,10 +105,10 @@ func TestInferenceRetriesDoNotAppearBeforeCompletionOrInLaterWindows(t *testing.
 		if err != nil || len(rows) != 1 || rows[0].Completed != 1 {
 			t.Fatalf("unexpected window: %s, %v", raw, err)
 		}
-		if i == 1 && strings.Contains(string(raw), `"retries"`) {
+		if i == 1 && (strings.Contains(string(raw), `"retries"`) || strings.Contains(string(raw), `"retry_previous_status"`)) {
 			t.Fatalf("unexpected carryover: %s", raw)
 		}
-		if i == 0 && !strings.Contains(string(raw), `"retries":{`) {
+		if i == 0 && (!strings.Contains(string(raw), `"retries":{`) || !strings.Contains(string(raw), `"retry_previous_status":{"no_status":1}`)) {
 			t.Fatalf("missing retry: %s", raw)
 		}
 	}
@@ -124,7 +127,7 @@ func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
 					h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						MarkInferenceIdentity(r.Context())
 						for range attempts {
-							MarkInferenceAttempt(r.Context())
+							MarkInferenceAttempt(r.Context(), 0)
 						}
 						switch mode {
 						case "rewritten":
@@ -177,5 +180,53 @@ func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRetryEntriesGroupOnlyPriorUpstreamStatuses(t *testing.T) {
+	p := NewPerformance()
+	for _, previous := range [][]int{
+		{429}, // First entry: even an unexpected nonzero value must be ignored.
+		{0, 0, 200, 401, 403, 404, 429, 500, 502, 503, 503},
+		{0, 100, 201, 399, 400, 499, 501, 599, -1, 600},
+	} {
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for i, status := range previous {
+				MarkInferenceAttempt(r.Context(), status)
+				if i == 0 && r.Context().Value(inferenceKey{}).(*inferenceSample).retryEntries.Load() != nil {
+					t.Fatal("allocated retry counters on first entry")
+				}
+			}
+			w.WriteHeader(200)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatPath, nil))
+	}
+	got := p.Drain()[0].Chat
+	want := map[string]int64{
+		"no_status": 3, "status_200": 1, "status_401": 1, "status_403": 1, "status_404": 1,
+		"status_429": 1, "status_500": 1, "status_502": 1, "status_503": 2,
+		"other_4xx": 2, "other_5xx": 2, "other_status": 3,
+	}
+	if got.Attempts != 22 || got.AttemptedRequests != 3 || !maps.Equal(got.RetryPreviousStatus, want) ||
+		got.Retries == nil || got.Retries.FourOrMore != 2 || got.Retries.Status200 != 2 || got.Retries.Upstream503 != 0 {
+		t.Fatalf("unexpected results: %+v, retries: %+v", got, got.Retries)
+	}
+}
+
+func TestConcurrentRetryMarkersStayWithOneSample(t *testing.T) {
+	p := NewPerformance()
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkInferenceAttempt(r.Context(), 0)
+		var group sync.WaitGroup
+		for range 32 {
+			group.Go(func() { MarkInferenceAttempt(r.Context(), 429) })
+			group.Go(func() { MarkInferenceAttempt(r.Context(), 503) })
+		}
+		group.Wait()
+		w.WriteHeader(200)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatPath, nil))
+	got := p.Drain()[0].Chat
+	if got.Attempts != 65 || got.AttemptedRequests != 1 ||
+		!maps.Equal(got.RetryPreviousStatus, map[string]int64{"status_429": 32, "status_503": 32}) {
+		t.Fatalf("concurrent markers: %+v", got)
 	}
 }

@@ -244,6 +244,9 @@ func TestEmbeddingFailureCountersFollowConfirmedOutcome(t *testing.T) {
 			if got == nil || got.Attempts != int64(wantAttempts) || got.AttemptedRequests != 1 || f.openAI.calls != wantAttempts || len(f.claims.requestResults) != 1 || f.claims.requestResults[0].Caller.Status != tc.status {
 				t.Fatalf("requests=%+v counters=%+v", f.claims.requestResults, got)
 			}
+			if (got.RetryPreviousStatus != nil) != tc.retry || (tc.retry && (len(got.RetryPreviousStatus) != 1 || got.RetryPreviousStatus["status_503"] != 1)) {
+				t.Fatalf("unexpected retry source: %v", got.RetryPreviousStatus)
+			}
 			if (got.Retries != nil) != tc.retry {
 				t.Fatalf("unexpected retry counts: %+v", got.Retries)
 			}
