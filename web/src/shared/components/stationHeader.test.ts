@@ -33,3 +33,53 @@ it.each([
   expect(header).not.toHaveAttribute('data-inline');
   expect(offset()).toBe('');
 });
+
+it('settles header resizes after observer delivery and cancels a pending read on teardown', () => {
+  vi.stubGlobal('innerHeight', 600);
+  let notify!: () => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        notify = callback;
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
+    },
+  );
+  const header = document.createElement('header');
+  let height = 72;
+  Object.defineProperty(header, 'offsetHeight', { get: () => height });
+  const rect = vi
+    .spyOn(header, 'getBoundingClientRect')
+    .mockImplementation(() => new DOMRect(0, 0, 320, height));
+  const offset = () => document.documentElement.style.getPropertyValue('--nb-header-height');
+  vi.useFakeTimers();
+  const stop = observeStationHeader(header);
+  try {
+    expect(offset()).toBe('72px');
+    height = 225;
+    notify();
+    height = 85;
+    notify();
+    expect(rect).toHaveBeenCalledTimes(1);
+    vi.advanceTimersToNextFrame();
+    expect(rect).toHaveBeenCalledTimes(2);
+    expect(offset()).toBe('85px');
+    height = 225;
+    notify();
+    vi.advanceTimersToNextFrame();
+    expect(header).toHaveAttribute('data-inline');
+    expect(offset()).toBe('0px');
+    notify();
+  } finally {
+    stop?.();
+    vi.advanceTimersToNextFrame();
+    vi.useRealTimers();
+  }
+  expect(disconnect).toHaveBeenCalledOnce();
+  expect(rect).toHaveBeenCalledTimes(3);
+  expect(header).not.toHaveAttribute('data-inline');
+  expect(offset()).toBe('');
+});

@@ -20,7 +20,18 @@ export function observeStationHeader(header: HTMLElement | null) {
     root.setProperty('--nb-header-height', inline ? '0px' : `${layoutHeight}px`);
   };
   measure();
-  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+  // A scrollbar appearing during delivery can resize the header again in WebKit.
+  // Measure the latest layout once on the next frame.
+  let frame: number | undefined;
+  const schedule = () => {
+    if (!view?.requestAnimationFrame) return measure();
+    if (frame !== undefined) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined;
+      measure();
+    });
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
   observer?.observe(header, { box: 'border-box' });
   view?.addEventListener('resize', measure);
   viewport?.addEventListener('resize', measure);
@@ -28,6 +39,7 @@ export function observeStationHeader(header: HTMLElement | null) {
     view?.removeEventListener('resize', measure);
     viewport?.removeEventListener('resize', measure);
     observer?.disconnect();
+    if (frame !== undefined) view?.cancelAnimationFrame(frame);
     header.removeAttribute('data-inline');
     root.removeProperty('--nb-header-height');
   };
