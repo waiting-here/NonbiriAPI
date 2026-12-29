@@ -163,6 +163,13 @@ func browserResponse(w http.ResponseWriter) *browserWriter {
 }
 
 type browserCopy struct{ Zh, En string }
+
+// Mixed-language headings can wrap at spaces. Unspaced Chinese titles
+// still need to wrap between characters on narrow screens.
+func (c browserCopy) ChineseHasSpaces() bool {
+	return strings.Contains(c.Zh, " ")
+}
+
 type browserPage struct {
 	Language                  string
 	Status                    int
