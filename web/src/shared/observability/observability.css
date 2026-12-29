@@ -92,6 +92,10 @@
   }
 }
 @container (width < 10rem) {
+  .request-diagnostics > p[role='status'] {
+    font-size: min(1em, 18px);
+    text-wrap: pretty;
+  }
   .request-diagnostics :is(.btn, .nb-btn):not(.nb-filter .nb-btn) {
     font-size: min(1rem, 16px);
   }

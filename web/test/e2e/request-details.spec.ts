@@ -299,7 +299,14 @@ for (const role of ['admin', 'level5'] as const) {
       await mockRoleSession(page, station, role);
       await mockPublicConfig(page, station);
       await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
-      const body = 'Limit reached';
+      const body = JSON.stringify({
+        type: 'https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/',
+        status: 429,
+        error_code: 1015,
+        error_name: 'rate_limited',
+        retryable: true,
+        retry_after: 37,
+      });
       const data = [53, 35].map((second, index) => ({
         id: String(2 - index),
         kind: 'model_discovery',
@@ -308,7 +315,7 @@ for (const role of ['admin', 'level5'] as const) {
         attempt_seq: 1,
         event_seq: 1,
         http_status: 429,
-        content_type: 'text/plain',
+        content_type: 'application/json',
         bytes_saved: index ? 0 : body.length,
         truncated: false,
         save_state: index ? 'unavailable' : 'saved',
@@ -384,6 +391,8 @@ for (const role of ['admin', 'level5'] as const) {
       await rows.first().click();
       await section.getByRole('button', { name: 'Load error details and source' }).click();
       await expect(section.getByText(body, { exact: true })).toBeVisible();
+      const hint = section.getByText(/Cloudflare rate limiting .*37\s+s/);
+      await expect(hint).toBeVisible();
       const actions = section.locator('.diagnostic-actions button');
       const choices = section.locator('.nb-wrapping-select__label');
       await expect(choices).toHaveText(['Model discovery', 'Last 24 hours']);
@@ -392,7 +401,8 @@ for (const role of ['admin', 'level5'] as const) {
         await withEnlargedView(page, 320, mode, async () => {
           await expectWholeWords(choices);
           await expectWholeWords(actions);
-          await expectControlsInFrame(choices.or(actions), '.independent-diagnostics');
+          await expectWholeWords(hint, String.raw`[A-Za-z]{2,}|37\s+s`);
+          await expectControlsInFrame(choices.or(actions).or(hint), '.independent-diagnostics');
         });
       }
       expect(reads).toBe(2);
