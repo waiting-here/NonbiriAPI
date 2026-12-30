@@ -14,7 +14,14 @@ export function withWordBreaks(text: string, terms: readonly string[] = []) {
     // and then break halfway through that word instead.
     // Leave room for the unit and trailing comma after expressions like 7×24.
     const beforeProduct = /^\p{Script=Han}\d$/u.test(pair) && /^\d+×\d/u.test(text.slice(index));
-    if (!beforeProduct && !/^[\p{Script=Han}。，；！？、]\p{Script=Han}$/u.test(pair)) continue;
+    const beforeNote = /^\p{Script=Han}（$/u.test(pair);
+    if (
+      !beforeProduct &&
+      !beforeNote &&
+      !/^[\p{Script=Han}。，；！？、]\p{Script=Han}$/u.test(pair)
+    ) {
+      continue;
+    }
     // Some dictionaries split these terms into single characters.
     if (
       /^(新请求|预留|重试|调用|账务|时区|上游|响应|限流|环节|账号|用户)/u.test(

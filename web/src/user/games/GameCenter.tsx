@@ -7,6 +7,7 @@ import { GameWallets } from './common/GameWallets';
 import { Link } from 'react-router';
 import { GamePrivacyControl } from './common/GamePrivacyControl';
 import { Leaderboard } from './ranking/Leaderboard';
+import { overallRankGames } from './ranking/api';
 import { ErrorState, PageHeader, Skeleton } from '@shared/components/States';
 import { GameHero, type GameHeroKind } from './assets/GameHero';
 import { useGameCopy, type GameCopyKey } from './copy';
@@ -208,20 +209,8 @@ export function GameCenter() {
   const maintenance = isMaintenance(snapshot.error);
   if (snapshot.error && !maintenance)
     return <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />;
-  const cards: CenterCard[] = (
-    [
-      'fishing',
-      'linklink',
-      'rps',
-      'bidding',
-      'likes',
-      'blackjack',
-      'gwent',
-      'steadycatch',
-      'bluewhale',
-      'lakenotes',
-    ] as const
-  ).map((id) => {
+  const games = [...overallRankGames, 'lakenotes'] as const;
+  const cards: CenterCard[] = games.map((id) => {
     const availability = snapshot.isPending
       ? { state: 'loading' as const }
       : maintenance || !snapshot.data

@@ -45,6 +45,54 @@ it('keeps each refresh action tied to its own board when switching languages', a
   );
 });
 
+it('lists the games in both overall rankings without changing single-game rules', async () => {
+  api.loadRanking.mockResolvedValue({
+    asOf: 1800000000,
+    statisticsStart: 1700000000,
+    window: '7d',
+    rows: [],
+    me: null,
+    rebuildStatus: null,
+  });
+  const view = await renderWithProviders(
+    <>
+      <Leaderboard board="game_charity" foldHelp />
+      <Leaderboard board="game_net_profit" foldHelp />
+      <Leaderboard board="fishing_net_profit" />
+    </>,
+    { station: 'user', locale: 'en' },
+  );
+  const rules = screen.getAllByText('How ranks work');
+  expect(rules).toHaveLength(2);
+  for (const summary of rules) await view.user.click(summary);
+  const lists = screen.getAllByRole('list', { name: 'Games included' });
+  expect(lists).toHaveLength(2);
+  for (const list of lists) {
+    expect(Array.from(list.children, (item) => item.textContent)).toEqual([
+      'Pond fishing',
+      'LinkLink',
+      'Three-player RPS',
+      'Bidding Duel',
+      'Turn-based Battle Minigame (Test)',
+      'Blackjack',
+      'AI Gwent',
+      'Catch You Steadily',
+      'Blue Whale (Test)',
+    ]);
+  }
+  expect(screen.getByText(/in pond fishing/)).toBeVisible();
+  await act(async () => {
+    await view.i18n.changeLanguage('zh');
+  });
+  for (const list of lists) {
+    expect(list).toHaveAccessibleName('计入排行的游戏');
+    expect(list).toHaveTextContent('贪玩蓝鲸');
+    expect(list).not.toHaveTextContent(/垂钓手记|鲸鱼湾小筑/);
+  }
+  expect(screen.getAllByText('怎么计算')).toHaveLength(2);
+  expect(document.body).not.toHaveTextContent('六游戏');
+});
+
 it.each(['1', '2'])(
   'offers charity pagination only when another page exists (%s pages)',
   async (pages) => {

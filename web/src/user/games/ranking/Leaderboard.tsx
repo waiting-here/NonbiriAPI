@@ -13,7 +13,14 @@ import { duelCopyKeys, useDuelText } from '../common/duel/copy';
 import { RankingText } from '../common/RankingText';
 import { formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
-import { isNetProfitBoard, loadRanking, type RankBoard, type RankWindow } from './api';
+import { useGameCopy } from '../copy';
+import {
+  isNetProfitBoard,
+  loadRanking,
+  overallRankGames,
+  type RankBoard,
+  type RankWindow,
+} from './api';
 import './ranking.css';
 function CharityPrivacy() {
   const text = useDuelText();
@@ -27,6 +34,34 @@ function CharityPrivacy() {
     </div>
   );
 }
+function IncludedGames() {
+  const { t } = useTranslation();
+  const { text } = useGameCopy();
+  const heading = useId();
+  return (
+    <div className="rank-games">
+      <h3 id={heading}>
+        {withWordBreaks(t('user.games.presentation.includedGames'), ['计入', '排行', '游戏'])}
+      </h3>
+      <ul aria-labelledby={heading}>
+        {overallRankGames.map((id) => (
+          <li key={id}>
+            {withWordBreaks(text(`center.${id}.title`), [
+              '连连看',
+              '蓝鲸',
+              '昆特牌',
+              '回合制',
+              '小游戏',
+              '稳稳地',
+              '接住你',
+            ])}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function Leaderboard({
   board,
   enabled = true,
@@ -110,7 +145,7 @@ function RankingPanel({
         ? text('ranking.overTheLast724HoursReturns', {
             value:
               board === 'game_net_profit'
-                ? text('ranking.acrossAllSixGames')
+                ? text('ranking.acrossRankedGames')
                 : board === 'fishing_net_profit'
                   ? text('ranking.inPondFishing')
                   : board === 'bidding_net_profit'
@@ -122,7 +157,17 @@ function RankingPanel({
           : board === 'bidding'
             ? text('ranking.positiveProfitsBeforeFeesAcrossAllThree')
             : text('ranking.positiveProfitsBeforeFeesAreAddedSeparately');
-  const explanation = withWordBreaks(help, ['返还', '输赢', '入场费', '调账', '对局', '入榜']);
+  const explanation = withWordBreaks(help, [
+    '返还',
+    '输赢',
+    '入场费',
+    '调账',
+    '对局',
+    '入榜',
+    '净盈利',
+    '净亏损',
+    '积分',
+  ]);
   const data = !query.error && owner ? query.data : undefined;
   const rows = [...(data?.rows ?? []), ...(data?.me ? [data.me] : [])];
   const hasPeriodSelect = board === 'bidding' || board === 'blackjack';
@@ -147,6 +192,7 @@ function RankingPanel({
       {foldHelp ? (
         <Fold plain title={t('user.games.presentation.calculation')}>
           <p>{explanation}</p>
+          {board === 'game_charity' || board === 'game_net_profit' ? <IncludedGames /> : null}
         </Fold>
       ) : (
         <p className="nb-small nb-muted">{explanation}</p>

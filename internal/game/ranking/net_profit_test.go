@@ -16,6 +16,33 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
+func TestOverallGameBoardsIncludeTheSameSettlements(t *testing.T) {
+	f := newFixture(t)
+	user := f.user(false)
+	// Each contribution must affect both rolling boards, including ticket-only games.
+	games := []string{"fishing", "linklink", "rps", "bidding", "likes", "blackjack", "gwent", "steadycatch", "bluewhale"}
+	var total int64
+	for i, game := range games {
+		loss := int64(i + 1)
+		if game == "bidding" || game == "fishing" {
+			loss = -loss
+		}
+		f.add(user, f.epoch+int64(i), loss, 0, game)
+		total += loss
+		for board, want := range map[string]int64{"game_charity": total, "game_net_profit": -total} {
+			if got, _, _ := f.total(user, board, "7d"); got != fmt.Sprint(want) {
+				t.Fatalf("%s after %s: got %s, want %d", board, game, got, want)
+			}
+		}
+	}
+	f.advance(f.epoch + week + int64(len(games)-1))
+	for _, board := range []string{"game_charity", "game_net_profit"} {
+		if got, _, _ := f.total(user, board, "7d"); got != "0" {
+			t.Fatalf("%s retained %s after the last settlement expired", board, got)
+		}
+	}
+}
+
 func TestNetProfitsOffsetLossesRetainExistingBoardsAndExpireAtSevenDays(t *testing.T) {
 	f := newFixture(t)
 	u, losing := f.user(false), f.user(true)

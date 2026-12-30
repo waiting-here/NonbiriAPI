@@ -11,6 +11,30 @@
 .progression-ranking p:lang(zh):has(wbr) {
   word-break: keep-all;
 }
+.rank-games {
+  margin-block-start: var(--nb-space-3);
+}
+.rank-games h3 {
+  font-size: inherit;
+  margin: 0;
+}
+.rank-games ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.35em 1.25em;
+  padding-inline-start: 1.25em;
+  margin-block: 0.5em 0;
+}
+.rank-games li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rank-games :is(h3, li) {
+  text-wrap: balance;
+}
+.rank-games :is(h3, li):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .rank-actions {
   display: flex;
   align-items: flex-end;
@@ -149,6 +173,7 @@
 }
 
 @container (width < 8rem) {
+  .progression-ranking .rank-games,
   .progression-ranking .nb-fold__body > p,
   .progression-ranking > p.nb-small {
     font-size: min(1rem, 16px);

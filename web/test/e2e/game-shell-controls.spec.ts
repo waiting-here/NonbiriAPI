@@ -975,6 +975,13 @@ for (const locale of ['en', 'zh'] as const) {
         await expectControlsInFrame(help, '.progression-ranking');
         await expectWholeWords(help, '[A-Za-z]{3,}|游戏|奖励|积分|返还|对局|7×24');
         if (locale === 'zh') await expectWholeWords(help, '[^\\s][，。]');
+        const games = board.locator('.rank-games li');
+        await expect(games).toHaveCount(9);
+        await expectControlsInFrame(games, '.progression-ranking');
+        await expectWholeWords(
+          board.locator('.rank-games h3, .rank-games li'),
+          '[A-Za-z]{3,}|小游戏|游戏|三人|昆特牌|蓝鲸|连连看|稳稳地|接住你|（测试）',
+        );
         await expectWholeWords(board.locator('.rank-empty p'), '[A-Za-z]{3,}|游戏|完成');
         await summary.press('Space');
         await expect(help).toBeHidden();

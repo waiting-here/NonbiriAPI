@@ -1111,7 +1111,7 @@ export const duelCopyKeys = {
   'ranking.anonymousAngler': 'user.games.duel.ranking.anonymousAngler',
   'ranking.allTimeDonationCreditsIncludingAdministratorAdjustments':
     'user.games.duel.ranking.allTimeDonationCreditsIncludingAdministratorAdjustments',
-  'ranking.acrossAllSixGames': 'user.games.duel.ranking.acrossAllSixGames',
+  'ranking.acrossRankedGames': 'user.games.duel.ranking.acrossRankedGames',
   'ranking.inPondFishing': 'user.games.duel.ranking.inPondFishing',
   'ranking.inBiddingDuel': 'user.games.duel.ranking.inBiddingDuel',
   'ranking.inBlackjack': 'user.games.duel.ranking.inBlackjack',

@@ -11,6 +11,20 @@ import {
   unixTime,
 } from '../common/strict';
 
+// Games that contribute settlements to both rolling overall boards.
+// A game can have a lobby card without contributing (for example Lake Notes).
+export const overallRankGames = [
+  'fishing',
+  'linklink',
+  'rps',
+  'bidding',
+  'likes',
+  'blackjack',
+  'gwent',
+  'steadycatch',
+  'bluewhale',
+] as const;
+
 export type RankBoard =
   | 'charity'
   | 'game_charity'
