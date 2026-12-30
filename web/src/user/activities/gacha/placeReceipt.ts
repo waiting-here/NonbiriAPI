@@ -88,11 +88,15 @@ export function placeReceipt(toast: HTMLDivElement | null) {
   };
   measure();
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
-  observer?.observe(toast);
   observer?.observe(app);
+  // A background resize can flush a pending purchase and mount the toast
+  // during delivery. The body portal is shallower than the stage, so WebKit
+  // would skip its first notification. We already placed it above.
+  const watchToast = observer && requestAnimationFrame(() => observer.observe(toast));
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', schedule);
   return () => {
+    if (watchToast !== null) cancelAnimationFrame(watchToast);
     observer?.disconnect();
     root.removeProperty('--gacha-toast-h');
     toast.style.removeProperty('--gacha-toast-y');
