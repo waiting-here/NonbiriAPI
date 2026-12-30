@@ -1096,7 +1096,9 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
 }
 .nb-savebar__actions {
   display: flex;
+  flex-grow: 1;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--nb-space-2);
   min-width: 0;
   max-width: 100%;

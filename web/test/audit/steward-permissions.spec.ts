@@ -353,6 +353,17 @@ test('a steward can check a lost grant reply without reinstating a change an adm
     await expect(limit).toHaveValue(original.limits[rpm]);
     const bar = page.locator('.nb-savebar');
     await limit.fill('470');
+    const actions = bar.getByRole('button');
+    await expect(actions).toHaveCount(2);
+    await expect
+      .poll(() =>
+        actions.evaluateAll(([discard, save]) => {
+          const left = discard.getBoundingClientRect();
+          const right = save.getBoundingClientRect();
+          return left.right <= right.left && Math.abs(left.top - right.top) < 1;
+        }),
+      )
+      .toBe(true);
     const filter = page.locator('.perm-find input[type="search"]');
     await filter.fill('no-matching-permission');
     const reveal = bar.locator('.nb-savebar__state button');
