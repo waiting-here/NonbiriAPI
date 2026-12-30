@@ -302,7 +302,10 @@ fieldset {
   left: -9999px;
   top: 0;
   z-index: var(--nb-z-toast);
-  padding: 0.6rem 0.9rem;
+  max-width: 100%;
+  padding: 0.6em min(0.9em, 4%);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   background: var(--nb-color-accent);
   color: var(--nb-color-accent-contrast);
   border-radius: 0 0 var(--nb-radius-sm) 0;
@@ -311,6 +314,12 @@ fieldset {
 
 .skip-link:focus {
   left: 0;
+}
+
+@media (width <= 30rem), (height <= 25rem) {
+  .skip-link {
+    font-size: min(1em, 18px);
+  }
 }
 
 .sr-only {

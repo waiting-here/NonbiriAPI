@@ -288,7 +288,16 @@ for (const width of [1440, 768, 390])
         else {
           await expect(page.locator('a.game-center-card')).toHaveCount(10);
           await page.keyboard.press('Tab');
-          await expect(page.locator('.skip-link')).toBeFocused();
+          const skip = page.locator('.skip-link');
+          await expect(skip).toBeFocused();
+          if (width === 390) {
+            await withEnlargedView(page, 280, 'both', async () => {
+              await page.setViewportSize({ width: 280, height: 320 });
+              await expect(skip).toBeInViewport({ ratio: 0.99 });
+              await expectWholeWords(skip, '[A-Za-z]{3,}|跳到|主要|内容');
+              await expectControlsInFrame(skip, 'body');
+            });
+          }
           await page.keyboard.press('Enter');
           await expect(main).toBeFocused();
           const heading = await main.locator('h1').boundingBox();
