@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { contrastFailures } from './appearance-contrast';
 import { mockRoleSession, mockPublicConfig } from './support';
 import { ADMIN_ORIGIN } from './ports';
 import zh from '../../src/admin/i18n/zh.json' with { type: 'json' };
@@ -143,6 +144,7 @@ for (const width of [1440, 390, 344, 768]) {
       const overview = page.locator('#activity-filters');
       const logins = overview.getByRole('switch', { name: copy.includeLogin });
       await expect(logins).not.toBeChecked();
+      expect(await contrastFailures(page)).toEqual([]);
       await capture('summary', true);
       for (const date of await cards.locator('time').all()) {
         expect(

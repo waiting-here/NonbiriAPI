@@ -84,7 +84,7 @@
   --nb-color-text: var(--nb-palette-cloud-900);
   --nb-color-text-muted: var(--nb-palette-cloud-600);
   --nb-color-text-subtle: var(--nb-palette-cloud-500);
-  --nb-color-on-accent: #ffffff;
+  --nb-color-on-accent: var(--nb-color-accent-contrast);
   --nb-color-on-danger: #ffffff;
   --nb-color-accent-contrast: #ffffff;
   --nb-color-surface-alt: var(--nb-palette-cloud-50);
@@ -282,7 +282,7 @@
   --nb-color-text: var(--nb-palette-night-100);
   --nb-color-text-muted: var(--nb-palette-night-300);
   --nb-color-text-subtle: var(--nb-palette-night-400);
-  --nb-color-on-accent: #ffffff;
+  --nb-color-on-accent: var(--nb-color-accent-contrast);
   --nb-color-on-danger: #14080e;
   /*
    * Dark mode separates the link accent from filled-control ink. Links stay bright on dark
