@@ -223,8 +223,11 @@
   flex-wrap: wrap;
 }
 
-.core-copy-value__button {
+.core-copy-value > .core-copy-value__button {
   flex: 0 0 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .core-state {
@@ -1213,11 +1216,6 @@
 .services-summary-facts .core-copy-value > [role='status']:not(.sr-only) {
   flex-basis: 100%;
   min-width: 0;
-}
-.services-summary-facts .core-copy-value__button {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 @container service-address (width < 8rem) {
   .core-copy-value__button {

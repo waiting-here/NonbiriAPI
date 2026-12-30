@@ -1,3 +1,4 @@
+import { withWordBreaks } from './messageText';
 import { Button } from '@shared/components/ui/Button';
 import { useTranslation } from 'react-i18next';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
@@ -6,7 +7,11 @@ export function CopyStatus({ copied, failed }: { copied: boolean; failed: boolea
   const { t } = useTranslation();
   return (
     <span role="status" className={failed ? undefined : 'sr-only'}>
-      {copied ? t('common.copied') : failed ? t('common.copyFailed') : ''}
+      {copied
+        ? t('common.copied')
+        : failed
+          ? withWordBreaks(t('common.copyFailed'), ['复制', '失败', '选中', '文字', '手动'])
+          : ''}
     </span>
   );
 }

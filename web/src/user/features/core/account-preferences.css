@@ -90,6 +90,28 @@
 .account-workspace .account-profile {
   display: block;
 }
+.account-profile .core-copy-value > [role='status']:not(.sr-only) {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.account-profile .core-copy-value > [role='status']:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container user-shell (width < 12rem) {
+  .account-profile h2 {
+    font-size: min(1.25rem, 20px);
+  }
+  .account-profile .nb-facts dt {
+    font-size: min(0.875rem, 16px);
+  }
+  .account-profile .nb-facts dd,
+  .account-profile .core-copy-value__button {
+    font-size: min(1rem, 18px);
+  }
+  .account-profile .core-copy-value__button {
+    padding-inline: 3%;
+  }
+}
 .account-workspace .nb-facts {
   margin: 0;
 }
