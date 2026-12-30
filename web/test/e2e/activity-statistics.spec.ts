@@ -160,6 +160,27 @@ for (const width of [1440, 390, 344, 768]) {
         const dates = overview.locator('.activity-dates');
         await expectWholeWords(dates.locator('label'), 'Through|inclusive|开始|结束|日期|当天');
         await expectWholeWords(dates.locator('time'), '[0-9]{4}-[0-9]{2}-[0-9]{2}');
+        const start = dates.locator('input[type="date"]').first();
+        const original = await start.inputValue();
+        await start.fill('');
+        await start.blur();
+        const prompt = start.locator('..').locator('.nb-date-prompt');
+        await expect(prompt).toHaveAttribute('aria-hidden', 'true');
+        await expect(dates.getByRole('button', { name: copy.apply, exact: true })).toBeDisabled();
+        if (
+          await page.evaluate(() =>
+            CSS.supports('selector(input::-webkit-calendar-picker-indicator)'),
+          )
+        ) {
+          await expect(prompt).toBeVisible();
+          await start.focus();
+          await page.keyboard.press('1');
+          await start.blur();
+          expect(await start.evaluate((el: HTMLInputElement) => el.validity.badInput)).toBe(true);
+          await expect(prompt).toBeHidden();
+        }
+        await start.fill(original);
+        await expect(start.locator('..').locator('time')).toHaveText(original);
         await dates.getByRole('button', { name: copy.cancel, exact: true }).click();
       });
       if (width === 390) await overview.getByText(copy.includeLogin, { exact: true }).click();

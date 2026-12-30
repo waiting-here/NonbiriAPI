@@ -442,6 +442,8 @@
     "time": {
       "zone": "Time zone: <offset/>",
       "localZone": "Local time ({{zone}})",
+      "pickDate": "Date",
+      "pickDateTime": "Date & time",
       "utcFilters": "Filter times use UTC. Records use {{zone}}.",
       "zoneChanged": "Your browser time zone changed. Check the time before saving.",
       "siteOffsetChanged": "The site time zone changed. Re-enter this time before saving.",

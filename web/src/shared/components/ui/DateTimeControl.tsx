@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { calendarInputLabel } from '@shared/time';
 
 type Props = Omit<ComponentPropsWithRef<'input'>, 'type' | 'value' | 'defaultValue'> & {
@@ -6,9 +7,23 @@ type Props = Omit<ComponentPropsWithRef<'input'>, 'type' | 'value' | 'defaultVal
   value: string;
 };
 
+function DatePrompt({ dateOnly, incomplete }: { dateOnly: boolean; incomplete: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span
+      className="nb-date-readout nb-date-prompt"
+      aria-hidden="true"
+      data-incomplete={incomplete || undefined}
+    >
+      {dateOnly ? t('common.time.pickDate') : t('common.time.pickDateTime')}
+    </span>
+  );
+}
+
 /** Keep the platform picker and keyboard editing. Repeat the wall time only in cramped fields. */
 export function DateTimeControl({ type, value, ...props }: Props) {
   const frame = useRef<HTMLSpanElement>(null);
+  const [incomplete, setIncomplete] = useState(false);
   const [compact, setCompact] = useState<'inline' | 'stacked' | undefined>(() =>
     typeof ResizeObserver === 'undefined' ? 'stacked' : undefined,
   );
@@ -44,9 +59,23 @@ export function DateTimeControl({ type, value, ...props }: Props) {
   }, [width]);
   return (
     <span ref={frame} className="nb-date-control" data-compact={compact}>
-      <input {...props} type={type} value={value} />
+      <input
+        {...props}
+        type={type}
+        value={value}
+        onInput={(event) => {
+          setIncomplete(event.currentTarget.validity.badInput);
+          props.onInput?.(event);
+        }}
+        onBlur={(event) => {
+          // A partly filled native control can still report an empty value.
+          setIncomplete(event.currentTarget.validity.badInput);
+          props.onBlur?.(event);
+        }}
+      />
+      {compact && !value && <DatePrompt dateOnly={type === 'date'} incomplete={incomplete} />}
       {label && (
-        <time dateTime={value} aria-hidden="true">
+        <time className="nb-date-readout" dateTime={value} aria-hidden="true">
           {compact === 'stacked' ? (
             <>
               {label.slice(0, 5)}

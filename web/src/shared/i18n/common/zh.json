@@ -442,6 +442,8 @@
     "time": {
       "zone": "时区：<offset/>",
       "localZone": "本地时间（{{zone}}）",
+      "pickDate": "日期",
+      "pickDateTime": "日期和时间",
       "utcFilters": "筛选时间按 UTC 填写，记录按浏览器时区（{{zone}}）显示。",
       "zoneChanged": "浏览器时区已改变，请在保存前核对时间。",
       "siteOffsetChanged": "站点时区已改变，请重新输入此时间后再保存。",

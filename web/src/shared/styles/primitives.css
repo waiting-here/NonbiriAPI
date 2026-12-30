@@ -984,7 +984,8 @@
   width: 100%;
   max-width: 100%;
 }
-.nb-date-control > time {
+.nb-date-control > time,
+.nb-date-prompt {
   display: none;
 }
 .nb-date-control[data-compact] > input {
@@ -993,6 +994,8 @@
 .nb-date-control[data-compact] > time {
   display: block;
   margin-top: var(--nb-space-1);
+}
+.nb-date-control[data-compact] > .nb-date-readout {
   color: var(--nb-color-text-muted);
   /* Keep a complete local date or clock together beside the calendar button. */
   font-size: min(
@@ -1022,15 +1025,16 @@
    never moves the next target. In other browsers leave the full value underneath. */
 @supports selector(input::-webkit-datetime-edit) and
   selector(input::-webkit-calendar-picker-indicator) and selector(input:has(+ time)) {
-  .nb-date-control[data-compact] > input:has(+ time) {
+  .nb-date-control[data-compact] > input:has(+ .nb-date-readout) {
     grid-area: 1 / 1;
     align-self: stretch;
     height: auto;
   }
-  .nb-date-control[data-compact]:not(:focus-within) > input:has(+ time)::-webkit-datetime-edit {
+  .nb-date-control[data-compact]:not(:focus-within)
+    > input:has(+ .nb-date-readout:not([data-incomplete]))::-webkit-datetime-edit {
     opacity: 0;
   }
-  .nb-date-control[data-compact] > time {
+  .nb-date-control[data-compact] > .nb-date-readout {
     --nb-date-inset: min(var(--nb-date-width, 24rem) * 0.03, var(--nb-space-2));
     --nb-date-button: 1.5rem;
     --nb-date-gutter: calc(var(--nb-date-button) + var(--nb-date-inset));
@@ -1044,18 +1048,19 @@
     pointer-events: none;
   }
   /* Keep the native picker in the same place before and after focus. */
-  .nb-date-control[data-compact='stacked'] > input:has(+ time),
-  .nb-date-control[data-compact='stacked'] > time {
+  .nb-date-control[data-compact='stacked'] > input:has(+ .nb-date-readout),
+  .nb-date-control[data-compact='stacked'] > .nb-date-readout {
     --nb-date-gutter: 0px;
     padding: calc(26px + 0.44rem) 0 0.3rem;
   }
-  .nb-date-control[data-compact='stacked'] > input:has(+ time) {
+  .nb-date-control[data-compact='stacked'] > input:has(+ .nb-date-readout) {
     position: relative;
     min-height: 3rem;
     padding-inline: 2px;
     font-size: min(1rem, 16px);
   }
-  .nb-date-control[data-compact='stacked'] > input:has(+ time)::-webkit-calendar-picker-indicator {
+  .nb-date-control[data-compact='stacked']
+    > input:has(+ .nb-date-readout)::-webkit-calendar-picker-indicator {
     position: absolute;
     inset-inline: 0;
     top: 0.24rem;
@@ -1064,8 +1069,23 @@
     padding: 2px;
     margin-inline: auto;
   }
+  /* Leave incomplete keyboard input visible even when the native value is still empty. */
+  .nb-date-control[data-compact] > .nb-date-prompt {
+    display: block;
+    color: var(--nb-color-text-muted);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .nb-date-control[data-compact='stacked'] > .nb-date-prompt {
+    padding-inline: min(4%, 4px);
+  }
   .nb-date-control[data-compact]:focus-within > time {
     opacity: 0;
+  }
+  .nb-date-control[data-compact]:focus-within > .nb-date-prompt,
+  .nb-date-control[data-compact] > .nb-date-prompt[data-incomplete],
+  .nb-date-control[data-compact] > input:disabled + .nb-date-prompt {
+    visibility: hidden;
   }
   .nb-date-control[data-compact] > input:disabled + time {
     color: var(--nb-color-text-muted);

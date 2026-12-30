@@ -296,6 +296,27 @@ for (const scenario of cases) {
       const more = page.locator('.nb-filter__more > summary');
       if (await more.isVisible()) await more.click();
       const from = page.locator('input[type="datetime-local"]').first();
+      await withEnlargedView(page, 280, 'both', async () => {
+        const prompt = from.locator('..').locator('.nb-date-prompt');
+        await expect(prompt).toHaveAttribute('aria-hidden', 'true');
+        await expect(prompt).toHaveText(scenario.locale === 'en' ? 'Date & time' : '日期和时间');
+        await expect(from).toHaveValue('');
+        const frame = from.locator('..');
+        const height = await frame.evaluate((element) => element.clientHeight);
+        await from.focus();
+        await expect(from).toBeFocused();
+        await expect(prompt).toBeHidden();
+        expect(await frame.evaluate((element) => element.clientHeight)).toBe(height);
+        await from.blur();
+        if (
+          await page.evaluate(() =>
+            CSS.supports('selector(input::-webkit-calendar-picker-indicator)'),
+          )
+        ) {
+          await expect(prompt).toBeVisible();
+          await expectWholeWords(prompt, 'Date|time|日期|时间');
+        }
+      });
       await from.fill(inputLocal.slice(0, 16));
       const apply = page.getByRole('button', {
         name: scenario.locale === 'en' ? 'Apply filters' : '应用筛选',
