@@ -410,7 +410,8 @@
   .recurring-limits__metrics :is(dt, dd),
   .recurring-limits__time,
   .recurring-limits__help,
-  .recurring-limits__rule-body :is(.nb-field__label, .nb-wrapping-select__label) {
+  .recurring-limits__rule-body
+    :is(.nb-field__label, .nb-field__help, .nb-wrapping-select__label, input) {
     font-size: min(1rem, 16px);
     overflow-wrap: anywhere;
   }
@@ -418,5 +419,29 @@
   .recurring-limits__rule-actions :is(.btn, .nb-btn) {
     width: 100%;
     text-wrap: balance;
+  }
+}
+
+.recurring-limits__summary-text:lang(zh),
+.recurring-limits__toolbar .nb-btn:lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@container recurring-editor (width < 130px) {
+  .recurring-limits__metrics dt,
+  .recurring-limits__header p,
+  .recurring-limits__rule-body :is(.nb-wrapping-select__label, .nb-field__help) {
+    font-size: min(1rem, 14px);
+  }
+
+  .recurring-limits__rule-body .nb-wrapping-select__label {
+    padding-inline: 1%;
+    gap: 1%;
+  }
+
+  .recurring-limits__rule-body .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
   }
 }

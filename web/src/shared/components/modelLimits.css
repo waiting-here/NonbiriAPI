@@ -63,15 +63,26 @@
   }
 }
 
+.model-limits__editor form .nb-field__help:lang(zh) {
+  word-break: keep-all;
+}
+
 @container model-limit-editor (width < 11rem) {
   .model-limits__editor > .nb-btn.nb-btn--ghost,
-  .model-limits__editor > .nb-actions[role='group'] > .nb-btn {
+  .model-limits__editor > .nb-actions[role='group'] > .nb-btn,
+  .model-limits__editor [role='status'] > .nb-btn {
     font-size: min(1rem, 16px);
     text-wrap: balance;
+  }
+
+  .model-limits__editor form :is(.nb-field__help, input),
+  .model-limits__editor [role='status'] > p {
+    font-size: min(1rem, 16px);
   }
 }
 
 @container model-limit-editor (width < 130px) {
+  .model-limits__editor form :is(.nb-fields__legend, .nb-field__help, input),
   .model-limits__editor form .nb-form-actions__buttons > .nb-btn {
     padding-inline: 1%;
     font-size: min(1rem, 14px);

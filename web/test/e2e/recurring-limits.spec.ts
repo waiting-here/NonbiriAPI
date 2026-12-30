@@ -613,12 +613,17 @@ test.describe('recurring limits in the complete charity pages', () => {
         await expect(panel.locator('h3.model-limits__model')).toHaveText(name);
         const sections = panel.locator('.nb-actions[role="group"] > button');
         await expectWholeWords(sections.or(button(zh ? '返回模型列表' : 'Back to models')));
+        await expectWholeWords(
+          panel.locator('form .nb-field__help:visible, form .nb-fields__legend:visible'),
+          '[A-Za-z]{3,}|已用|预留|剩余',
+        );
         await button(zh ? '周期额度' : 'Recurring quotas').click();
         const rule = panel.locator('.recurring-limits__rule');
         await expect(rule).toHaveCount(1);
         const arrows = rule.getByRole('button', { name: zh ? /^(上移|下移)$/ : /^Move / });
         if (zh) await expectSingleLineActions(arrows, 2);
         await expectWholeWords(rule.locator('button, dt'), '[A-Za-z]{3,}|上移|下移|删除|规则');
+        await expectWholeWords(rule.locator('.nb-wrapping-select__label, .nb-field__help'));
         await button(zh ? '+ 每日重置' : '+ Daily reset').click();
         await expect(rule).toHaveCount(2);
         const added = rule.last();
