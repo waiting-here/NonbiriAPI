@@ -7,7 +7,8 @@ import {
   expireCreditReports,
 } from '@shared/rewards/adminSession';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation } from 'react-router';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { Amount } from '@shared/components/Amount';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { isUnauthorized, isForbidden, isMfaRequired } from '@shared/query/http';
@@ -94,7 +95,16 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const english = i18n.language.startsWith('en');
   const client = useQueryClient();
   const time = useDateTimeFormatter();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
+  const setOption = (name: 'form' | 'reserved', value?: string) =>
+    setParams(
+      (next) => {
+        if (value === undefined) next.delete(name);
+        else next.set(name, value);
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   const [pending, setPending] = useState<PendingReward>();
   const { key: locationKey } = useLocation();
   const [tab, selectTab] = useState<{ locationKey: string; kind: Input['kind'] }>();
@@ -104,10 +114,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
     if (next === kind) return;
     // Switch input ownership on this click. The router may commit later.
     selectTab({ locationKey, kind: next });
-    const query = new URLSearchParams(params);
-    if (next === 'code') query.set('form', 'code');
-    else query.delete('form');
-    setParams(query, { replace: true, preventScrollReset: true });
+    setOption('form', next === 'code' ? 'code' : undefined);
   };
   const [forms, setForms] = useState(() => ({
     broadcast: initial('broadcast'),
@@ -136,10 +143,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const jumpToHistory = useRef(reserved);
   function setReserved(onlyReserved: boolean) {
     setFeedback(undefined);
-    const query = new URLSearchParams(params);
-    if (onlyReserved) query.set('reserved', '1');
-    else query.delete('reserved');
-    setParams(query, { replace: true, preventScrollReset: true });
+    setOption('reserved', onlyReserved ? '1' : undefined);
     setPages([]);
     setCursor('');
   }

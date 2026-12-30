@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RewardsPage } from './RewardsPage';
@@ -81,6 +81,30 @@ describe('reward management', () => {
       'true',
     );
   });
+  it.each(['form', 'filter'])(
+    'keeps the reserved filter and draft when the %s is changed first in a single render',
+    async (first) => {
+      const writes = fixture();
+      const user = await openEditor();
+      const tab = screen.getByRole('tab', { name: 'Redemption code' });
+      const broadcast = screen.getByRole('tab', { name: 'Site-wide reward' });
+      await user.click(tab);
+      fireEvent.change(screen.getByLabelText('Reward name'), { target: { value: 'Invite' } });
+      await user.click(broadcast);
+      const reserved = screen.getByRole('switch', { name: 'With reserved funds only' });
+      act(() => {
+        for (const control of first === 'form' ? [tab, reserved] : [reserved, tab]) control.click();
+      });
+      await waitFor(() => expect(reserved).toBeChecked());
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('Reward name')).toHaveValue('Invite');
+      await user.click(broadcast);
+      expect(screen.getByLabelText('Reward name')).toHaveValue('Welcome bonus');
+      expect(reserved).toBeChecked();
+      expect(writes).toHaveLength(0);
+    },
+  );
+
   it('keeps separate drafts and retains the full set of rules when switching AND to OR', async () => {
     fixture();
     const user = await openEditor();
