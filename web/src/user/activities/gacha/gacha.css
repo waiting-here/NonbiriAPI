@@ -2658,6 +2658,26 @@ html:has(.gacha-toast) {
     font-size: min(var(--nb-font-size-sm), 18px);
   }
 }
+@container gacha-top (width < 184px) {
+  .gacha-wallet .nb-btn {
+    min-height: max(44px, 2.5em);
+    padding: 5px 3%;
+    gap: 4px;
+    font-size: min(1rem, 16px);
+  }
+  .gacha-wallet .gacha-ticket {
+    width: min(2em, 38%);
+    height: auto;
+    aspect-ratio: 3/2;
+  }
+  .gacha-wallet :is(small, b) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    line-height: 1.25;
+  }
+  .gacha-wallet strong {
+    font-size: min(var(--nb-font-size-lg), 18px);
+  }
+}
 @container gacha-banner (width < 14rem) {
   .gacha-kicker,
   .gacha-banner h2,

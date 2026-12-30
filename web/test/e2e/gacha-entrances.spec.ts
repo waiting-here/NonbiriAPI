@@ -530,6 +530,60 @@ scrollbarTest(
   },
 );
 
+scrollbarTest(
+  'a zoomed ticket wallet fits the label, balance and action in one button',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page);
+    const buttons = page.locator('.gacha-wallet button');
+    await expectWholeWords(buttons);
+    await expectControlsInFrame(buttons, '.gacha-wallet');
+    for (const button of await buttons.all()) {
+      await button.focus();
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    expect(enters()).toBe(1);
+  },
+);
+
+scrollbarTest(
+  'closing the ticket dialog returns to a visible control after zooming',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page);
+    const wallet = page.getByTitle('Buy standard tickets');
+    const history = page.getByRole('button', { name: 'History', exact: true });
+    await wallet.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(wallet).toBeFocused();
+    await expect(wallet).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 393, height: 741 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '16px';
+      document.documentElement.style.zoom = '1';
+    });
+    await wallet.press('Enter');
+    await expect(dialog).toBeVisible();
+    await page.setViewportSize({ width: 280, height: 320 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+      document.documentElement.style.zoom = '2';
+    });
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(wallet).toBeFocused();
+    await expect(wallet).toBeInViewport({ ratio: 1 });
+
+    await page.route('**/api/gacha/history**', (route) => route.fulfill({ json: { items: [] } }));
+    await history.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Draw history' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await expect(history).toBeInViewport({ ratio: 1 });
+    expect(enters()).toBe(1);
+  },
+);
+
 test('pool names and the rating fit the same control when zoomed', async ({ page }) => {
   const snapshot = gachaSnapshot();
   snapshot.pools[0].name_en = 'Perpetual intelligence';

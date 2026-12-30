@@ -238,11 +238,20 @@ export function GachaApp({
   const [dialog, setDialog] = useState<Dialog>(null),
     [card, setCard] = useState<Card | null>(null),
     [group, setGroup] = useState<Theme | null>(null);
+  const dialogTrigger = useRef<HTMLButtonElement | null>(null);
+  function openDialog(next: Exclude<Dialog, 'previous-draw' | null>, trigger: HTMLButtonElement) {
+    // A tap can open a dialog without ever focusing its button in WebKit.
+    dialogTrigger.current = trigger;
+    if (next === 'history') void showHistory();
+    else setDialog(next);
+  }
   const [draw, setDraw] = useState<DrawReceipt | null>(null),
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
   useEffect(() => {
-    const target = returnAfterReveal.current;
+    const trigger = dialog ? null : dialogTrigger.current;
+    if (trigger) dialogTrigger.current = null;
+    const target = returnAfterReveal.current ?? trigger;
     if (!target) return;
     returnAfterReveal.current = null;
     // The submit or retry button may be gone when the response arrives.
@@ -252,7 +261,9 @@ export function GachaApp({
       const activeDialog = document.activeElement?.closest('dialog[open]');
       if (activeDialog && !activeDialog.contains(target)) return;
       target.focus({ preventScroll: true });
-      if (target === document.activeElement && getComputedStyle(target).position !== 'fixed') {
+      if (target !== document.activeElement) return;
+      if (target === trigger) showDrawFeedback(target, drawActions.current);
+      else if (getComputedStyle(target).position !== 'fixed') {
         target.scrollIntoView?.({ block: 'nearest' });
       }
     });
@@ -629,6 +640,16 @@ export function GachaApp({
   const selectedPool = state.pools.find((p) => p.id === poolId);
   // Keep the standard pool's rules available, but never switch a draw to it.
   const pool = selectedPool ?? state.pools[0];
+  const summon = (trigger: HTMLButtonElement, quantity: 1 | 10) => {
+    const available = state.tickets[pool.kind];
+    if (available < quantity) {
+      setTicket(pool.kind);
+      setQuantity(String(quantity - available));
+      openDialog('buy', trigger);
+      return;
+    }
+    void act({ action: 'draw', pool_id: pool.id, quantity });
+  };
   function selectPool(id: string) {
     setPoolId(id);
     setHeroIndex(0);
@@ -965,7 +986,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('规则', 'Rules')}
-              onClick={() => setDialog('rules')}
+              onClick={(event) => openDialog('rules', event.currentTarget)}
             >
               <Icon name="help" />
               <span>{t('规则', 'Rules')}</span>
@@ -973,7 +994,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('声音与动效', 'Sound & motion')}
-              onClick={() => setDialog('settings')}
+              onClick={(event) => openDialog('settings', event.currentTarget)}
             >
               <Icon name="sound" />
               <span>{t('声音与动效', 'Sound & motion')}</span>
@@ -981,7 +1002,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('抽卡记录', 'History')}
-              onClick={() => void showHistory()}
+              onClick={(event) => openDialog('history', event.currentTarget)}
             >
               <Icon name="history" />
               <span>{t('抽卡记录', 'History')}</span>
@@ -1040,9 +1061,9 @@ export function GachaApp({
             <Button
               variant="ghost"
               disabled={busy}
-              onClick={() => {
+              onClick={(event) => {
                 setTicket('permanent');
-                setDialog('buy');
+                openDialog('buy', event.currentTarget);
               }}
               title={t('兑换常驻抽奖券', 'Buy standard tickets')}
             >
@@ -1056,9 +1077,9 @@ export function GachaApp({
             <Button
               variant="ghost"
               disabled={busy}
-              onClick={() => {
+              onClick={(event) => {
                 setTicket('limited');
-                setDialog('buy');
+                openDialog('buy', event.currentTarget);
               }}
               title={t('兑换限定抽奖券', 'Buy limited tickets')}
             >
@@ -1339,11 +1360,7 @@ export function GachaApp({
                           aria-busy={drawing === 1 || undefined}
                           aria-describedby={drawDescription}
                           disabled={busy || status !== 'open'}
-                          onClick={() =>
-                            state.tickets[pool.kind] < 1
-                              ? (setTicket(pool.kind), setQuantity('1'), setDialog('buy'))
-                              : void act({ action: 'draw', pool_id: pool.id, quantity: 1 })
-                          }
+                          onClick={(event) => summon(event.currentTarget, 1)}
                         >
                           <Icon name="spark" />
                           <span>
@@ -1363,13 +1380,7 @@ export function GachaApp({
                           aria-busy={drawing === 10 || undefined}
                           aria-describedby={drawDescription}
                           disabled={busy || status !== 'open'}
-                          onClick={() =>
-                            state.tickets[pool.kind] < 10
-                              ? (setTicket(pool.kind),
-                                setQuantity(String(10 - state.tickets[pool.kind])),
-                                setDialog('buy'))
-                              : void act({ action: 'draw', pool_id: pool.id, quantity: 10 })
-                          }
+                          onClick={(event) => summon(event.currentTarget, 10)}
                         >
                           <Icon name="spark" />
                           <span>
@@ -1395,7 +1406,11 @@ export function GachaApp({
                       'One card per pull · each duplicate gives one shard. SP shares SSR shards.',
                     )}
                   </p>
-                  <Button variant="link" size="sm" onClick={() => setDialog('rules')}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={(event) => openDialog('rules', event.currentTarget)}
+                  >
                     {t('查看概率与保底规则', 'Rates & guarantees')}
                   </Button>
                 </div>
