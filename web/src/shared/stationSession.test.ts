@@ -41,6 +41,45 @@ describe('station session identity', () => {
     client.clear();
   });
 
+  it.each([1, 5, 6])('separates adjacent 64-bit account IDs at level %s', async (level) => {
+    const client = new QueryClient();
+    login(client, '9007199254740992', level);
+    const first = captureStationSession(client, 'steward');
+    login(client, '9007199254740992', level, 'renamed');
+    expect(stationSessionMatches(client, 'steward', first)).toBe(true);
+    client.setQueryData(['user', 'private'], 'old');
+    let finish!: (value: string) => void;
+    const pending = stationSessionWrite(
+      client,
+      'steward',
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    login(client, '9007199254740993', level);
+    expect(stationSessionMatches(client, 'steward', first)).toBe(false);
+    expect(client.getQueryData(['user', 'private'])).toBeUndefined();
+    finish('old result');
+    await expect(pending).rejects.toMatchObject({ stationSessionChanged: true });
+    login(client, '9223372036854775807', level);
+    const last = captureStationSession(client, 'steward');
+    expect(stationSessionMatches(client, 'steward', last)).toBe(true);
+    client.clear();
+  });
+
+  it.each(['0', '-1', '07', '7.0', '7e1', '9223372036854775808', '1'.repeat(20), 2 ** 53])(
+    'rejects invalid or imprecise station ID %s',
+    (id) => {
+      const client = new QueryClient();
+      const serial = beginManagementSessionRequest(client, 'steward');
+      const user = { id, username: 'sample', effective_level: 5 };
+      expect(noteManagementSessionSuccess(client, 'steward', { user }, serial)).toBe(false);
+      expect(() => captureStationSession(client, 'steward')).toThrow();
+      client.clear();
+    },
+  );
+
   it.each([
     ['8', 3],
     ['7', 4],

@@ -1,6 +1,6 @@
 import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { expect, test } from './test';
 
 for (const locale of ['en', 'zh'] as const) {
@@ -44,3 +44,23 @@ for (const locale of ['en', 'zh'] as const) {
     });
   });
 }
+
+test('the profile shows the complete account ID even above safe numeric precision', async ({
+  page,
+}) => {
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'level5');
+  const { user } = userSession('level5');
+  const id = '9223372036854775807';
+  for (const path of ['/api/session', '/api/me']) {
+    await page.route(USER_ORIGIN + path, (route) =>
+      route.fulfill({ json: { user: { ...user, id } } }),
+    );
+  }
+  await page.goto(USER_ORIGIN + '/account');
+  const profile = page.locator('.account-profile');
+  await expect(profile.locator('.core-copy-value code')).toHaveText(id);
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectControlsInFrame(profile.locator('dd, code, button'), '.core-card');
+  });
+});
