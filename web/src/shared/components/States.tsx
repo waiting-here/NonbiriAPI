@@ -212,6 +212,7 @@ export function ErrorState({
   retryRef,
   retryPending,
   retryLabel,
+  keepTogether,
   detail,
 }: {
   error: unknown;
@@ -219,6 +220,7 @@ export function ErrorState({
   retryRef?: Ref<HTMLButtonElement>;
   retryPending?: boolean;
   retryLabel?: string;
+  keepTogether?: readonly string[];
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
 }) {
@@ -241,7 +243,7 @@ export function ErrorState({
         <p>
           <RequestErrorText
             error={error}
-            keepTogether={unauthorized ? ['当前', '会话', '登录', '继续'] : undefined}
+            keepTogether={unauthorized ? ['当前', '会话', '登录', '继续'] : keepTogether}
           />
         </p>
         {unauthorized && (

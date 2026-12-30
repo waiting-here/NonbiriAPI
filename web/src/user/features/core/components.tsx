@@ -1,3 +1,4 @@
+import { StationReadState, type StationReadQuery } from '@shared/components/StationReadState';
 import { useLongPending } from '@shared/components/QueryFeedback';
 import { useTranslation } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
@@ -32,11 +33,15 @@ export function CoreErrorPanel({
   title,
   error,
   onRetry,
+  retryPending,
+  keepTogether,
   compact = false,
 }: {
   title?: string;
   error: unknown;
   onRetry?: () => void;
+  retryPending?: boolean;
+  keepTogether?: readonly string[];
   compact?: boolean;
 }) {
   const { t } = useCoreCopy();
@@ -46,7 +51,7 @@ export function CoreErrorPanel({
     if (error.code === 'maintenance') body = t('common.maintenance');
     else if (error.code === 'forbidden') body = t('common.permissionLost');
     else if (error.code === 'conflict' || error.status === 409) body = t('common.conflict');
-    else body = <RequestErrorText error={error} />;
+    else body = <RequestErrorText error={error} keepTogether={keepTogether} />;
   }
   return (
     <div
@@ -59,7 +64,13 @@ export function CoreErrorPanel({
         <strong>{title ?? t('common.errorTitle')}</strong>
         <p>{body}</p>
         {onRetry ? (
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            aria-busy={retryPending}
+            aria-disabled={retryPending}
+            onClick={retryPending ? undefined : onRetry}
+          >
             {t('common.retry')}
           </button>
         ) : null}
@@ -110,6 +121,10 @@ export function CoreEmpty({
   );
 }
 
+export function CoreReadState({ query }: { query: StationReadQuery }) {
+  return <StationReadState query={query} loading={<CoreLoading />} Failure={CoreErrorPanel} />;
+}
+
 export function CoreProfileGate({
   session,
   children,
@@ -121,23 +136,21 @@ export function CoreProfileGate({
 }) {
   const me = useCoreMe(session.accountId, session.profile === undefined);
   if (session.profile) return children(session.profile);
-  if (me.isPending) return <CoreLoading />;
-  if (me.error) {
+  if (me.isPending || me.error) {
     if (isUnauthorized(me.error) || isNotFoundError(me.error)) {
       return <>{signedOut ?? <AuthRequired station="user" />}</>;
     }
-    return <CoreErrorPanel error={me.error} onRetry={() => void me.refetch()} />;
+    return <CoreReadState key={session.accountId} query={me} />;
   }
   return children(me.data.user);
 }
 
 export function CoreUserGate({ children }: { children: (user: UserProfile) => ReactNode }) {
   const session = useCoreSession();
-  if (session.isPending) return <CoreLoading />;
-  if (session.error) {
+  if (session.isPending || session.error) {
     if (isUnauthorized(session.error) || isNotFoundError(session.error))
       return <AuthRequired station="user" />;
-    return <CoreErrorPanel error={session.error} onRetry={() => void session.refetch()} />;
+    return <CoreReadState query={session} />;
   }
   if (session.data === null) return <AuthRequired station="user" />;
   return <CoreProfileGate session={session.data}>{children}</CoreProfileGate>;

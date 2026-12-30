@@ -1,3 +1,4 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import {
   readDismissal,
   useAnnouncementPreferences,
@@ -71,12 +72,9 @@ export function AnnouncementsPage() {
       />
       <div {...pager.results(t('user.announcements.title'))} className="nb-stack">
         {!announcements.isPlaceholderData && <QueryFeedback query={announcements} />}
-        {session.error ? (
-          <ErrorState error={session.error} onRetry={() => void session.refetch()} />
-        ) : session.isPending ||
-          !accountID ||
-          announcements.isPending ||
-          announcements.isPlaceholderData ? (
+        {session.isPending || session.error ? (
+          <StationReadState query={session} />
+        ) : !accountID || announcements.isPending || announcements.isPlaceholderData ? (
           <LoadingState />
         ) : announcements.error ? (
           <ErrorState error={announcements.error} onRetry={() => void announcements.refetch()} />

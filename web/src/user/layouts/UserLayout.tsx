@@ -1,3 +1,4 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
@@ -14,13 +15,7 @@ import { Brand, useBrandFavicon } from '@shared/components/Brand';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
 import { SignOutWarning } from '@shared/components/SignOutWarning';
-import {
-  AuthRequired,
-  ErrorState,
-  LoadingState,
-  NoticePage,
-  PageFooter,
-} from '@shared/components/States';
+import { AuthRequired, LoadingState, NoticePage, PageFooter } from '@shared/components/States';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import {
@@ -273,21 +268,10 @@ export function UserLayout() {
       </PublicShell>
     );
   }
-  if (config.isPending && !config.data) {
+  if ((config.isPending || config.error) && !config.data) {
     return (
       <PublicShell languageControl={accountLanguage} siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <LoadingState />
-        </div>
-      </PublicShell>
-    );
-  }
-  if (config.error && !config.data) {
-    return (
-      <PublicShell languageControl={accountLanguage} siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <ErrorState error={config.error} onRetry={() => void config.refetch()} />
-        </div>
+        <StationReadState query={config} />
       </PublicShell>
     );
   }

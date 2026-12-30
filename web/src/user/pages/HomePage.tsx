@@ -28,6 +28,7 @@ import {
   CoreErrorPanel,
   CoreLoading,
   CoreProfileGate,
+  CoreReadState,
   CoreUnavailable,
   ExactCredits,
 } from '../features/core/components';
@@ -997,17 +998,11 @@ export function HomeDashboard({
 
 export function HomePage() {
   const session = useCoreSession();
-  if (session.isPending)
-    return (
-      <div className="page core-page">
-        <CoreLoading />
-      </div>
-    );
-  if (session.error) {
+  if (session.isPending || session.error) {
     if (isUnauthorized(session.error) || isNotFoundError(session.error)) return <SignedOutHome />;
     return (
       <div className="page core-page">
-        <CoreErrorPanel error={session.error} onRetry={() => void session.refetch()} />
+        <CoreReadState query={session} />
       </div>
     );
   }

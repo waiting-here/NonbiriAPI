@@ -1,3 +1,4 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
@@ -14,7 +15,7 @@ import { PublicShell } from '@shared/components/PublicShell';
 import { SignOutWarning } from '@shared/components/SignOutWarning';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { usePublicConfig } from '@shared/query/publicConfig';
-import { ErrorState, LoadingState, PageFooter, RequestErrorText } from '@shared/components/States';
+import { LoadingState, PageFooter, RequestErrorText } from '@shared/components/States';
 import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
@@ -320,15 +321,16 @@ export function AdminLayout() {
     return result;
   };
 
-  if (logoutBusy || session.isPending) return <LoadingState />;
+  if (logoutBusy) return <LoadingState />;
   if (
-    entry !== 'signedOut' &&
-    session.error &&
-    !session.data &&
-    !isUnauthorized(session.error) &&
-    !isNotFoundError(session.error)
+    session.isPending ||
+    (entry !== 'signedOut' &&
+      session.error &&
+      !session.data &&
+      !isUnauthorized(session.error) &&
+      !isNotFoundError(session.error))
   ) {
-    return <ErrorState error={session.error} onRetry={() => void checkSession()} />;
+    return <StationReadState query={session} onRetry={checkSession} />;
   }
   if (logoutRequested || !session.data) {
     return (
@@ -346,21 +348,10 @@ export function AdminLayout() {
 
   // Only an authenticated admin may reach the protected bootstrap. Do not
   // mount the normal sidebar/content until its closed DTO has resolved.
-  if (config.isPending && !config.data) {
+  if ((config.isPending || config.error) && !config.data) {
     return (
       <PublicShell station="admin" siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <LoadingState />
-        </div>
-      </PublicShell>
-    );
-  }
-  if (config.error && !config.data) {
-    return (
-      <PublicShell station="admin" siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <ErrorState error={config.error} onRetry={() => void config.refetch()} />
-        </div>
+        <StationReadState query={config} />
       </PublicShell>
     );
   }

@@ -1,3 +1,4 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Panel, PanelBody, StatusBadge, Tabs } from '@shared/components/ui';
 import { RecordsHeader } from '../components/RecordsHeader';
@@ -116,9 +117,9 @@ export function IssuesPage() {
             ]}
           >
             <QueryFeedback query={issues} />
-            {session.error ? (
-              <ErrorState error={session.error} onRetry={() => void session.refetch()} />
-            ) : session.isPending || (issues.isPending && !pageData) ? (
+            {session.isPending || session.error ? (
+              <StationReadState query={session} />
+            ) : issues.isPending && !pageData ? (
               <LoadingState />
             ) : issues.error && !pageData ? (
               <ErrorState error={issues.error} onRetry={() => void issues.refetch()} />

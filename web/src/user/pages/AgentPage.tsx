@@ -1,5 +1,5 @@
 import { AgentWorkspace } from '@shared/agent/AgentWorkspace';
-import { ErrorState, LoadingState } from '@shared/components/States';
+import { StationReadState } from '@shared/components/StationReadState';
 import { StewardPermissionNotice } from '@shared/components/StewardPermissionNotice';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
@@ -7,16 +7,10 @@ import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
 export function AgentPage() {
   const session = useUserSession();
-  if (session.isPending)
+  if (session.isPending || session.error)
     return (
       <div className="page">
-        <LoadingState />
-      </div>
-    );
-  if (session.error)
-    return (
-      <div className="page">
-        <ErrorState error={session.error} onRetry={() => void session.refetch()} />
+        <StationReadState query={session} />
       </div>
     );
   const user = session.data?.user;

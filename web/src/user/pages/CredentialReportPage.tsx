@@ -1,3 +1,4 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { Field, Fields, FormActions } from '@shared/components/ui';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
@@ -7,7 +8,7 @@ import { useOutletContext } from 'react-router';
 import { focusPanelStart } from '@shared/components/overlayBehavior';
 import { isAccountChanged, isUnauthorized } from '@shared/query/http';
 import { routePath } from '@shared/routing/routeRegistry';
-import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { Card, ErrorState, PageHeader } from '@shared/components/States';
 import { operationKey } from '@shared/operations/api';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import {
@@ -154,10 +155,8 @@ export function CredentialReportPage() {
         title={t('user.report.title')}
         description={t('user.report.description')}
       />
-      {config.isPending ? (
-        <LoadingState />
-      ) : config.error ? (
-        <ErrorState error={config.error} onRetry={() => void config.refetch()} />
+      {config.isPending || config.error ? (
+        <StationReadState query={config} />
       ) : (
         <Card className="nb-stack">
           {config.data.maintenanceMode ? (

@@ -462,6 +462,115 @@
   padding-inline: min(1rem, 6%);
 }
 
+/* The first read may fail before a station shell or account is available. */
+.nb-station-read {
+  container: station-read / inline-size;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nb-station-read [role='alert'] p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+.nb-station-read [role='alert'] .nb-btn {
+  display: flex;
+  width: fit-content;
+}
+.nb-station-read [role='alert'] .nb-btn[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.75;
+}
+.nb-station-read [role='alert'] .nb-btn[aria-busy='true']::after {
+  content: '';
+  width: 0.78em;
+  height: 0.78em;
+  flex: none;
+  border: 0.12em solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: nb-spin 0.85s linear infinite;
+}
+.nb-station-read [role='alert'] p {
+  margin-block: min(0.35rem, 6px) min(0.7rem, 10px);
+}
+@container station-read (width < 20rem) {
+  .nb-station-read > :is(.nb-state, .core-state) {
+    padding: min(0.85rem, 12px) 4%;
+    min-height: 0;
+  }
+  .nb-station-read :is(.nb-state__icon, .core-state > svg) {
+    display: none;
+  }
+  .nb-station-read [role='alert'] :is(h2, strong) {
+    display: block;
+    font-size: min(1.125rem, 20px);
+    line-height: 1.25;
+    margin: 0;
+  }
+  .nb-station-read :is([role='alert'] p, [role='status']) {
+    font-size: min(1rem, 17px);
+    line-height: 1.35;
+  }
+  .nb-station-read [role='alert'] .nb-btn {
+    font-size: min(1rem, 18px);
+    padding: min(0.55rem, 8px) 6%;
+    min-height: min(2.75rem, 44px);
+    line-height: 1.25;
+  }
+}
+/* On a short landscape display the same panel can be wide enough for a
+ * heading, but too tall for the action beneath it. */
+@media (height < 480px) {
+  @container station-read (width >= 200px) and (width < 24rem) {
+    .nb-station-read > :is(.nb-state, .core-state) {
+      min-height: 0;
+      padding: 4px 2%;
+    }
+    .nb-station-read [role='alert'] :is(h2, strong) {
+      display: block;
+      font-size: min(1rem, 16px);
+      margin: 0;
+      line-height: 1.15;
+    }
+    .nb-station-read [role='alert'] p {
+      font-size: min(1rem, 14px);
+      line-height: 1.2;
+      margin-block: 3px 5px;
+    }
+    .nb-station-read [role='alert'] .nb-btn {
+      min-height: min(2.75rem, 36px);
+      padding-block: 4px;
+      font-size: min(1rem, 16px);
+    }
+  }
+}
+@container station-read (width < 200px) {
+  .nb-station-read > :is(.nb-state, .core-state) {
+    padding: 4px 2%;
+    border-radius: min(var(--nb-radius-md), 10px);
+  }
+  .nb-station-read :is([role='alert'] p, [role='status']) {
+    font-size: min(1rem, 14px);
+    line-height: 1.16;
+  }
+  .nb-station-read [role='alert'] p {
+    margin-block: 0 6px;
+  }
+  .nb-station-read [role='alert'] .nb-btn {
+    min-height: min(2.75rem, 36px);
+    padding-block: 4px;
+    gap: 4px;
+    font-size: min(1rem, 16px);
+  }
+  .nb-station-read [role='alert']:not(.nb-state--guest) :is(h2, strong) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .nb-state.nb-state--guest {
   container: sign-in / inline-size;
   display: flex;
