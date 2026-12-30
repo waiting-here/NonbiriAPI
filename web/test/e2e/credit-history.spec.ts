@@ -34,6 +34,57 @@ test('arrow keys keep the selected asset visible on a short screen', async ({ pa
   });
 });
 
+test('credit filters settle when the native date fits only at the smaller font', async ({
+  page,
+}) => {
+  await installLoopbackNetworkBoundary(page.context());
+  await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+  const queries: string[] = [];
+  await page.route('**/api/credits/history**', (route) => {
+    const asset = new URL(route.request().url()).searchParams.get('asset_type')!;
+    queries.push(asset);
+    return route.fulfill({
+      json: {
+        data: [],
+        page: '1',
+        page_size: 20,
+        total: '0',
+        total_pages: '1',
+        anchor: null,
+        current_balance: '0',
+        game_balance: '0',
+        server_now: 1798400000,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/credits');
+  const dates = page.locator('.credit-history .nb-date-control');
+  const group = page.locator('.credit-history__toolbar').getByRole('radiogroup');
+  await expect(dates).toHaveCount(2);
+  await expect.poll(() => queries.at(-1)).toBe('all');
+  await withEnlargedView(page, 720, 'both', async () => {
+    await page.setViewportSize({ width: 720, height: 320 });
+    const changes = await dates.evaluateAll(async (fields) => {
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await frame();
+      await frame();
+      let count = 0;
+      const observer = new MutationObserver((records) => (count += records.length));
+      for (const field of fields) observer.observe(field, { attributeFilter: ['data-compact'] });
+      for (let i = 0; i < 12; i++) await frame();
+      observer.disconnect();
+      return count;
+    });
+    expect(changes).toBeLessThanOrEqual(2);
+    await group.locator('label').nth(2).click();
+    await expect(page).toHaveURL(/asset_type=game/);
+    await expect(group.getByRole('radio').nth(2)).toBeChecked();
+    await expect.poll(() => queries.at(-1)).toBe('game');
+    await page.goBack();
+    await expect(group.getByRole('radio').first()).toBeChecked();
+  });
+});
+
 test('credit history keeps the full selected reason readable on empty results', async ({
   page,
 }) => {
