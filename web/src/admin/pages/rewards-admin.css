@@ -108,6 +108,15 @@
   }
 }
 @container reward-history (width < 6.5rem) {
+  .reward-admin .reward-entry__meta h3,
+  .reward-admin .reward-entry .reward-summary {
+    font-size: min(1rem, 19px);
+  }
+  .reward-admin
+    .reward-entry
+    :is(.reward-summary-text, .reward-hold, .reward-entry__meta, .nb-small) {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
   .reward-totals {
     font-size: min(1rem, 20px);
   }
