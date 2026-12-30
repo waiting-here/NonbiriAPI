@@ -43,6 +43,8 @@ interface Filter {
   outcome: string;
   from: string;
   to: string;
+  fromIncomplete: boolean;
+  toIncomplete: boolean;
 }
 const initialFilter: Filter = {
   game: 'bidding',
@@ -52,6 +54,8 @@ const initialFilter: Filter = {
   outcome: '',
   from: '',
   to: '',
+  fromIncomplete: false,
+  toIncomplete: false,
 };
 function validRulesVersion(version: string) {
   return !version || (/^[1-9][0-9]{0,9}$/.test(version) && Number(version) <= 2147483647);
@@ -64,6 +68,7 @@ function selectionFor(f: Filter, offsetMinutes: number | null): Selection {
     selection.rules_version = Number(f.version);
   }
   if (f.outcome) selection.outcome = f.outcome;
+  if (f.fromIncomplete || f.toIncomplete) throw new Error('date');
   if (f.from || f.to) {
     if (offsetMinutes === null) throw new Error('site time unavailable');
     if (f.from)
@@ -400,7 +405,14 @@ export function DuelHistoryPage() {
                       type="datetime-local"
                       disabled={siteOffset === null}
                       value={draft.from}
-                      onChange={(e) => edit({ from: e.target.value })}
+                      aria-invalid={draft.fromIncomplete || undefined}
+                      partialEdit={{
+                        incomplete: draft.fromIncomplete,
+                        onChange: (incomplete) => edit({ fromIncomplete: incomplete }),
+                      }}
+                      onChange={(e) =>
+                        edit({ from: e.target.value, fromIncomplete: e.target.validity.badInput })
+                      }
                     />
                   )}
                 </Field>
@@ -411,7 +423,14 @@ export function DuelHistoryPage() {
                       type="datetime-local"
                       disabled={siteOffset === null}
                       value={draft.to}
-                      onChange={(e) => edit({ to: e.target.value })}
+                      aria-invalid={draft.toIncomplete || undefined}
+                      partialEdit={{
+                        incomplete: draft.toIncomplete,
+                        onChange: (incomplete) => edit({ toIncomplete: incomplete }),
+                      }}
+                      onChange={(e) =>
+                        edit({ to: e.target.value, toIncomplete: e.target.validity.badInput })
+                      }
                     />
                   )}
                 </Field>
