@@ -189,6 +189,43 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
+for (const locale of ['zh', 'en'] as const) {
+  test('steward can read and cancel a log refresh under zoom in ' + locale, async ({ page }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 390);
+    const job = { status: 'running', search_id: 'refresh' };
+    const list = { data: [row('steward', 2)], next_cursor: null, pagination: windowFor(1, 1, 20) };
+    let reads = 0;
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      ++reads === 2 ? route.fulfill({ status: 202, json: job }) : route.fulfill({ json: list }),
+    );
+    await page.route(origin + '/api/steward/log-searches/refresh**', (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 204 })
+        : route.fulfill({ status: 202, json: job }),
+    );
+    await page.goto(origin + '/steward?tab=logs&from=&to=');
+    const tools = page.locator('.log-results-tools');
+    const feedback = tools.locator('[data-log-search-state]');
+    const action = feedback.getByRole('button');
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'complete');
+    await tools.getByRole('button', { name: locale === 'zh' ? '刷新' : 'Refresh' }).click();
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'long');
+    await expect(feedback).toContainText(locale === 'zh' ? '上一次' : 'earlier results');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(tools.locator('[data-log-search-state], .log-results-notice'));
+      if (locale === 'zh') await expectSingleLineActions(action);
+      await action.click();
+      await expect(feedback).toHaveAttribute('data-log-search-state', 'canceled');
+      if (locale === 'zh') await expectSingleLineActions(action);
+      await action.click();
+    });
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'complete');
+    await expect(tools.locator('.log-results-notice')).toHaveCount(0);
+    expect(reads).toBe(3);
+    guard.assertNone();
+  });
+}
+
 for (const role of ['user', 'admin', 'steward'] as const) {
   if (role !== 'user') {
     test(role + ' can read and close missing log records inside the panel', async ({ page }) => {
