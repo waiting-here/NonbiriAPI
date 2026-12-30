@@ -1,6 +1,6 @@
 import { Button } from '@shared/components/ui/Button';
 import { useEffect, useRef, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { type AutomaticRestriction } from '@shared/operations/restrictions';
 import { getAccessDenial } from '@shared/operations/accessDenial';
@@ -50,8 +50,10 @@ export function LoginRestrictions() {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const enabled = window.location.pathname === '/access-denied';
+  const client = useQueryClient();
+  const queryKey = ['login-denial'] as const;
   const query = useInfiniteQuery({
-    queryKey: ['login-denial'],
+    queryKey,
     queryFn: ({ pageParam, signal }) => getAccessDenial(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => (page.restricted ? page.next_cursor : undefined),
@@ -77,6 +79,7 @@ export function LoginRestrictions() {
   const retryPage = query.isFetchNextPageError && isTemporaryReadError(query.error);
   const more = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLElement>(null);
+  const outcome = useRef<HTMLParagraphElement>(null);
   // Restore keyboard position after paging, unless the visitor moved on while waiting.
   const firstNew = useRef<number | null>(null);
   useEffect(() => {
@@ -85,7 +88,7 @@ export function LoginRestrictions() {
     firstNew.current = null;
     if (document.activeElement !== document.body && document.activeElement !== more.current) return;
     const heading = list.current?.querySelectorAll<HTMLElement>(':scope > article > h3')[index];
-    (heading ?? more.current)?.focus();
+    (heading ?? more.current ?? outcome.current)?.focus();
   }, [query.isFetching, query.data, query.error]);
 
   if (!enabled) return null;
@@ -96,11 +99,30 @@ export function LoginRestrictions() {
     isAccountChanged(query.error) ||
     (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400)
   )
-    return <p role="status">{t('common.reasons.recheckLogin')}</p>;
+    return (
+      <p role="status" tabIndex={-1} ref={outcome}>
+        {t('common.reasons.recheckLogin')}
+      </p>
+    );
   if (query.error && !retryPage)
-    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+    return (
+      <ErrorState
+        error={query.error}
+        retryRef={more}
+        onRetry={() => {
+          if (firstNew.current !== null) return;
+          firstNew.current = 0;
+          // Refetching an infinite query would also replay every prior page.
+          void client.resetQueries({ queryKey, exact: true });
+        }}
+      />
+    );
   if (query.data?.pages.some((page) => !page.restricted))
-    return <p role="status">{t('common.reasons.cleared')}</p>;
+    return (
+      <p role="status" tabIndex={-1} ref={outcome}>
+        {t('common.reasons.cleared')}
+      </p>
+    );
   const kinds = {
     ban: 'common.reasons.ban',
     blacklist: 'common.reasons.blacklist',

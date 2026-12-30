@@ -16,7 +16,7 @@ function failure(status: number, code: string) {
   return Response.json({ error: { code, message: 'Request failed' } }, { status });
 }
 
-async function showReasons(...replies: (Response | Error)[]) {
+async function showReasons(...replies: (Response | Error | Promise<Response>)[]) {
   window.history.replaceState(null, '', '/access-denied');
   const cursors: (string | null)[] = [];
   const pages = [page('First note', 'more'), ...replies];
@@ -47,7 +47,7 @@ afterEach(() => {
 describe('access restriction pages', () => {
   it('retires earlier reasons when a later page reports that access is restored', async () => {
     const { cursors } = await showReasons(Response.json({ restricted: false, items: [] }));
-    expect(await screen.findByText(/The current restriction has ended/)).toBeVisible();
+    expect(await screen.findByText(/The current restriction has ended/)).toHaveFocus();
     expect(screen.queryByText('First note')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(cursors).toEqual([null, 'more']);
@@ -62,7 +62,7 @@ describe('access restriction pages', () => {
     'requests a new sign-in on %s and never follows a different grant on reconnect',
     async (status, code) => {
       const { cursors } = await showReasons(failure(status, code));
-      expect(await screen.findByText(/sign in with Discord again/)).toBeVisible();
+      expect(await screen.findByText(/sign in with Discord again/)).toHaveFocus();
       expect(screen.queryByText('First note')).not.toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
       await act(async () => {
@@ -117,10 +117,41 @@ describe('access restriction pages', () => {
     );
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.queryByText('First note')).not.toBeInTheDocument();
-    await user.click(retry);
+    expect(retry).toHaveFocus();
+    await user.keyboard('{Enter}');
     expect(await screen.findByText('Current decision')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
     expect(screen.queryByText('First note')).not.toBeInTheDocument();
     expect(cursors).toEqual([null, 'more', null]);
+  });
+
+  it('loads only one fresh page when restarting after several pages and repeated input', async () => {
+    let resume!: (response: Response) => void;
+    const next = new Promise<Response>((resolve) => {
+      resume = resolve;
+    });
+    const { user, cursors } = await showReasons(
+      page('Second note', 'last'),
+      failure(409, 'refresh_required'),
+      next,
+      page('Next decision'),
+    );
+    await screen.findByText('Second note');
+    await user.click(screen.getByRole('button', { name: 'Load more notes' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    await user.click(retry);
+    await user.keyboard('{Enter}');
+    expect(cursors).toEqual([null, 'more', 'last', null]);
+    expect(screen.getByRole('status')).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    resume(page('Revised decision', 'revised'));
+    expect(await screen.findByText('Revised decision')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+    expect(cursors).toEqual([null, 'more', 'last', null]);
+    await user.click(screen.getByRole('button', { name: 'Load more notes' }));
+    expect(await screen.findByText('Next decision')).toBeVisible();
+    expect(cursors).toEqual([null, 'more', 'last', null, 'revised']);
   });
 
   it('stops showing earlier reasons if the grant changes before a retry', async () => {
