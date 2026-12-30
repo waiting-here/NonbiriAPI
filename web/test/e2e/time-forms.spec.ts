@@ -179,6 +179,15 @@ for (const scenario of cases) {
       await expect(pinned).toBeChecked();
       await expect(expiry).toHaveValue(originalSiteText);
       await withEnlargedView(page, 320, 'both', async () => {
+        const readout = expiry.locator('..').locator('time');
+        await expect(readout).toHaveAttribute('datetime', originalSiteText);
+        await expectWholeWords(readout, '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}');
+        await withEnlargedView(page, 280, 'both', async () => {
+          await expectWholeWords(
+            readout,
+            `[0-9]{4}|${originalSiteText.slice(5, 10)}|[0-9]{2}:[0-9]{2}`,
+          );
+        });
         const dismiss = scenario.locale === 'en' ? 'Dismissible' : '允许关闭';
         const label = page.getByText(pin, { exact: true });
         const severity = page.getByRole('combobox', {

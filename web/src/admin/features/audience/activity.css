@@ -841,9 +841,8 @@
     padding-inline: 0;
     background: transparent;
   }
-  .activity-dates .nb-date-control[data-compact] > time {
-    padding-inline-end: 1.54rem;
-    font-size: 0.8125rem;
+  .activity-dates label {
+    font-size: min(0.85rem, 17px);
   }
 }
 

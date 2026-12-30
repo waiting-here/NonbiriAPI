@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { contrastFailures } from './appearance-contrast';
 import { mockRoleSession, mockPublicConfig } from './support';
 import { ADMIN_ORIGIN } from './ports';
@@ -153,6 +154,14 @@ for (const width of [1440, 390, 344, 768]) {
           ),
         ).toBe(true);
       }
+      const range = overview.getByRole('button', { name: copy.dateRange, exact: true });
+      await range.click();
+      await withEnlargedView(page, 280, 'both', async () => {
+        const dates = overview.locator('.activity-dates');
+        await expectWholeWords(dates.locator('label'), 'Through|inclusive|开始|结束|日期|当天');
+        await expectWholeWords(dates.locator('time'), '[0-9]{4}-[0-9]{2}-[0-9]{2}');
+        await dates.getByRole('button', { name: copy.cancel, exact: true }).click();
+      });
       if (width === 390) await overview.getByText(copy.includeLogin, { exact: true }).click();
       else await logins.press('Space');
       await expect(logins).toBeChecked();

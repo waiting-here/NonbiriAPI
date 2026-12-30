@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it } from 'vitest';
 import { DateTimeControl } from './DateTimeControl';
@@ -27,7 +27,8 @@ describe('DateTimeControl', () => {
     input.focus();
     expect(input).toHaveFocus();
     expect(new FormData(input.form!).getAll('start')).toEqual(['2028-02-29']);
-    const preview = screen.getByText('2028-02-29');
+    const preview = view.container.querySelector('time');
+    expect(preview).toHaveTextContent('2028-02-29');
     expect(preview).toHaveAttribute('aria-hidden', 'true');
     expect(preview).toHaveAttribute('datetime', '2028-02-29');
     expect(view.container.querySelectorAll('input')).toHaveLength(1);
@@ -38,12 +39,12 @@ describe('DateTimeControl', () => {
       <DateTimeControl type="datetime-local" step={1} value={value} disabled />
     );
     const view = render(edit('2026-03-08T02:15'));
-    expect(screen.getByText('2026-03-08 02:15')).toHaveAttribute('datetime', '2026-03-08T02:15');
+    const preview = view.container.querySelector('time');
+    expect(preview).toHaveTextContent('2026-03-08 02:15');
+    expect(preview).toHaveAttribute('datetime', '2026-03-08T02:15');
     view.rerender(edit('2026-11-01T01:30:07'));
-    expect(screen.getByText('2026-11-01 01:30:07')).toHaveAttribute(
-      'datetime',
-      '2026-11-01T01:30:07',
-    );
+    expect(preview).toHaveTextContent('2026-11-01 01:30:07');
+    expect(preview).toHaveAttribute('datetime', '2026-11-01T01:30:07');
     expect(view.container.querySelector('input')).toBeDisabled();
     view.rerender(edit(''));
     expect(view.container.querySelector('time')).toBeNull();

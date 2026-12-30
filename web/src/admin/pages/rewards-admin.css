@@ -224,12 +224,12 @@
   .reward-condition .time-input-hint {
     text-wrap: balance;
   }
-  .reward-condition .nb-date-control[data-compact] > time {
+  .reward-condition .nb-date-control[data-compact='inline'] > time {
     font-size: min(var(--nb-font-size-sm), 15px);
   }
   @supports selector(input::-webkit-datetime-edit) and
     selector(input::-webkit-calendar-picker-indicator) and selector(input:has(+ time)) {
-    .reward-condition .nb-date-control[data-compact] > time {
+    .reward-condition .nb-date-control[data-compact='inline'] > time {
       padding-inline: 2% 1.5em;
     }
   }
