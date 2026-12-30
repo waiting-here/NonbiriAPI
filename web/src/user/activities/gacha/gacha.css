@@ -1267,6 +1267,9 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.gacha-buy-feedback {
+  margin-bottom: min(var(--nb-space-4), 4cqi);
+}
 .gacha-dialog__inner > header {
   display: flex;
   flex-wrap: wrap;

@@ -226,6 +226,16 @@ export function GachaApp({
   const failedDraw = rejection?.scope === 'draw' ? rejection : null;
   const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
   const pageError = rejection?.scope === 'page' ? rejection.message : '';
+  const exchangeIssue = dialog === 'buy' ? purchaseError || error : '';
+  const exchangeFeedback = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const target = exchangeFeedback.current;
+    if (!target || !exchangeIssue) return;
+    // The submit or retry control was replaced by the progress message.
+    // Keep the returning ticket tabs from scrolling past the result.
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' });
+  }, [exchangeIssue]);
   function clearPurchaseError() {
     if (purchaseError) setRejection(null);
   }
@@ -1429,7 +1439,11 @@ export function GachaApp({
           closeDisabled={working}
           closeLabel={t('关闭', 'Close')}
         >
-          {originalPurchase && error && <Note tone="bad">{error}</Note>}
+          {exchangeIssue && (
+            <div className="gacha-buy-feedback" ref={exchangeFeedback} tabIndex={-1}>
+              <Note tone="bad">{exchangeIssue}</Note>
+            </div>
+          )}
           {originalPurchase ? (
             working ? (
               <p role="status">{t('正在兑换抽奖券…', 'Exchanging tickets…')}</p>
@@ -1540,7 +1554,6 @@ export function GachaApp({
                   'Tickets never expire and cannot be exchanged back for credits.',
                 )}
               </p>
-              {(purchaseError || error) && <Note tone="bad">{purchaseError || error}</Note>}
               <Button
                 variant="primary"
                 block

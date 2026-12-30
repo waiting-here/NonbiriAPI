@@ -753,6 +753,42 @@ test('a rejected summon explains why beside the controls before opening an excha
   expect(enters()).toBe(1);
 });
 
+test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
+  page,
+}) => {
+  const snapshot = gachaSnapshot();
+  snapshot.credits.general = '2000000';
+  const enters = await ratedFixture(page, 'dark', false, snapshot);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let purchases = 0;
+  await page.route('**/api/gacha/actions', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'enter') return route.fallback();
+    expect(input).toMatchObject({ action: 'buy', ticket: 'permanent', quantity: 10 });
+    purchases++;
+    await wait;
+    return route.fulfill({ json: { rejection: 'credits-insufficient' } });
+  });
+  await page.setViewportSize({ width: 390, height: 656 });
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await page.getByTitle('Buy standard tickets').click();
+  const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+  await buy.getByRole('button', { name: 'Exchange for 10 tickets' }).click();
+  await expect(buy.getByText(/Exchanging tickets/)).toBeVisible();
+  release();
+  const why = buy.getByText(/Not enough credits for this quantity/);
+  await expect(why).toBeInViewport({ ratio: 1 });
+  const count = buy.getByRole('textbox', { name: 'Quantity' });
+  await expect(count).toHaveValue('10');
+  await count.fill('8');
+  await expect(why).toHaveCount(0);
+  expect(purchases).toBe(1);
+  expect(enters()).toBe(1);
+});
+
 test('a keyboard user returns to the card after replaying a memory', async ({ page }) => {
   const state = gachaSnapshot();
   state.visible_themes.push('n');
