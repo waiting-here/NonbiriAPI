@@ -18,7 +18,7 @@ import { Illustration, type IllustrationName } from './Illustration';
 interface PageHeaderProps {
   eyebrow?: string;
   title: string | ReactElement;
-  description?: string;
+  description?: string | ReactElement;
   actions?: ReactNode;
   icon?: IconName;
   back?: ReactNode;

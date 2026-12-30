@@ -1,3 +1,4 @@
+import { withWordBreaks } from '@shared/components/messageText';
 import { AutomaticRestrictions } from '@shared/components/AutomaticRestrictions';
 import { OutcomeNote, Segmented } from '@shared/components/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -419,7 +420,7 @@ export function AccountLifecyclePanel({
             {t('account.exportTitle')}
           </h2>
         </div>
-        <p>{t('accountPresentation.exportBody')}</p>
+        <p>{withWordBreaks(t('accountPresentation.exportBody'), ['导出', '下载'])}</p>
         {!adapter.capabilities.exportAccount ? (
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}
@@ -466,7 +467,7 @@ export function AccountLifecyclePanel({
         <div className="core-card__header">
           <h2>{t('account.deleteTitle')}</h2>
         </div>
-        <p>{t('account.deleteBody')}</p>
+        <p>{withWordBreaks(t('account.deleteBody'), ['账户', '管理员', '删号', '黑名单'])}</p>
         {!adapter.capabilities.deleteAccount ? (
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}

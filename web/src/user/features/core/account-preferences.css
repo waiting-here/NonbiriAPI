@@ -3,6 +3,77 @@
   width: 100%;
   margin-inline: auto;
 }
+/* Eligibility checks can leave the account tools in the public shell.
+ * Use one page gutter here, even when only a few words fit on a line. */
+.nb-public-shell__main:has(> .discord-access) {
+  padding-block: min(4vh, var(--nb-space-8));
+  padding-inline: min(3%, var(--nb-page-gutter));
+}
+.discord-access.nb-page {
+  padding-inline: 0;
+  padding-block-start: 0;
+}
+.discord-access .nb-inline .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: min(4%, 1rem);
+}
+.discord-access .nb-inline [aria-busy='true'] {
+  cursor: wait;
+}
+.discord-access .nb-page-header :is(h1, p):lang(zh):has(wbr),
+.account-workspace .core-card :is(h2, p, a):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container public-shell (width < 20rem) {
+  .discord-access .nb-page-header__copy {
+    display: flex;
+    flex-direction: column;
+  }
+  .discord-access .nb-page-header h1 {
+    order: -1;
+  }
+  .discord-access .nb-page-header__eyebrow {
+    text-transform: none;
+    letter-spacing: normal;
+    margin-block: var(--nb-space-1) 0;
+  }
+  .discord-access.account-workspace .core-card {
+    padding-inline: 3%;
+  }
+}
+@container public-shell (width < 12rem) {
+  .discord-access .nb-page-header__icon {
+    display: none;
+  }
+  .discord-access .nb-page-header__eyebrow,
+  .discord-access .nb-page-header__description,
+  .discord-access .core-card p {
+    font-size: min(1rem, 16px);
+  }
+  .discord-access .core-card h2 {
+    font-size: min(1.25rem, 19px);
+  }
+  .discord-access .nb-page-header .nb-btn,
+  .discord-access .core-card .nb-btn {
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+  }
+}
+@media (height <= 30rem) {
+  @container public-shell (width >= 184px) {
+    .discord-access .nb-page-header h1 {
+      font-size: min(1.5rem, 22px);
+    }
+  }
+}
+@container public-shell (width < 152px) {
+  .discord-access .core-card p {
+    font-size: min(1rem, 14px);
+  }
+}
+
 .core-account-preferences {
   container: account-settings / inline-size;
 }

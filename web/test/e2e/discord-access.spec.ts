@@ -1,5 +1,6 @@
 import { expect, test } from './test';
-import { mockPublicConfig, userSession } from './support';
+import { mockJson, mockPublicConfig, userSession } from './support';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 
 test('refreshing Discord eligibility keeps focus without submitting twice', async ({ page }) => {
@@ -35,3 +36,57 @@ test('refreshing Discord eligibility keeps focus without submitting twice', asyn
   await expect(refresh).toBeFocused();
   expect(loads).toBe(2);
 });
+
+for (const locale of ['en', 'zh'] as const) {
+  test(`Discord eligibility notices keep account recovery readable (${locale})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockPublicConfig(page, 'user');
+    const { user } = userSession('user');
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/session',
+      body: {
+        user: {
+          ...user,
+          username: 'TestMember',
+          lang: locale,
+          discord_access: locale === 'zh' ? 'unavailable' : 'frozen',
+        },
+      },
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const main = page.getByRole('main');
+    const cards = main.locator('.core-card');
+    await expect(cards).toHaveCount(3);
+    await expect(main.getByRole('link').first()).toHaveAttribute('href', '/api/auth/discord/start');
+    await expect(main.getByRole('link').last()).toHaveAttribute('href', '/terms#contact');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 320 });
+      await page.locator('.skip-link').press('Enter');
+      await expect(main.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 0.99 });
+      await expectControlsInFrame(cards.locator('h2, p, button, a.nb-btn'), '.core-card');
+      await expectWholeWords(
+        main.locator('h1, h2, .page-description, .core-card p, button, a'),
+        '[A-Za-z]{3,}|登录|退出|状态|刷新|账号|密钥|积分|恢复|访问|导出|账户|删除|申诉',
+      );
+      for (const action of await main.locator('button, a.nb-btn').all()) {
+        await action.focus();
+        await expect(action).toBeInViewport({ ratio: 1 });
+      }
+      const remove = cards.last().getByRole('button');
+      await expectWholeWords(remove, '删除账户…|account…');
+      await remove.press('Enter');
+      const confirmation = page.getByRole('alertdialog');
+      await expect(confirmation).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(confirmation).toHaveCount(0);
+      await expect(remove).toBeFocused();
+      await page.setViewportSize({ width: 720, height: 320 });
+      await page.locator('.skip-link').press('Enter');
+      await expect(main.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 0.99 });
+    });
+  });
+}
