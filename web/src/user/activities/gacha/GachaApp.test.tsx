@@ -592,7 +592,16 @@ it.each(['standard', 'limited', 'once', 'ten'] as const)(
     expect(controls[kind]).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(controls[kind]);
     await act(async () => {
-      complete({ snapshot: state });
+      if (kind === 'once' || kind === 'ten') {
+        const draw = drawPage('Standard').items[0];
+        draw.items = Array.from({ length: kind === 'ten' ? 10 : 1 }, (_, i) => ({
+          ...draw.items[0],
+          duplicate: i > 0,
+        }));
+        complete({ snapshot: state, draw });
+      } else {
+        complete({ snapshot: state });
+      }
     });
     expect(controls[kind]).toBeEnabled();
     expect(controls[kind]).not.toHaveAttribute('aria-busy', 'true');
@@ -1051,7 +1060,10 @@ it('retains the exact pending draw if the linked pool is no longer listed', asyn
   const input = { action: 'draw', pool_id: 'summer', quantity: 10 };
   const key = crypto.randomUUID();
   sessionStorage.setItem('nb.gacha.pending:' + scope, JSON.stringify({ input, key, message: '' }));
-  const send = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+  const send = vi.fn<GachaPort['act']>(async () => ({
+    snapshot: state,
+    message: 'receipt-expired',
+  }));
   render(
     <GachaApp
       initialPoolId="summer"
@@ -1071,10 +1083,49 @@ it('retains the exact pending draw if the linked pool is no longer listed', asyn
   expect(screen.queryByRole('button', { name: /召唤一次|十次召唤/ })).not.toBeInTheDocument();
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole('button', { name: '知道了' }));
   expect(await screen.findByRole('button', { name: /召唤一次/ })).toBeEnabled();
   expect(send.mock.calls).toEqual([[input, key]]);
   expect(sessionStorage.getItem('nb.gacha.pending:' + scope)).toBeNull();
 });
+
+it.each(['missing', 'other pool', 'wrong count', 'empty', 'unknown card'])(
+  'keeps the original summon available when its receipt is unusable: %s',
+  async (problem) => {
+    const state = snapshot();
+    const scope = 'user:incomplete:' + problem;
+    const good = drawPage('previous pool name').items[0];
+    const draw = structuredClone(good);
+    if (problem === 'other pool') draw.pool_id = 'summer';
+    if (problem === 'wrong count') draw.items.push(draw.items[0]);
+    if (problem === 'empty') draw.items = [];
+    if (problem === 'unknown card') draw.items[0].card_id = 'unrecognized';
+    const send = vi
+      .fn<GachaPort['act']>()
+      .mockResolvedValueOnce({ snapshot: state })
+      .mockResolvedValueOnce({ snapshot: state, draw: problem === 'missing' ? undefined : draw })
+      .mockResolvedValueOnce({ snapshot: state, draw: good });
+    render(
+      <GachaApp
+        port={{ scope, act: send, load: async () => state, history: async () => ({ items: [] }) }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /召唤一次/ }));
+    const retry = await screen.findByRole('button', { name: '重试原操作' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('已完成')).not.toBeInTheDocument();
+    const stored = 'nb.gacha.pending:' + scope;
+    expect(JSON.parse(sessionStorage.getItem(stored)!)).toMatchObject({
+      key: send.mock.calls[1][1],
+      input: { action: 'draw', pool_id: 'permanent', quantity: 1 },
+    });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+    expect(send.mock.calls).toHaveLength(3);
+    expect(send.mock.calls[2]).toEqual(send.mock.calls[1]);
+    expect(sessionStorage.getItem(stored)).toBeNull();
+  },
+);
 
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),
@@ -1084,7 +1135,11 @@ it('retries a lost draw response with the original operation after remounting', 
     pool_id: 'permanent',
     pool_name: '永续智能',
     created_at: state.server_time,
-    items: [{ card_id: 'g-chatgpt', duplicate: false, guarantee: 'newcomer' as const }],
+    items: Array.from({ length: 10 }, (_, i) => ({
+      card_id: 'g-chatgpt',
+      duplicate: i > 0,
+      guarantee: i === 0 ? ('newcomer' as const) : ('none' as const),
+    })),
   };
   let committed = false;
   const port: GachaPort = {

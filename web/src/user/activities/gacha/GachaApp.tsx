@@ -36,6 +36,7 @@ import type {
   Card,
   DrawReceipt,
   GachaPort,
+  Outcome,
   Preferences,
   Snapshot,
   Theme,
@@ -104,6 +105,32 @@ function ticketPayment(input: string, unitPrice: string, spendableGame: bigint) 
 
 function poolArtwork(pool: Snapshot['pools'][number]) {
   return ['cover:' + pool.cover, ...pool.featured.map((id) => 'card:' + id)];
+}
+
+function canDisplayDraw(receipt: DrawReceipt) {
+  return (
+    Array.isArray(receipt?.items) &&
+    receipt.items.length > 0 &&
+    receipt.items.every(
+      (item) =>
+        typeof item?.card_id === 'string' &&
+        Object.hasOwn(cardById, item.card_id) &&
+        typeof item.duplicate === 'boolean',
+    )
+  );
+}
+
+function matchesAction(input: Action, { draw, message }: Outcome) {
+  const expired = message === 'receipt-expired';
+  if (input.action !== 'draw') return !draw && !expired;
+  if (!draw) return expired;
+  // The current pool, name and ticket balance may all change before a replay.
+  return (
+    !expired &&
+    draw.pool_id === input.pool_id &&
+    canDisplayDraw(draw) &&
+    draw.items.length === input.quantity
+  );
 }
 
 function showDrawFeedback(target: Element, bar: HTMLElement | null) {
@@ -437,6 +464,15 @@ export function GachaApp({
       void audio.playMusic(preferences.music);
       const result = await port.act(operation.input, operation.key);
       if (!mounted.current) return;
+      if (!matchesAction(operation.input, result)) {
+        setError(
+          t(
+            '无法核对这次操作的明细。请刷新页面，再重试原操作。',
+            'Could not verify the details of this action. Reload the page and retry the original action.',
+          ),
+        );
+        return;
+      }
       remember(null);
       if (input.action === 'enter') {
         try {
