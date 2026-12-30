@@ -212,6 +212,33 @@ describe('RecurringLimits', () => {
     },
   );
 
+  it('shows a local example only for a complete server time zone', async () => {
+    const { requests } = installQuotaFetch({
+      zoneReads: [{ ...ZONES, zones: ['Asia/Kolkata', 'Mars/Phobos', 'UTC'] }],
+    });
+    await renderAdmin();
+    const field = await screen.findByRole('combobox', { name: 'Time zone' });
+    const save = screen.getByRole('button', { name: 'Save recurring limits' });
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/UTC · current offset UTC/));
+    for (const value of ['', 'Asia/Kol', 'Asia/Tokyo', 'Unknown/City']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveValue(value);
+      expect(field).toHaveAccessibleDescription(
+        'Choose a time zone from the list to see local time.',
+      );
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(field, { target: { value: 'Asia/Kolkata' } });
+    expect(field).toHaveAccessibleDescription(
+      /Asia\/Kolkata · current offset UTC\+5:30 · local example/,
+    );
+    expect(save).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'Mars/Phobos' } });
+    expect(field).toHaveAccessibleDescription('Mars/Phobos · This browser cannot show local time.');
+    expect(save).toBeEnabled();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
   it('closes a rule timezone portal when its ancestor donation read becomes locked', async () => {
     const { requests } = installQuotaFetch();
     const rendered = await renderAdmin();
@@ -817,7 +844,9 @@ describe('RecurringLimits', () => {
     expect(
       screen.queryByText(/This period starts at the first successful charity call/),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByText(/offset unavailable/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Mars\/Phobos offset unavailable/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/2027-01-15 08:00:00 UTC/)).toBeVisible();
+    expect(screen.queryByText(/1800000000s/)).not.toBeInTheDocument();
   });
 
   it('reads and saves a one-hour reset rule in the exact English wire shape', async () => {

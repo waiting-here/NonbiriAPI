@@ -652,6 +652,17 @@ test.describe('recurring limits in the complete charity pages', () => {
           exact: true,
         });
         await timeZone.fill(chosen.slice(0, 8));
+        await expect(timeZone).toHaveAccessibleDescription(
+          zh
+            ? '从列表选择时区后可查看当地时间。'
+            : 'Choose a time zone from the list to see local time.',
+        );
+        if (zh) {
+          await expectWholeWords(
+            added.locator('.nb-field__help').filter({ hasText: '从列表' }),
+            '选择|时区|当地|时间',
+          );
+        }
         await timeZone.press('ArrowDown');
         const city = page.getByRole('option', { name: chosen, exact: true });
         await expect(city).toBeInViewport({ ratio: 0.8 });

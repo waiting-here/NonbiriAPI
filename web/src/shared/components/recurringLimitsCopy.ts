@@ -44,6 +44,8 @@ export interface RecurringLimitsCopy {
   currentOffset: string;
   limitPlaceholder: string;
   selectZone: string;
+  zonePrompt: string;
+  localUnavailable: string;
   save: string;
   saving: string;
   saveSuccess: string;
@@ -160,6 +162,8 @@ const en: RecurringLimitsCopy = {
   currentOffset: 'Current offset',
   limitPlaceholder: 'Required',
   selectZone: 'Search an IANA time zone',
+  zonePrompt: 'Choose a time zone from the list to see local time.',
+  localUnavailable: 'This browser cannot show local time.',
   save: 'Save recurring limits',
   saving: 'Saving…',
   saveSuccess: 'Recurring limits saved.',
@@ -291,6 +295,8 @@ const zh: RecurringLimitsCopy = {
   currentOffset: '当前偏移',
   limitPlaceholder: '必填',
   selectZone: '搜索 IANA 时区',
+  zonePrompt: '从列表选择时区后可查看当地时间。',
+  localUnavailable: '当前浏览器无法显示当地时间。',
   save: '保存循环限量',
   saving: '保存中…',
   saveSuccess: '循环限量已保存。',

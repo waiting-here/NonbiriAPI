@@ -263,7 +263,7 @@ function offsetAt(epoch: number, zone: string): string | null {
   return null;
 }
 
-function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string {
+function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string | null {
   try {
     return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
       dateStyle: 'medium',
@@ -271,7 +271,7 @@ function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string {
       timeZone: zone,
     }).format(new Date(epoch * 1000));
   } catch {
-    return `${epoch}s`;
+    return null;
   }
 }
 
@@ -281,11 +281,10 @@ function zoneHint(
   locale: 'en' | 'zh',
   copy: RecurringLimitsCopy,
 ): string {
-  return copy.zoneExample(
-    zone,
-    offsetAt(serverNow, zone) ?? copy.offsetUnavailable,
-    localInZone(serverNow, zone, locale),
-  );
+  const local = localInZone(serverNow, zone, locale);
+  const offset = offsetAt(serverNow, zone);
+  if (local === null) return [zone, offset, copy.localUnavailable].filter(Boolean).join(' · ');
+  return copy.zoneExample(zone, offset ?? copy.offsetUnavailable, local);
 }
 
 function timeValue(
@@ -301,7 +300,13 @@ function timeValue(
   if (epoch === null) return copy.noPeriod;
   const offset = offsetAt(epoch, zone);
   const label = zone === 'UTC' ? zone : `${zone} ${offset ?? copy.offsetUnavailable}`;
-  const business = `${localInZone(epoch, zone, locale)} (${label})`;
+  // Confirmed period boundaries are still exact instants even if the browser
+  // lacks a zone supported by the server. Keep seconds and identify UTC.
+  const local = localInZone(epoch, zone, locale);
+  const business =
+    local === null
+      ? `${label} · ${new Date(epoch * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+      : `${local} (${label})`;
   if (displayZone === zone || (displayZone && offset === displayZone)) return business;
   const displayed = `${displayLabel}: ${formatDateTime(epoch)}`;
   return kind === 'period'
@@ -725,7 +730,11 @@ function RuleCard({
               <Field
                 label={copy.timeZone}
                 help={
-                  <BreakablePathText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
+                  validTimeZone(draft.time_zone, zones) ? (
+                    <BreakablePathText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
+                  ) : (
+                    ruleMessage(copy.zonePrompt)
+                  )
                 }
               >
                 {(field) => (
