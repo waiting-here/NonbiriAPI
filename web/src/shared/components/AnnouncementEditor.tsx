@@ -234,7 +234,7 @@ export function AnnouncementEditor({
   ]);
   const update = <K extends keyof DraftState>(key: K, value: DraftState[K]) => {
     if (!draft) return;
-    setDraft({ ...draft, [key]: value });
+    setDraft((current) => (current ? { ...current, [key]: value } : current));
     if (key.startsWith('title_') || key.startsWith('body_')) preview.reset();
   };
   const stateLabels: Record<AnnouncementState, string> = {

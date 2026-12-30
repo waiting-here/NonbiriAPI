@@ -150,6 +150,21 @@ for (const scenario of cases) {
         );
       });
       await page.goto(`${ADMIN_ORIGIN}/announcements`);
+      const pin = scenario.locale === 'en' ? 'Pinned' : '置顶';
+      const pinned = page.getByRole('checkbox', { name: pin, exact: true });
+      // Click as soon as the editor mounts, before waiting for the time input to settle.
+      await page.evaluate((text) => {
+        const observer = new MutationObserver(() => {
+          const label = Array.from(document.querySelectorAll('label')).find(
+            (item) => item.textContent === text,
+          );
+          if (label) {
+            observer.disconnect();
+            label.click();
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }, pin);
       await page
         .getByRole('button', { name: scenario.locale === 'en' ? 'Edit' : '编辑', exact: true })
         .click();
@@ -160,14 +175,15 @@ for (const scenario of cases) {
         name: scenario.locale === 'en' ? 'Save private draft' : '保存私有草稿',
         exact: true,
       });
+      await expect(pinned).toBeChecked();
       await expect(expiry).toHaveValue(originalSiteText);
       await withEnlargedView(page, 320, 'both', async () => {
-        const pin = scenario.locale === 'en' ? 'Pinned' : '置顶';
         const dismiss = scenario.locale === 'en' ? 'Dismissible' : '允许关闭';
-        const pinned = page.getByRole('checkbox', { name: pin, exact: true });
         const label = page.getByText(pin, { exact: true });
         await expectWholeWords(label, pin);
         await expectWholeWords(page.getByText(dismiss, { exact: true }), dismiss);
+        await pinned.press('Space');
+        await expect(pinned).not.toBeChecked();
         await label.click();
         await expect(pinned).toBeChecked();
         await pinned.press('Space');

@@ -1,6 +1,13 @@
 import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -50,7 +57,7 @@ export function TimeInput({
   const generatedInputId = useId();
   const inputId = inputProps.id ?? generatedInputId;
   const change = useRef(onChange);
-  useEffect(() => {
+  useLayoutEffect(() => {
     change.current = onChange;
   }, [onChange]);
   const browserZone = useBrowserTimeZone();
@@ -70,29 +77,18 @@ export function TimeInput({
   });
   const zones = registry.data?.zones;
   const timeContext = station === 'user' ? undefined : context.data;
+  // A saved draft starts in browser time. Apply site time before a sibling control
+  // can edit the form, including when the site offset is already cached.
+  const offset = context.isSuccess && timeContext ? timeContext.offset_minutes : null;
+  useLayoutEffect(() => {
+    if (station !== 'user') change.current((current) => rezoneSiteTimeDraft(current, offset));
+  }, [station, offset, draft.mode, draft.zone, draft.siteOffsetMinutes]);
   useEffect(() => {
     if (station === 'user' && zones)
       change.current((current) =>
         rezoneTimeDraft(current, browserZone, !!browserZone && zones.includes(browserZone)),
       );
-    else if (station !== 'user')
-      change.current((current) =>
-        rezoneSiteTimeDraft(
-          current,
-          context.isSuccess && timeContext ? timeContext.offset_minutes : null,
-        ),
-      );
-  }, [
-    browserZone,
-    context.isSuccess,
-    station,
-    timeContext,
-    zones,
-    draft.mode,
-    draft.zone,
-    draft.browserZone,
-    draft.siteOffsetMinutes,
-  ]);
+  }, [browserZone, station, zones, draft.mode, draft.zone, draft.browserZone]);
 
   const key = timeDraftKey(draft);
   const local = timeDraftLocal(draft);

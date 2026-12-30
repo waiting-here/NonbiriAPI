@@ -133,6 +133,8 @@ export function AnnouncementManagement({
     dismissible: true,
     expires: createTimeDraft(null, 'minute'),
   }));
+  const updateDraft = <K extends keyof AnnouncementDraft>(key: K, value: AnnouncementDraft[K]) =>
+    setDraft((current) => ({ ...current, [key]: value }));
   const list = useQuery({
     queryKey: managedAnnouncementKeys.page(
       role,
@@ -297,7 +299,7 @@ export function AnnouncementManagement({
               disabled={locked}
               draft={draft}
               onReview={() => setReviewed(true)}
-              onChange={(key, value) => setDraft({ ...draft, [key]: value })}
+              onChange={updateDraft}
             />
             {reviewed && !draftValid ? (
               <p className="field-error" role="alert">
@@ -310,7 +312,7 @@ export function AnnouncementManagement({
                   <WrappingSelect
                     {...field}
                     value={draft.severity}
-                    onChange={(event) => setDraft({ ...draft, severity: event.target.value })}
+                    onChange={(event) => updateDraft('severity', event.target.value)}
                     options={severityOptions}
                   />
                 )}
@@ -333,7 +335,7 @@ export function AnnouncementManagement({
                     {...field}
                     type="checkbox"
                     checked={draft.pinned}
-                    onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })}
+                    onChange={(event) => updateDraft('pinned', event.target.checked)}
                   />
                 )}
               </Field>
@@ -343,7 +345,7 @@ export function AnnouncementManagement({
                     {...field}
                     type="checkbox"
                     checked={draft.dismissible}
-                    onChange={(event) => setDraft({ ...draft, dismissible: event.target.checked })}
+                    onChange={(event) => updateDraft('dismissible', event.target.checked)}
                   />
                 )}
               </Field>
