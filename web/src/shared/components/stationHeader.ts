@@ -20,6 +20,10 @@ export function observeStationHeader(header: HTMLElement | null) {
     root.setProperty('--nb-header-height', inline ? '0px' : `${layoutHeight}px`);
   };
   measure();
+  // A resize can reach the link before the observer or window resize event.
+  // Refresh the scroll margin before the browser follows the fragment.
+  const skip = header.parentElement?.querySelector(':scope > a.skip-link[href="#main"]');
+  skip?.addEventListener('click', measure);
   // A scrollbar appearing during delivery can resize the header again in WebKit.
   // Measure the latest layout once on the next frame.
   let frame: number | undefined;
@@ -36,6 +40,7 @@ export function observeStationHeader(header: HTMLElement | null) {
   view?.addEventListener('resize', measure);
   viewport?.addEventListener('resize', measure);
   return () => {
+    skip?.removeEventListener('click', measure);
     view?.removeEventListener('resize', measure);
     viewport?.removeEventListener('resize', measure);
     observer?.disconnect();

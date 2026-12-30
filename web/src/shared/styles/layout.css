@@ -916,7 +916,7 @@ tr:first-child td {
 
 /* A custom site name may take several lines. Show the title first
  * when the skip link lands in a shallow window. */
-@media (height <= 26rem) {
+@media (height <= 38rem) {
   .auth-main,
   .login-card {
     padding-top: 0.5rem;

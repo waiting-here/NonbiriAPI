@@ -34,6 +34,38 @@ it.each([
   expect(offset()).toBe('');
 });
 
+it('measures the current header before a skip link jumps, even before a resize event', () => {
+  vi.stubGlobal('innerHeight', 600);
+  const shell = document.createElement('div');
+  const skip = document.createElement('a');
+  skip.className = 'skip-link';
+  skip.href = '#main';
+  const header = document.createElement('header');
+  shell.append(skip, header);
+  let height = 62;
+  Object.defineProperty(header, 'offsetHeight', { get: () => height });
+  vi.spyOn(header, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(0, 0, 320, height),
+  );
+  const offset = () => document.documentElement.style.getPropertyValue('--nb-header-height');
+  const stop = observeStationHeader(header);
+  try {
+    expect(offset()).toBe('62px');
+    height = 245;
+    skip.dispatchEvent(new MouseEvent('click'));
+    expect(header).toHaveAttribute('data-inline');
+    expect(offset()).toBe('0px');
+    height = 75;
+    skip.dispatchEvent(new MouseEvent('click'));
+    expect(header).not.toHaveAttribute('data-inline');
+    expect(offset()).toBe('75px');
+  } finally {
+    stop?.();
+  }
+  skip.dispatchEvent(new MouseEvent('click'));
+  expect(offset()).toBe('');
+});
+
 it('settles header resizes after observer delivery and cancels a pending read on teardown', () => {
   vi.stubGlobal('innerHeight', 600);
   let notify!: () => void;
