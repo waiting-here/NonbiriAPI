@@ -16,7 +16,7 @@ import { responseOutcomeUnknown } from '@shared/operations/api';
 import { createPortal } from 'react-dom';
 import { Icon } from '@shared/components/Icon';
 import { PageHeader } from '@shared/components/States';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits, creditsToMilli } from '../../games/common/strict';
 import { spendableGameMilli } from '../../games/common/spendable';
 import { cards, cardById, themes, themeById, rarities, isRare } from './catalog';
@@ -162,6 +162,7 @@ export function GachaApp({
   initialPoolId?: string;
   poolSelection?: readonly [id: string, change: (id: string) => void];
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
   const drawActions = useRef<HTMLDivElement | null>(null);

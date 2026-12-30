@@ -3,7 +3,7 @@ import { listReturnPath } from '@shared/operations/listReturn';
 import { useTranslation } from 'react-i18next';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { SafeAnnouncementBody } from '../features/operations/SafeAnnouncementBody';
 import { useAnnouncement } from '../features/operations/data';
 import '@shared/operations/operations.css';
@@ -26,6 +26,7 @@ const LANGUAGE_LABEL_KEYS = {
 } as const;
 
 export function AnnouncementDetailPage() {
+  const formatDateTime = useDateTimeFormatter();
   const { announcementId } = useParams();
   const location = useLocation();
   const fromHome = location.state?.returnTo === '/';

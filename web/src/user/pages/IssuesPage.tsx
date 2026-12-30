@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from '@shared/components/States'
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { discoveryIssueLabelKey } from '../features/core/copy';
 import { useUserAuthority, type Issue } from '../features/operations/data';
 import { useIssuePage, type IssueState } from '../features/operations/issuePage';
@@ -37,6 +37,7 @@ const RESOURCE_LABEL_KEYS: Record<Issue['resource_kind'], string> = {
 };
 
 export function IssuesPage() {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   function issueDetail(issue: Issue) {
     const key = issue.source === 'model_discovery' && discoveryIssueLabelKey(issue.safe_detail);

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { DisplayTimeContext } from '@shared/components/timeContextValue';
 import { renderWithProviders } from '../../../test/unit/support';
 import { AnnouncementDetailPage } from './AnnouncementDetailPage';
 
@@ -25,34 +26,53 @@ function Harness() {
   );
 }
 
+function noticeResponse() {
+  return new Response(
+    JSON.stringify({
+      epoch: 'b1e_' + 'A'.repeat(22),
+      id,
+      revision: '1',
+      title: 'Service notice',
+      rendered_body: '<p>Synthetic published notice</p>',
+      severity: 'info',
+      pinned: false,
+      dismissible: true,
+      published_at: 1_800_000_000,
+      expires_at: null,
+      effective_language: 'en',
+      fallback_from: null,
+    }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 describe('user announcement detail return path', () => {
+  it('redisplays the publication time on a zone change without loading another notice', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(noticeResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    const detail = (browserZone: string) => (
+      <DisplayTimeContext.Provider value={{ mode: 'browser', offset_minutes: null, browserZone }}>
+        <Harness />
+      </DisplayTimeContext.Provider>
+    );
+    const view = await renderWithProviders(detail('UTC'), {
+      station: 'user',
+      route: '/announcements/' + id,
+    });
+    await screen.findByText('Synthetic published notice');
+    expect(screen.getByText(/08:00/)).toBeVisible();
+    view.rerender(detail('Asia/Kathmandu'));
+    expect(screen.getByText(/:45/)).toBeVisible();
+    expect(screen.queryByText(/08:00/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the list return during loading and failure, retries, and returns to the same page', async () => {
     let resolve!: (value: Response) => void;
     const pending = new Promise<Response>((done) => {
       resolve = done;
     });
-    const fetchMock = vi
-      .fn()
-      .mockReturnValueOnce(pending)
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            epoch: 'b1e_' + 'A'.repeat(22),
-            id,
-            revision: '1',
-            title: 'Service notice',
-            rendered_body: '<p>Synthetic published notice</p>',
-            severity: 'info',
-            pinned: false,
-            dismissible: true,
-            published_at: 1_800_000_000,
-            expires_at: null,
-            effective_language: 'en',
-            fallback_from: null,
-          }),
-          { headers: { 'Content-Type': 'application/json' } },
-        ),
-      );
+    const fetchMock = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(noticeResponse());
     vi.stubGlobal('fetch', fetchMock);
     const view = await renderWithProviders(<Harness />, { station: 'user', route: list });
     await view.user.click(screen.getByRole('button', { name: 'Read notice' }));

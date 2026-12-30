@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { getMfa, type MfaStatus } from '@shared/operations/mfa';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
 import { MfaChallenge, MfaSessionNotice } from './MfaChallenge';
 
@@ -17,6 +17,7 @@ export function AccountMfaPanel() {
 }
 
 function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [error, setError] = useState<unknown>(null);

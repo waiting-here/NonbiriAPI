@@ -37,7 +37,7 @@ import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { Card, ErrorState } from '@shared/components/States';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { TimeInput } from '@shared/components/TimeInput';
 import { RecurringLimitsDisclosure } from '@shared/components/RecurringLimitsDisclosure';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
@@ -185,6 +185,7 @@ export function DonationComposer({
   notice?: string;
   enabled?: boolean;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const donationNotice = notice?.trim() ? notice : t('user.charity.donationNoticeDefault');
   const formID = useId();
@@ -871,6 +872,7 @@ export function DonationKeyPanel({
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
   const location = useLocation();
@@ -1156,6 +1158,7 @@ export function DonationCard({
   keysContent?: ReactNode;
   disabled?: boolean;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const edit = useEditDonation();
   const withdraw = useWithdrawDonation();

@@ -5,7 +5,7 @@ import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { Link } from 'react-router';
 import { Icon } from '@shared/components/Icon';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { cardById } from './catalog';
 import type { GachaPoolEntry } from './entry';
 import './gacha-entry.css';
@@ -49,6 +49,7 @@ export function GachaPoolEntries({ pools }: { pools: readonly GachaPoolEntry[] }
 }
 
 function GachaPoolBanner({ pool, english }: { pool: GachaPoolEntry; english: boolean }) {
+  const formatDateTime = useDateTimeFormatter();
   const policy = useArtworkPolicy();
   const [revealed, setRevealed] = useState(false);
   const artworkKey = 'cover:' + pool.cover;

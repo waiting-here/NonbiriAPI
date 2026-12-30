@@ -4,7 +4,7 @@ import { Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
 import { Card } from '@shared/components/States';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { elapsedClock } from '@shared/operations/elapsedClock';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits } from '@shared/utils/formatNumber';
 import { isConflictError } from './api';
 import { CreditAmount, ExactCount } from './ExactValue';
@@ -137,6 +137,7 @@ function Countdown({
   target: number;
   labelKey: string;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const remaining = useServerCountdown(serverNow, target);
   const days = Math.floor(remaining / 86_400);
@@ -358,6 +359,7 @@ function ThursdayPreview({
   serverNow: number;
   compact: boolean;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const preview = (
     <section

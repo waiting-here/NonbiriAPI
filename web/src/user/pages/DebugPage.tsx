@@ -8,7 +8,7 @@ import '@shared/operations/operations.css';
 import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKind';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ApiError } from '@shared/query/http';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSession } from '../data';
@@ -241,6 +241,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
 }
 
 function TraceCard({ trace }: { trace: DebugTrace }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const status = trace.caller_result?.http_status ?? trace.upstream_result?.status_code;
   const summary = [
@@ -372,6 +373,7 @@ export function DebugPage() {
 }
 
 function AccountDebugPage({ accountId }: { accountId: string }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const debug = useDebugV2(accountId);
   const [searchParams] = useSearchState();

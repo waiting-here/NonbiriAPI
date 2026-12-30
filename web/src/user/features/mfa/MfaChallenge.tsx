@@ -6,7 +6,7 @@ import { Button, Field, Fold, Note, Panel, PanelBody, PanelHead } from '@shared/
 import { ApiError, isAccountChanged, isApiError, isUnauthorized } from '@shared/query/http';
 import { conflictOrUnknown } from '@shared/operations/api';
 import { getMfa, setupMfa, submitMfa, type MfaSetup, type MfaStatus } from '@shared/operations/mfa';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import './mfa.css';
 
 function MfaQr({ uri }: { uri: string }) {
@@ -92,6 +92,7 @@ export function MfaChallenge({
   onCancel?: () => void;
   onSuccess: (status: MfaStatus) => void | Promise<void>;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [setup, setSetup] = useState<MfaSetup | null>(null);

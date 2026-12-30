@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { isTemporaryReadError } from '@shared/query/http';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { copyForRecurringLimits } from '@shared/components/recurringLimitsCopy';
@@ -343,6 +343,7 @@ function DonationSummary({
   disabled: boolean;
   returnTo: string;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const isSingleKey = item.keyCount === '1';
   const singleKeyState = isSingleKey

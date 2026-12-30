@@ -7,7 +7,7 @@ import { Field, Fields, Fold, Toggle, WrappingSelect } from '@shared/components/
 import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PageSize } from '@shared/operations/pageNumbers';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import {
   companionUploadsAvailable,
   type CompanionGame,
@@ -98,6 +98,7 @@ function History({
   context: DuelLobbyContext;
   close: () => void;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const text = useCompanionCopy();
   const [page, setPage] = useState('1'),
     [size, setSize] = useState<PageSize>(10);

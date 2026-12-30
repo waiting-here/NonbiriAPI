@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import {
   announcementDismissalKey,
   useAnnouncementsPage,
@@ -36,6 +36,7 @@ const LANGUAGE_LABEL_KEYS = {
 } as const;
 
 export function AnnouncementsPage() {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const location = useLocation();
   const session = useUserAuthority();

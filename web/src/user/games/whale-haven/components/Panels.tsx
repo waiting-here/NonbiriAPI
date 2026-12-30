@@ -9,7 +9,7 @@ import { MessageCircle, Waves } from './Icons';
 import { UiSwitch } from './UiMotifs';
 import type { Action, Profile } from '../api';
 import { conchRewardCopy, unlockPriceText, useWhaleText } from '../copy';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 const OUTFITS = (Object.keys(OUTFIT_CATALOG) as WhaleOutfitId[]).filter(
   (id) => !OUTFIT_CATALOG[id].hidden,
 );
@@ -207,6 +207,7 @@ export function DecorPane({
   );
 }
 export function ActivityPane({ snapshot }: { snapshot: GameSnapshot }) {
+  const formatDateTime = useDateTimeFormatter('second');
   const t = useWhaleText();
   return (
     <>
@@ -229,7 +230,7 @@ export function ActivityPane({ snapshot }: { snapshot: GameSnapshot }) {
                         : entry.title}
                     </h4>
                     <time dateTime={new Date(entry.timestamp).toISOString()}>
-                      {formatDateTime(entry.timestamp, undefined, undefined, 'second')}
+                      {formatDateTime(entry.timestamp)}
                     </time>
                   </div>
                   {prize && <p>{prize.destination}</p>}

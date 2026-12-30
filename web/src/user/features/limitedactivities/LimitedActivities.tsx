@@ -33,7 +33,7 @@ import {
   type ExchangeResult,
 } from '@shared/limitedactivities/api';
 import { currencyLabel, statusLabel, useActivityText } from '@shared/limitedactivities/copy';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
 import { UserPageGate } from '../../components/UserPageGate';
 import { economySessionRequest } from '../economy/queries';
@@ -54,6 +54,7 @@ export function LimitedActivitiesSection({
   hideEmpty = false,
   children,
 }: { hideEmpty?: boolean; children?: ReactNode } = {}) {
+  const formatDateTime = useDateTimeFormatter();
   const text = useActivityText(),
     session = useUserSession(),
     client = useQueryClient(),
@@ -147,6 +148,7 @@ export function LimitedActivitiesSection({
   );
 }
 function ActivityInformation({ detail }: { readonly detail: ActivityDetail }) {
+  const formatDateTime = useDateTimeFormatter();
   const text = useActivityText();
   return (
     <Note
