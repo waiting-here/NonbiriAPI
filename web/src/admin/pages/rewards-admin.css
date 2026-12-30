@@ -8,6 +8,7 @@
   min-width: 0;
 }
 .reward-admin #reward-history {
+  container: reward-history / inline-size;
   scroll-margin-top: calc(var(--nb-space-4) + 4rem);
 }
 .reward-admin .reward-feedback {
@@ -40,6 +41,13 @@
 }
 .reward-admin .reward-entry > .nb-inline {
   flex-wrap: wrap;
+}
+.reward-admin :is(.reward-reservations, .reward-entry) .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .reward-admin .reward-entry__meta h3 {
   color: var(--nb-color-text);
@@ -85,9 +93,28 @@
 }
 .reward-reservations p {
   margin: 0;
+  overflow-wrap: anywhere;
   flex: 1 1 16rem;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+}
+@container reward-history (width < 16rem) {
+  .reward-admin :is(.reward-reservations, .reward-entry) .nb-btn {
+    padding-inline: 3%;
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .reward-admin .reward-reservations p {
+    font-size: min(1rem, 19px);
+  }
+}
+@container reward-history (width < 6.5rem) {
+  .reward-totals {
+    font-size: min(1rem, 20px);
+  }
+  .reward-admin .nb-panel__head h2 {
+    font-size: min(var(--nb-font-size-lg), 22px);
+    text-wrap: balance;
+  }
 }
 .reward-budget {
   overflow-wrap: anywhere;
