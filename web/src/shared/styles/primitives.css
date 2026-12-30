@@ -281,6 +281,7 @@
   justify-items: center;
   gap: var(--nb-space-3);
   padding-block: var(--nb-space-8);
+  padding-inline: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 6%);
   text-align: center;
   box-shadow: none;
   border-style: dashed;
@@ -330,6 +331,7 @@
 
 .empty-state .state-actions .nb-btn {
   max-width: 100%;
+  text-wrap: balance;
   padding-inline: min(1rem, 6%);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -350,16 +352,33 @@
     padding-inline: 3%;
   }
   .empty-state.nb-state h2:lang(en) {
-    font-size: clamp(min(1rem, 15px), 9.25cqi, var(--nb-font-size-lg));
+    font-size: clamp(min(1rem, 15px), 9.25cqi, min(var(--nb-font-size-lg), 24px));
   }
   .empty-state.nb-state p:lang(en) {
-    font-size: clamp(min(0.875rem, 14px), 8.75cqi, 1rem);
+    font-size: clamp(min(0.875rem, 14px), 8.75cqi, min(1rem, 23px));
   }
 }
 
 @container (width < 9rem) {
   .empty-state.nb-state h2:lang(zh) {
-    font-size: 1rem;
+    font-size: min(1rem, 24px);
+  }
+  .empty-state.nb-state p:lang(zh) {
+    font-size: min(1rem, 19px);
+  }
+  .empty-state .state-actions .nb-btn {
+    font-size: min(1rem, 20px);
+    padding-inline: 3%;
+  }
+}
+
+/* Keep long words such as "announcements" intact when WebKit resolves cqi before zoom. */
+@container (width < 274px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 19px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 18px);
   }
 }
 
@@ -377,6 +396,17 @@
   }
   .empty-state.nb-state p:lang(en) {
     font-size: min(1rem, 14px);
+  }
+}
+@container (width < 164px) {
+  .empty-state.nb-state:lang(en) {
+    padding-inline: 0;
+  }
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 14px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    letter-spacing: -0.015em;
   }
 }
 
