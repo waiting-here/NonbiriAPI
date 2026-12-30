@@ -884,6 +884,14 @@ for (const [role, locale] of [
     // A 280px window can lose two 15px gutters to the page and the scrolling sheet.
     await withEnlargedView(page, 250, 'both', async () => {
       await expectWholeWords(title, zh ? '日志|详情' : 'Log|details');
+      await expectWholeWords(
+        reader.locator('.nb-sheet__foot button'),
+        zh ? '上一条|下一条|记录' : undefined,
+      );
+      await expectWholeWords(
+        reader.locator('.log-detail-content > button'),
+        zh ? '复制|本页|请求|摘要' : undefined,
+      );
     });
     await page.getByRole('button', { name: zh ? '下一条记录' : 'Next record' }).click();
     await expect(reader).toContainText(rows[1].id);

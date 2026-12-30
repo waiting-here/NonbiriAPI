@@ -590,6 +590,17 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+@container sheet-space (width < 14rem) {
+  .log-detail-content > .nb-btn {
+    padding-inline: min(3%, var(--nb-space-2));
+    text-wrap: balance;
+  }
+}
+@container sheet-space (width < 7rem) {
+  .log-detail-content > .nb-btn {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+}
 .log-lookup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
