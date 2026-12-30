@@ -441,6 +441,95 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
   expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
 });
 
+async function prepareThemedTabs(page: Page) {
+  const state = gachaSnapshot();
+  state.pools[0].name_en = 'Perpetual intelligence';
+  state.visible_themes = ['f', 'g'];
+  for (const key of state.visible_themes) {
+    for (const name of ['chatgpt', 'claude', 'glm', 'deepseek', 'gemini']) {
+      state.owned[key + '-' + name] = { source: 'draw', at: state.server_time };
+    }
+  }
+  const enters = await ratedFixture(page, 'light', false, state);
+  await page.route('**/api/appearance', (route) =>
+    route.fulfill({
+      json: {
+        selected: 'heart-moment',
+        visible: ['default', 'heart-moment'],
+        unlocked: ['default', 'heart-moment'],
+        updated_at: null,
+        moment: 'cover:permanent',
+        moments: ['cover:permanent'],
+      },
+    }),
+  );
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'heart-moment');
+  await expect(page.locator('#gacha-tab-pools')).toBeVisible();
+  await page.setViewportSize({ width: 280, height: 320 });
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    document.documentElement.style.zoom = '2';
+    await document.fonts.ready;
+  });
+  return enters;
+}
+
+// The vertical scrollbar takes space away from zoomed ticket details.
+const scrollbarTest = test.extend({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+scrollbarTest(
+  'pool and activity tabs stay usable over a background at high zoom',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page);
+    const tabs = page.locator('.gacha-topbar [role=tab]');
+    const reward = tabs.nth(1).locator('.gacha-reward-dot');
+    await expect(reward).toHaveText('2');
+    await expectWholeWords(tabs);
+    await expectControlsInFrame(reward, '[role=tab]');
+    await expectWholeWords(page.locator('.gacha-pool-nav [role=tab]'));
+    await tabs.first().press('ArrowRight');
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(tabs.nth(1)).toBeInViewport({ ratio: 1 });
+    const groups = page.locator('.gacha-collection > .nb-tabs-root [role=tab]');
+    await expectWholeWords(groups);
+    await groups.nth(1).click();
+    await groups.nth(1).press('End');
+    await expect(groups.last()).toBeFocused();
+    await expect(groups.last()).toBeInViewport({ ratio: 1 });
+    await tabs.last().click();
+    await expectWholeWords(page.locator('.gacha-shop [role=tab]'));
+    expect(enters()).toBe(1);
+  },
+);
+
+scrollbarTest(
+  'the chosen ticket type stays in sight when switching by keyboard at high zoom',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page);
+    await page.locator('.gacha-wallet button').first().click();
+    const dialog = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+    const tabs = dialog.getByRole('tab');
+    const qty = dialog.getByRole('textbox', { name: 'Quantity' });
+    await tabs.first().press('ArrowRight');
+    await expect(tabs.last()).toBeFocused();
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+    await expectDialogFit(dialog);
+    await expectWholeWords(dialog.locator('dt, [role=tab], .nb-btn--primary, p'));
+    await qty.fill('100');
+    await tabs.last().press('Home');
+    await expect(tabs.first()).toBeFocused();
+    await expect(tabs.first()).toBeInViewport({ ratio: 1 });
+    await expect(qty).toHaveValue('100');
+    await expect(dialog.locator('dd').last()).toHaveText('1,000,000 credits');
+    await expect(dialog.getByRole('button', { name: 'Not enough credits' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(enters()).toBe(1);
+  },
+);
+
 test('pool names and the rating fit the same control when zoomed', async ({ page }) => {
   const snapshot = gachaSnapshot();
   snapshot.pools[0].name_en = 'Perpetual intelligence';

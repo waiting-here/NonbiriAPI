@@ -1424,8 +1424,9 @@
   margin-top: var(--nb-space-5);
 }
 .gacha-buy-icon .gacha-ticket {
-  width: 120px;
-  height: 80px;
+  width: min(120px, 80%);
+  height: auto;
+  aspect-ratio: 3/2;
 }
 .gacha-buy-summary {
   display: grid;
@@ -1627,6 +1628,29 @@
   .gacha-history article button {
     gap: 0.25rem;
     padding-inline: 0;
+  }
+}
+@container gacha-dialog (width < 210px) {
+  .gacha-dialog .nb-tabs-root > .nb-tabs {
+    padding-inline: 2%;
+    gap: 4px;
+  }
+  .gacha-app .gacha-dialog .nb-tabs [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    min-height: max(44px, 2.5em);
+    padding: 0.35em 2%;
+    line-height: 1.25;
+  }
+  .gacha-dialog:has(.gacha-buy-icon)
+    :is(
+      h2,
+      .nb-tab-content p,
+      .nb-field,
+      .nb-field :is(label, small),
+      .gacha-buy-summary,
+      .nb-tab-content .nb-btn
+    ) {
+    font-size: min(var(--nb-font-size-sm), 16px);
   }
 }
 @container gacha-dialog (width < 7rem) {
@@ -2707,6 +2731,33 @@ html:has(.gacha-dialog[open]) {
   }
   .gacha-banner {
     margin-inline: 4%;
+  }
+}
+@container gacha-shell (width < 210px) {
+  .gacha-app .nb-tabs-root > .nb-tabs {
+    padding-inline: 2%;
+    gap: 4px;
+  }
+  .gacha-app .gacha-shell .nb-tabs [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    min-height: max(44px, 2.5em);
+    padding: 0.35em 2%;
+    gap: 4px;
+    line-height: 1.25;
+    flex-wrap: wrap;
+  }
+  .gacha-topbar .gacha-reward-dot {
+    border-radius: 1em;
+    min-width: 1.5em;
+    padding-inline: 0.25em;
+    height: 1.5em;
+    font-size: min(var(--nb-font-size-xs), 14px);
+    line-height: 1.5;
+  }
+}
+@container gacha-shell (width < 158px) {
+  .gacha-app .gacha-shell .nb-tabs [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 14px);
   }
 }
 @container gacha-shell (width < 9rem) {
