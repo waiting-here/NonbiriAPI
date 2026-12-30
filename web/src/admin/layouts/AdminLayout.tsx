@@ -155,6 +155,9 @@ function AdminLogin({
 
   return (
     <div className="auth-shell">
+      <a className="skip-link" href="#main">
+        {t('shell.skipToContent')}
+      </a>
       <header className="site-header nb-admin-header" ref={observeStationHeader}>
         <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <div className="site-actions">
@@ -162,7 +165,7 @@ function AdminLogin({
           <ThemeToggle />
         </div>
       </header>
-      <main id="main" className="auth-main">
+      <main id="main" className="auth-main" tabIndex={-1}>
         <section className="card login-card" aria-labelledby="admin-login-title">
           <p className="eyebrow">{siteName}</p>
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>

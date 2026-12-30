@@ -1113,7 +1113,15 @@ for (const locale of ['en', 'zh'] as const) {
         page.locator('.login-card :is(h1,label,.page-description,button)'),
         '[A-Za-z]{3,}|管理员|登录|用户名|密码',
       );
-      await page.locator('.login-form input').first().focus();
+      await page.keyboard.press('Tab');
+      const skip = page.locator('.auth-shell .skip-link');
+      await expect(skip).toBeFocused();
+      await expect(skip).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#main')).toBeFocused();
+      await expect(page.locator('#admin-login-title')).toBeInViewport({ ratio: 0.95 });
+      await page.keyboard.press('Tab');
+      await expect(page.locator('.login-form input').first()).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(password).toBeFocused();
       await expect(password).toBeInViewport({ ratio: 1 });
