@@ -225,14 +225,24 @@ export function ErrorState({
   const { t } = useTranslation();
   const unauthorized = isUnauthorized(error);
   return (
-    <div className="state-panel error-state nb-state nb-state--error" role="alert">
+    <div
+      className={`state-panel error-state nb-state nb-state--error${unauthorized ? ' nb-state--guest' : ''}`}
+      role="alert"
+    >
       <span className="state-icon nb-state__icon" aria-hidden="true">
         <Icon name="error" />
       </span>
       <div>
-        <h2>{unauthorized ? t('common.authRequiredTitle') : t('common.error')}</h2>
+        <h2>
+          {unauthorized
+            ? withWordBreaks(t('common.authRequiredTitle'), ['需要', '登录'])
+            : t('common.error')}
+        </h2>
         <p>
-          <RequestErrorText error={error} />
+          <RequestErrorText
+            error={error}
+            keepTogether={unauthorized ? ['当前', '会话', '登录', '继续'] : undefined}
+          />
         </p>
         {unauthorized && (
           <a
@@ -269,15 +279,28 @@ export function AuthRequired({ station }: { station: 'user' | 'admin' }) {
   const href = station === 'user' ? '/api/auth/discord/start' : undefined;
   const registrationClosed = station === 'user' && config.data?.registrationOpen === false;
   return (
-    <div className="auth-panel nb-state" role="status">
+    <div className="auth-panel nb-state nb-state--guest" role="status">
       <span className="auth-mark nb-state__icon" aria-hidden="true">
         <Icon name="account" />
       </span>
       <div>
-        <h2>{t('common.authRequiredTitle')}</h2>
-        <p>{station === 'user' ? t('common.userSignInBody') : t('common.adminSignInBody')}</p>
+        <h2>{withWordBreaks(t('common.authRequiredTitle'), ['需要', '登录'])}</h2>
+        <p>
+          {withWordBreaks(
+            station === 'user' ? t('common.userSignInBody') : t('common.adminSignInBody'),
+            ['使用', '登录', '管理', '服务', '模型'],
+          )}
+        </p>
         {registrationClosed ? (
-          <p className="inline-notice">{t('common.registrationClosed')}</p>
+          <p className="inline-notice">
+            {withWordBreaks(t('common.registrationClosed'), [
+              '注册',
+              '关闭',
+              '已有',
+              '账号',
+              '登录',
+            ])}
+          </p>
         ) : null}
         {href ? (
           <a className="nb-btn nb-btn--primary" href={href}>

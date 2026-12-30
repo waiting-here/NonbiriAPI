@@ -462,6 +462,59 @@
   padding-inline: min(1rem, 6%);
 }
 
+.nb-state.nb-state--guest {
+  container: sign-in / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: min(var(--nb-space-4), 4%);
+  padding-inline: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 4%);
+  padding-block: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 3vh, 24px);
+}
+.nb-state.nb-state--guest > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.nb-state.nb-state--guest .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nb-state.nb-state--guest :is(h2, p):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container sign-in (width < 16rem) {
+  .nb-state.nb-state--guest > .nb-state__icon {
+    display: none;
+  }
+  .nb-state.nb-state--guest :is(h2, p) {
+    margin-bottom: min(0.75rem, 10px);
+    text-wrap: balance;
+  }
+  .nb-state.nb-state--guest .inline-notice {
+    padding: min(0.65rem, 6px) 3%;
+    border-radius: min(var(--nb-radius-md), 10px);
+  }
+  .nb-state.nb-state--guest h2 {
+    font-size: min(1.125rem, 20px);
+  }
+  .nb-state.nb-state--guest p {
+    font-size: min(1rem, 16px);
+    line-height: 1.4;
+  }
+  .nb-state.nb-state--guest .nb-btn {
+    min-height: min(2.75rem, 48px);
+    padding-block: min(0.6rem, 8px);
+    font-size: min(1rem, 18px);
+  }
+}
+@container sign-in (width < 5rem) {
+  .nb-state.nb-state--guest p {
+    font-size: min(0.94rem, 14px);
+  }
+}
+
 .nb-state--error .nb-state__icon {
   background: var(--nb-color-danger-soft);
   color: var(--nb-color-danger);

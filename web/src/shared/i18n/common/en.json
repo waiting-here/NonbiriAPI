@@ -587,7 +587,7 @@
     "rateLimited": "Too many requests. Please wait and try again.",
     "invalidResponse": "The service returned an invalid response.",
     "resourceNotFound": "The requested resource was not found.",
-    "registrationClosed": "Registration is closed; new sign-ups are not accepted right now.",
+    "registrationClosed": "Registration is closed. Existing users can still sign in.",
     "maintenanceTitle": "Under maintenance",
     "maintenanceBody": "The site is under maintenance and temporarily unavailable. Please check back later.",
     "registrationClosedTitle": "Registration is closed",
