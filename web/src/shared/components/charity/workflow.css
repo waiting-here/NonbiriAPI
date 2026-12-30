@@ -189,6 +189,28 @@ label > .nb-binding-proposal {
   display: flex;
   flex-direction: column;
   gap: var(--nb-space-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.nb-workflow-price-brief .nb-amount {
+  white-space: normal;
+}
+.nb-workflow-price-brief .nb-amount__unit {
+  white-space: nowrap;
+}
+@container (width < 13rem) {
+  .nb-workflow-price-brief {
+    font-size: min(1em, 16px);
+  }
+  .charity-model-summary-bar > .nb-inline > .nb-small {
+    font-size: min(0.875rem, 14px);
+  }
+}
+@container (width < 7rem) {
+  .nb-workflow-price-brief {
+    font-size: min(1em, clamp(13px, 18cqi, 14px));
+  }
 }
 
 .nb-workflow-price-tools .nb-btn {

@@ -1,6 +1,11 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { clickDisclosure, expectControlsInFrame, expectWholeWords } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -16,7 +21,7 @@ import {
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
 import { expectCharityModelSettings } from './charity-model-settings';
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 
 const EVIDENCE_DIR = process.env.NONBIRI_VISUAL_DIR
   ? resolve(process.env.NONBIRI_VISUAL_DIR)
@@ -501,6 +506,43 @@ async function exerciseScenario(
 }
 
 for (const scenario of scenarios) {
+  test(`${scenario.name} keeps model prices readable in the list and detail`, async ({
+    context,
+    page,
+  }) => {
+    const model = initialModel();
+    const request = scenario.station === 'admin';
+    if (request) {
+      model.pricing = {
+        mode: 'per_request',
+        user_price: '1234567890.123',
+        donor_reward: '1234.567',
+      };
+      model.token_reserve_credits = null;
+    }
+    const state: FixtureState = { model, patchBodies: [], conflictNext: false };
+    const guard = await prepare(context, page, scenario);
+    await installManagementRoutes(page, scenario, state);
+    await page.goto(scenario.origin + scenario.pagePath);
+    const row = page.getByRole('row').filter({ hasText: MODEL_NAME });
+    await expect(row).toBeVisible();
+    const check = async (brief: Locator, frame: string) => {
+      await expect(brief.locator('.credit-number')).toHaveText(
+        request ? ['1,234,567,890.123', '1,234.567'] : ['0.001', '0.004'],
+      );
+      await expectControlsInFrame(brief.locator('.nb-amount'), frame);
+      await expectWholeWords(brief, '[A-Za-z]{3,}|[0-9]{3}|积分|输入|输出');
+    };
+    await withEnlargedView(page, 280, 'both', async () => {
+      await check(row.locator('.nb-workflow-price-brief'), 'td');
+      await row.getByRole('button', { name: /Manage|管理/ }).click();
+      const frame = '.charity-model-summary-bar';
+      await check(page.locator(frame + ' .nb-workflow-price-brief'), frame);
+    });
+    expect(state.patchBodies).toHaveLength(0);
+    guard.beforeConflict();
+  });
+
   test(`${scenario.name} preserves exact model token reserve controls at 390px`, async ({
     context,
     page,
