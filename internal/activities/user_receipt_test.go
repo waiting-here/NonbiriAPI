@@ -167,6 +167,53 @@ func TestWelfareReceiptSeparatesZeroAwardFromLaterClaim(t *testing.T) {
 	}
 }
 
+func TestThursdayInsufficientCreditsIsARejectionWithoutAnEntry(t *testing.T) {
+	opensAt := beijingThursday(2027, 2, 11)
+	f := newActivityFixture(t, opensAt-1)
+	user, _ := f.seedUser("short-by-one", false)
+	f.fundUser(user, 49999)
+	f.fundGame(user, 50000)
+	created, _, err := f.repository.PutThursdayNext(t.Context(), f.adminID, f.control(http.MethodPut, routeAdminThursdayNext, nil), ThursdayNextMutation{
+		ExpectedRevision: f.configRevision(), PeriodKey: "2027-02-11", OpensAt: opensAt, Entry: "50", PerUserLimit: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.setActivityConfig(true, false, true, 0, 0)
+	f.clock.Store(opensAt)
+	users := registerActivityUser(t, f)
+	const path = routeThursdayContributions
+	period := created.Value.ID
+	for i, count := range []string{"1", "2"} {
+		if i > 0 {
+			f.fundUser(user, 49999)
+		}
+		revision := f.period(period).revision
+		body := fmt.Sprintf(`{"period_id":%q,"expected_revision":"%d"}`, period, revision)
+		key := "declined-" + count
+		raw := users.post(t, user, path, key, body, http.StatusForbidden)
+		var result struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil || result.Error.Code != "insufficient_credits" {
+			t.Fatalf("entry %s with 49.999 general credits returned %s", count, raw)
+		}
+		assertUserBalance(t, f.store.DB(), user, "49999")
+		if f.period(period).revision != revision {
+			t.Fatalf("rejected entry %s changed the period", count)
+		}
+		users.check(t, user, path, key, body, map[string]string{"status": "not_recorded"})
+
+		f.fundUser(user, 1)
+		key = "accepted-" + count
+		users.post(t, user, path, key, body, http.StatusOK)
+		users.check(t, user, path, key, body, map[string]string{"status": "applied", "count": count})
+		assertUserBalance(t, f.store.DB(), user, "0")
+	}
+}
+
 func TestContributionReceiptCountsOnlyThroughOwnEntry(t *testing.T) {
 	opensAt := beijingThursday(2027, 2, 11)
 	f := newActivityFixture(t, opensAt-1)

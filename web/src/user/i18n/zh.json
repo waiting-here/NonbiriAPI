@@ -2589,6 +2589,7 @@
         "closesIn": "距离关闭",
         "opensIn": "距离开放",
         "limitReached": "本期次数已用完",
+        "insufficientCredits": "通用积分不足，本次未扣除积分，也未占用投入次数。",
         "contributionAccepted": "已记为本期第 {{entryNumber}} 次投入。",
         "earlierEntry": "此前的投入已确认，计为当期第 {{entryNumber}} 次。",
         "cost_one": "{{amount}} 通用积分",

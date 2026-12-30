@@ -6,6 +6,7 @@ import { MarkdownText } from '@shared/components/MarkdownText';
 import { elapsedClock } from '@shared/operations/elapsedClock';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits } from '@shared/utils/formatNumber';
+import { isApiError } from '@shared/query/http';
 import { isConflictError } from './api';
 import { CreditAmount, ExactCount } from './ExactValue';
 import { calculateWelfareAward } from './normalize';
@@ -17,6 +18,7 @@ function ActivityActions({
   refresh,
   action,
   success,
+  rejection,
   canSubmit,
   submit,
   label,
@@ -26,6 +28,7 @@ function ActivityActions({
   refresh?: ActivityRefresh;
   action: ReturnType<typeof useClaimWelfare> | ReturnType<typeof useContributeThursday>;
   success: ReactNode;
+  rejection?: string;
   canSubmit: boolean;
   submit: () => Promise<unknown>;
   label: string | null;
@@ -50,7 +53,7 @@ function ActivityActions({
         : isConflictError(action.error)
           ? t('user.activities.mutationConflictRefreshed')
           : action.error
-            ? t('user.activities.mutationRejected')
+            ? (rejection ?? t('user.activities.mutationRejected'))
             : null;
   return (
     <>
@@ -423,6 +426,10 @@ export function ThursdayCard({
 }) {
   const { t } = useTranslation();
   const mutation = useContributeThursday(account);
+  const rejection =
+    isApiError(mutation.error) && mutation.error.code === 'insufficient_credits'
+      ? t('user.activities.thursday.insufficientCredits')
+      : undefined;
   const current = thursday.current;
   const stale = mutation.snapshotFailed || Boolean(refresh);
   const limitReached = current ? BigInt(current.myCount) >= BigInt(current.perUserLimit) : true;
@@ -534,6 +541,7 @@ export function ThursdayCard({
         refresh={refresh}
         action={mutation}
         success={success}
+        rejection={rejection}
         canSubmit={canContribute}
         same={same}
         label={label}

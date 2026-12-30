@@ -891,6 +891,13 @@ for (const width of [1440, 768, 390])
           const path = '**/api/activities/thursday/contributions';
           await page.route(path, (route) => {
             writes.push(route.request().headers()['idempotency-key'] ?? '');
+            if (writes.length <= 2) {
+              const code = writes.length === 1 ? 'insufficient_credits' : 'forbidden';
+              return route.fulfill({
+                status: 403,
+                json: { error: { code, message: 'Request rejected' } },
+              });
+            }
             closeActivities();
             Object.assign(activity.thursday.current, {
               revision: '8',
@@ -909,8 +916,26 @@ for (const width of [1440, 768, 390])
           const enter = card.getByRole('button', {
             name: locale === 'zh' ? '再投入 50 通用积分' : 'Enter again · 50 general credits',
           });
+          const warning = card.getByRole('alert');
+          await enter.click();
+          await expect(warning).toHaveText(
+            locale === 'zh'
+              ? '通用积分不足，本次未扣除积分，也未占用投入次数。'
+              : 'Not enough general credits. No credits were spent and no entry was used.',
+          );
+          expect(writes).toHaveLength(1);
+          expect(checks).toHaveLength(0);
+          await enter.click();
+          await expect(warning).toHaveText(
+            locale === 'zh'
+              ? '这次操作未完成，请核对当前条件后再试。'
+              : 'This request didn’t go through. Check the current requirements before retrying.',
+          );
+          expect(writes).toHaveLength(2);
+          expect(checks).toHaveLength(0);
           await enter.click();
           await expect(page.locator('.activity-slot.is-available')).toHaveCount(0);
+          await expect(warning).toHaveCount(0);
           await expect(headings).toHaveCount(2);
           await expect(
             card.getByText(
@@ -918,8 +943,10 @@ for (const width of [1440, 768, 390])
             ),
           ).toBeVisible();
           await expect(card.locator('.nb-form-actions button')).toHaveCount(0);
-          expect(writes).toEqual([expect.stringMatching(/.+/)]);
-          expect(checks).toEqual(writes);
+          expect(writes).toHaveLength(3);
+          expect(writes).not.toContain('');
+          expect(new Set(writes).size).toBe(3);
+          expect(checks).toEqual([writes[2]]);
           await page.evaluate(() => {
             document.documentElement.style.fontSize = '200%';
           });
@@ -933,7 +960,7 @@ for (const width of [1440, 768, 390])
           ).toBeLessThanOrEqual(1);
         }
       }
-      guard.assertNone();
+      guard.assertResourceErrors([403, 403]);
     });
   }
 
