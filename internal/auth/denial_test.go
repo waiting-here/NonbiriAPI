@@ -91,6 +91,41 @@ func TestDenialGrantPaginatedCurrentReasonsAndCredentialIsolation(t *testing.T) 
 	}
 }
 
+func TestDenialReadsLeaveNewerBrowserVerificationAlone(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	const discord = "111111111111111111"
+	raw, err := f.runtime.issueDenial(context.Background(), discord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := []*http.Cookie{{Name: DenialCookieName, Value: raw}}
+	read := func(want int, cookies []*http.Cookie) {
+		t.Helper()
+		r := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, "https://user.example/api/auth/access-denied-reasons", "", cookies, nil)
+		if r.Code != want {
+			t.Fatalf("read status %d, want %d", r.Code, want)
+		}
+		// A later verification can finish in another tab before these headers arrive.
+		for _, c := range r.Result().Cookies() {
+			if c.Name == DenialCookieName {
+				t.Error("a read could replace a newer verification")
+			}
+		}
+	}
+	read(http.StatusUnauthorized, nil)
+	read(http.StatusUnauthorized, []*http.Cookie{{Name: DenialCookieName, Value: "invalid"}})
+	// A failed revocation must not report that the grant was retired.
+	if _, err := f.store.DB().Exec(`CREATE TRIGGER refuse_denial_removal BEFORE DELETE ON auth_denial_grants BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	read(http.StatusInternalServerError, grant)
+	if _, err := f.store.DB().Exec(`DROP TRIGGER refuse_denial_removal`); err != nil {
+		t.Fatal(err)
+	}
+	read(http.StatusOK, grant)
+	read(http.StatusUnauthorized, grant)
+}
+
 func TestDenialLongestRuleFactsFitBudgetWithoutLosingManualHistory(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	loginUser(t, f, "initial", "")

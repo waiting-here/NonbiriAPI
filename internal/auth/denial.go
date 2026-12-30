@@ -74,9 +74,13 @@ func clearDenialCookie(w http.ResponseWriter) {
 
 func (r *Runtime) revokeDenial(req *http.Request) {
 	if raw, ok := cookieValue(req, DenialCookieName); ok {
-		hash := sha256.Sum256([]byte(raw))
-		_, _ = r.db.ExecContext(req.Context(), `DELETE FROM auth_denial_grants WHERE token_hash=?`, hash[:])
+		_ = r.deleteDenial(req.Context(), sha256.Sum256([]byte(raw)))
 	}
+}
+
+func (r *Runtime) deleteDenial(ctx context.Context, hash [sha256.Size]byte) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM auth_denial_grants WHERE token_hash=?`, hash[:])
+	return err
 }
 
 func (r *Runtime) issueDenial(ctx context.Context, discord string) (string, error) {
@@ -165,9 +169,10 @@ func (r *Runtime) accessDeniedReasons(w http.ResponseWriter, req *http.Request) 
 	if !r.allowOAuthStart(w, req) {
 		return
 	}
+	// Do not mutate cookies on reads. Even an expired grant's response may
+	// arrive after a different tab has completed a new verification.
 	raw, ok := cookieValue(req, DenialCookieName)
 	if !ok || len(raw) != 43 {
-		clearDenialCookie(w)
 		writeStableError(w, httperr.CodeUnauthorized, "verify your identity again")
 		return
 	}
@@ -189,7 +194,6 @@ func (r *Runtime) accessDeniedReasons(w http.ResponseWriter, req *http.Request) 
 	err = tx.QueryRowContext(ctx, `SELECT discord_id,cursor_domain FROM auth_denial_grants WHERE token_hash=? AND expires_at>?`, hash[:], r.now().Unix()).Scan(&discord, &domain)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = tx.Rollback()
-		clearDenialCookie(w)
 		writeStableError(w, httperr.CodeUnauthorized, "verify your identity again")
 		return
 	}
@@ -310,8 +314,10 @@ func (r *Runtime) accessDeniedReasons(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	if !restricted {
-		r.revokeDenial(req)
-		clearDenialCookie(w)
+		if err := r.deleteDenial(ctx, hash); err != nil {
+			writeAuthFailure(w, err)
+			return
+		}
 	}
 	writeJSONBytes(w, http.StatusOK, append(body, '\n'))
 }
