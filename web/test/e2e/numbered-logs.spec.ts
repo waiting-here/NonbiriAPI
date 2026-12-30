@@ -756,9 +756,14 @@ test('personal logs wait for a verified session and retry without losing the req
   const { origin, guard } = await prepare(page, 'user', 'en', 393);
   let checks = 0;
   const seen: string[] = [];
-  await page.route(origin + '/api/session', (route) => {
+  let finishRetry!: () => void;
+  const retryGate = new Promise<void>((resolve) => {
+    finishRetry = resolve;
+  });
+  await page.route(origin + '/api/session', async (route) => {
     checks++;
     if (checks > 2) return route.fallback();
+    if (checks === 2) await retryGate;
     return route.fulfill({
       status: 503,
       json: { error: { code: 'service_unavailable', message: 'Unable to read your session.' } },
@@ -779,6 +784,13 @@ test('personal logs wait for a verified session and retry without losing the req
   expect(seen).toEqual([]);
   await retry.press('Enter');
   await expect.poll(() => checks).toBe(2);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeFocused();
+  await page.keyboard.press('Space');
+  expect(checks).toBe(2);
+  expect(seen).toEqual([]);
+  finishRetry();
   await expect(retry).toBeEnabled();
   await expect(retry).toBeFocused();
   expect(seen).toEqual([]);
