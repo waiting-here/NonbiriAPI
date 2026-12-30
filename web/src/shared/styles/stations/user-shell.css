@@ -181,12 +181,18 @@
 
 /* Keep the usual 1120px switch while allowing for enlarged text in the app. */
 @container user-shell (width >= max(1120px, 62rem)) {
+  /* The viewport can be wider than the zoomed shell. Keep the account menu in reach. */
+  .nb-user-header {
+    gap: clamp(var(--nb-space-3), 1.4%, var(--nb-space-6));
+    padding-inline: clamp(var(--nb-space-4), 2%, var(--nb-space-8));
+  }
+
   .nb-user-header:has(.nb-menu-button) {
     grid-template-columns: minmax(2rem, max-content) max-content minmax(14rem, 1fr);
   }
 
   .nb-user-header .nb-user-header__nav-link {
-    padding-inline: clamp(0.25rem, 2.75vw - 1.6rem, 1rem);
+    padding-inline: 0.25rem;
   }
 
   .nb-user-header:has(.nb-menu-button) .nb-brand__name {
@@ -199,11 +205,32 @@
 
   .nb-user-header__nav-list {
     flex-wrap: nowrap;
-    gap: clamp(0rem, 1vw - 0.66rem, 0.25rem);
+    gap: 0.125rem;
   }
 
   .nb-user-header .nb-user-header__nav-link > .nb-icon {
     display: none;
+  }
+}
+
+@container user-shell (width >= max(1120px, 68rem)) {
+  .nb-user-header .nb-user-header__nav-link {
+    padding-inline: 0.5rem;
+  }
+}
+
+@container user-shell (width >= max(1120px, 74rem)) {
+  .nb-user-header .nb-user-header__nav-link {
+    padding-inline: 0.75rem;
+  }
+  .nb-user-header__nav-list {
+    gap: var(--nb-space-1);
+  }
+}
+
+@container user-shell (width >= max(1120px, 84rem)) {
+  .nb-user-header .nb-user-header__nav-link {
+    padding-inline: 1rem;
   }
 }
 

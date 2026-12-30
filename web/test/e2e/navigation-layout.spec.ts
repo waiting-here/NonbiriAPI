@@ -467,6 +467,9 @@ async function checkLargeStationHeader(page: Page) {
       [530, 16, 1.5],
       [572, 18, 1.5],
       [768, 24, 1.5],
+      [1440, 18, 1.25],
+      [2255, 18, 2],
+      [3990, 32, 2],
       ...[320, 535, 536, 540, 896, 1120].map((width) => [width, 32, 2]),
     ]) {
       await page.setViewportSize({ width, height: width < 535 ? 844 : 440 });
