@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Brand, useBrandFavicon } from '@shared/components/Brand';
+import { withWordBreaks } from '@shared/components/messageText';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
@@ -169,7 +170,7 @@ function AdminLogin({
         <section className="card login-card" aria-labelledby="admin-login-title">
           <p className="eyebrow">{siteName}</p>
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>
-          <p className="page-description">{t('admin.shell.loginBody')}</p>
+          <p className="page-description">{withWordBreaks(t('admin.shell.loginBody'))}</p>
           <form ref={observeLoginFields} className="login-form" onSubmit={submit} noValidate>
             <Field label={t('admin.shell.username')}>
               {(props) => (
@@ -200,7 +201,7 @@ function AdminLogin({
             </Field>
             {issue ? (
               <p ref={feedbackRef} className="field-error" role="alert">
-                {feedback[issue]}
+                {withWordBreaks(feedback[issue])}
               </p>
             ) : null}
             {notice ? (

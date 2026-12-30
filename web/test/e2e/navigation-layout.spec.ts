@@ -1138,6 +1138,28 @@ for (const locale of ['en', 'zh'] as const) {
       ).toBeLessThanOrEqual(1);
     });
 
+    await page.goto(ADMIN_ORIGIN + '/alerts');
+    await expect(password).toBeVisible();
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 320 });
+      const skip = page.locator('.auth-shell .skip-link');
+      await skip.focus();
+      await skip.press('Enter');
+      await expect(page.locator('#main')).toBeFocused();
+      await expect(page.locator('#admin-login-title')).toBeInViewport({ ratio: 0.95 });
+      await page.keyboard.press('Tab');
+      await expect(page.locator('input[autocomplete=username]')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(password).toBeFocused();
+      await expect(password).toBeInViewport({ ratio: 1 });
+      await password.press('Enter');
+      await expect(page.locator('.login-form [role=alert]')).toBeInViewport();
+      await expectWholeWords(
+        page.locator('.login-card :is(h1,p,label,button)'),
+        '[A-Za-z]{3,}|管理员|登录|用户名|密码|账号|服务|配置',
+      );
+    });
+
     await withEnlargedView(page, 320, 'page', async () => {
       await expect(header).toHaveCSS('position', 'sticky');
       await page.setViewportSize({ width: 320, height: 320 });

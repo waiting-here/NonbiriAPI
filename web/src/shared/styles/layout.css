@@ -886,6 +886,9 @@ tr:first-child td {
 .login-card h1 {
   text-wrap: balance;
 }
+.login-card :is(.page-description, .field-error):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 @container admin-auth (width < 11rem) {
   .login-card h1 {
     font-size: clamp(1.25rem, 16cqi, 1.75rem);
@@ -898,6 +901,37 @@ tr:first-child td {
     font-size: 1.25rem;
   }
 }
+@container admin-auth (width < 5rem) {
+  .login-card h1 {
+    font-size: min(1.25rem, 32px);
+  }
+  .login-card .eyebrow {
+    font-size: min(0.76rem, 20px);
+    letter-spacing: 0.03em;
+  }
+  .login-card :is(.page-description, .field-error, .nb-field__label):lang(en) {
+    font-size: min(0.84rem, 22px);
+  }
+}
+
+/* A custom site name may take several lines. Show the title first
+ * when the skip link lands in a shallow window. */
+@media (height <= 26rem) {
+  .auth-main,
+  .login-card {
+    padding-top: 0.5rem;
+  }
+  .login-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .login-card h1 {
+    order: -1;
+    margin-bottom: 0.25rem;
+    font-size: min(1.5rem, 32px);
+  }
+}
+
 @container admin-auth (width < 17rem) {
   .auth-main {
     padding-inline: 3%;
