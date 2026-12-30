@@ -24,7 +24,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DEFAULT_PAGE } from '@shared/operations/usePagePager';
 import { browserTimeZone, createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
 import { coreSessionMatchesAccount } from '../features/core/queries';
@@ -50,6 +50,7 @@ function CreditHistory({
   scopeReset?: boolean;
 }) {
   const { copy, reason } = useCreditCopy();
+  const formatDateTime = useDateTimeFormatter('second');
   const results = usePageResults(copy.title);
   const client = useQueryClient();
   const location = useLocation();
@@ -209,6 +210,8 @@ function CreditHistory({
       </div>
     );
   }
+  const zone = fromTimeDraft.zone;
+  const zoneSplit = zone.lastIndexOf('/') + 1;
   const filters = (
     <>
       <div className="credit-history__overview" aria-label={copy.asset}>
@@ -222,7 +225,9 @@ function CreditHistory({
               key={label}
             >
               <span>{label}</span>
-              <strong>{value === '—' ? value : <ExactCredits value={value} />}</strong>
+              <strong>
+                {value === '—' ? value : <ExactCredits value={value} wrapThousands />}
+              </strong>
             </div>
           ))}
           {(['sketch_paper', 'sketch_brush'] as const).map((asset) => {
@@ -360,7 +365,9 @@ function CreditHistory({
         }
       />
       <p className="credit-history__time-note">
-        {copy.localTime} ({fromTimeDraft.zone})
+        {copy.localTime} ({zone.slice(0, zoneSplit)}
+        {zoneSplit > 0 && <wbr />}
+        {zone.slice(zoneSplit)})
         {pendingTime && !issue ? <span role="status"> {copy.pendingTime}</span> : null}
       </p>
       {draft !== appliedRequest && !requestInvalid ? (

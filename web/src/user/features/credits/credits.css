@@ -3,6 +3,15 @@
   gap: var(--nb-space-5);
   min-width: 0;
 }
+.credit-history > .card {
+  container: credit-history / inline-size;
+}
+@container user-shell (width < 14rem) {
+  .credit-history > .card {
+    margin-inline: calc(var(--nb-page-gutter) * -0.5);
+    padding-inline: 3%;
+  }
+}
 .credit-history__overview .nb-stats {
   display: flex;
   flex-wrap: wrap;
@@ -94,6 +103,11 @@
 .credit-history__request + .nb-fold {
   margin-bottom: var(--nb-space-3);
 }
+/* A linked request puts the same filters inside a disclosure. Size its
+   grid from the card, even when a balance has many significant digits. */
+.credit-history__request + .nb-fold > .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
+}
 @container nb-filter (width < 32rem) {
   .credit-history .nb-filter__row {
     grid-template-columns: minmax(0, 1fr);
@@ -111,6 +125,18 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   margin: var(--nb-space-3) 0 var(--nb-space-4);
+}
+.credit-history__time-note > [role='status'] {
+  display: block;
+}
+@container credit-history (width < 45rem) {
+  .credit-history__table-wrap {
+    container: nb-card-table / inline-size;
+    overflow-x: visible;
+  }
+}
+.credit-history__table time {
+  overflow-wrap: normal;
 }
 .credit-history__table {
   width: 100%;
@@ -163,6 +189,44 @@
     flex-basis: 100%;
   }
 }
+@container credit-history (width < 19rem) {
+  .credit-history__overview .nb-stat {
+    flex-basis: 100%;
+    padding-inline: 5%;
+  }
+  .credit-history__overview .nb-stat > span {
+    text-wrap: balance;
+  }
+  .credit-history__request .nb-btn,
+  .credit-history__periods .nb-btn {
+    padding-inline: 3%;
+    text-wrap: balance;
+  }
+}
+@container credit-history (width < 10rem) {
+  .credit-history__overview .nb-stat > span,
+  .credit-history__overview .nb-stat strong,
+  .credit-history__periods .nb-btn,
+  .credit-history__request .nb-btn,
+  .credit-history__request h2,
+  .credit-history__request code,
+  .credit-history__time-note {
+    font-size: min(1rem, 17px);
+  }
+}
+@container nb-filter (width < 10rem) {
+  .credit-history .nb-filter__search .nb-filter__actions > .nb-btn {
+    font-size: min(1rem, 18px);
+    padding-inline: 3%;
+    text-wrap: balance;
+  }
+  .credit-history .nb-date-control[data-compact] > input {
+    font-size: min(1rem, 16px);
+  }
+  .credit-history .nb-date-control[data-compact] > time {
+    --nb-date-button: min(1.5rem, 22px);
+  }
+}
 @media (width < 40rem) {
   .credit-history__table thead {
     display: none;
@@ -202,5 +266,23 @@
   }
   .credit-history__table td[data-cell][data-label]:not([data-label=''])::before {
     min-width: 0;
+  }
+}
+@container nb-card-table (width >= 0rem) {
+  .credit-history__table td.is-num {
+    text-align: start;
+    white-space: normal;
+  }
+  .credit-history__table td[data-cell='title'] {
+    text-wrap: balance;
+  }
+}
+@container nb-card-table (width < 10rem) {
+  .credit-history__table tbody td[data-cell] {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .credit-history__table td time {
+    font-size: min(1em, 16px);
+    overflow-wrap: anywhere;
   }
 }

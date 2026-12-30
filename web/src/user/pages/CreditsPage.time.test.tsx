@@ -88,7 +88,7 @@ describe('credit history time filters', () => {
         path: '/api/time-zones',
         body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
       },
-      { method: 'GET', path, body: page },
+      { method: 'GET', path, body: { ...page, data: [{ ...entry, created_at: from + 45 }] } },
     ]);
     await renderWithProviders(<SessionCredits />, {
       station: 'user',
@@ -100,6 +100,10 @@ describe('credit history time filters', () => {
     );
     expect(screen.getByLabelText('Before')).toHaveDisplayValue(/^2026-09-08T12:34:53(?:\.000)?$/);
     await waitFor(() => expect(calls.mock.calls.map(([url]) => String(url))).toContain(path));
+    expect(await screen.findByText(/12:34:45/, { selector: 'td time' })).toHaveAttribute(
+      'dateTime',
+      new Date((from + 45) * 1000).toISOString(),
+    );
   });
 
   it('clears a temporary time warning without applying the pending search', async () => {
