@@ -16,13 +16,15 @@ function failure(status: number, code: string) {
   return Response.json({ error: { code, message: 'Request failed' } }, { status });
 }
 
-async function showReasons(...replies: Response[]) {
+async function showReasons(...replies: (Response | Error)[]) {
   window.history.replaceState(null, '', '/access-denied');
   const cursors: (string | null)[] = [];
   const pages = [page('First note', 'more'), ...replies];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     cursors.push(new URL(String(input), 'https://example.test').searchParams.get('cursor'));
-    return pages.shift() ?? page('Other sign-in');
+    const reply = pages.shift();
+    if (reply instanceof Error) throw reply;
+    return reply ?? page('Other sign-in');
   });
   const { user } = await renderWithProviders(<LoginRestrictions />, {
     station: 'user',
@@ -37,6 +39,7 @@ async function showReasons(...replies: Response[]) {
 }
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
 });
@@ -70,4 +73,52 @@ describe('access restriction pages', () => {
       expect(screen.queryByText('Other sign-in')).not.toBeInTheDocument();
     },
   );
+
+  it('retries a failed continuation in place and focuses the first new note', async () => {
+    const { user, cursors } = await showReasons(
+      failure(503, 'service_unavailable'),
+      page('Next note', 'last'),
+      page('Last note'),
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(retry).toHaveFocus();
+    expect(screen.getByText('First note')).toBeVisible();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Next note')).toBeVisible();
+    expect(screen.getAllByRole('heading', { level: 3 })[1]).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Load more notes' }));
+    expect(await screen.findByText('Last note')).toBeVisible();
+    expect(screen.getAllByRole('heading', { level: 3 })[2]).toHaveFocus();
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    expect(cursors).toEqual([null, 'more', 'more', 'last']);
+  });
+
+  it('offers a manual retry even when the browser has already signaled a disconnect', async () => {
+    const { user, cursors } = await showReasons(
+      page('Second note', 'last'),
+      new TypeError('offline'),
+      page('Last note'),
+    );
+    await screen.findByText('Second note');
+    onlineManager.setOnline(false);
+    await user.click(screen.getByRole('button', { name: 'Load more notes' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    await act(async () => onlineManager.setOnline(true));
+    expect(cursors).toEqual([null, 'more', 'last']);
+    await user.click(retry);
+    expect(await screen.findByText('Last note')).toBeVisible();
+    expect(cursors).toEqual([null, 'more', 'last', 'last']);
+  });
+
+  it('stops showing earlier reasons if the grant changes before a retry', async () => {
+    const { user, cursors } = await showReasons(
+      failure(429, 'rate_limited'),
+      failure(400, 'invalid_request'),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/sign in with Discord again/)).toBeVisible();
+    expect(screen.queryByText('First note')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(cursors).toEqual([null, 'more', 'more']);
+  });
 });

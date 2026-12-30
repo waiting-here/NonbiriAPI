@@ -1,12 +1,18 @@
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { type AutomaticRestriction } from '@shared/operations/restrictions';
 import { getAccessDenial } from '@shared/operations/accessDenial';
-import { isAccountChanged, isApiError, isForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isAccountChanged,
+  isApiError,
+  isForbidden,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { Card, ErrorState, LoadingState } from './States';
+import { Card, ErrorState, LoadingState, RequestErrorText } from './States';
 import { actionLabel } from './actionLabel';
 import { ReasonText } from './ReasonText';
 
@@ -56,6 +62,7 @@ export function LoginRestrictions() {
     refetchOnWindowFocus: false,
     // A new sign-in can replace this short-lived grant while the tab is offline.
     refetchOnReconnect: false,
+    networkMode: 'always',
   });
   useEffect(() => {
     if (window.location.pathname === '/access-denied' && window.location.hash) {
@@ -66,6 +73,21 @@ export function LoginRestrictions() {
       );
     }
   }, []);
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const retryPage = query.isFetchNextPageError && isTemporaryReadError(query.error);
+  const more = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLElement>(null);
+  // Restore keyboard position after paging, unless the visitor moved on while waiting.
+  const firstNew = useRef<number | null>(null);
+  useEffect(() => {
+    if (firstNew.current === null || query.isFetching) return;
+    const index = firstNew.current;
+    firstNew.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== more.current) return;
+    const heading = list.current?.querySelectorAll<HTMLElement>(':scope > article > h3')[index];
+    (heading ?? more.current)?.focus();
+  }, [query.isFetching, query.data, query.error]);
+
   if (!enabled) return null;
   if (query.isPending) return <LoadingState />;
   if (
@@ -75,7 +97,8 @@ export function LoginRestrictions() {
     (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400)
   )
     return <p role="status">{t('common.reasons.recheckLogin')}</p>;
-  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  if (query.error && !retryPage)
+    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   if (query.data?.pages.some((page) => !page.restricted))
     return <p role="status">{t('common.reasons.cleared')}</p>;
   const kinds = {
@@ -84,36 +107,52 @@ export function LoginRestrictions() {
     blacklist_note: 'common.reasons.additionalNote',
   } as const;
   return (
-    <section className="nb-stack nb-access-reasons" aria-label={t('common.reasons.accessTitle')}>
+    <section
+      ref={list}
+      className="nb-stack nb-access-reasons"
+      aria-label={t('common.reasons.accessTitle')}
+    >
       <h2>{actionLabel(t('common.reasons.accessTitle'))}</h2>
-      {query.data?.pages
-        .flatMap((page) => page.items)
-        .map((item, index) => (
-          <article key={index} className="nb-stack nb-stack--xs">
-            <h3>{actionLabel(t(kinds[item.kind]))}</h3>
-            <ReasonText
-              reason={item.reason}
-              automatic={item.automatic_reason}
-              reasonCode={item.automatic?.reason_code}
-              reasonCodes={item.reason_codes}
-            />
-            <p>
-              {t('common.reasons.started')}: {formatDateTime(item.started_at)}
-            </p>
-            <p>
-              {t('common.reasons.ends')}:{' '}
-              {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
-            </p>
-          </article>
-        ))}
+      {items.map((item, index) => (
+        <article key={index} className="nb-stack nb-stack--xs">
+          <h3 tabIndex={-1}>{actionLabel(t(kinds[item.kind]))}</h3>
+          <ReasonText
+            reason={item.reason}
+            automatic={item.automatic_reason}
+            reasonCode={item.automatic?.reason_code}
+            reasonCodes={item.reason_codes}
+          />
+          <p>
+            {t('common.reasons.started')}: {formatDateTime(item.started_at)}
+          </p>
+          <p>
+            {t('common.reasons.ends')}:{' '}
+            {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
+          </p>
+        </article>
+      ))}
+      {retryPage && !query.isFetching ? (
+        <p role="alert">
+          <RequestErrorText error={query.error} />
+        </p>
+      ) : null}
       {query.hasNextPage ? (
         <div className="state-actions">
           <Button
             type="button"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
+            ref={more}
+            aria-busy={query.isFetchingNextPage}
+            disabled={query.isFetching}
+            onClick={() => {
+              firstNew.current = items.length;
+              void query.fetchNextPage({ cancelRefetch: false });
+            }}
           >
-            {actionLabel(t('common.reasons.more'))}
+            {query.isFetchingNextPage
+              ? t('common.loading')
+              : retryPage
+                ? t('common.retry')
+                : actionLabel(t('common.reasons.more'))}
           </Button>
         </div>
       ) : null}
