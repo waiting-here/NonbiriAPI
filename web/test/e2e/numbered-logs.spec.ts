@@ -191,28 +191,47 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
 
 test('steward result badges keep longer words together under zoom', async ({ page }) => {
   const { origin, guard } = await prepare(page, 'steward', 'en', 390);
-  const data = [
-    'the model connection has reached both its per-minute and concurrent request limits',
-    'the model connections were unavailable for different reasons',
-    'the request deadline expired while waiting for a model connection',
-  ].map((reason, index) => ({
+  const cases = [
+    [
+      429,
+      'rate_limited',
+      'model',
+      'the model connection has reached both its per-minute and concurrent request limits',
+    ],
+    [429, 'rate_limited', 'model', 'the model connections were unavailable for different reasons'],
+    [
+      503,
+      'service_unavailable',
+      'model',
+      'the request deadline expired while waiting for a model connection',
+    ],
+    [503, 'unbound_model', 'model', 'the model usage budget could not cover this request'],
+    [500, 'internal', 'request', 'the accounting service has no room for a new reservation'],
+  ] as const;
+  const data = cases.map(([caller_status, caller_error_code, field, reason], index) => ({
     ...row('steward', 2),
     id: requestID(index + 1),
     caller_result_class: 'failed',
     attempt_count: '0',
     usage: { ...usage, total_tokens: '0', output_tokens: '0' },
-    caller_status: index === 2 ? 503 : 429,
-    caller_error_code: index === 2 ? 'service_unavailable' : 'rate_limited',
-    rejection_detail: { field: 'model', reason },
+    caller_status,
+    caller_error_code,
+    rejection_detail: { field, reason },
   }));
   await page.route(origin + '/api/steward/logs?*', (route) =>
-    route.fulfill({ json: { data, next_cursor: null, pagination: windowFor(3, 1, 20) } }),
+    route.fulfill({ json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 20) } }),
   );
   await page.goto(origin + '/steward?tab=logs&from=&to=');
   const badges = page.locator('.log-table .log-result .nb-badge');
-  await expect(badges).toHaveText([/concurrency/, /different reasons/, /temporarily unavailable/]);
+  await expect(badges).toHaveText([
+    /concurrency/,
+    /different reasons/,
+    /waiting for a model connection/,
+    /model quota/,
+    /accounting reservation/,
+  ]);
   await withEnlargedView(page, 280, 'both', async () => {
-    await expectWholeWords(badges, '[A-Za-z]{3,}|429');
+    await expectWholeWords(badges, '[A-Za-z]{3,}|429|503|500');
   });
   guard.assertNone();
 });

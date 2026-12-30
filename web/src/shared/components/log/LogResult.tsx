@@ -12,6 +12,11 @@ const limitKeys = {
   modelMixed: 'logs.platformResult.modelMixed',
   modelUnavailable: 'logs.platformResult.modelUnavailable',
   modelCapacity: 'logs.platformResult.modelCapacity',
+  queueTimeout: 'logs.platformResult.queueTimeout',
+  routingSpace: 'logs.platformResult.routingSpace',
+  usageReservation: 'logs.platformResult.usageReservation',
+  accountingBusy: 'logs.platformResult.accountingBusy',
+  accountingSpace: 'logs.platformResult.accountingSpace',
   platformLimit: 'logs.platformResult.platformLimit',
 } as const;
 
@@ -40,6 +45,48 @@ function modelLimitKey(reason: string): keyof typeof limitKeys | undefined {
   }
 }
 
+// Match the platform's recorded reason, field and outcome. An upstream
+// failure can have the same HTTP status, and old rows can lack a reason.
+function unavailableKey(
+  code: string | null,
+  status: number | null,
+  rejection: string | null,
+  field: string,
+  reason: string,
+): keyof typeof limitKeys | undefined {
+  // A preflight refusal can preserve unbound_model behind a generic 503.
+  const binding =
+    rejection === 'unbound_model'
+      ? code === 'unbound_model' || code === 'service_unavailable'
+      : !rejection && code === 'unbound_model';
+  if (binding && status === 503 && field === 'model') {
+    const key = modelLimitKey(reason);
+    if (key === 'modelBudget' || key === 'modelMixed' || key === 'modelUnavailable') return key;
+  }
+  // requestattempt.Reason groups internal errors under service_unavailable.
+  if (rejection && rejection !== 'service_unavailable') return;
+  const service = code === 'service_unavailable' && status === 503;
+  const internal = code === 'internal' && status === 500;
+  if (!service && !internal) return;
+  if (
+    service &&
+    field === 'model' &&
+    reason === 'the request deadline expired while waiting for a model connection'
+  )
+    return 'queueTimeout';
+  if (field !== 'request') return;
+  switch (reason) {
+    case 'the platform could not reserve routing space for this request':
+      return service ? 'routingSpace' : undefined;
+    case 'the platform could not record a new usage reservation':
+      return service ? 'usageReservation' : undefined;
+    case 'the accounting service was busy while processing this request':
+      return 'accountingBusy';
+    case 'the accounting service has no room for a new reservation':
+      return 'accountingSpace';
+  }
+}
+
 export function logResult(
   row: Pick<
     RoleLogRow,
@@ -62,16 +109,30 @@ export function logResult(
   const code = row.rejection_reason ?? row.caller_error_code;
   if (code === 'insufficient_credits')
     return { key: 'credits', tone: 'bad', hint: 'creditsHint' } as const;
+  const detail = row.rejection_detail;
+  // The user charity projection omits attempt_count. Its admission detail
+  // already requires a platform failure before the first upstream attempt.
+  const beforeAttempt =
+    row.route_kind !== 'model_discovery' &&
+    (row.attempt_count === undefined || row.attempt_count === '0');
+  if (beforeAttempt && detail) {
+    const key = unavailableKey(
+      row.caller_error_code,
+      row.caller_status,
+      row.rejection_reason,
+      detail.field,
+      detail.reason,
+    );
+    if (key) return { key, tone: 'bad', describesModel: detail.field === 'model' } as const;
+  }
   if (code === 'unbound_model') return { key: 'noUsableKey', tone: 'bad' } as const;
   if (code === 'not_found') return { key: 'missingModel', tone: 'bad' } as const;
   if (
-    row.route_kind !== 'model_discovery' &&
+    beforeAttempt &&
     row.caller_status === 429 &&
     row.caller_error_code === 'rate_limited' &&
-    (row.attempt_count === undefined || row.attempt_count === '0') &&
     (row.phase === 'handler' || row.rejection_reason === 'resource_limit_exceeded')
   ) {
-    const detail = row.rejection_detail;
     const key = detail?.field === 'model' && modelLimitKey(detail.reason);
     if (key) return { key, tone: 'bad', describesModel: true } as const;
     if (row.phase === 'handler') return { key: 'platformLimit', tone: 'bad' } as const;
