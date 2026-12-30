@@ -48,8 +48,9 @@ export default function DiscordAccessNotice({
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            onClick={onRefresh}
-            disabled={refreshing}
+            aria-disabled={refreshing}
+            aria-busy={refreshing}
+            onClick={refreshing ? undefined : onRefresh}
           >
             {refreshing ? t('user.discordAccess.checking') : t('user.discordAccess.refresh')}
           </button>
