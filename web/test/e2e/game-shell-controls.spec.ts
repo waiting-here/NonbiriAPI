@@ -296,6 +296,13 @@ for (const width of [1440, 768, 390])
               await expect(skip).toBeInViewport({ ratio: 0.99 });
               await expectWholeWords(skip, '[A-Za-z]{3,}|跳到|主要|内容');
               await expectControlsInFrame(skip, 'body');
+              await page.setViewportSize({ width: 720, height: 320 });
+              await skip.press('Enter');
+              await expect(main).toBeFocused();
+              await expect(main.locator('h1')).toBeInViewport({ ratio: 0.95 });
+              await page.keyboard.press('Tab');
+              await expect(main.locator(':focus')).toBeInViewport();
+              await skip.focus();
             });
           }
           await page.keyboard.press('Enter');

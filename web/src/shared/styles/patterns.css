@@ -277,6 +277,15 @@
   padding: 0 clamp(var(--nb-space-4), 4vw, var(--nb-space-8));
 }
 
+/* In a shallow window, a wrapped icon can push the title below the fold. */
+@media (height <= 26rem) {
+  @container (width < 16rem) {
+    .nb-page-header__icon {
+      display: none;
+    }
+  }
+}
+
 @media (width < 40rem) {
   .nb-page-header {
     flex-direction: column;
