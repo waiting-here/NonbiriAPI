@@ -518,6 +518,8 @@
     "edit": "编辑",
     "signIn": "登录",
     "signOut": "退出登录",
+    "signOutUnconfirmed": "退出未确认。请刷新页面核对账号。",
+    "signOutConnection": "网络请求失败。请刷新页面，确认是否已退出。",
     "creditUnit": "积分",
     "creditsUnit": "积分",
     "authRequiredTitle": "需要登录",

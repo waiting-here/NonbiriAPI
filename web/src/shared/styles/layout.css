@@ -984,9 +984,42 @@ tr:first-child td {
   }
 }
 
-.shell-error {
-  width: 100%;
-  padding: 0.8rem 1rem 0;
+.nb-signout-warning {
+  container: signout / inline-size;
+  min-width: 0;
+  scroll-margin-block: var(--nb-header-height, 0px) min(2vh, 8px);
+  padding: min(var(--nb-space-3), 8px) min(var(--nb-space-4), 4%);
+  border: 1px solid color-mix(in srgb, var(--nb-color-warning) 35%, transparent);
+  border-radius: min(var(--nb-radius-md), 12px);
+  background: var(--nb-color-warning-soft);
+  overflow-wrap: anywhere;
+}
+
+.nb-user-shell > .nb-signout-warning {
+  width: min(94%, var(--nb-content-readable));
+  margin: min(2vh, var(--nb-space-4)) auto 0;
+}
+.login-card > .nb-signout-warning {
+  order: -2;
+  margin-bottom: var(--nb-space-3);
+}
+.nb-signout-warning p {
+  margin: 0;
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.4;
+}
+.nb-signout-warning p:first-child {
+  font-weight: 600;
+  text-wrap: balance;
+}
+.nb-signout-warning p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container signout (width < 14rem) {
+  .nb-signout-warning p {
+    font-size: min(var(--nb-font-size-sm), 14px);
+    line-height: 1.25;
+  }
 }
 
 .shell-overlay {

@@ -11,6 +11,7 @@ import { withWordBreaks } from '@shared/components/messageText';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
+import { SignOutWarning } from '@shared/components/SignOutWarning';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ErrorState, LoadingState, PageFooter, RequestErrorText } from '@shared/components/States';
@@ -216,6 +217,7 @@ function AdminLogin({
       </header>
       <main id="main" className="auth-main" tabIndex={-1}>
         <section className="card login-card" aria-labelledby="admin-login-title">
+          {notice ? <SignOutWarning error={notice} /> : null}
           <p className="eyebrow">{siteName}</p>
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>
           <p className="page-description">{withWordBreaks(t('admin.shell.loginBody'))}</p>
@@ -255,15 +257,6 @@ function AdminLogin({
               )}
             </Field>
             {!atName ? message : null}
-            {notice ? (
-              isApiError(notice) ? (
-                <p className="field-error" role="alert">
-                  {withWordBreaks(notice.message)}
-                </p>
-              ) : (
-                <ErrorState error={notice} />
-              )
-            ) : null}
             <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
               {busy ? t('common.working') : t('admin.shell.login')}
             </button>
@@ -324,6 +317,7 @@ export function AdminLayout() {
         onSignedIn={async () => {
           const result = await session.refetch();
           if (result.error) throw result.error;
+          setLogoutError(null);
           setLogoutRequested(false);
         }}
       />
@@ -465,7 +459,6 @@ export function AdminLayout() {
               <Link to="/settings?group=maintenance">{t('admin.audit.stationMaintenance')}</Link>
             </p>
           )}
-          {logoutError ? <ErrorState error={logoutError} /> : null}
           {/* Keep route-local mutation and form state scoped to one admin. */}
           <TimeContextProvider station="admin">
             <DraftLeaveScope>

@@ -13,6 +13,7 @@ import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
 import { Brand, useBrandFavicon } from '@shared/components/Brand';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
+import { SignOutWarning } from '@shared/components/SignOutWarning';
 import {
   AuthRequired,
   ErrorState,
@@ -487,17 +488,7 @@ export function UserLayout() {
         </header>
         <ActiveAppearanceBackdrop />
         {signedIn && showCover && <BackgroundViewButton key={'cover-' + location.key} cover />}
-        {logout.error ? (
-          <div className="shell-error nb-shell-status">
-            {isApiError(logout.error) ? (
-              <p className="field-error" role="alert">
-                {logout.error.message}
-              </p>
-            ) : (
-              <ErrorState error={logout.error} />
-            )}
-          </div>
-        ) : null}
+        {logout.error ? <SignOutWarning error={logout.error} /> : null}
         {signedIn && profile && !profile.is_banned ? (
           <ActiveDebugBanner key={profile.id} accountId={profile.id} />
         ) : null}

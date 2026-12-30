@@ -1,4 +1,5 @@
-import { USER_ORIGIN } from './ports';
+import { withEnlargedView } from '../controls';
+import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
 
@@ -44,7 +45,8 @@ for (const confirmed of [false, true]) {
       await expect(page).toHaveURL(USER_ORIGIN + '/');
       await expect(main.getByRole('link', { name: 'Sign in with Discord' })).toBeVisible();
     } else {
-      await expect(page.getByRole('alert').first()).toBeVisible();
+      const warning = page.getByRole('alert').filter({ hasText: /connection failed/ });
+      await expect(warning).toContainText(/Refresh to check if you signed out/);
     }
     await page.clock.fastForward(17_000);
     await context.setOffline(true);
@@ -61,3 +63,60 @@ for (const confirmed of [false, true]) {
     expect(repeatedReads).toBe(0);
   });
 }
+
+test('admin sign-out stays unconfirmed until a new login succeeds', async ({ page }) => {
+  await mockRoleSession(page, 'admin', 'admin');
+  await mockPublicConfig(page, 'admin');
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => (finish = resolve));
+  let exits = 0;
+  let posts = 0;
+  await page.route(ADMIN_ORIGIN + '/admin/api/logout', async (route) => {
+    exits++;
+    await pending;
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: 'service_unavailable', message: 'Please retry later.' } },
+    });
+  });
+  await page.route(ADMIN_ORIGIN + '/admin/api/login', (route) => {
+    posts++;
+    return route.fulfill(
+      posts === 1
+        ? { status: 401, json: { error: { code: 'unauthorized', message: 'Sign in required' } } }
+        : { json: { admin: { username: 'fixture-admin' } } },
+    );
+  });
+  await page.goto(ADMIN_ORIGIN + '/');
+  const menu = page.locator('.nb-account-trigger');
+  await menu.click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect.poll(() => exits).toBe(1);
+  const warning = page.getByRole('alert').filter({ hasText: /still be signed in/ });
+  try {
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 320 });
+      await expect(menu).toHaveCount(0);
+      finish();
+      await expect(warning).toContainText(/Refresh/);
+      await expect(warning).toBeInViewport({ ratio: 0.99 });
+      await expect(warning).toContainText('Please retry later.');
+      const form = page.locator('.login-form');
+      await form.locator('input[autocomplete=username]').fill('fixture-admin');
+      const password = form.locator('input[type=password]');
+      await password.fill('example');
+      await password.press('Enter');
+      await expect(form.getByRole('alert')).toContainText('Check your username');
+      await expect(warning).toBeVisible();
+      await password.fill('other');
+      await password.press('Enter');
+      await expect(menu).toBeVisible();
+      await expect(warning).toHaveCount(0);
+      await expect(page.getByText('Please retry later.')).toHaveCount(0);
+    });
+  } finally {
+    finish();
+  }
+  expect(posts).toBe(2);
+  expect(exits).toBe(1);
+});

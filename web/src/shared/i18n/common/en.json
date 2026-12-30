@@ -518,6 +518,8 @@
     "edit": "Edit",
     "signIn": "Sign in",
     "signOut": "Sign out",
+    "signOutUnconfirmed": "You may still be signed in. Refresh to check.",
+    "signOutConnection": "The connection failed. Refresh to check if you signed out.",
     "creditUnit": "credit",
     "creditsUnit": "credits",
     "authRequiredTitle": "Sign-in required",
