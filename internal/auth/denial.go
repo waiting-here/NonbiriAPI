@@ -128,31 +128,146 @@ func (r *Runtime) issueDenial(ctx context.Context, discord string) (string, erro
 	return token, tx.Commit()
 }
 
-func denialCursor(domain []byte, offset uint64) string {
-	bytes := make([]byte, 8, 40)
-	binary.BigEndian.PutUint64(bytes, offset)
+// The cursor authenticates both a position and a grant-specific marker of the
+// current decisions. The marker contains no readable identifiers or reasons.
+func denialCursor(domain, marker []byte, offset uint64) string {
+	data := binary.BigEndian.AppendUint64(nil, offset)
+	data = append(data, marker...)
 	mac := hmac.New(sha256.New, domain)
-	mac.Write(bytes)
-	return base64.RawURLEncoding.EncodeToString(append(bytes, mac.Sum(nil)...))
+	mac.Write(data)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(data))
 }
-func denialOffset(domain []byte, cursor string) (uint64, error) {
+
+func denialOffset(domain []byte, cursor string) (uint64, []byte, error) {
 	if cursor == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(raw) != 40 {
-		return 0, ErrStateInvalid
+	// A still-valid pre-upgrade cursor authenticates only the offset. Ask the
+	// client for a fresh page instead of combining unverified prior decisions.
+	if err != nil || (len(raw) != 8+sha256.Size && len(raw) != 8+2*sha256.Size) {
+		return 0, nil, ErrStateInvalid
 	}
+	data := raw[:len(raw)-sha256.Size]
 	mac := hmac.New(sha256.New, domain)
-	mac.Write(raw[:8])
-	if !hmac.Equal(raw[8:], mac.Sum(nil)) {
-		return 0, ErrStateInvalid
+	mac.Write(data)
+	if !hmac.Equal(raw[len(data):], mac.Sum(nil)) {
+		return 0, nil, ErrStateInvalid
 	}
-	offset := binary.BigEndian.Uint64(raw[:8])
+	offset := binary.BigEndian.Uint64(data)
 	if offset > 1000000 {
-		return 0, ErrStateInvalid
+		return 0, nil, ErrStateInvalid
 	}
-	return offset, nil
+	return offset, data[8:], nil
+}
+
+type denialDecisions struct {
+	items   []DenialReason
+	firstID sql.NullInt64
+	origin  sql.NullString
+}
+
+func (d denialDecisions) marker(domain []byte) ([]byte, error) {
+	mac := hmac.New(sha256.New, domain)
+	// The first immutable event distinguishes two decisions even if the same
+	// reason was entered twice in the same second. Appending notes is safe.
+	if err := json.NewEncoder(mac).Encode([]any{d.origin.String, d.items}); err != nil {
+		return nil, err
+	}
+	return mac.Sum(nil), nil
+}
+
+func readDenialDecisions(ctx context.Context, tx *sql.Tx, discord string, now int64) (denialDecisions, error) {
+	var d denialDecisions
+	var user int64
+	var language string
+	var ends sql.NullInt64
+	item := DenialReason{Kind: "ban"}
+	err := tx.QueryRowContext(ctx, `SELECT id,lang,banned_reason,updated_at,banned_until FROM users
+ WHERE discord_id=? AND is_admin=0 AND is_banned=1 AND (banned_until IS NULL OR banned_until>?)`, discord, now).Scan(&user, &language, &item.Reason, &item.StartedAt, &ends)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return d, err
+	}
+	if err == nil {
+		if ends.Valid {
+			item.EndsAt = &ends.Int64
+		}
+		metadata, err := observability.ReadAutomaticReasonTx(ctx, tx, "user_ban", strconv.FormatInt(user, 10))
+		if err != nil {
+			return d, err
+		}
+		if metadata != nil {
+			item.Metadata = &DenialAutomaticReason{Kind: metadata.Kind, SchemaVersion: metadata.SchemaVersion, Params: metadata.Params, ManualText: metadata.ManualText}
+			for _, label := range metadata.Rules {
+				item.Metadata.Rules = append(item.Metadata.Rules, DenialRuleLabel{Name: label.Name})
+			}
+			// Labels are sent once in the typed facts; repeating all of them
+			// in this summary could exceed the response byte budget.
+			item.Reason = "触发了客户端使用规则。"
+			if language == "en" {
+				item.Reason = "Client usage rules were matched."
+			}
+		} else {
+			cases, e := readAutomaticRestrictions(ctx, tx, user, now, language)
+			if e != nil {
+				return d, e
+			}
+			for _, c := range cases {
+				if c.Kind == "ban" {
+					item.Automatic = &c
+					item.Reason = c.Reason
+					break
+				}
+			}
+		}
+		d.items = append(d.items, item)
+	}
+
+	var codes string
+	item = DenialReason{Kind: "blacklist"}
+	err = tx.QueryRowContext(ctx, `SELECT b.reason,b.created_at,e.id,e.operation_key,COALESCE(e.reason_codes_json,'[]')
+ FROM discord_blacklist b LEFT JOIN discord_blacklist_events e ON e.id=(
+ SELECT f.id FROM discord_blacklist_events f WHERE f.discord_id=b.discord_id ORDER BY f.created_at,f.id LIMIT 1)
+ WHERE b.discord_id=?`, discord).Scan(&item.Reason, &item.StartedAt, &d.firstID, &d.origin, &codes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, nil
+	}
+	if err != nil {
+		return d, err
+	}
+	if err := json.Unmarshal([]byte(codes), &item.ReasonCodes); err != nil {
+		return d, err
+	}
+	d.items = append(d.items, item)
+	return d, nil
+}
+
+func (d denialDecisions) page(ctx context.Context, tx *sql.Tx, discord string, offset uint64) ([]DenialReason, error) {
+	// Include one extra row to determine whether more notes are available.
+	const size = 21
+	start := min(int(offset), len(d.items))
+	items := append([]DenialReason{}, d.items[start:]...)
+	if !d.firstID.Valid {
+		return items, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT safe_note,created_at,reason_codes_json FROM discord_blacklist_events
+ WHERE discord_id=? AND safe_note<>'' AND id<>? ORDER BY id LIMIT ? OFFSET ?`, discord, d.firstID.Int64, size-len(items), int(offset)-start)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item := DenialReason{Kind: "blacklist_note"}
+		var codes string
+		if err := rows.Scan(&item.Reason, &item.StartedAt, &codes); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(codes), &item.ReasonCodes); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func (r *Runtime) accessDeniedReasons(w http.ResponseWriter, req *http.Request) {
@@ -201,107 +316,47 @@ func (r *Runtime) accessDeniedReasons(w http.ResponseWriter, req *http.Request) 
 		readFailure(err)
 		return
 	}
-	offset, err := denialOffset(domain, q)
+	offset, previous, err := denialOffset(domain, q)
 	if err != nil {
 		_ = tx.Rollback()
 		writeStableError(w, httperr.CodeInvalidRequest, "invalid cursor")
 		return
 	}
-	now := r.now().Unix()
-	// Current authority and all displayed facts share one snapshot. Actor and
-	// management-only fields never enter this projection.
-	var restricted bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM discord_blacklist WHERE discord_id=?) OR EXISTS(SELECT 1 FROM users WHERE discord_id=? AND is_admin=0 AND is_banned=1 AND (banned_until IS NULL OR banned_until>?))`, discord, discord, now).Scan(&restricted)
+	// Current authority, the earlier decisions and the requested notes must all
+	// agree within the same read snapshot.
+	decisions, err := readDenialDecisions(ctx, tx, discord, r.now().Unix())
 	if err != nil {
 		readFailure(err)
 		return
 	}
-	page := DenialPage{Restricted: restricted, Items: []DenialReason{}}
-	if restricted {
-		rows, err := tx.QueryContext(ctx, `SELECT kind,reason,started_at,ends_at,codes FROM (
- SELECT 0 AS section,0 AS ordinal,'ban' AS kind,banned_reason AS reason,updated_at AS started_at,banned_until AS ends_at,'[]' AS codes FROM users WHERE discord_id=? AND is_admin=0 AND is_banned=1 AND (banned_until IS NULL OR banned_until>?)
- UNION ALL SELECT 1,0,'blacklist',reason,created_at,NULL,COALESCE((SELECT reason_codes_json FROM discord_blacklist_events e WHERE e.discord_id=b.discord_id ORDER BY e.created_at,e.id LIMIT 1),'[]') FROM discord_blacklist b WHERE discord_id=?
- UNION ALL SELECT 2,e.id,'blacklist_note',e.safe_note,e.created_at,NULL,e.reason_codes_json FROM discord_blacklist_events e WHERE e.discord_id=? AND e.safe_note<>'' AND e.id<>(SELECT f.id FROM discord_blacklist_events f WHERE f.discord_id=e.discord_id ORDER BY f.created_at,f.id LIMIT 1) AND EXISTS(SELECT 1 FROM discord_blacklist b WHERE b.discord_id=e.discord_id)
- ) ORDER BY section,ordinal LIMIT 21 OFFSET ?`, discord, now, discord, discord, offset)
+	restricted := len(decisions.items) != 0
+	var marker []byte
+	if restricted && (q != "" || len(decisions.items) > 1 || decisions.firstID.Valid) {
+		marker, err = decisions.marker(domain)
 		if err != nil {
 			readFailure(err)
 			return
 		}
-		for rows.Next() {
-			var item DenialReason
-			var ends sql.NullInt64
-			var codes string
-			if err = rows.Scan(&item.Kind, &item.Reason, &item.StartedAt, &ends, &codes); err != nil {
-				break
-			}
-			if err = json.Unmarshal([]byte(codes), &item.ReasonCodes); err != nil {
-				break
-			}
-			if ends.Valid {
-				item.EndsAt = &ends.Int64
-			}
-			page.Items = append(page.Items, item)
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		rows.Close()
-		if err != nil {
-			readFailure(err)
+		if q != "" && !hmac.Equal(previous, marker) {
+			_ = tx.Rollback()
+			writeStableError(w, httperr.CodeRefreshRequired, "The current restrictions have changed. Reload the reasons.")
 			return
 		}
-		if len(page.Items) > 20 {
-			page.Items = page.Items[:20]
-			page.NextCursor = denialCursor(domain, offset+20)
-		}
-		for i := range page.Items {
-			item := &page.Items[i]
-			if item.Kind != "ban" {
-				continue
-			}
-			var user int64
-			var language string
-			err = tx.QueryRowContext(ctx, `SELECT id,lang FROM users WHERE discord_id=? AND is_admin=0`, discord).Scan(&user, &language)
-			if err != nil {
-				readFailure(err)
-				return
-			}
-			metadata, err := observability.ReadAutomaticReasonTx(ctx, tx, "user_ban", strconv.FormatInt(user, 10))
-			if err != nil {
-				readFailure(err)
-				return
-			}
-			if metadata != nil {
-				item.Metadata = &DenialAutomaticReason{Kind: metadata.Kind, SchemaVersion: metadata.SchemaVersion, Params: metadata.Params, ManualText: metadata.ManualText}
-				for _, label := range metadata.Rules {
-					item.Metadata.Rules = append(item.Metadata.Rules, DenialRuleLabel{Name: label.Name})
-				}
-				// Labels are sent once in the typed facts; repeating all of them
-				// in this summary could exceed the response byte budget.
-				item.Reason = "触发了客户端使用规则。"
-				if language == "en" {
-					item.Reason = "Client usage rules were matched."
-				}
-			} else {
-				cases, e := readAutomaticRestrictions(ctx, tx, user, now, language)
-				if e != nil {
-					readFailure(e)
-					return
-				}
-				for _, c := range cases {
-					if c.Kind == "ban" {
-						item.Automatic = &c
-						item.Reason = c.Reason
-						break
-					}
-				}
-			}
-		}
+	}
+	items, err := decisions.page(ctx, tx, discord, offset)
+	if err != nil {
+		readFailure(err)
+		return
+	}
+	page := DenialPage{Restricted: restricted, Items: items}
+	if len(items) > 20 {
+		page.Items = items[:20]
+		page.NextCursor = denialCursor(domain, marker, offset+20)
 	}
 	body, err := textprivacy.MarshalJSON(page)
 	for err == nil && len(body)+1 > 128*1024 && len(page.Items) > 1 {
 		page.Items = page.Items[:len(page.Items)-1]
-		page.NextCursor = denialCursor(domain, offset+uint64(len(page.Items)))
+		page.NextCursor = denialCursor(domain, marker, offset+uint64(len(page.Items)))
 		body, err = textprivacy.MarshalJSON(page)
 	}
 	if err != nil || len(body)+1 > 128*1024 {

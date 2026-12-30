@@ -110,6 +110,19 @@ describe('access restriction pages', () => {
     expect(cursors).toEqual([null, 'more', 'last', 'last']);
   });
 
+  it('discards withdrawn reasons and reloads from the beginning when a decision changes', async () => {
+    const { user, cursors } = await showReasons(
+      failure(409, 'refresh_required'),
+      page('Current decision'),
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('First note')).not.toBeInTheDocument();
+    await user.click(retry);
+    expect(await screen.findByText('Current decision')).toBeVisible();
+    expect(screen.queryByText('First note')).not.toBeInTheDocument();
+    expect(cursors).toEqual([null, 'more', null]);
+  });
+
   it('stops showing earlier reasons if the grant changes before a retry', async () => {
     const { user, cursors } = await showReasons(
       failure(429, 'rate_limited'),

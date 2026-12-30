@@ -748,6 +748,8 @@ After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GE
 
 Reading the reasons never sets or clears the verification cookie. When all restrictions end, the server revokes the presented grant before returning `restricted: false`. A late response cannot clear a newer verification in another tab. An expired or revoked value may remain in the browser until its original five-minute deadline. No read extends that deadline.
 
+A continuation checks the same ban and blacklist decisions in the current read snapshot. Additional notes can be paged normally. If a decision changes while some restriction remains, the service returns `409 refresh_required` without reasons. Discard the old list and retry from the first page without a cursor. This also applies to an unexpired cursor that predates decision checks. An invalid cursor or one from another verification returns 400.
+
 ### 3.1 Endpoints and keys
 
 The user site sends `X-Expected-User-ID` for personal resources under `/api/endpoints`, `/api/models`, `/api/connections`, `/api/credentials` and `/api/discovery-sources`. The same check covers `/api/endpoint-create-options`, `/api/model-preflight` and `/api/resource-operation-status`. If the signed-in user differs from the one shown on the page, the server returns `409 account_changed` before reading data, looking up a receipt, making an upstream request or saving a change. Reload and check the active account before starting a new operation. This optional header does not replace session authentication or ownership checks.
