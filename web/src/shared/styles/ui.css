@@ -2904,6 +2904,7 @@ span.nb-inline {
 }
 .nb-suggestions > input {
   width: 100%;
+  padding-inline: min(0.75rem, 4%);
 }
 .nb-suggestions-popover {
   z-index: var(--nb-z-dialog);

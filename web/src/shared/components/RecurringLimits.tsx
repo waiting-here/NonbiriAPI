@@ -1,3 +1,4 @@
+import { BreakablePathText } from './BreakablePathText';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
 import { useQuotaPermissionDenied } from './charity/donationActionAccess';
 import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
@@ -8,15 +9,7 @@ import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
@@ -723,7 +716,9 @@ function RuleCard({
               ) : null}
               <Field
                 label={copy.timeZone}
-                help={zoneHint(draft.time_zone, serverNow, locale, copy)}
+                help={
+                  <BreakablePathText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
+                }
               >
                 {(field) => (
                   <>
@@ -1497,15 +1492,7 @@ export function RecurringLimits({
           <p>{copy.description}</p>
         </div>
         <p className="recurring-limits__account-scope">
-          {copy
-            .browserZone(browserZone)
-            .split(/([/_])/u)
-            .map((part, index) => (
-              <Fragment key={index}>
-                {part}
-                {part === '/' || part === '_' ? <wbr /> : null}
-              </Fragment>
-            ))}
+          <BreakablePathText value={copy.browserZone(browserZone)} />
         </p>
       </header>
       {role === 'owner' ? (

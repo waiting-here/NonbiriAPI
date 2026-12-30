@@ -426,6 +426,7 @@
   }
 }
 
+.recurring-limits__rule-body .nb-field:has(.nb-suggestions) .nb-field__help:lang(zh),
 .recurring-limits__summary-text:lang(zh),
 .recurring-limits__toolbar .nb-btn:lang(zh) {
   word-break: keep-all;

@@ -567,6 +567,13 @@ test.describe('recurring limits in the complete charity pages', () => {
       const zh = locale === 'zh';
       const flow = await prepare(context, page, zh ? 'steward' : 'admin', locale, 'light', 390);
       const name = 'example/model';
+      const chosen = zh ? 'America/Indiana/Indianapolis' : 'Asia/Kolkata';
+      await page.route('**/api/time-zones', (route) =>
+        json(route, {
+          version: 'go1.26.6-zoneinfo',
+          zones: ['America/Indiana/Indianapolis', 'America/New_York', 'Asia/Kolkata', 'UTC'],
+        }),
+      );
       await page.route('**/donations/7/keys/11/model-limits?*', async (route) => {
         expect(route.request().method()).toBe('GET');
         const params = new URL(route.request().url()).searchParams;
@@ -634,15 +641,18 @@ test.describe('recurring limits in the complete charity pages', () => {
           name: zh ? '时区' : 'Time zone',
           exact: true,
         });
-        await timeZone.fill('Asia/Kol');
+        await timeZone.fill(chosen.slice(0, 8));
         await timeZone.press('ArrowDown');
-        const city = page.getByRole('option', { name: 'Asia/Kolkata', exact: true });
+        const city = page.getByRole('option', { name: chosen, exact: true });
         await expect(city).toBeInViewport({ ratio: 0.8 });
         await expect(timeZone).toBeInViewport({ ratio: 0.5 });
+        await expectWholeWords(city);
         if (zh) await city.click();
         else await timeZone.press('Enter');
-        await expect(timeZone).toHaveValue('Asia/Kolkata');
-        await expect(added).toContainText('UTC+5:30');
+        await expect(timeZone).toHaveValue(chosen);
+        const hint = added.locator('.nb-field__help').filter({ hasText: chosen });
+        await expect(hint).toContainText(zh ? '当前偏移' : 'UTC+5:30');
+        await expectWholeWords(hint, '[A-Za-z]{3,}|当前偏移|当地示例');
         await added.getByLabel(zh ? '上限' : 'Limit', { exact: true }).fill('20');
         await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
@@ -652,7 +662,7 @@ test.describe('recurring limits in the complete charity pages', () => {
       expect(flow.state.writes[0]?.payload).toMatchObject({
         upstream_model_id: name,
         rules: [
-          { interval: 'day', limit: '20', time_zone: 'Asia/Kolkata' },
+          { interval: 'day', limit: '20', time_zone: chosen },
           { id: RULE_ID, interval: '5h', limit: '100' },
         ],
       });

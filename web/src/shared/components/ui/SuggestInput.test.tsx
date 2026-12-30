@@ -118,6 +118,19 @@ describe('freeform suggestions', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it('keeps slashes and underscores intact when choosing a wrapped suggestion', async () => {
+    const user = userEvent.setup();
+    const value = 'America/Argentina/Buenos_Aires';
+    const changed = vi.fn();
+    render(<SuggestInput aria-label="Zone" value="A" suggestions={[value]} onChange={changed} />);
+    const input = screen.getByRole('combobox', { name: 'Zone' });
+    await user.click(input);
+    const option = await screen.findByRole('option', { name: value });
+    expect(option.textContent).toBe(value);
+    await user.click(option);
+    expect(changed).toHaveBeenCalledWith(value);
+  });
+
   it('keeps labels, keyboard selection, custom values and clear input', async () => {
     const user = userEvent.setup();
     render(<Harness />);
