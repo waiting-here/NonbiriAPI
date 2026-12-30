@@ -4,7 +4,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { type AutomaticRestriction } from '@shared/operations/restrictions';
 import { getAccessDenial } from '@shared/operations/accessDenial';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { isAccountChanged, isApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { Card, ErrorState, LoadingState } from './States';
 import { actionLabel } from './actionLabel';
@@ -48,12 +48,14 @@ export function LoginRestrictions() {
     queryKey: ['login-denial'],
     queryFn: ({ pageParam, signal }) => getAccessDenial(pageParam, signal),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next_cursor,
+    getNextPageParam: (page) => (page.restricted ? page.next_cursor : undefined),
     enabled,
     retry: false,
     gcTime: 0,
     staleTime: 0,
     refetchOnWindowFocus: false,
+    // A new sign-in can replace this short-lived grant while the tab is offline.
+    refetchOnReconnect: false,
   });
   useEffect(() => {
     if (window.location.pathname === '/access-denied' && window.location.hash) {
@@ -66,10 +68,15 @@ export function LoginRestrictions() {
   }, []);
   if (!enabled) return null;
   if (query.isPending) return <LoadingState />;
-  if (isUnauthorized(query.error) || isForbidden(query.error))
-    return <p>{t('common.reasons.recheckLogin')}</p>;
+  if (
+    isUnauthorized(query.error) ||
+    isForbidden(query.error) ||
+    isAccountChanged(query.error) ||
+    (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400)
+  )
+    return <p role="status">{t('common.reasons.recheckLogin')}</p>;
   if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (query.data?.pages[0]?.restricted === false)
+  if (query.data?.pages.some((page) => !page.restricted))
     return <p role="status">{t('common.reasons.cleared')}</p>;
   const kinds = {
     ban: 'common.reasons.ban',
