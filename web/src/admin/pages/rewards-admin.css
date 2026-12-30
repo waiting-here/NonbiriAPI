@@ -116,7 +116,7 @@
     overflow-wrap: anywhere;
   }
 }
-@media (width >= 84rem) {
+@container admin-frame (width >= 84rem) {
   .reward-admin:has(> .nb-panel) {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
