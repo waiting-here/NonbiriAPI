@@ -2,7 +2,7 @@ import { CreditNumber } from '@shared/components/CreditNumber';
 import { useState, type ReactNode } from 'react';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { SectionHead } from '@shared/components/States';
-import { shardTicketOffers } from './ticketOffers';
+import { shardTicket, shardTicketOffers } from './ticketOffers';
 import './shop.css';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
@@ -90,9 +90,8 @@ export function Shop({
   const cardId = offeredCards.find((card) => card.id === feedback?.product)?.id;
   const [category, setCategory] = useState<'tickets' | 'cards'>(cardId ? 'cards' : 'tickets');
   const ticketId =
-    ticketOffers.find(
-      ({ id }) => id === feedback?.product || id + '-unlimited' === feedback?.product,
-    )?.id ?? bulkTicketOffers.find(({ id }) => id === feedback?.product)?.id;
+    shardTicket(feedback?.product)?.id ??
+    bulkTicketOffers.find(({ id }) => id === feedback?.product)?.id;
   // Keep a single notice reachable when the user changes tabs, a pool
   // closes or the item is no longer listed after a price refresh.
   const visibleId = byTabs ? undefined : category === 'tickets' ? ticketId : cardId;

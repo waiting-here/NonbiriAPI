@@ -27,6 +27,7 @@ import { collectionProgress } from './collection-progress';
 import { useActionFeedback } from '../../components/useActionFeedback';
 import { withWordBreaks } from '@shared/components/messageText';
 import { Shop, TicketIcon } from './Shop';
+import { pendingLabel } from './pendingLabel';
 import { DrawReveal } from './DrawReveal';
 import { voiceLines } from './voice';
 import { GachaDialog } from './GachaDialog';
@@ -709,6 +710,7 @@ export function GachaApp({
   const checkingStandard = active?.action === 'check-in';
   const checkingLimited = active?.action === 'limited-check-in';
   const originalPurchase = previous?.action === 'buy' ? previous : null;
+  const originalLabel = previous && pendingLabel(previous, english);
   const originalPool =
     previous?.action === 'draw' ? state.pools.find((p) => p.id === previous.pool_id) : undefined;
   const recovery =
@@ -758,12 +760,31 @@ export function GachaApp({
                 )}
               </strong>
             </p>
+          ) : originalLabel ? (
+            <p className="gacha-recovery__item">
+              <strong>
+                {withWordBreaks(originalLabel, [
+                  '积分',
+                  '碎片',
+                  '购买',
+                  '兑换',
+                  '常驻券',
+                  '限定券',
+                  '月限量',
+                  '不限量',
+                  '集齐',
+                  '奖励',
+                  '签到',
+                ])}
+              </strong>
+            </p>
           ) : null}
           {previous?.action === 'redeem' ? (
             <p>
               {withWordBreaks(
-                (error || t('结果待确认。', 'No result yet.')) +
-                  t('重试继续原兑换，不会重复扣费。', ' Retry to finish. No double charge.'),
+                error
+                  ? error + t('不会重复扣费。', ' No double charge.')
+                  : t('结果待确认。重试不会重复扣费。', 'Pending. Retry won’t charge twice.'),
                 ['结果', '确认', '兑换', '重复', '扣费', '核实', '刷新', '页面', '切换'],
               )}
             </p>

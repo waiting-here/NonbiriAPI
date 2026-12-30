@@ -1080,6 +1080,71 @@ it.each([false, true])(
   },
 );
 
+it.each([
+  [
+    { action: 'redeem', product: 'ticket-ssr-unlimited', revision: 3 },
+    'SSR 碎片 · 不限量 · 限定券 ×2',
+    'SSR shards · Unlimited · 2 limited tickets',
+  ],
+  [
+    { action: 'redeem', product: 'ticket-n', revision: 3 },
+    'N 碎片 · 月限量 · 常驻券 ×1',
+    'N shards · Monthly · 1 standard ticket',
+  ],
+  [
+    { action: 'redeem', product: 'bulk-permanent', revision: 3 },
+    '积分购买 · 常驻券 ×10',
+    'Credits · 10 standard tickets',
+  ],
+  [
+    { action: 'redeem', product: 'bulk-limited', revision: 3 },
+    '积分购买 · 限定券 ×10',
+    'Credits · 10 limited tickets',
+  ],
+  [
+    { action: 'redeem', product: 'g-chatgpt', revision: 3 },
+    '碎片兑换 · 本源回响·ChatGPT',
+    'Spend shards · Origin echo · ChatGPT',
+  ],
+  [{ action: 'redeem', product: 'constructor', revision: 3 }, '商店兑换', 'Shop exchange'],
+  [{ action: 'claim', theme: 'g' }, '领取集齐奖励 · 本源回响', 'Claim reward · Origin echo'],
+  [{ action: 'claim', theme: '__proto__' }, '领取集齐奖励', 'Claim reward'],
+  [{ action: 'check-in' }, '签到 · 常驻券 ×1', 'Check in · 1 standard ticket'],
+  [{ action: 'limited-check-in' }, '签到 · 限定券 ×1', 'Check in · 1 limited ticket'],
+] as const)('identifies the pending action on return: %j', async (input, zh, en) => {
+  const state = snapshot();
+  state.shop.revision = 4;
+  state.shop.ssr_tickets = 123456;
+  state.shop.n_ticket = 123456;
+  const scope = 'user:recover:' + zh;
+  const key = crypto.randomUUID();
+  const saved = 'nb.gacha.pending:' + scope;
+  const raw = JSON.stringify({ input, key, message: 'unverified-success' });
+  sessionStorage.setItem(saved, raw);
+  const send = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+  const port: GachaPort = {
+    scope,
+    act: send,
+    load: async () => state,
+    history: async () => ({ items: [] }),
+  };
+  try {
+    const view = render(<GachaApp port={port} />);
+    const info = await screen.findByRole('group', { name: '未确认的操作' });
+    expect(info).toHaveTextContent(zh);
+    expect(info).not.toHaveTextContent(/123,?456|unverified-success|constructor|__proto__/);
+    view.rerender(<GachaApp port={port} english />);
+    expect(screen.getByRole('group', { name: 'Pending action' })).toHaveTextContent(en);
+    expect(send).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(saved)).toBe(raw);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry original action' }));
+    await waitFor(() => expect(sessionStorage.getItem(saved)).toBeNull());
+    expect(send.mock.calls).toEqual([[input, key]]);
+  } finally {
+    sessionStorage.removeItem(saved);
+  }
+});
+
 it('retains the exact pending draw if the linked pool is no longer listed', async () => {
   const state = snapshot();
   const scope = 'pending-missing-pool';

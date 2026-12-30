@@ -249,6 +249,10 @@
     padding-inline: 1%;
   }
 }
+/* A notice below one card must not push neighboring controls away from their prices. */
+.gacha-shop .gacha-catalog:has(.gacha-shop-feedback) {
+  align-items: start;
+}
 .gacha-shop .gacha-catalog .gacha-shop-card {
   min-width: 0;
 }
@@ -263,6 +267,14 @@
   margin-top: auto;
 }
 
+.gacha-recovery__item {
+  margin: 0 0 min(var(--nb-space-2), 8px);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.gacha-recovery__item:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .gacha-shop-feedback {
   container: shop-feedback / inline-size;
   min-width: 0;
@@ -293,6 +305,7 @@
   .gacha-app .gacha-shop-feedback > .nb-note > div > p,
   .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p {
     margin: 0;
+    color: inherit;
     font-size: inherit;
   }
   .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p + p {
@@ -320,5 +333,17 @@
     padding: 3px 1%;
     min-height: min(2.75rem, 35px);
     line-height: 1.2;
+  }
+}
+@media (height < 420px) {
+  @container shop-feedback (width < 158px) {
+    .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] {
+      padding-block: 2px;
+      gap: 2px;
+      line-height: 1.14;
+    }
+    .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p + p {
+      margin-top: 2px;
+    }
   }
 }

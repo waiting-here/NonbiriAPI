@@ -782,6 +782,7 @@ test('a mobile shop keeps the original retry and rejection by the offer', async 
   const retry = page.getByRole('button', { name: 'Retry original action' });
   await expect(retry).toBeInViewport({ ratio: 1 });
   await expect(ssr.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(ssr.getByRole('alert')).toContainText('SSR shards · Unlimited · 2 limited tickets');
   expect(keys).toHaveLength(1);
   expect(keys[0]).toBeTruthy();
 
