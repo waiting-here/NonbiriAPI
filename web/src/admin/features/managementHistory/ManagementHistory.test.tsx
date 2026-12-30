@@ -92,6 +92,24 @@ beforeEach(() => {
 });
 
 describe('management history workflows', () => {
+  it('moves from a history record to its cleanup progress without refocusing the list', async () => {
+    mocks.detail.mockResolvedValue({
+      ...operation,
+      correlation_kind: 'cleanup_job',
+      correlation_id: job.id,
+    });
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_view=operations',
+    });
+    await user.click(await screen.findByRole('button', { name: 'Details · ' + operation.id }));
+    await user.click(await screen.findByRole('button', { name: 'Cleanup progress' }));
+    const title = await screen.findByText('Cleanup 9');
+    await waitFor(() => expect(title.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it.each(['account_changed', 'http_409'] as const)(
     'explains only a verified account mismatch for %s',
     async (code) => {
