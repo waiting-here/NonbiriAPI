@@ -794,6 +794,83 @@ test('a mobile shop keeps the original retry and rejection by the offer', async 
   expect(enters()).toBe(1);
 });
 
+for (const action of ['claim', 'check-in', 'limited-check-in'] as const) {
+  test(`a mobile reward keeps its retry and refusal in view: ${action}`, async ({ page }) => {
+    const snapshot = gachaSnapshot();
+    const theme = action === 'claim';
+    if (theme) {
+      snapshot.visible_themes = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+      for (const character of ['chatgpt', 'claude', 'glm', 'deepseek', 'gemini']) {
+        snapshot.owned['g-' + character] = { at: now, source: 'draw' };
+      }
+    }
+    const enters = await ratedFixture(page, 'light', false, snapshot);
+    const keys: string[] = [];
+    await page.route('**/api/gacha/actions', (route) => {
+      const request = route.request();
+      const input = request.postDataJSON();
+      if (input.action === 'enter') return route.fallback();
+      expect(input).toEqual(theme ? { action, theme: 'g' } : { action });
+      keys.push(request.headers()['idempotency-key']);
+      if (keys.length === 1) return route.fulfill({ json: {} });
+      return route.fulfill({
+        json: { rejection: theme ? 'theme-incomplete' : 'already-claimed' },
+      });
+    });
+
+    await page.setViewportSize({ width: 393, height: 660 });
+    await page.goto(USER_ORIGIN + '/activities/gacha');
+    const verify = async () => {
+      if (theme) {
+        await page.getByRole('tab', { name: /^Collection/ }).click();
+        await page.getByRole('tab', { name: 'Theme memories' }).click();
+        await page.getByRole('button', { name: 'Claim reward', exact: true }).click();
+      } else {
+        await page.setViewportSize({ width: 280, height: 320 });
+        await page
+          .getByRole('group', { name: 'Daily check-in' })
+          .getByRole('button', { name: action === 'check-in' ? /standard/ : /limited/ })
+          .click();
+      }
+
+      const retry = page.getByRole('button', { name: 'Retry original action' });
+      const alert = page.getByRole('alert');
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(alert).toContainText(
+        theme ? 'Origin echo' : action === 'check-in' ? '1 standard ticket' : '1 limited ticket',
+      );
+      await expectWholeWords(alert);
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toBeTruthy();
+
+      if (theme) {
+        await page.getByRole('tab', { name: 'Cards', exact: true }).click();
+        await page.getByRole('tab', { name: 'Theme memories' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Review pending action' }).press('Enter');
+        await expect(page.getByRole('group', { name: 'Pending action' })).toBeFocused();
+      }
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      expect(keys).toHaveLength(1);
+
+      await retry.press('Enter');
+      await expect(retry).toHaveCount(0);
+      await expect(alert).toContainText(
+        theme ? 'Complete this theme' : 'This reward has already been claimed',
+      );
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expectWholeWords(alert);
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(enters()).toBe(1);
+    };
+
+    if (theme) await verify();
+    else await withEnlargedView(page, 280, 'both', verify);
+  });
+}
+
 test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
   page,
 }) => {

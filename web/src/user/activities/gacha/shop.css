@@ -250,7 +250,7 @@
   }
 }
 /* A notice below one card must not push neighboring controls away from their prices. */
-.gacha-shop .gacha-catalog:has(.gacha-shop-feedback) {
+.gacha-shop .gacha-catalog:has(.gacha-action-feedback) {
   align-items: start;
 }
 .gacha-shop .gacha-catalog .gacha-shop-card {
@@ -265,85 +265,4 @@
 }
 .gacha-shop .gacha-shop-card .nb-btn {
   margin-top: auto;
-}
-
-.gacha-recovery__item {
-  margin: 0 0 min(var(--nb-space-2), 8px);
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.gacha-recovery__item:lang(zh):has(wbr) {
-  word-break: keep-all;
-}
-.gacha-shop-feedback {
-  container: shop-feedback / inline-size;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: start;
-  margin-block: min(var(--nb-space-3), 12px);
-}
-.gacha-shop-feedback:focus-visible {
-  outline: 2px solid var(--nb-color-accent);
-  outline-offset: 2px;
-}
-@container shop-feedback (width < 18rem) {
-  .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    padding: min(var(--nb-space-2), 8px) 4%;
-    gap: min(var(--nb-space-2), 8px);
-    font-size: min(1rem, 16px);
-    line-height: 1.35;
-  }
-  .gacha-app .gacha-shop-feedback .nb-note__icon {
-    display: none;
-  }
-  .gacha-app .gacha-shop-feedback > .nb-note > div {
-    flex: none;
-  }
-  .gacha-app .gacha-shop-feedback > .nb-note > div > p,
-  .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p {
-    margin: 0;
-    color: inherit;
-    font-size: inherit;
-  }
-  .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p + p {
-    margin-top: 0.25em;
-  }
-  .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] > .nb-btn {
-    flex: none;
-    padding: 6px 2%;
-    font-size: inherit;
-    min-height: min(2.75rem, 44px);
-  }
-}
-.gacha-shop-feedback .nb-note > div:lang(zh):has(wbr) {
-  word-break: keep-all;
-}
-@container shop-feedback (width < 158px) {
-  .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] {
-    padding: 4px 2%;
-    border-radius: 8px;
-    gap: 4px;
-    font-size: min(1rem, 14px);
-    line-height: 1.2;
-  }
-  .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] > .nb-btn {
-    padding: 3px 1%;
-    min-height: min(2.75rem, 35px);
-    line-height: 1.2;
-  }
-}
-@media (height < 420px) {
-  @container shop-feedback (width < 158px) {
-    .gacha-app .gacha-shop-feedback > .nb-note[role='alert'] {
-      padding-block: 2px;
-      gap: 2px;
-      line-height: 1.14;
-    }
-    .gacha-app .gacha-shop-feedback > .nb-note .gacha-recovery p + p {
-      margin-top: 2px;
-    }
-  }
 }

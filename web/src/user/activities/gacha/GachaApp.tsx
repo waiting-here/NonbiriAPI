@@ -51,6 +51,18 @@ import { MomentFromCollection } from '../../appearance/MomentFromCollection';
 
 type Page = 'pools' | 'collection' | 'shop';
 type PendingAction = { input: Action; key: string; message: string };
+function resultLocation(input?: Action) {
+  switch (input?.action) {
+    case 'redeem':
+    case 'claim':
+      return input;
+    case 'check-in':
+    case 'limited-check-in':
+      return 'checkins' as const;
+    default:
+      return null;
+  }
+}
 function storedAction(scope: string): PendingAction | null {
   try {
     return JSON.parse(sessionStorage.getItem('nb.gacha.pending:' + scope) ?? 'null');
@@ -256,14 +268,18 @@ export function GachaApp({
   const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
     storedAction(port.scope),
   );
-  // Only show feedback deep in the shop when the player is still there.
-  const [redeemTarget, setRedeemTarget] = useState<'page' | { product: string } | null>(
-    pendingState?.input?.action === 'redeem' ? 'page' : null,
-  );
-  const shopFeedback = useRef<HTMLDivElement>(null);
-  const beginRedeem = useActionFeedback(working, () => ({
-    message: shopFeedback.current,
+  // Keep the message with its control only while the player remains there.
+  const [feedbackLocation, setFeedbackLocation] = useState<
+    ReturnType<typeof resultLocation> | 'page'
+  >(() => (resultLocation(pendingState?.input) ? 'page' : null));
+  const actionFeedback = useRef<HTMLDivElement>(null);
+  const beginFeedback = useActionFeedback(working, () => ({
+    message: actionFeedback.current,
   }));
+  function changePage(next: Page) {
+    if (next !== page && feedbackLocation) setFeedbackLocation('page');
+    setPage(next);
+  }
   const [rejection, setRejection] = useState<Rejection | null>(null);
   const failedDraw = rejection?.scope === 'draw' ? rejection : null;
   const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
@@ -447,7 +463,7 @@ export function GachaApp({
   }
   async function reloadPrices() {
     if (inFlight.current || pending.current) return;
-    if (redeemTarget) beginRedeem();
+    if (feedbackLocation) beginFeedback();
     inFlight.current = true;
     setBusy(true);
     try {
@@ -467,10 +483,9 @@ export function GachaApp({
       key: input.action === 'enter' ? enterKey : crypto.randomUUID(),
       message,
     };
-    if (input.action === 'redeem') {
-      if (!previousOperation) setRedeemTarget({ product: input.product });
-      beginRedeem();
-    } else setRedeemTarget(null);
+    const target = resultLocation(input);
+    if (!previousOperation) setFeedbackLocation(target);
+    if (target) beginFeedback();
     remember(operation);
     inFlight.current = true;
     setBusy(true);
@@ -485,10 +500,12 @@ export function GachaApp({
         setError(
           input.action === 'redeem'
             ? t('兑换未核实。请先刷新页面。', 'Unverified. Reload first.')
-            : t(
-                '无法核对这次操作的明细。请刷新页面，再重试原操作。',
-                'Could not verify the details of this action. Reload the page and retry the original action.',
-              ),
+            : target
+              ? t('奖励未核实。请先刷新页面。', 'Unverified. Reload first.')
+              : t(
+                  '无法核对这次操作的明细。请刷新页面，再重试原操作。',
+                  'Could not verify the details of this action. Reload the page and retry the original action.',
+                ),
         );
         return;
       }
@@ -522,10 +539,12 @@ export function GachaApp({
         // The server refused this attempt. A previous attempt may already have committed.
         if (!previousOperation) remember(null);
         setError(
-          t(
-            '登录账号已切换，请刷新页面并核对账号。',
-            'Your account changed. Reload and check which account you are using.',
-          ),
+          target
+            ? t('登录账号已切换，请刷新核对。', 'Account changed. Reload to verify.')
+            : t(
+                '登录账号已切换，请刷新页面并核对账号。',
+                'Your account changed. Reload and check which account you are using.',
+              ),
         );
         return;
       }
@@ -711,6 +730,12 @@ export function GachaApp({
   const checkingLimited = active?.action === 'limited-check-in';
   const originalPurchase = previous?.action === 'buy' ? previous : null;
   const originalLabel = previous && pendingLabel(previous, english);
+  const reward = originalLabel && previous?.action !== 'redeem';
+  const pendingSummary = reward
+    ? error || t('结果待确认。不会重复领取。', 'Pending. No duplicate reward.')
+    : error
+      ? error + t('不会重复扣费。', ' No double charge.')
+      : t('结果待确认。重试不会重复扣费。', 'Pending. Retry won’t charge twice.');
   const originalPool =
     previous?.action === 'draw' ? state.pools.find((p) => p.id === previous.pool_id) : undefined;
   const recovery =
@@ -718,8 +743,17 @@ export function GachaApp({
       <Note
         tone="warn"
         action={
-          <Button onClick={() => void act(pendingState.input, pendingState.message)}>
-            {t('重试原操作', 'Retry original action')}
+          <Button
+            onClick={() => void act(pendingState.input, pendingState.message)}
+            aria-label={t('重试原操作', 'Retry original action')}
+          >
+            {english && originalLabel ? (
+              <span>
+                Retry<span className="gacha-retry-detail"> original action</span>
+              </span>
+            ) : (
+              t('重试原操作', 'Retry original action')
+            )}
           </Button>
         }
       >
@@ -779,14 +813,24 @@ export function GachaApp({
               </strong>
             </p>
           ) : null}
-          {previous?.action === 'redeem' ? (
+          {originalLabel ? (
             <p>
-              {withWordBreaks(
-                error
-                  ? error + t('不会重复扣费。', ' No double charge.')
-                  : t('结果待确认。重试不会重复扣费。', 'Pending. Retry won’t charge twice.'),
-                ['结果', '确认', '兑换', '重复', '扣费', '核实', '刷新', '页面', '切换'],
-              )}
+              {withWordBreaks(pendingSummary, [
+                '登录',
+                '账号',
+                '核对',
+                '结果',
+                '确认',
+                '兑换',
+                '重复',
+                '扣费',
+                '核实',
+                '刷新',
+                '页面',
+                '切换',
+                '奖励',
+                '领取',
+              ])}
             </p>
           ) : (
             <p>
@@ -866,21 +910,40 @@ export function GachaApp({
   const pageProblem = pageError || (dialog !== 'buy' && !pendingState && error);
   const pageNotice = pageProblem ? (
     <Note tone="bad">
-      {withWordBreaks(pageProblem, ['卡牌', '碎片', '不足', '额度', '兑换', '价格', '刷新'])}
+      {withWordBreaks(pageProblem, [
+        '卡牌',
+        '碎片',
+        '不足',
+        '额度',
+        '兑换',
+        '价格',
+        '刷新',
+        '集齐',
+        '主题',
+        '奖励',
+        '领取',
+        '已经',
+      ])}
     </Note>
   ) : dialog !== 'buy' ? (
     (recovery ?? priceNotice)
   ) : null;
-  const redemption =
-    redeemTarget && pageNotice ? (
-      <div className="gacha-shop-feedback" ref={shopFeedback} tabIndex={-1}>
+  const feedback =
+    feedbackLocation && pageNotice ? (
+      <div className="gacha-action-feedback" ref={actionFeedback} tabIndex={-1}>
         {pageNotice}
       </div>
     ) : null;
+  const anchor = typeof feedbackLocation === 'object' ? feedbackLocation : null;
   const offerFeedback =
-    page === 'shop' && !shopStale && redemption && redeemTarget && redeemTarget !== 'page'
-      ? { product: redeemTarget.product, content: redemption }
+    page === 'shop' && !shopStale && feedback && anchor?.action === 'redeem'
+      ? { product: anchor.product, content: feedback }
       : undefined;
+  const claimFeedback =
+    page === 'collection' && feedback && anchor?.action === 'claim'
+      ? { theme: anchor.theme, content: feedback }
+      : undefined;
+  const checkinFeedback = page === 'pools' && feedbackLocation === 'checkins' && feedback;
   const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
     <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
@@ -923,10 +986,7 @@ export function GachaApp({
           <Tabs
             label={t('活动导航', 'Activity navigation')}
             value={page}
-            onChange={(next) => {
-              if (page === 'shop' && next !== page && redeemTarget) setRedeemTarget('page');
-              setPage(next);
-            }}
+            onChange={changePage}
             tabs={[
               {
                 value: 'pools',
@@ -1010,7 +1070,7 @@ export function GachaApp({
           aria-labelledby={'gacha-tab-' + page}
           tabIndex={0}
         >
-          {!offerFeedback && (redemption ?? pageNotice)}
+          {!offerFeedback && !claimFeedback && !checkinFeedback && (feedback ?? pageNotice)}
           {!besideDraw && failure}
           {page === 'pools' && !selectedPool && (
             <div className="gacha-pool-nav">
@@ -1039,6 +1099,7 @@ export function GachaApp({
                 ))}
               </div>
               {checkins}
+              {checkinFeedback}
             </div>
           )}
           {page === 'pools' && selectedPool && (
@@ -1068,6 +1129,7 @@ export function GachaApp({
                   />
                 )}
                 {checkins}
+                {checkinFeedback}
               </div>
               <div
                 className="nb-tab-content"
@@ -1246,7 +1308,13 @@ export function GachaApp({
                         onClick={() => {
                           const details = recoveryDetails.current;
                           details?.focus({ preventScroll: true });
-                          details?.scrollIntoView?.({ block: 'start' });
+                          const group = actionFeedback.current;
+                          const height = window.visualViewport?.height ?? window.innerHeight;
+                          if (group && group.getBoundingClientRect().height <= height) {
+                            group.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+                          } else {
+                            details?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+                          }
                         }}
                       >
                         {t('查看未确认的操作', 'Review pending action')}
@@ -1335,7 +1403,7 @@ export function GachaApp({
                     </p>
                   </div>
                   <div className="gacha-collection-summary">
-                    <Button onClick={() => setPage('collection')}>
+                    <Button onClick={() => changePage('collection')}>
                       <Icon name="book" />
                       {t('翻开收藏册', 'Open your collection')}
                       <span>
@@ -1358,6 +1426,7 @@ export function GachaApp({
           {page === 'collection' && (
             <Collection
               state={state}
+              feedback={claimFeedback}
               english={english}
               busy={busy}
               act={(a, m) => void act(a, m)}

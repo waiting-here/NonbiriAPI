@@ -1,5 +1,5 @@
 import { imageUrl } from '../../imageUrl';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { MomentPicker } from '../../appearance/MomentPicker';
@@ -23,6 +23,7 @@ export function Collection({
   act,
   inspect,
   viewGroup,
+  feedback,
 }: {
   state: Snapshot;
   english: boolean;
@@ -30,12 +31,15 @@ export function Collection({
   act: (action: Action, message: string) => void;
   inspect: (card: Card, trigger: HTMLButtonElement) => void;
   viewGroup: (theme: Theme) => void;
+  feedback?: { theme: string; content: ReactNode };
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
   const progress = collectionProgress(state, artwork.allowed);
   const [view, setView] = useState<'cards' | 'themes' | 'moments'>('cards');
+  // Returning to the theme list should not bury an outstanding retry again.
+  const [byTabs, setByTabs] = useState(false);
   const [search, setSearch] = useState(''),
     [character, setCharacter] = useState(''),
     [rarity, setRarity] = useState(''),
@@ -47,6 +51,8 @@ export function Collection({
     setOwned('');
   };
   const visibleThemes = themes.filter((theme) => state.visible_themes.includes(theme.id));
+  const showByTheme =
+    !byTabs && view === 'themes' && visibleThemes.some((theme) => theme.id === feedback?.theme);
   const visibleCards = cards.filter((card) => state.visible_themes.includes(card.theme));
   const query = search.trim().toLowerCase();
   const filtered = visibleCards.filter((card) => {
@@ -88,7 +94,10 @@ export function Collection({
       <Tabs
         label={t('图鉴视图', 'Collection view')}
         value={view}
-        onChange={setView}
+        onChange={(next) => {
+          setByTabs(true);
+          setView(next);
+        }}
         tabs={[
           { value: 'cards', label: t('卡牌图鉴', 'Cards') },
           { value: 'themes', label: t('主题回忆', 'Theme memories') },
@@ -97,6 +106,7 @@ export function Collection({
             : []),
         ]}
       >
+        {!showByTheme && feedback?.content}
         {view === 'moments' ? (
           <MomentPicker />
         ) : view === 'cards' ? (
@@ -313,12 +323,13 @@ export function Collection({
                       <Button
                         size="sm"
                         disabled={busy || !complete || claimed}
-                        onClick={() =>
+                        onClick={() => {
+                          setByTabs(false);
                           act(
                             { action: 'claim', theme: theme.id },
                             t('主题奖励已领取', 'Theme reward claimed'),
-                          )
-                        }
+                          );
+                        }}
                       >
                         {claimed
                           ? t('已领取', 'Claimed')
@@ -327,6 +338,7 @@ export function Collection({
                             : t('待集齐', 'Complete the theme')}
                       </Button>
                     </div>
+                    {showByTheme && feedback?.theme === theme.id && feedback.content}
                   </div>
                 </article>
               );

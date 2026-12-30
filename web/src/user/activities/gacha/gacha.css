@@ -2519,7 +2519,8 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
 }
 /* While the recovery text or its retry button has focus, the jump
    button must not cover the very action it leads to. */
-.gacha-shell:has(.nb-note:focus-within) .gacha-draw-actions:has(> .gacha-draw-actions__review) {
+.gacha-shell:has(.nb-note:focus-within, .gacha-action-feedback:focus)
+  .gacha-draw-actions:has(> .gacha-draw-actions__review) {
   position: static;
   padding: 0;
   background: transparent;
@@ -2848,5 +2849,100 @@ html:has(.gacha-dialog[open]) {
   .gacha-hero-card .nb-artwork-placeholder > svg {
     width: 24px;
     height: 24px;
+  }
+}
+
+.gacha-pool-nav > .gacha-action-feedback {
+  flex-basis: 100%;
+}
+.gacha-recovery__item {
+  margin: 0 0 min(var(--nb-space-2), 8px);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.gacha-action-feedback .gacha-recovery__item strong {
+  font-size: inherit;
+}
+.gacha-recovery__item:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+.gacha-action-feedback {
+  container: action-feedback / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+  margin-block: min(var(--nb-space-3), 12px);
+}
+.gacha-action-feedback:focus-visible,
+.gacha-recovery:focus-visible {
+  outline: 2px solid var(--nb-color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+  box-shadow: none;
+}
+@container action-feedback (width < 18rem) {
+  .gacha-app .gacha-action-feedback > .nb-note[role='alert'] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: min(var(--nb-space-2), 8px) 4%;
+    gap: min(var(--nb-space-2), 8px);
+    font-size: min(1rem, 16px);
+    line-height: 1.35;
+  }
+  .gacha-app .gacha-action-feedback .nb-note__icon {
+    display: none;
+  }
+  .gacha-app .gacha-action-feedback > .nb-note > div {
+    flex: none;
+  }
+  .gacha-app .gacha-action-feedback > .nb-note > div > p,
+  .gacha-app .gacha-action-feedback > .nb-note .gacha-recovery p {
+    margin: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  .gacha-app .gacha-action-feedback > .nb-note .gacha-recovery p + p {
+    margin-top: 0.25em;
+  }
+  .gacha-app .gacha-action-feedback > .nb-note[role='alert'] > .nb-btn {
+    flex: none;
+    padding: 6px 2%;
+    font-size: inherit;
+    min-height: min(2.75rem, 44px);
+  }
+}
+.gacha-action-feedback .nb-note > div:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container action-feedback (width < 158px) {
+  .gacha-app .gacha-action-feedback > .nb-note[role='alert'] {
+    padding: 4px 2%;
+    border-radius: 8px;
+    gap: 4px;
+    font-size: min(1rem, 14px);
+    line-height: 1.2;
+  }
+  .gacha-app .gacha-action-feedback > .nb-note[role='alert'] > .nb-btn {
+    padding: 3px 1%;
+    min-height: min(2.75rem, 35px);
+    line-height: 1.2;
+  }
+}
+@media (height < 420px) {
+  @container action-feedback (width < 128px) {
+    .gacha-retry-detail {
+      display: none;
+    }
+  }
+  @container action-feedback (width < 158px) {
+    .gacha-app .gacha-action-feedback > .nb-note[role='alert'] {
+      padding-block: 2px;
+      gap: 2px;
+      line-height: 1.14;
+    }
+    .gacha-app .gacha-action-feedback > .nb-note .gacha-recovery p + p {
+      margin-top: 2px;
+    }
   }
 }
