@@ -924,6 +924,11 @@ tr:first-child td {
   .login-form {
     gap: min(1rem, 10px);
   }
+  /* Make room below the focused field for its feedback. The page
+   * already reserves the height of the sticky header. */
+  .login-form .nb-field input[aria-describedby]:focus-visible {
+    scroll-margin-block-start: 0;
+  }
   .login-form :is(.nb-input, .nb-btn) {
     min-height: min(2.5rem, 48px);
     font-size: min(1rem, 18px);

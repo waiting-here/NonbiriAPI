@@ -2,7 +2,7 @@ import { expectControlsInFrame, withEnlargedView } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
-import { test, expect } from './test';
+import { test, expect, type Page } from './test';
 
 test('admin sign-in keeps the intended page and distinguishes rejection from an inactive session', async ({
   page,
@@ -99,28 +99,36 @@ test('admin sign-in keeps the intended page and distinguishes rejection from an 
   guard.assertResourceErrors([401, 401, 429, 503, 401]);
 });
 
+async function openLogin(page: Page, reply: Parameters<Page['route']>[1]) {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'admin');
+  await mockRoleSession(page, 'admin', 'anonymous');
+  await page.route(ADMIN_ORIGIN + '/admin/api/login', reply);
+  await page.goto(ADMIN_ORIGIN + '/alerts');
+  const form = page.locator('.login-form');
+  const name = form.locator('input[autocomplete=username]');
+  await expect(name).toBeVisible();
+  return {
+    form,
+    name,
+    password: form.locator('input[type=password]'),
+    submit: form.getByRole('button'),
+    feedback: form.getByRole('alert'),
+  };
+}
+
 for (const status of [401, 429, 503]) {
   test(`editing during a pending sign-in keeps the next draft (${status})`, async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
-    await mockPublicConfig(page, 'admin');
-    await mockRoleSession(page, 'admin', 'anonymous');
     let posts = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    await page.route(ADMIN_ORIGIN + '/admin/api/login', async (route) => {
+    const { name, password, submit, feedback } = await openLogin(page, async (route) => {
       posts++;
       await gate;
       const code =
         status === 401 ? 'unauthorized' : status === 429 ? 'rate_limited' : 'unavailable';
       await route.fulfill({ status, json: { error: { code, message: 'Fixture response' } } });
     });
-    await page.goto(ADMIN_ORIGIN + '/alerts');
-    const form = page.locator('.login-form');
-    const name = form.locator('input[autocomplete=username]');
-    const password = form.locator('input[type=password]');
-    const submit = form.getByRole('button');
-    const feedback = form.getByRole('alert');
-    await expect(name).toBeVisible();
     const width = status === 429 ? 844 : 280;
     await withEnlargedView(page, width, 'both', async () => {
       await page.setViewportSize({ width, height: 320 });
@@ -151,3 +159,77 @@ for (const status of [401, 429, 503]) {
     });
   });
 }
+
+test('submitting from the username keeps sign-in feedback next to the active field', async ({
+  page,
+}) => {
+  let posts = 0;
+  const { form, name, password, feedback } = await openLogin(page, (route) => {
+    posts++;
+    return route.fulfill({
+      status: 401,
+      json: { error: { code: 'unauthorized', message: 'Rejected' } },
+    });
+  });
+  await withEnlargedView(page, 280, 'both', async () => {
+    await page.setViewportSize({ width: 280, height: 320 });
+    await name.fill('   ');
+    await password.fill('sample');
+    await password.press('Enter');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).toHaveAccessibleDescription(/username/);
+    await expect(name).toBeInViewport({ ratio: 0.99 });
+    await expect(feedback).toBeInViewport({ ratio: 0.99 });
+    await expect(password).toHaveValue('sample');
+    await password.clear();
+    await name.fill('fixture');
+    await name.press('Enter');
+    await expect(password).toBeFocused();
+    await expect(password).toHaveAttribute('aria-invalid', 'true');
+    await expect(password).toHaveAccessibleDescription(/password/);
+    await expect(password).toBeInViewport({ ratio: 0.99 });
+    await expect(feedback).toBeInViewport({ ratio: 0.99 });
+    expect(posts).toBe(0);
+    await password.fill('sample');
+    await expect(feedback).toHaveCount(0);
+    await expect(form.locator('[aria-invalid=true]')).toHaveCount(0);
+    await name.press('Enter');
+    await expect(feedback).toContainText('Check your username');
+    await expect(name).toBeFocused();
+    await expect(name).toBeInViewport({ ratio: 0.99 });
+    await expect(feedback).toBeInViewport({ ratio: 0.99 });
+    await expect(password).toHaveValue('');
+    expect(posts).toBe(1);
+  });
+});
+
+test('a transport failure leaves a readable message and allows a manual retry', async ({
+  page,
+}) => {
+  let posts = 0;
+  const { form, name, password, feedback } = await openLogin(page, (route) => {
+    posts++;
+    if (posts === 1) return route.abort('failed');
+    return route.fulfill({
+      status: 500,
+      json: { error: { code: 'internal', message: 'Sign-in failed. Try again.' } },
+    });
+  });
+  await withEnlargedView(page, 280, 'both', async () => {
+    await page.setViewportSize({ width: 280, height: 320 });
+    await name.fill('fixture');
+    for (const [i, message] of [/connection/, /Sign-in failed/].entries()) {
+      await password.fill('sample');
+      await password.press('Enter');
+      await expect(feedback).toContainText(message);
+      await expect(feedback).toBeInViewport({ ratio: 0.99 });
+      await expect(password).toBeFocused();
+      await expect(password).toBeInViewport({ ratio: 0.99 });
+      await expect(password).toHaveValue('');
+      await expect(name).toHaveValue('fixture');
+      await expect(form.locator('[aria-invalid=true]')).toHaveCount(0);
+      expect(posts).toBe(i + 1);
+    }
+  });
+});

@@ -124,7 +124,18 @@ export function EmptyState({ title, body, action, illustration = 'empty' }: Empt
   );
 }
 
-export function RequestErrorText({ error }: { error: unknown }) {
+export function RequestErrorText({
+  error,
+  keepTogether,
+}: {
+  error: unknown;
+  keepTogether?: readonly string[];
+}) {
+  const text = useRequestErrorMessage(error);
+  return keepTogether ? withWordBreaks(text, keepTogether) : text;
+}
+
+function useRequestErrorMessage(error: unknown) {
   const { t: translate, i18n } = useTranslation();
   const language = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
   if (isUnauthorized(error)) return translate('common.authRequired');

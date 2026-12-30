@@ -2,7 +2,7 @@ import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
 import { useStationDrawer } from '@shared/components/overlayBehavior';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +13,7 @@ import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { usePublicConfig } from '@shared/query/publicConfig';
-import { ErrorState, LoadingState, PageFooter } from '@shared/components/States';
+import { ErrorState, LoadingState, PageFooter, RequestErrorText } from '@shared/components/States';
 import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
@@ -54,6 +54,8 @@ function AdminBrand({ siteName, siteLogoURL }: { siteName: string; siteLogoURL?:
   );
 }
 
+const loginScroll = { block: 'nearest', inline: 'nearest', behavior: 'instant' } as const;
+
 function observeLoginFields(form: HTMLFormElement | null) {
   const view = form?.ownerDocument.defaultView;
   if (!form || !view) return;
@@ -66,7 +68,11 @@ function observeLoginFields(form: HTMLFormElement | null) {
       frame = undefined;
       const field = form.ownerDocument.activeElement;
       if (field instanceof HTMLInputElement && form.contains(field)) {
-        field.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        // Native focus scrolling may finish after the validation message appears.
+        const description = field.getAttribute('aria-describedby');
+        if (description)
+          form.ownerDocument.getElementById(description)?.scrollIntoView?.(loginScroll);
+        field.scrollIntoView?.(loginScroll);
       }
     });
   };
@@ -105,6 +111,10 @@ function AdminLogin({
   };
   const [issue, setIssue] = useState<keyof typeof feedback | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [replyAtName, setReplyAtName] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const feedbackId = useId();
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const editedSinceSubmit = useRef(false);
   const submittedFromMain = useRef(false);
@@ -129,11 +139,10 @@ function AdminLogin({
       message.closest('form')?.contains(active) ||
       (submittedFromMain.current && active === message.closest('main'))
     ) {
-      const options = { block: 'nearest', inline: 'nearest', behavior: 'instant' } as const;
-      message.scrollIntoView?.(options);
-      if (active instanceof HTMLButtonElement) active.scrollIntoView?.(options);
+      message.scrollIntoView?.(loginScroll);
+      if (active instanceof HTMLButtonElement) active.scrollIntoView?.(loginScroll);
     }
-  }, [issue, busy]);
+  }, [issue, error, busy]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -143,6 +152,8 @@ function AdminLogin({
     submittedFromMain.current = document.activeElement === event.currentTarget.closest('main');
     if (!username.trim() || !password) {
       setIssue('missing');
+      const missing = username.trim() ? passwordRef : nameRef;
+      missing.current?.focus();
       return;
     }
     editedSinceSubmit.current = false;
@@ -158,6 +169,8 @@ function AdminLogin({
       accepted = true;
       await onSignedIn();
     } catch (requestError) {
+      // The focused field may have changed while the request was pending.
+      setReplyAtName(document.activeElement === nameRef.current);
       if (accepted) {
         if (isUnauthorized(requestError) || isNotFoundError(requestError)) setIssue('session');
         else setError(requestError);
@@ -175,6 +188,19 @@ function AdminLogin({
       setBusy(false);
     }
   };
+
+  const missingName = issue === 'missing' && !username.trim();
+  const atName = issue === 'missing' ? missingName : replyAtName;
+  const message =
+    issue || error ? (
+      <p id={feedbackId} ref={feedbackRef} className="field-error" role="alert">
+        {issue ? (
+          withWordBreaks(feedback[issue], ['用户名', '不可用', '会话', '刷新'])
+        ) : (
+          <RequestErrorText error={error} keepTogether={['操作', '无效', '连接', '重试', '稍后']} />
+        )}
+      </p>
+    ) : null;
 
   return (
     <div className="auth-shell">
@@ -199,6 +225,9 @@ function AdminLogin({
                 <input
                   {...props}
                   className="nb-input"
+                  ref={nameRef}
+                  aria-invalid={missingName || undefined}
+                  aria-describedby={message && atName ? feedbackId : undefined}
                   value={username}
                   onChange={(event) => edit(event.target.value, password)}
                   autoComplete="username"
@@ -207,12 +236,16 @@ function AdminLogin({
                 />
               )}
             </Field>
+            {atName ? message : null}
             <Field label={t('admin.shell.password')}>
               {(props) => (
                 <input
                   {...props}
                   className="nb-input"
                   type="password"
+                  ref={passwordRef}
+                  aria-invalid={(issue === 'missing' && !password) || undefined}
+                  aria-describedby={message && !atName ? feedbackId : undefined}
                   value={password}
                   onChange={(event) => edit(username, event.target.value)}
                   autoComplete="current-password"
@@ -221,21 +254,16 @@ function AdminLogin({
                 />
               )}
             </Field>
-            {issue ? (
-              <p ref={feedbackRef} className="field-error" role="alert">
-                {withWordBreaks(feedback[issue], ['用户名', '不可用', '会话', '刷新'])}
-              </p>
-            ) : null}
+            {!atName ? message : null}
             {notice ? (
               isApiError(notice) ? (
                 <p className="field-error" role="alert">
-                  {notice.message}
+                  {withWordBreaks(notice.message)}
                 </p>
               ) : (
                 <ErrorState error={notice} />
               )
             ) : null}
-            {error ? <ErrorState error={error} /> : null}
             <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
               {busy ? t('common.working') : t('admin.shell.login')}
             </button>
