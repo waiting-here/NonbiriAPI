@@ -263,6 +263,52 @@
     display: none;
   }
 }
+@container donation-detail (width < 12rem) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 20px);
+  }
+  .charity-management .donation-key-editor > p,
+  .charity-management
+    .donation-key-editor
+    :is(
+      h5,
+      .nb-kv,
+      .nb-stack > p,
+      .nb-form-section > legend,
+      .nb-form-field > small,
+      .nb-form-field > .time-input-field > label,
+      .nb-key-limits .nb-field__label
+    ) {
+    font-size: var(--nb-key-copy-size);
+    text-wrap: pretty;
+  }
+  .donation-key-editor > .nb-subcard > .nb-btn,
+  .donation-key-editor .donation-discovery > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(1rem, 18px);
+    text-wrap: balance;
+  }
+}
+@container donation-detail (width < 200px) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 16px);
+  }
+}
+@container donation-detail (width < 145px) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 14px);
+  }
+  /* Both the donation card and its selected key reserve space on each side. */
+  .charity-donations__panes
+    .nb-detail-target
+    :is(.card, .nb-subcard:not(.nb-unframed)):has(.donation-key-editor) {
+    padding-inline: 1%;
+  }
+  .donation-key-editor .nb-form-section > legend {
+    padding-inline: 0;
+    letter-spacing: -0.015em;
+  }
+}
 @container donation-detail (width < 10rem) {
   /* In this range the switch wraps above the title even in row layout. */
   .charity-donations .nb-fields__grid > .nb-toggle .nb-toggle__text {

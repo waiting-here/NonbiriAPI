@@ -162,6 +162,16 @@ for (const scenario of cases) {
       });
       await expect(expiry).toHaveValue(originalSiteText);
       await withEnlargedView(page, 320, 'both', async () => {
+        const pin = scenario.locale === 'en' ? 'Pinned' : '置顶';
+        const dismiss = scenario.locale === 'en' ? 'Dismissible' : '允许关闭';
+        const pinned = page.getByRole('checkbox', { name: pin, exact: true });
+        const label = page.getByText(pin, { exact: true });
+        await expectWholeWords(label, pin);
+        await expectWholeWords(page.getByText(dismiss, { exact: true }), dismiss);
+        await label.click();
+        await expect(pinned).toBeChecked();
+        await pinned.press('Space');
+        await expect(pinned).not.toBeChecked();
         const zone = page.locator('.time-input-hint').filter({ hasText: 'UTC' });
         await expectWholeWords(zone, 'UTC[+-][0-9]{2}:[0-9]{2}|[A-Za-z]{4,}');
       });

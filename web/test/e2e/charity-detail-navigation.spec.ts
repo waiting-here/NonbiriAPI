@@ -1891,7 +1891,11 @@ for (const station of ['admin', 'user'] as const) {
       page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
     ).toBeVisible();
     expect(selections.at(-1)).toEqual({ donation_id: '20', cursor: null });
-    await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
+    const fetchOne = page.getByRole('button', { name: 'Fetch model list', exact: true });
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(fetchOne);
+      await fetchOne.click();
+    });
     const result = page.getByRole('status').filter({
       hasText: 'Donation 20 · key 1019 · Models fetched (0)',
     });
@@ -1978,7 +1982,11 @@ for (const station of ['admin', 'user'] as const) {
           root +
           'charity_section=donations&donation_id=20&donations_page=2&donations_page_size=10',
       );
-      await page.getByRole('button', { name: 'Related charity models', exact: true }).click();
+      const related = page.getByRole('button', { name: 'Related charity models', exact: true });
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(related);
+        await related.press('Enter');
+      });
       const list = page.getByRole('region', { name: 'Related charity models' });
       await expect(
         list.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
@@ -3125,6 +3133,10 @@ for (const scenario of [
         const quota = key.locator('.model-limits > summary');
         if (locale === 'zh') await expectSingleLineActions(quota);
         else await expectWholeWords(quota);
+      });
+      await withEnlargedView(page, 320, 'both', async () => {
+        const label = locale === 'en' ? 'No expiry' : '永不过期';
+        await expectWholeWords(key.getByText(label, { exact: true }), label);
       });
       for (const width of [1440, 1920, 2560, 3440, 1280, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 1000 });

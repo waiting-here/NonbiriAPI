@@ -781,7 +781,6 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
   align-items: start;
 }
 .nb-field:has(> input[type='checkbox']) > .nb-field__label {
-  grid-column: 2;
   grid-row: 1;
   align-self: center;
   cursor: pointer;
@@ -795,6 +794,36 @@ fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
   grid-column: 2;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* Let an enlarged checkbox keep its hit area without squeezing a label into a few letters. */
+.nb-field--short:has(> input[type='checkbox']) {
+  container: check-field / inline-size;
+}
+@container check-field (width < 10rem) {
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    text-wrap: balance;
+  }
+}
+@container check-field (width < 160px) {
+  .nb-field:has(> input[type='checkbox']) > input {
+    grid-column: 1/-1;
+    justify-self: center;
+  }
+  .nb-field:has(> input[type='checkbox']) > :not(input) {
+    grid-column: 1/-1;
+    text-align: center;
+  }
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    grid-row: 2;
+    justify-content: center;
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
+@container check-field (width < 100px) {
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
 }
 .nb-input,
 .nb-select,
