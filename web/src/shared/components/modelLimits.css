@@ -54,3 +54,26 @@
     min-height: 2.75rem;
   }
 }
+
+@container nb-card-table (width < 11rem) {
+  .model-limits td.is-action > .nb-btn {
+    max-width: 100%;
+    padding-inline: 1%;
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
+
+@container model-limit-editor (width < 11rem) {
+  .model-limits__editor > .nb-btn.nb-btn--ghost,
+  .model-limits__editor > .nb-actions[role='group'] > .nb-btn {
+    font-size: min(1rem, 16px);
+    text-wrap: balance;
+  }
+}
+
+@container model-limit-editor (width < 130px) {
+  .model-limits__editor form .nb-form-actions__buttons > .nb-btn {
+    padding-inline: 1%;
+    font-size: min(1rem, 14px);
+  }
+}

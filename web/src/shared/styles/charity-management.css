@@ -234,9 +234,9 @@
   /* Keep space for native date fields with seconds, with or without the per-key fold. */
   .charity-donations__panes
     .nb-detail-target
-    :is(.donation-key-details, .recurring-limits-disclosure)
+    :is(.donation-key-details, .recurring-limits-disclosure, .model-limits)
     > .nb-fold__body,
-  .economy-donation-card .recurring-limits-disclosure > .nb-fold__body {
+  .economy-donation-card :is(.recurring-limits-disclosure, .model-limits) > .nb-fold__body {
     padding-inline: 0;
   }
   .nb-fold.recurring-limits-disclosure {

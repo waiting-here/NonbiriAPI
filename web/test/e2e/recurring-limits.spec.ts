@@ -4,6 +4,7 @@ import type {
   RecurringLimitRuleView,
   RecurringLimitsWritePayload,
 } from '../../src/shared/operations/recurringLimits';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -557,6 +558,86 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(editor.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Kolkata');
     expect(flow.state.writes).toHaveLength(1);
   });
+
+  for (const locale of ['en', 'zh'] as const) {
+    test(`model quota controls and rule order survive zoom in ${locale}`, async ({
+      context,
+      page,
+    }) => {
+      const zh = locale === 'zh';
+      const flow = await prepare(context, page, zh ? 'steward' : 'admin', locale, 'light', 390);
+      const name = 'example/model';
+      await page.route('**/donations/7/keys/11/model-limits?*', async (route) => {
+        expect(route.request().method()).toBe('GET');
+        const params = new URL(route.request().url()).searchParams;
+        const limits = {
+          credits: null,
+          calls: '100',
+          tokens: null,
+          input_tokens: null,
+          output_tokens: null,
+        };
+        const zero = {
+          credits: '0',
+          calls: '0',
+          tokens: '0',
+          input_tokens: '0',
+          output_tokens: '0',
+        };
+        const model = {
+          upstream_model_id: name,
+          limits,
+          remaining: limits,
+          used: zero,
+          reserved: zero,
+          unattributed_total_tokens: '0',
+          tracking_started_at: NOW,
+          historical_costs_partial: false,
+        };
+        return json(route, {
+          ...numberedPage([model], params),
+          donation_id: '7',
+          key_id: '11',
+          donation_revision: flow.state.revision,
+        });
+      });
+      await flow.open();
+      const panel = page.locator('.model-limits');
+      await panel.locator(':scope > summary').click();
+      const button = (label: string) => panel.getByRole('button', { name: label, exact: true });
+      const edit = button(zh ? '配置' : 'Configure');
+      await expect(edit).toBeVisible();
+      await withEnlargedView(page, 280, 'both', async () => {
+        await expectSingleLineActions(edit);
+        await edit.click();
+        await expect(panel.locator('h3.model-limits__model')).toHaveText(name);
+        const sections = panel.locator('.nb-actions[role="group"] > button');
+        await expectWholeWords(sections.or(button(zh ? '返回模型列表' : 'Back to models')));
+        await button(zh ? '周期额度' : 'Recurring quotas').click();
+        const rule = panel.locator('.recurring-limits__rule');
+        await expect(rule).toHaveCount(1);
+        const arrows = rule.getByRole('button', { name: zh ? /^(上移|下移)$/ : /^Move / });
+        if (zh) await expectSingleLineActions(arrows, 2);
+        await expectWholeWords(rule.locator('button, dt'), '[A-Za-z]{3,}|上移|下移|删除|规则');
+        await button(zh ? '+ 每日重置' : '+ Daily reset').click();
+        await expect(rule).toHaveCount(2);
+        const added = rule.last();
+        await added.getByLabel(zh ? '上限' : 'Limit', { exact: true }).fill('20');
+        await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
+        await button(zh ? '保存循环限量' : 'Save recurring limits').click();
+      });
+      await expect.poll(() => flow.state.writes.length).toBe(1);
+      await expect(panel).toContainText(zh ? '循环限量已保存' : 'Recurring limits saved.');
+      expect(flow.state.writes[0]?.payload).toMatchObject({
+        upstream_model_id: name,
+        rules: [
+          { interval: 'day', limit: '20' },
+          { id: RULE_ID, interval: '5h', limit: '100' },
+        ],
+      });
+      await flow.check('model-quota-order-' + locale);
+    });
+  }
 
   test('stewards can read rule counts and presets with enlarged text', async ({
     context,

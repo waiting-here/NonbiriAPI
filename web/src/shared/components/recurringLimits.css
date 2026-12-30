@@ -7,7 +7,9 @@
 }
 
 .recurring-limits {
+  container: recurring-editor / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 1rem;
   color: var(--nb-color-text);
@@ -348,5 +350,73 @@
   .recurring-limits__rule-summary,
   .recurring-limits__rule-body {
     padding: 0.65rem;
+  }
+}
+
+/* A model rule can sit inside several cards on an otherwise wide screen. */
+@container recurring-editor (width < 22rem) {
+  .recurring-limits__header,
+  .recurring-limits__rule-summary,
+  .recurring-limits__conflict-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .recurring-limits__comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recurring-limits__toggle {
+    flex: initial;
+  }
+
+  .recurring-limits__rule-summary,
+  .recurring-limits__rule-body,
+  .recurring-limits__metrics > div,
+  .recurring-limits__conflict,
+  .recurring-limits__notice,
+  .recurring-limits__changes,
+  .recurring-limits__unknown {
+    padding-inline: min(0.5rem, 3%);
+  }
+
+  .recurring-limits__rule-actions :is(.btn, .nb-btn) {
+    padding-inline: min(0.5rem, 3%);
+  }
+}
+
+@container recurring-editor (width < 12rem) {
+  .recurring-limits__toggle {
+    display: block;
+    padding-inline: 0;
+    font-size: min(1rem, 16px);
+  }
+
+  .recurring-limits__toggle > span:first-child {
+    margin-inline-end: 0.25em;
+  }
+
+  .recurring-limits__toggle .recurring-limits__state {
+    display: block;
+  }
+
+  .recurring-limits__header,
+  .recurring-limits__header :is(h3, p),
+  .recurring-limits__toolbar,
+  .recurring-limits__toolbar .nb-btn,
+  .recurring-limits__rule-actions :is(.btn, .nb-btn),
+  .recurring-limits__summary-text,
+  .recurring-limits__state,
+  .recurring-limits__metrics :is(dt, dd),
+  .recurring-limits__time,
+  .recurring-limits__help,
+  .recurring-limits__rule-body :is(.nb-field__label, .nb-wrapping-select__label) {
+    font-size: min(1rem, 16px);
+    overflow-wrap: anywhere;
+  }
+
+  .recurring-limits__rule-actions :is(.btn, .nb-btn) {
+    width: 100%;
+    text-wrap: balance;
   }
 }
