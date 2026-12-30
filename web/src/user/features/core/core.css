@@ -47,8 +47,9 @@
 
 .core-model-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
-  padding: var(--nb-space-4);
+  padding: var(--nb-space-4) min(var(--nb-space-4), 4%);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
   overflow-wrap: anywhere;
@@ -421,6 +422,7 @@
 
 .core-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
 }
 
@@ -1364,6 +1366,15 @@
 }
 .model-editor .model-create-intro {
   margin: 0;
+}
+@container (width < 6.5rem) {
+  .model-editor .nb-savebar__state {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .model-editor .nb-savebar .nb-btn,
+  .model-editor .nb-toggle__text strong {
+    font-size: min(1rem, 18px);
+  }
 }
 .model-editor .core-model-preview > code {
   justify-self: start;

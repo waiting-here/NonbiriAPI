@@ -255,7 +255,7 @@
   .nb-fold:not(.nb-fold--plain) > summary .nb-fold__title strong {
     font-size: min(1rem, 16px);
   }
-  .nb-fold > summary > .nb-fold__title > span {
+  .nb-fold > summary .nb-fold__title > span {
     font-size: min(var(--nb-font-size-sm), 14px);
   }
 }
@@ -271,7 +271,7 @@
   .nb-fold:not(.nb-fold--inline) > summary:not(:has(> .nb-fold__heading))::after {
     margin: 0 auto 4px;
   }
-  .nb-fold--plain > summary > .nb-fold__title strong {
+  .nb-fold--plain > summary .nb-fold__title strong {
     font-size: min(1rem, 16px);
   }
 }

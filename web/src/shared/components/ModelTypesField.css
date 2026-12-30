@@ -11,6 +11,7 @@
 }
 .model-types-field > .nb-sub {
   margin-block: var(--nb-space-2) var(--nb-space-3);
+  overflow-wrap: anywhere;
 }
 .model-types-field__choices {
   display: grid;
@@ -77,6 +78,15 @@
   }
   .model-types-field__choices .nb-choice-row__content > span {
     flex-basis: 100%;
+  }
+}
+@container nb-api-options (width < 6.5rem) {
+  .model-types-field > .nb-sub {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+  .model-types-field__choices .nb-choice-row__content > strong,
+  .model-types-field__more > summary {
+    font-size: min(1rem, 18px);
   }
 }
 @container nb-api-options (width >= 64rem) {

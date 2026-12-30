@@ -5,7 +5,7 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import userZh from '../../src/user/i18n/zh.json' with { type: 'json' };
-import { clickDisclosure } from '../controls';
+import { clickDisclosure, expectControlsInFrame, withEnlargedView } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
@@ -419,6 +419,14 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         });
         if (personal && width === 390) {
           const bar = page.locator('form .nb-savebar');
+          await withEnlargedView(page, 320, 'both', async () => {
+            await expectControlsInFrame(bar, 'form');
+            await expectControlsInFrame(bar.getByRole('button'), 'form');
+            const sheet = page.locator('.nb-sheet').filter({ has: bar });
+            await expect
+              .poll(() => sheet.evaluate((el) => el.scrollWidth - el.clientWidth))
+              .toBeLessThanOrEqual(1);
+          });
           const normal = await page.evaluate(() => document.documentElement.style.fontSize);
           await page.setViewportSize({ width, height: 296 });
           await page.evaluate(() => {

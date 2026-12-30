@@ -7,6 +7,14 @@
 .session-header-fields.nb-fold > :is(summary, .nb-fold__body) {
   padding-inline: clamp(12px, 4%, var(--nb-space-5));
 }
+.session-header-fields .nb-small {
+  overflow-wrap: anywhere;
+}
+@container (width < 8.5rem) {
+  .session-header-fields .nb-small {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+}
 .session-header-fields :is(.nb-form-actions, legend) .nb-btn {
   max-width: 100%;
   white-space: normal;
