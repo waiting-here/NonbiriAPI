@@ -383,8 +383,6 @@ export function AdminLayout() {
     try {
       await apiSignOut('admin');
       clearManagementSession(queryClient, 'admin');
-      await session.refetch();
-      setMenuOpen(false);
     } catch (error) {
       clearManagementSession(queryClient, 'admin');
       setLogoutError(error);

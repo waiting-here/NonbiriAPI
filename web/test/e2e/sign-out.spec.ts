@@ -157,3 +157,44 @@ for (const station of ['user', 'admin'] as const) {
     expect(readsAfterExit).toBe(0);
   });
 }
+
+test('confirmed admin sign-out returns to the form without waiting for a session read', async ({
+  page,
+  context,
+}) => {
+  await page.clock.install();
+  await mockRoleSession(page, 'admin', 'admin');
+  await mockPublicConfig(page, 'admin');
+  let confirmed = false;
+  let laterReads = 0;
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await page.route(ADMIN_ORIGIN + '/admin/api/session', async (route) => {
+    if (confirmed) {
+      laterReads++;
+      await held;
+    }
+    return route.fallback();
+  });
+  await page.route(ADMIN_ORIGIN + '/admin/api/logout', (route) => {
+    confirmed = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(ADMIN_ORIGIN + '/');
+  const menu = page.locator('.nb-account-trigger');
+  await menu.click();
+  try {
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect.poll(() => confirmed).toBe(true);
+    const form = page.locator('.login-form');
+    await expect(form).toBeVisible();
+    await page.clock.fastForward(17_000);
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(menu).toHaveCount(0);
+    await expect(form).toBeVisible();
+    expect(laterReads).toBe(0);
+  } finally {
+    finish();
+  }
+});
