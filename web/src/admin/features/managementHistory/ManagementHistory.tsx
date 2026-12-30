@@ -609,7 +609,11 @@ export function ManagementHistory({ account }: { account: string }) {
         <Sheet
           open
           size="lg"
-          title={t('admin.managementHistory.detailTitle', { id: selected })}
+          title={
+            <span className="nb-sheet__record-title">
+              {t('admin.managementHistory.detailTitle', { id: selected })}
+            </span>
+          }
           onClose={() => update('mh_detail', '')}
           closeLabel={t('admin.managementHistory.closeDetails')}
           footer={

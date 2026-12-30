@@ -744,7 +744,7 @@ export function AlertsPage() {
       )}
       <InspectionWorkspace
         selected={focusedID}
-        title={copy.details + ' #' + focusedID}
+        title={<span className="nb-sheet__record-title">{copy.details + ' #' + focusedID}</span>}
         closeLabel={copy.close}
         onClose={() => focusAlert(null)}
         navigation={

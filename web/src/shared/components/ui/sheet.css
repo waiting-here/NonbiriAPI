@@ -186,6 +186,17 @@
   }
 }
 
+.nb-sheet__record-title {
+  word-break: keep-all;
+}
+
+@container sheet-space (width < 8rem) {
+  .nb-sheet__record-title {
+    display: block;
+    font-size: min(var(--nb-font-size-xl), 20px);
+  }
+}
+
 @container sheet-space (width < 6rem) {
   .nb-sheet__foot > .nb-btn {
     font-size: min(var(--nb-font-size-sm), 21px);

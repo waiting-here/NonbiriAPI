@@ -272,7 +272,9 @@ test('all alert filters and retained details accept current deletion snapshots a
   await expect(fetchAlert).toBeVisible();
   await expect(page.getByText('Other synthetic alert')).toHaveCount(0);
   await fetchAlert.getByRole('button', { name: 'Details', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Alert details #9' })).toBeVisible();
+  const alertHeading = page.getByRole('heading', { name: 'Alert details #9' });
+  await expect(alertHeading).toBeVisible();
+  await withEnlargedView(page, 280, 'both', () => expectWholeWords(alertHeading));
   await expect(page.getByText('Other synthetic alert', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close details' }).click();
   await expect(page.getByText('Other synthetic alert')).toHaveCount(0);

@@ -1,15 +1,15 @@
 import { expect, test, type Page } from './test';
-import { withEnlargedView } from '../controls';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
-async function prepareHistory(page: Page) {
+async function prepareHistory(page: Page, language: 'en' | 'zh' = 'en', latest = '29') {
   const guard = collectConsoleViolations(page);
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'admin');
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), language);
   const person = { id: '7', name: 'Example operator', role: 'admin' };
-  const operations = ['29', '28', '27'].map((id) => ({
+  const operations = [latest, '28', '27'].map((id) => ({
     id,
     event_id: 'event-' + id,
     created_at: 1700000000000,
@@ -41,7 +41,7 @@ async function prepareHistory(page: Page) {
           groups: [],
           operations,
           total: '3',
-          snapshot_max_id: '29',
+          snapshot_max_id: latest,
         },
       });
     }
@@ -84,10 +84,26 @@ test('adjacent operations keep focus and Escape inside the sheet', async ({ page
     await reader.getByRole('button', { name: 'Previous record' }).press('Enter');
     await expect(heading('29')).toBeFocused();
     await expect(heading('29')).toBeInViewport();
+    await expectWholeWords(heading('29'));
     await expect(reader.getByRole('button', { name: 'Close details' })).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(row('29')).toBeFocused();
   });
+  guard.assertNone();
+});
+
+test('a long operation number leaves the Chinese heading intact', async ({ page }) => {
+  const id = '8123456789012345629';
+  const guard = await prepareHistory(page, 'zh', id);
+  await page.goto(ADMIN_ORIGIN + '/management-operations?mh_view=operations&mh_detail=' + id);
+  const title = page.getByRole('heading', { name: '操作记录 ' + id });
+  await expect(title).toBeFocused();
+  for (const width of [360, 375, 390, 393]) {
+    await page.setViewportSize({ width, height: 320 });
+    await expectWholeWords(title, '操作记录');
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   guard.assertNone();
 });
 
