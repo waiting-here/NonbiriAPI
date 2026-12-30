@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { isTemporaryReadError } from '@shared/query/http';
 import { shouldRetry } from '@shared/query/client';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Fold, StatusBadge } from '@shared/components/ui';
 import { NumberGroups } from '@shared/components/ui/NumberEntry';
 import { useQuery } from '@tanstack/react-query';
@@ -9,6 +10,10 @@ import { credits, getStatus, type Policy, type Status } from './api';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { fixedOffsetZone } from '@shared/time';
 import './inactivity.css';
+
+function activityText(text: string) {
+  return withWordBreaks(text, ['活跃', '衰减', '政策', '保护', '操作', '积分', '豁免', '管理员']);
+}
 
 export function PolicySummary({
   policy,
@@ -21,17 +26,22 @@ export function PolicySummary({
 }) {
   return (
     <div className="inactivity-summary">
-      {!policy.enabled && <p>{zh ? '低活跃政策未启用。' : 'The inactivity policy is disabled.'}</p>}
+      {!policy.enabled && (
+        <p>{zh ? activityText('低活跃政策未启用。') : 'The inactivity policy is disabled.'}</p>
+      )}
       {policy.execution_time && (
         <p>
-          {zh ? '执行时刻（站点时区）' : 'Execution time (site timezone)'}: {policy.execution_time}
+          {zh ? activityText('执行时刻（站点时区）') : 'Execution time (site timezone)'}:{' '}
+          {policy.execution_time}
           {siteOffset != null ? ` · ${fixedOffsetZone(siteOffset)}` : ''}
         </p>
       )}
       {policy.decay.enabled && (
         <p>
           {zh
-            ? `连续 ${policy.decay.inactive_days} 天未活跃后，每 ${policy.decay.interval_days} 天衰减一次。`
+            ? activityText(
+                `连续 ${policy.decay.inactive_days} 天未活跃后，每 ${policy.decay.interval_days} 天衰减一次。`,
+              )
             : `After ${policy.decay.inactive_days} inactive ${policy.decay.inactive_days === 1 ? 'day' : 'days'}, decay runs ${policy.decay.interval_days === 1 ? 'daily' : `every ${policy.decay.interval_days} days`}.`}
         </p>
       )}
@@ -55,7 +65,7 @@ export function PolicySummary({
             );
           return (
             <p key={asset}>
-              {name}: {amount} · {zh ? '保留余额' : 'Balance floor'}{' '}
+              {activityText(name)}: {amount} · {zh ? activityText('保留余额') : 'Balance floor'}{' '}
               <NumberGroups value={credits(rule.floor)} />
             </p>
           );
@@ -63,7 +73,9 @@ export function PolicySummary({
       {policy.protection.enabled && (
         <p>
           {zh
-            ? `连续 ${policy.protection.inactive_days} 天未活跃后，账号将被保护性永久封禁，可联系管理员解封。`
+            ? activityText(
+                `连续 ${policy.protection.inactive_days} 天未活跃后，账号将被保护性永久封禁，可联系管理员解封。`,
+              )
             : `After ${policy.protection.inactive_days} inactive ${policy.protection.inactive_days === 1 ? 'day' : 'days'}, the account receives a permanent protective ban. An administrator can restore access.`}
         </p>
       )}
@@ -99,7 +111,7 @@ export function InactivityStatus({ accountId }: { readonly accountId: string }) 
     >
       <div className="account-activity__heading">
         <h2 ref={heading} tabIndex={-1}>
-          {zh ? '账号活跃与保护' : 'Account activity and protection'}
+          {zh ? activityText('账号活跃与保护') : 'Account activity and protection'}
         </h2>
         {value ? <ActivityBadge value={value} zh={zh} /> : null}
       </div>
@@ -108,10 +120,14 @@ export function InactivityStatus({ accountId }: { readonly accountId: string }) 
       ) : (
         <>
           {waiting ? (
-            <p role="status">{zh ? '正在读取活跃政策…' : 'Loading inactivity policy…'}</p>
+            <p role="status">
+              {zh ? activityText('正在读取活跃政策…') : 'Loading inactivity policy…'}
+            </p>
           ) : (
             <p role="alert">
-              {zh ? '暂时无法读取活跃政策。' : 'The inactivity policy could not be loaded.'}
+              {zh
+                ? activityText('暂时无法读取活跃政策。')
+                : 'The inactivity policy could not be loaded.'}
             </p>
           )}
           {showRetry ? (
@@ -150,7 +166,11 @@ function ActivityBadge({ value, zh }: { value: Status; zh: boolean }) {
         ? '政策已启用'
         : 'Policy enabled'
       : reasons.disabled;
-  return <StatusBadge tone={enabled ? 'ok' : 'neutral'}>{label}</StatusBadge>;
+  return (
+    <StatusBadge tone={enabled ? 'ok' : 'neutral'}>
+      <span>{activityText(label)}</span>
+    </StatusBadge>
+  );
 }
 
 function ActivityDetails({ value, zh }: { value: Status; zh: boolean }) {
@@ -161,19 +181,19 @@ function ActivityDetails({ value, zh }: { value: Status; zh: boolean }) {
     <>
       <dl className="nb-facts nb-facts--inline">
         <div>
-          <dt>{zh ? '最近主动活跃' : 'Last active action'}</dt>
+          <dt>{zh ? activityText('最近主动活跃') : 'Last active action'}</dt>
           <dd>{date(value.activity.last_active_at)}</dd>
         </div>
         <div>
-          <dt>{zh ? '预计下次衰减' : 'Next projected decay'}</dt>
+          <dt>{zh ? activityText('预计下次衰减') : 'Next projected decay'}</dt>
           <dd>{date(value.decay_at)}</dd>
         </div>
         <div>
-          <dt>{zh ? '预计保护封禁' : 'Projected protective ban'}</dt>
+          <dt>{zh ? activityText('预计保护封禁') : 'Projected protective ban'}</dt>
           <dd>{date(value.protection_at)}</dd>
         </div>
       </dl>
-      <Fold plain title={t('common.inactivity.activityRules')}>
+      <Fold plain title={activityText(t('common.inactivity.activityRules'))}>
         <PolicySummary
           policy={value.configuration}
           zh={zh}
@@ -181,18 +201,22 @@ function ActivityDetails({ value, zh }: { value: Status; zh: boolean }) {
         />
         <dl className="nb-facts nb-facts--inline">
           <div>
-            <dt>{zh ? '观察开始' : 'Observation started'}</dt>
+            <dt>{zh ? activityText('观察开始') : 'Observation started'}</dt>
             <dd>{date(value.activity.observation_started_at)}</dd>
           </div>
         </dl>
         <p>
           {zh
-            ? '本人成功登录、成功 API 调用、签到或领取福利，以及有效游戏和活动操作可刷新活跃时间。页面轮询和被动捐赠回馈不计入活跃。'
+            ? activityText(
+                '本人成功登录、成功 API 调用、签到或领取福利，以及有效游戏和活动操作可刷新活跃时间。页面轮询和被动捐赠回馈不计入活跃。',
+              )
             : 'Successful sign-ins, successful API calls, check-ins, welfare claims, and accepted game or activity actions refresh activity. Page polling and passive donation rewards do not.'}
         </p>
         <p>
           {zh
-            ? '衰减仅影响正的可用通用和游戏积分，不扣冻结积分或活动币。新启用或收紧政策至少提供 7 天宽限；恢复活跃会停止后续衰减。捐赠者不因此豁免。'
+            ? activityText(
+                '衰减仅影响正的可用通用和游戏积分，不扣冻结积分或活动币。新启用或收紧政策至少提供 7 天宽限；恢复活跃会停止后续衰减。捐赠者不因此豁免。',
+              )
             : 'Decay affects only positive available general and game credits, excluding frozen funds and activity currencies. Enabling or tightening a policy grants at least seven days of grace. Becoming active stops subsequent decay. Donors are not exempt.'}
         </p>
       </Fold>

@@ -34,6 +34,41 @@ for (const locale of ['en', 'zh'] as const) {
     });
   });
 
+  test(`activity and authenticator text fits a narrow account page (${locale})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    await page.goto(USER_ORIGIN + '/account');
+    const policy = page.locator('.account-activity');
+    const rules = policy.locator('summary');
+    const authenticator = page.locator('.nb-panel:has(.mfa-stack)');
+    const setup = authenticator.locator('.mfa-actions button');
+    await expect(setup).toBeVisible();
+    await expect(rules).toBeVisible();
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 320 });
+      await rules.press('Enter');
+      await expect(policy.locator('details')).toHaveAttribute('open', '');
+      const details = policy.locator('h2, dt, dd, p, .nb-badge, summary');
+      const controls = authenticator.locator('h2, p, .nb-btn');
+      await expectControlsInFrame(details, '.account-activity');
+      await expectControlsInFrame(controls, '.nb-panel');
+      await expectWholeWords(
+        details,
+        '[A-Za-z]{3,}|账号|活跃|保护|政策|验证|登录|积分|操作|生效|游戏|衰减|豁免|管理员',
+      );
+      await expectWholeWords(controls, '[A-Za-z]{3,}|浏览器|操作|保护|设置|开启|验证器');
+      await rules.press('Enter');
+      await expect(policy.locator('details')).not.toHaveAttribute('open');
+      for (const item of [policy.locator('h2'), authenticator.locator('h2'), setup]) {
+        await item.focus();
+        await expect(item).toBeInViewport({ ratio: 0.99 });
+      }
+    });
+  });
+
   test(`export and deletion stay readable in the account workspace (${locale})`, async ({
     page,
   }) => {

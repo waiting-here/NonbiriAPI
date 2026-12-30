@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Button, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { isTemporaryReadError } from '@shared/query/http';
@@ -7,6 +8,10 @@ import { getMfa, type MfaStatus } from '@shared/operations/mfa';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
 import { MfaChallenge, MfaSessionNotice } from './MfaChallenge';
+
+function authenticatorText(text: string) {
+  return withWordBreaks(text, ['验证器', '浏览器', '开启', '操作', '登录']);
+}
 
 export function AccountMfaPanel() {
   const sessionCheck = useUserSession(false).data?.mfaSession;
@@ -64,11 +69,11 @@ function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
     };
   }, [load]);
   return (
-    <Panel>
+    <Panel className="account-mfa">
       <PanelHead
         headingRef={heading}
-        title={t('mfa.accountTitle')}
-        description={t('mfa.accountDescription')}
+        title={authenticatorText(t('mfa.accountTitle'))}
+        description={authenticatorText(t('mfa.accountDescription'))}
       />
       <PanelBody>
         <div className="mfa-stack">
@@ -83,23 +88,25 @@ function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
             <LoadingState />
           ) : (
             <>
-              <p>{t(status.enrolled ? 'mfa.enabled' : 'mfa.notEnabled')}</p>
-              {status.required ? <Note>{t('mfa.requiredPolicy')}</Note> : null}
+              <p>{authenticatorText(t(status.enrolled ? 'mfa.enabled' : 'mfa.notEnabled'))}</p>
+              {status.required ? <Note>{authenticatorText(t('mfa.requiredPolicy'))}</Note> : null}
               {status.enrolled && status.verified_until ? (
                 <p className="mfa-help">
-                  {t('mfa.verifiedUntil', { time: formatDateTime(status.verified_until) })}
+                  {authenticatorText(
+                    t('mfa.verifiedUntil', { time: formatDateTime(status.verified_until) }),
+                  )}
                 </p>
               ) : null}
               <div className="mfa-actions">
                 {!status.enrolled ? (
                   <Button type="button" variant="primary" onClick={() => setMode('enable')}>
-                    {t('mfa.enable')}
+                    {authenticatorText(t('mfa.enable'))}
                   </Button>
                 ) : (
                   <>
                     {!status.verified ? (
                       <Button type="button" variant="primary" onClick={() => setMode('verify')}>
-                        {t('mfa.verify')}
+                        {authenticatorText(t('mfa.verify'))}
                       </Button>
                     ) : null}
                     {!status.required ? (
@@ -108,7 +115,7 @@ function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
                         variant="danger-outline"
                         onClick={() => setMode('disable')}
                       >
-                        {t('mfa.disable')}
+                        {authenticatorText(t('mfa.disable'))}
                       </Button>
                     ) : null}
                   </>

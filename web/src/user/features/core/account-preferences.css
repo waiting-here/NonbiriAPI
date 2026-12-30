@@ -179,6 +179,38 @@
 .account-activity__heading h2 {
   margin: 0;
 }
+.account-activity .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-activity .nb-badge > span {
+  min-width: 0;
+}
+.account-activity :is(.nb-badge, dt, .nb-fold__title):lang(zh):has(wbr),
+.account-mfa :is(h2, p, .nb-btn, .nb-note):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container user-shell (width < 12rem) {
+  .account-workspace .account-activity h2,
+  .account-mfa .nb-panel__head h2 {
+    font-size: min(1.125rem, 18px);
+  }
+  .account-workspace .account-activity :is(p, dt, dd, .nb-fold__title strong),
+  .account-mfa :is(.nb-panel__head p, .mfa-stack > p, .nb-note) {
+    font-size: min(1rem, 16px);
+  }
+  .account-activity .nb-btn,
+  .account-mfa .mfa-actions .nb-btn {
+    font-size: min(1rem, 15px);
+    padding-inline: 0.25em;
+  }
+}
+@container user-shell (width < 152px) {
+  .account-mfa .nb-panel__head h2 {
+    font-size: min(1rem, 15px);
+  }
+}
 @media (width <= 48rem) {
   .account-workspace .core-card {
     padding: var(--nb-space-4) var(--nb-page-gutter);
