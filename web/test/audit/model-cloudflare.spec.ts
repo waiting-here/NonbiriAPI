@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { expectWholeWords, setControlChecked, withEnlargedView } from '../controls';
 import {
   fillService,
   protocolServices,
@@ -212,6 +212,12 @@ async function visuals(page: Page, info: TestInfo, name: string) {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await withEnlargedView(page, 280, 'both', async () => {
+    const field = page.locator('.nb-toggle').filter({
+      has: page.getByRole('switch', { name: copy.label, exact: true }),
+    });
+    await expectWholeWords(field);
+  });
 }
 
 test('personal models default on and retain a changed setting after a real revision conflict', async ({
@@ -286,6 +292,10 @@ test('personal models default on and retain a changed setting after a real revis
     await page.reload();
     const off = current.cloudflare_proxy_mode === 'worker' ? copy.offWorker : copy.off;
     await expect(page.getByText(off, { exact: true })).toBeVisible();
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(page.getByText(off, { exact: true }));
+      await expectWholeWords(page.getByText(copy.label, { exact: true }));
+    });
     await page.getByRole('button', { name: 'Edit model', exact: true }).click();
     await expectManagedHeaders(page);
     expect((await read(context, origin, path)).session_headers).toEqual(managedHeaders);

@@ -1,3 +1,4 @@
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -154,6 +155,11 @@ test('endpoint list keeps numbered pagination, draft and focus through route ins
     expect(new URL(loaded.worker_origin).origin).toBe(loaded.worker_origin);
     await expect(page.getByText(loaded.worker_origin, { exact: true })).toBeVisible();
     await expect(page.getByText(copy.proxyMode.worker, { exact: true })).toBeVisible();
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(routePanel.getByText(copy.proxyStatus, { exact: true }));
+      await expectWholeWords(routePanel.getByText(copy.proxyMode.worker, { exact: true }));
+      await expectWholeWords(routePanel.getByText(copy.routesHelp, { exact: true }));
+    });
     await expect(page.getByText(copy.legacyInactive, { exact: true })).toBeVisible();
     const routePageSize = routePanel.getByRole('combobox', {
       name: common.common.pageControls.size,

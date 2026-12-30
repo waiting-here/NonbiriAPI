@@ -1,0 +1,35 @@
+.nb-forwarding-text:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+.nb-toggle__text .nb-forwarding-text {
+  font-size: inherit;
+}
+
+@container (width < 10rem) {
+  .nb-toggle__text:has(.nb-forwarding-text) > :is(strong, span),
+  .nb-facts > div:has(.nb-forwarding-text) > :is(dt, dd),
+  .nb-note:has(.nb-forwarding-text) {
+    font-size: min(var(--nb-font-size-sm), clamp(14px, 10cqi, 19px));
+  }
+}
+
+/* At high zoom WebKit can scale cqi twice. Leave one whole word per line. */
+@container (width < 180px) {
+  .nb-toggle__text:has(.nb-forwarding-text) > :is(strong, span),
+  .nb-facts > div:has(.nb-forwarding-text) > :is(dt, dd),
+  .nb-note:has(.nb-forwarding-text) {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+
+@container (width < 9rem) {
+  .nb-note:has(.nb-forwarding-text) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline: 3%;
+  }
+  .nb-note:has(.nb-forwarding-text) > .nb-note__icon {
+    display: none;
+  }
+}

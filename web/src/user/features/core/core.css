@@ -1730,7 +1730,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--nb-space-3);
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(6%, var(--nb-space-4));
 }
 
 .personal-model-summary-bar > .nb-inline {

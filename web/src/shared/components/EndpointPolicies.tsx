@@ -51,6 +51,7 @@ import {
   Tabs,
   WrappingSelect,
 } from './ui';
+import { ForwardingText } from './CloudflareProxyField';
 import './EndpointPolicies.css';
 
 type Props = {
@@ -882,7 +883,9 @@ function LoadedRoutes({
     <Panel>
       <PanelBody>
         <div className="nb-form">
-          <Note>{t('common.endpointPolicies.routesHelp')}</Note>
+          <Note>
+            <ForwardingText>{t('common.endpointPolicies.routesHelp')}</ForwardingText>
+          </Note>
           <div className="nb-actions">
             <Button
               type="button"
@@ -902,7 +905,9 @@ function LoadedRoutes({
               <dl className="nb-facts">
                 <div>
                   <dt>{t('common.endpointPolicies.proxyStatus')}</dt>
-                  <dd>{t(proxyModeCopy[routes.data.mode])}</dd>
+                  <dd>
+                    <ForwardingText>{t(proxyModeCopy[routes.data.mode])}</ForwardingText>
+                  </dd>
                 </div>
                 {routes.data.worker_origin ? (
                   <div>
@@ -912,7 +917,9 @@ function LoadedRoutes({
                 ) : null}
               </dl>
               {routes.data.mode === 'worker' && routes.data.routes.length > 0 ? (
-                <Note>{t('common.endpointPolicies.legacyInactive')}</Note>
+                <Note>
+                  <ForwardingText>{t('common.endpointPolicies.legacyInactive')}</ForwardingText>
+                </Note>
               ) : null}
               {routes.data.routes.length ? (
                 <>
