@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RewardsPage } from './RewardsPage';
 
-function fixture(extra = 0) {
+function fixture(extra = 0, history?: (params: URLSearchParams) => unknown) {
   const writes: { key: string | null; body: string }[] = [];
   const reply = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -51,6 +51,8 @@ function fixture(extra = 0) {
           created_at: 1800000001,
         });
       }
+      const url = new URL(path, window.location.origin);
+      if (history && url.pathname === '/admin/api/rewards') return reply(history(url.searchParams));
       return reply({ items: [], next_cursor: '' });
     }),
   );
@@ -104,6 +106,47 @@ describe('reward management', () => {
       expect(writes).toHaveLength(0);
     },
   );
+
+  it('distinguishes an empty filter or page from an empty history without changing drafts', async () => {
+    const campaign = {
+      id: 'rw_abcdefghijklmnopqrstuv',
+      title: 'Earlier broadcast',
+      kind: 'broadcast',
+      enabled: true,
+      conditions: { op: 'all' },
+      rewards: [{ asset: 'general', quantity: '10' }],
+      claimed: 1,
+      matched: 1,
+      skipped: 0,
+      pending: 0,
+      failed: 0,
+      revision: 1,
+      created_at: 1800000000,
+    };
+    const writes = fixture(0, (params) => {
+      if (params.get('kind') === 'code' || params.get('reserved') || params.get('cursor'))
+        return { items: [], next_cursor: '' };
+      return { items: [campaign], next_cursor: 'next' };
+    });
+    const user = await openEditor();
+    await screen.findByText(campaign.title);
+    await user.click(screen.getByRole('radio', { name: 'Redemption code' }));
+    expect(await screen.findByText('No matching rewards')).toBeVisible();
+    expect(screen.queryByText('No rewards yet')).not.toBeInTheDocument();
+    const reserved = screen.getByRole('switch', { name: 'With reserved funds only' });
+    await user.click(reserved);
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText(campaign.title)).toBeVisible();
+    expect(reserved).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'All' })).toBeChecked();
+    expect(document.getElementById('reward-history')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('No rewards on this page')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText(campaign.title)).toBeVisible();
+    expect(screen.getByLabelText('Reward name')).toHaveValue('Welcome bonus');
+    expect(writes).toHaveLength(0);
+  });
 
   it('keeps separate drafts and retains the full set of rules when switching AND to OR', async () => {
     fixture();

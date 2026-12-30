@@ -235,15 +235,64 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
       );
     },
   });
+  function focusHistory() {
+    const target = historyRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }
   useEffect(() => {
     if (!jumpToHistory.current || assetsQuery.isPending || list.isPending) return;
-    const target = historyRef.current;
-    if (!target) return;
     jumpToHistory.current = false;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'start' });
+    focusHistory();
   }, [assetsQuery.isPending, list.isPending]);
   const visibleItems = list.data?.items ?? [];
+  const hasOtherPages = pages.length > 0 || !!list.data?.next_cursor;
+  function emptyHistory() {
+    if (hasOtherPages)
+      return (
+        <EmptyState
+          title={text('本页没有奖励', 'No rewards on this page')}
+          body={text(
+            '可在下方翻页查看其他记录。',
+            'Use the page controls below to see other rewards.',
+          )}
+        />
+      );
+    if (!reserved && kindFilter === 'all')
+      return (
+        <EmptyState
+          title={t('common.rewards.noCampaigns')}
+          body={t('common.rewards.noCampaignsHelp')}
+        />
+      );
+    return (
+      <EmptyState
+        illustration="search"
+        title={text('没有匹配的奖励', 'No matching rewards')}
+        body={
+          reserved
+            ? text('当前只看仍占用专款的奖励。', 'Only rewards with reserved funds are shown.')
+            : text(
+                '可切换发放方式，或查看全部奖励。',
+                'Try another reward type or show all rewards.',
+              )
+        }
+        action={
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setKindFilter('all');
+              setReserved(false);
+              focusHistory();
+            }}
+          >
+            {text('清除筛选', 'Clear filters')}
+          </Button>
+        }
+      />
+    );
+  }
   const inList = !!feedback && !list.error && visibleItems.some((item) => item.id === feedback.id);
   useEffect(() => {
     if (!feedback || saving) return;
@@ -599,7 +648,12 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
           </PanelBody>
         </Panel>
       )}
-      <section id="reward-history" ref={historyRef} tabIndex={-1}>
+      <section
+        id="reward-history"
+        ref={historyRef}
+        tabIndex={-1}
+        aria-label={t('common.rewards.management')}
+      >
         <Panel>
           <PanelHead
             title={t('common.rewards.management')}
@@ -655,21 +709,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />
             ) : visibleItems.length === 0 ? (
-              <EmptyState
-                title={
-                  reserved
-                    ? text('这里没有仍占用专款的奖励', 'No outstanding reservations here')
-                    : t('common.rewards.noCampaigns')
-                }
-                body={
-                  reserved
-                    ? text(
-                        '关闭预留筛选可查看已发完的奖励和普通发放记录。',
-                        'Turn off the filter to see completed and standard awards.',
-                      )
-                    : t('common.rewards.noCampaignsHelp')
-                }
-              />
+              emptyHistory()
             ) : (
               <div className="reward-list">
                 {visibleItems.map((c) => (
@@ -811,7 +851,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
                 ))}
               </div>
             )}
-            {(pages.length > 0 || list.data?.next_cursor) && (
+            {hasOtherPages && (
               <CursorPagination
                 page={pages.length + 1}
                 nextCursor={list.data?.next_cursor}
