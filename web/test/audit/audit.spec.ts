@@ -817,6 +817,24 @@ for (const level of [5, 1] as const) {
           0,
         );
         await expect(page.getByRole('button', { name: 'New rule', exact: true })).toHaveCount(0);
+        if (level === 5) {
+          const notice = page.getByText(common.management.permissions.denied, { exact: true });
+          const back = page.getByRole('button', { name: 'Return to list', exact: true });
+          await withEnlargedView(page, 280, 'both', async () => {
+            await expectControlsInFrame(back, '.nb-tab-content');
+            await expectWholeWords(notice);
+            await expectWholeWords(page.locator('.steward-permission-required'));
+            await back.click();
+            await expect(page).toHaveURL(/tab=logs/);
+            await expect(notice).toHaveCount(0);
+            await page.goBack();
+            await expect(page).toHaveURL(/tab=risk/);
+            await expect(notice).toBeVisible();
+            await page.goForward();
+            await expect(page).toHaveURL(/tab=logs/);
+            await expect(notice).toHaveCount(0);
+          });
+        }
         for (const path of [
           '/api/steward/abuse-audit/users',
           '/api/steward/abuse-audit/client-rules',

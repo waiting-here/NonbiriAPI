@@ -493,7 +493,7 @@ export function StewardPage() {
               />
               {sections.some((value) => access[value]) && (
                 <button
-                  className="nb-btn nb-btn--secondary"
+                  className="nb-btn nb-btn--secondary steward-permission-return"
                   type="button"
                   onClick={() => setSection(sections.find((value) => access[value])!)}
                 >
