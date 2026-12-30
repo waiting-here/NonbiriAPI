@@ -103,6 +103,18 @@ test('announcement settings stay usable when title and body validation changes',
   await expect(pin).toBeChecked();
   await pin.uncheck();
   await expect(pin).not.toBeChecked();
+
+  // The first native date segment can change without any input or change event.
+  await expiry.focus();
+  await page.keyboard.press('1');
+  await expect(save).toBeDisabled();
+  await expiry.blur();
+  await expect(expiry).toHaveAttribute('aria-invalid', 'true');
+  await expiry.fill('2027-01-15T11:03');
+  await expect(save).toBeEnabled();
+  await expiry.fill('');
+  await expect(save).toBeEnabled();
+  await expect(expiry).not.toHaveAttribute('aria-invalid', 'true');
   guard.assertNone();
 });
 
@@ -359,6 +371,16 @@ for (const scenario of cases) {
           await expectWholeWords(prompt, 'Date|time|日期|时间');
         }
       });
+      await from.focus();
+      await page.keyboard.press('1');
+      await from.blur();
+      await expect(from).toHaveAttribute('aria-invalid', 'true');
+      await page.locator('.nb-filter__actions button').last().click();
+      await expect(from).not.toHaveAttribute('aria-invalid', 'true');
+      expect(await from.evaluate((element: HTMLInputElement) => element.validity.badInput)).toBe(
+        false,
+      );
+      if ((await more.isVisible()) && !(await from.isVisible())) await more.click();
       await from.fill(inputLocal.slice(0, 16));
       const apply = page.getByRole('button', {
         name: scenario.locale === 'en' ? 'Apply filters' : '应用筛选',

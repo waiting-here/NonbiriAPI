@@ -219,6 +219,10 @@ export function TimeInput({
         }
         step={draft.precision === 'second' ? 1 : 60}
         value={draft.text}
+        partialEdit={{
+          incomplete: draft.invalidInput,
+          onChange: (invalid) => onChange((current) => editTimeDraft(current, '', invalid)),
+        }}
         aria-describedby={[inputProps['aria-describedby'], hasHint ? hintId : undefined]
           .filter(Boolean)
           .join(' ')}

@@ -159,6 +159,32 @@ describe('wall-clock input', () => {
     },
   );
 
+  it('tracks a native partial date even when editing never changes the empty value', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ mode: 'site', offset_minutes: 0 })),
+    );
+    const view = await renderWithProviders(<Harness station="admin" />, { station: 'admin' });
+    const input = screen.getByLabelText('End time') as HTMLInputElement;
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(input).toBeEnabled());
+    let partial = false;
+    vi.spyOn(input.validity, 'badInput', 'get').mockImplementation(() => partial);
+    for (const signal of [fireEvent.keyUp, fireEvent.input, fireEvent.blur]) {
+      partial = true;
+      signal(input);
+      expect(input).toHaveValue('');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+      partial = false;
+      signal(input);
+      expect(input).not.toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeEnabled();
+    }
+    await view.user.click(save);
+    expect(screen.getByLabelText('Saved')).toHaveTextContent('null');
+  });
+
   it('uses the fixed site offset for administrator edits without browser-zone resolution', async () => {
     vi.stubGlobal(
       'fetch',

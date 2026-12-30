@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { calendarInputLabel } from '@shared/time';
 
 type Props = Omit<ComponentPropsWithRef<'input'>, 'type' | 'value' | 'defaultValue'> & {
   type: 'date' | 'datetime-local';
   value: string;
+  /** Some native edits change badInput without changing the empty string. */
+  partialEdit?: { incomplete: boolean; onChange: (incomplete: boolean) => void };
 };
 
 function DatePrompt({ dateOnly, incomplete }: { dateOnly: boolean; incomplete: boolean }) {
@@ -21,9 +23,24 @@ function DatePrompt({ dateOnly, incomplete }: { dateOnly: boolean; incomplete: b
 }
 
 /** Keep the platform picker and keyboard editing. Repeat the wall time only in cramped fields. */
-export function DateTimeControl({ type, value, ...props }: Props) {
+export function DateTimeControl({ type, value, partialEdit, ...props }: Props) {
   const frame = useRef<HTMLSpanElement>(null);
-  const [incomplete, setIncomplete] = useState(false);
+  const [nativeIncomplete, setNativeIncomplete] = useState(false);
+  const incomplete = partialEdit?.incomplete ?? nativeIncomplete;
+
+  function checkPartial(input: HTMLInputElement) {
+    const next = input.validity.badInput;
+    if (!partialEdit) setNativeIncomplete(next);
+    else if (!value && !input.value && next !== incomplete) partialEdit.onChange(next);
+  }
+
+  // A reset can keep value="" on both sides. Clear the actual native segments as well.
+  useLayoutEffect(() => {
+    if (partialEdit?.incomplete !== false || value) return;
+    const input = frame.current?.querySelector('input');
+    if (input?.validity.badInput) input.value = '';
+  }, [partialEdit?.incomplete, value]);
+
   const [compact, setCompact] = useState<'inline' | 'stacked' | undefined>(() =>
     typeof ResizeObserver === 'undefined' ? 'stacked' : undefined,
   );
@@ -64,12 +81,15 @@ export function DateTimeControl({ type, value, ...props }: Props) {
         type={type}
         value={value}
         onInput={(event) => {
-          setIncomplete(event.currentTarget.validity.badInput);
+          checkPartial(event.currentTarget);
           props.onInput?.(event);
         }}
+        onKeyUp={(event) => {
+          checkPartial(event.currentTarget);
+          props.onKeyUp?.(event);
+        }}
         onBlur={(event) => {
-          // A partly filled native control can still report an empty value.
-          setIncomplete(event.currentTarget.validity.badInput);
+          checkPartial(event.currentTarget);
           props.onBlur?.(event);
         }}
       />
