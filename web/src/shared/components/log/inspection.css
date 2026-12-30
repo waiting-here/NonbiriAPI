@@ -16,6 +16,14 @@
 .inspection-record {
   overflow-wrap: anywhere;
 }
+/* Wrap the request ID separately instead of stranding one title character beside it. */
+.nb-sheet__title h2:has(> .inspection-request-id) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.25em;
+  font-size: clamp(1rem, 26cqi, var(--nb-font-size-xl));
+}
 .inspection-request-id {
   display: inline-block;
   max-width: 100%;

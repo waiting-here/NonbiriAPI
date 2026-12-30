@@ -817,9 +817,16 @@ test('cold opening personal logs replaces a legacy private model once and restor
   expect(seen.every((value) => value === marker)).toBe(true);
 });
 
-for (const role of ['admin', 'steward'] as const) {
-  test(role + ' log inspector preserves list width and restores row focus', async ({ page }) => {
-    const { origin } = await prepare(page, role, 'en', 3840);
+for (const [role, locale] of [
+  ['admin', 'en'],
+  ['steward', 'en'],
+  ['steward', 'zh'],
+] as const) {
+  test(`${role} log inspector preserves list width and restores row focus in ${locale}`, async ({
+    page,
+  }) => {
+    const { origin } = await prepare(page, role, locale, 3840);
+    const zh = locale === 'zh';
     const path = role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
     const rows = [1, 2].map((v) => row(role, v, role === 'steward'));
     await page.route('**' + path + '**', async (route) => {
@@ -843,20 +850,23 @@ for (const role of ['admin', 'steward'] as const) {
     const first = page.locator('[data-inspect-id="' + rows[0].id + '"]');
     await first.focus();
     await page.keyboard.press('Enter');
+    const workspace = page.locator('.log-panel .inspection-workspace');
+    const reader = page.getByRole('dialog');
+    const title = reader.getByRole('heading', { name: new RegExp(rows[0].id) });
     for (const [width, zoom] of [
       [3840, 1],
       [1920, 1],
       [1440, 1],
       [1440, 2],
       [390, 1],
+      [378, 1],
     ]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate((value) => {
         document.documentElement.style.zoom = String(value);
       }, zoom);
-      const workspace = page.locator('.log-panel .inspection-workspace');
-      const reader = page.getByRole('dialog');
       await expect(reader).toBeVisible();
+      await expectWholeWords(title, zh ? '日志详情' : 'Log details');
       await expect
         .poll(() =>
           workspace.evaluate((node) =>
@@ -871,10 +881,14 @@ for (const role of ['admin', 'steward'] as const) {
       expect(box.y).toBeGreaterThanOrEqual(-1);
       expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
     }
-    await page.getByRole('button', { name: 'Next record' }).click();
-    await expect(page.getByRole('dialog')).toContainText(rows[1].id);
-    await page.getByRole('button', { name: 'Previous record' }).click();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    // A 280px window can lose two 15px gutters to the page and the scrolling sheet.
+    await withEnlargedView(page, 250, 'both', async () => {
+      await expectWholeWords(title, zh ? '日志|详情' : 'Log|details');
+    });
+    await page.getByRole('button', { name: zh ? '下一条记录' : 'Next record' }).click();
+    await expect(reader).toContainText(rows[1].id);
+    await page.getByRole('button', { name: zh ? '上一条记录' : 'Previous record' }).click();
+    await page.getByRole('button', { name: zh ? '关闭' : 'Close', exact: true }).click();
     await expect(first).toBeFocused();
   });
 }
