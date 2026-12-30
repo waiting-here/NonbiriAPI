@@ -11,13 +11,7 @@
 }
 
 .nb-standalone-state {
-  width: min(100%, 42rem);
-  margin: 0 auto;
-  padding: clamp(var(--nb-space-8), 10vw, var(--nb-space-16)) var(--nb-space-4);
-}
-
-.nb-standalone-state > .nb-brand {
-  margin-bottom: var(--nb-space-8);
+  margin-block: clamp(var(--nb-space-8), 10vw, var(--nb-space-16));
 }
 
 .nb-page--readable {

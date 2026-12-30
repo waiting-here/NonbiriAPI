@@ -169,7 +169,7 @@
   font-size: 1.65rem;
 }
 
-.notice-page.nb-state h1:lang(zh) {
+.notice-page.nb-state h1:lang(zh):has(wbr) {
   word-break: keep-all;
 }
 

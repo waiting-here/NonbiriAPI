@@ -236,8 +236,28 @@ test('a missing deployed page chunk has loading feedback and one explicit reload
     error.getByRole('heading', { name: 'This page needs to be reloaded' }),
   ).toBeVisible();
   expect(documents).toBe(0);
+  const reload = error.getByRole('button', { name: 'Reload page', exact: true });
+  const home = error.getByRole('link', { name: 'Back to home' });
+  await page.setViewportSize({ width: 320, height: 720 });
+  for (const size of [16, 32]) {
+    await page.evaluate(async (px) => {
+      document.documentElement.style.fontSize = px + 'px';
+      await document.fonts.ready;
+    }, size);
+    const first = await reload.boundingBox();
+    const second = await home.boundingBox();
+    if (!first || !second) throw new Error('Missing page recovery controls');
+    expect(
+      Math.max(second.y - first.y - first.height, second.x - first.x - first.width),
+    ).toBeGreaterThanOrEqual(6);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  }
+  await home.focus();
+  await expect(home).toBeFocused();
   await page.unroute(chunkURL);
-  await error.getByRole('button', { name: 'Reload page', exact: true }).click();
+  await reload.press('Enter');
   await expect(
     page.locator('.models-workspace').getByText('No models', { exact: true }),
   ).toBeVisible();

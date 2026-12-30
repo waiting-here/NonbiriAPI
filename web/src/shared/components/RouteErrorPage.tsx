@@ -4,6 +4,7 @@ import { Link, useRouteError } from 'react-router';
 import { isApiError, isForbidden, isNotFoundError } from '@shared/query/http';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { routePath } from '@shared/routing/routeRegistry';
+import { actionLabel } from './actionLabel';
 import { Illustration } from './Illustration';
 import { PublicShell } from './PublicShell';
 import { LoginRestrictions } from './AutomaticRestrictions';
@@ -77,40 +78,30 @@ export function RouteErrorPage({
               : kind === 'network'
                 ? 'common.networkHint'
                 : 'common.routeErrorBody';
-  const recovery =
-    kind === 'maintenance' ? null : kind === '403' || kind === '404' ? (
-      <Link
-        className="nb-btn nb-btn--secondary"
-        to={routePath(station, station === 'admin' ? 'admin-home' : 'home')}
-      >
-        {t('common.backHome')}
-      </Link>
-    ) : (
-      <Button type="button" variant="primary" onClick={() => window.location.reload()}>
-        {t('common.reload')}
-      </Button>
-    );
+  const canReload = kind !== 'maintenance' && kind !== '403' && kind !== '404';
   const body = (
-    <section className="page nb-standalone-state" data-error-kind={kind}>
-      <div className="nb-state nb-state--error">
-        <span className="nb-state__icon nb-state__art" aria-hidden="true">
-          <Illustration
-            name={kind === '404' ? 'search' : kind === 'maintenance' ? 'maintenance' : 'error'}
-          />
-        </span>
-        <div>
-          <h1>{t(titleKey)}</h1>
-          <p>{t(bodyKey)}</p>
-          {kind === '403' && station === 'user' && <LoginRestrictions />}
-          {recovery}
-          {kind !== '403' && kind !== '404' && (
-            <Link
-              className="nb-btn nb-btn--secondary"
-              to={routePath(station, station === 'admin' ? 'admin-home' : 'home')}
-            >
-              {t('common.backHome')}
-            </Link>
+    <section className="notice-page nb-state nb-state--error" data-error-kind={kind}>
+      <span className="nb-state__icon nb-state__art" aria-hidden="true">
+        <Illustration
+          name={kind === '404' ? 'search' : kind === 'maintenance' ? 'maintenance' : 'error'}
+        />
+      </span>
+      <div>
+        <h1>{actionLabel(t(titleKey))}</h1>
+        <p>{t(bodyKey)}</p>
+        {kind === '403' && station === 'user' && <LoginRestrictions />}
+        <div className="state-actions">
+          {canReload && (
+            <Button type="button" variant="primary" onClick={() => window.location.reload()}>
+              {t('common.reload')}
+            </Button>
           )}
+          <Link
+            className="nb-btn nb-btn--secondary"
+            to={routePath(station, station === 'admin' ? 'admin-home' : 'home')}
+          >
+            {t('common.backHome')}
+          </Link>
         </div>
       </div>
     </section>
