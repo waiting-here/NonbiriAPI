@@ -840,6 +840,7 @@ for (const [role, locale] of [
         return route.fulfill({
           json: {
             request: selected,
+            delivery: { http_status: 200, bytes: 12345, failed: false },
             attempts: { data: [attempt(role, 1)], next_cursor: null },
             attempt_pagination: windowFor(1, 1, 20),
           },
@@ -853,6 +854,11 @@ for (const [role, locale] of [
     const workspace = page.locator('.log-panel .inspection-workspace');
     const reader = page.getByRole('dialog');
     const title = reader.getByRole('heading', { name: new RegExp(rows[0].id) });
+    const delivery = zh ? '请求结果与响应交付' : 'Request outcome and delivery';
+    const toggle = reader.getByText(delivery, { exact: true });
+    await clickDisclosure(toggle);
+    const labels = reader.getByRole('region', { name: delivery }).locator('dt');
+    await expect(labels).toHaveCount(3);
     for (const [width, zoom] of [
       [3840, 1],
       [1920, 1],
@@ -867,6 +873,7 @@ for (const [role, locale] of [
       }, zoom);
       await expect(reader).toBeVisible();
       await expectWholeWords(title, zh ? '日志详情' : 'Log details');
+      await expectWholeWords(labels, zh ? 'HTTP 状态|字节' : undefined);
       await expect
         .poll(() =>
           workspace.evaluate((node) =>
@@ -881,9 +888,20 @@ for (const [role, locale] of [
       expect(box.y).toBeGreaterThanOrEqual(-1);
       expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
     }
+    await withEnlargedView(page, 644, 'both', async () => {
+      const values = reader.getByRole('region', { name: delivery }).locator('dd');
+      await expectWholeWords(values, zh ? '成功|200' : undefined);
+      expect(
+        await values.evaluateAll((items) =>
+          items.every((item) => item.scrollWidth <= item.clientWidth + 1),
+        ),
+      ).toBe(true);
+    });
     // A 280px window can lose two 15px gutters to the page and the scrolling sheet.
     await withEnlargedView(page, 250, 'both', async () => {
       await expectWholeWords(title, zh ? '日志|详情' : 'Log|details');
+      await expectWholeWords(toggle, zh ? '请求|交付' : undefined);
+      await expectWholeWords(labels, zh ? 'HTTP|状态|字节' : undefined);
       await expectWholeWords(
         reader.locator('.nb-sheet__foot button'),
         zh ? '上一条|下一条|记录' : undefined,

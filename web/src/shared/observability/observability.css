@@ -101,6 +101,7 @@
   }
 }
 .failure-diagnostics {
+  container: diagnostics / inline-size;
   display: grid;
   gap: var(--nb-space-3);
 }
@@ -122,10 +123,19 @@
 .failure-diagnostics dt {
   color: var(--nb-color-text-muted);
 }
+.failure-diagnostics dt:lang(zh) {
+  text-wrap: balance;
+}
+@container diagnostics (width < 10rem) {
+  .failure-diagnostics :is(dt, dd),
+  .failure-diagnostics > p {
+    font-size: min(1rem, 16px);
+  }
+}
 .failure-diagnostics :is(h4, ol) {
   margin-block: var(--nb-space-3);
 }
-@media (width < 40rem) {
+@container diagnostics (width < 36rem) {
   .failure-diagnostics dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--nb-space-1);

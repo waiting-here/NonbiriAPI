@@ -915,6 +915,9 @@
 .log-detail-content .nb-fold > summary {
   overflow-wrap: anywhere;
 }
+.log-detail-content .nb-fold__title > strong:lang(zh) {
+  text-wrap: balance;
+}
 .log-detail-content .nb-fold > summary::after {
   flex-shrink: 0;
 }
