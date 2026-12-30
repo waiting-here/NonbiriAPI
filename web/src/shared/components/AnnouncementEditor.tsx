@@ -8,7 +8,7 @@ import { Button } from '@shared/components/ui/Button';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +60,37 @@ function announcementExpiry(draft: DraftState['expires_at']) {
   const value = timeDraftValueOrOriginal(draft);
   const hidden = value != null && draft.mode === 'site' && draft.siteOffsetMinutes === null;
   return { value, hidden };
+}
+
+// Some browsers skip scrollable text when tabbing between the two choices.
+function ConflictValue({ label, children }: { label: string; children: ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const measure = () => setScrollable(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [children]);
+  return (
+    <div
+      ref={viewport}
+      className="announcement-conflict__value"
+      role={scrollable ? 'region' : undefined}
+      aria-label={scrollable ? label : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
+      <div>{children}</div>
+    </div>
+  );
 }
 
 export function AnnouncementEditor({
@@ -459,7 +490,11 @@ export function AnnouncementEditor({
               <div>
                 <dt>{actionLabel(t('management.announcements.detail.yourVersion'))}</dt>
                 <dd>
-                  <div className="announcement-conflict__value">{displayField(key, draft)}</div>
+                  <ConflictValue
+                    label={`${fieldLabels[key]} · ${t('management.announcements.detail.yourVersion')}`}
+                  >
+                    {displayField(key, draft)}
+                  </ConflictValue>
                   <Button onClick={() => setConflicts(conflicts.filter((field) => field !== key))}>
                     {actionLabel(t('management.announcements.detail.keepMine'))}
                   </Button>
@@ -468,9 +503,11 @@ export function AnnouncementEditor({
               <div>
                 <dt>{actionLabel(t('management.announcements.detail.latestVersion'))}</dt>
                 <dd>
-                  <div className="announcement-conflict__value">
+                  <ConflictValue
+                    label={`${fieldLabels[key]} · ${t('management.announcements.detail.latestVersion')}`}
+                  >
                     {displayField(key, base.draft)}
-                  </div>
+                  </ConflictValue>
                   <Button
                     onClick={() => {
                       update(key, base.draft[key]);

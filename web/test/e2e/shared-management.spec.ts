@@ -305,6 +305,15 @@ for (const scenario of [
       await expect(values).toHaveText([mine, latestTitle]);
       const buttons = comparison.getByRole('button');
       await expect(buttons).toHaveCount(2);
+      for (const [i, label] of [actions.yourVersion, actions.latestVersion].entries()) {
+        const text = values.nth(i);
+        await expect(text).toHaveAttribute('tabindex', '0');
+        await expect(text).toHaveAccessibleName(`${copy.announcements.englishTitle} · ${label}`);
+        await buttons.nth(i).press('Shift+Tab');
+        await expect(text).toBeFocused();
+        await text.press('End');
+        await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      }
       await expectControlsInFrame(values, '.announcement-conflict__versions dd');
       await expectControlsInFrame(buttons, '.announcement-conflict__versions dd');
       await expectWholeWords(buttons, '[A-Za-z]{3,}|使用|我的|最新|版本');
