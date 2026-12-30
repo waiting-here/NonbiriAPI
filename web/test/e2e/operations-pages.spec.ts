@@ -944,6 +944,9 @@ test('administrator announcement list opens the strict published authority detai
   });
 
   await page.goto(`${ADMIN_ORIGIN}/announcements`);
+  await page.getByRole('button', { name: '创建草稿', exact: true }).click();
+  const newTitle = page.getByLabel('中文标题', { exact: true });
+  await newTitle.fill('未保存的标题');
   const filter = page.getByRole('searchbox', { name: '搜索公告标题' });
   await filter.fill(privateFilter);
   await Promise.all([
@@ -955,7 +958,14 @@ test('administrator announcement list opens the strict published authority detai
   expect(page.url()).not.toContain(privateFilter);
   const row = page.locator('tr').filter({ hasText: 'Administrator authority draft' });
   await expect(row).toBeVisible();
+  await expect(newTitle).toHaveValue('未保存的标题');
   await row.locator('button').click();
+  const leave = page.getByRole('alertdialog');
+  await leave.getByRole('button', { name: '留在这里' }).click();
+  await expect(newTitle).toHaveValue('未保存的标题');
+  await expect(filter).toHaveValue(privateFilter);
+  await row.locator('button').click();
+  await leave.getByRole('button', { name: '离开页面' }).click();
   await expect(page).toHaveURL(`${ADMIN_ORIGIN}/announcements/${ANNOUNCEMENT_ID}`);
   await expect(page.locator('input[value="Administrator authority draft"]')).toBeVisible();
   await expect(page.getByText('Published safe body.')).toBeVisible();

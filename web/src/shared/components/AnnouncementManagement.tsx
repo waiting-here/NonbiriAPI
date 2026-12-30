@@ -41,6 +41,14 @@ import {
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import '@shared/operations/operations.css';
 
+// The creator stays mounted across list changes. A different steward tab or
+// announcement, even on the same path, can replace it.
+function creatorContext(search: string): string {
+  const params = new URLSearchParams(search);
+  for (const key of ['state', 'severity', 'page', 'page_size']) params.delete(key);
+  return params.toString();
+}
+
 interface AnnouncementDraft {
   title_zh: string;
   body_zh: string;
@@ -272,9 +280,10 @@ export function AnnouncementManagement({
               draft.severity !== 'info' ||
               expiry !== null)),
         )}
-        allowNavigation={({ nextLocation }) =>
+        allowNavigation={({ currentLocation, nextLocation }) =>
           nextLocation.pathname + nextLocation.search === savedDestination.current ||
-          (nextLocation.pathname === location.pathname && nextLocation.search === location.search)
+          (nextLocation.pathname === currentLocation.pathname &&
+            creatorContext(nextLocation.search) === creatorContext(currentLocation.search))
         }
       />
       {embedded ? (

@@ -228,6 +228,15 @@ for (const scenario of [
     await page.getByLabel(copy.announcements.chineseTitle, { exact: true }).fill('共享编辑器公告');
     await zhBody.fill(chinese);
     await enBody.fill(english);
+    const state = page.getByLabel(copy.announcements.stateLabel, { exact: true });
+    await state.selectOption('draft');
+    await expect(page).toHaveURL(/state=draft/);
+    if (station === 'user') {
+      await page.locator('.nb-tabs--workspace [role="tab"][aria-selected="false"]').first().click();
+      const leave = page.getByRole('alertdialog');
+      await leave.getByRole('button', { name: en.common.leave.stay, exact: true }).click();
+      await expect(state).toHaveValue('draft');
+    }
     const checkDraft = async () => {
       await expect(zhBody).toHaveValue(chinese);
       await expect(enBody).toHaveValue(english);
