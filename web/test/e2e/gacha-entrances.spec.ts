@@ -753,6 +753,46 @@ test('a rejected summon explains why beside the controls before opening an excha
   expect(enters()).toBe(1);
 });
 
+test('a mobile shop keeps the original retry and rejection by the offer', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  snapshot.fragments.SSR = 120;
+  snapshot.month_used.limited = snapshot.shop.limited_cap;
+  const enters = await ratedFixture(page, 'light', false, snapshot);
+  const keys: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const request = route.request();
+    const input = request.postDataJSON();
+    if (input.action === 'enter') return route.fallback();
+    expect(input).toMatchObject({
+      action: 'redeem',
+      product: 'ticket-ssr-unlimited',
+      revision: snapshot.shop.revision,
+    });
+    keys.push(request.headers()['idempotency-key']);
+    if (keys.length === 1) return route.fulfill({ json: {} });
+    snapshot.fragments.SSR = 0;
+    return route.fulfill({ json: { rejection: 'fragments-insufficient' } });
+  });
+
+  await page.setViewportSize({ width: 393, height: 660 });
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await page.getByRole('tab', { name: 'Mystery shop' }).click();
+  const ssr = page.getByRole('region', { name: 'SSR shard exchange' });
+  await ssr.getByRole('button', { name: 'Exchange unlimited' }).click();
+  const retry = page.getByRole('button', { name: 'Retry original action' });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(ssr.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+
+  await retry.press('Enter');
+  await expect(ssr.getByText('Not enough card shards.')).toBeInViewport({ ratio: 1 });
+  await expect(retry).toHaveCount(0);
+  await expect(ssr.getByRole('button', { name: 'Need more shards' })).toBeDisabled();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(enters()).toBe(1);
+});
+
 test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
   page,
 }) => {

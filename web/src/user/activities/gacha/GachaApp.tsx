@@ -24,6 +24,8 @@ import { Artwork } from './Artwork';
 import { CardTile } from './CardTile';
 import { Collection } from './Collection';
 import { collectionProgress } from './collection-progress';
+import { useActionFeedback } from '../../components/useActionFeedback';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Shop, TicketIcon } from './Shop';
 import { DrawReveal } from './DrawReveal';
 import { voiceLines } from './voice';
@@ -253,6 +255,14 @@ export function GachaApp({
   const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
     storedAction(port.scope),
   );
+  // Only show feedback deep in the shop when the player is still there.
+  const [redeemTarget, setRedeemTarget] = useState<'page' | { product: string } | null>(
+    pendingState?.input?.action === 'redeem' ? 'page' : null,
+  );
+  const shopFeedback = useRef<HTMLDivElement>(null);
+  const beginRedeem = useActionFeedback(working, () => ({
+    message: shopFeedback.current,
+  }));
   const [rejection, setRejection] = useState<Rejection | null>(null);
   const failedDraw = rejection?.scope === 'draw' ? rejection : null;
   const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
@@ -436,6 +446,7 @@ export function GachaApp({
   }
   async function reloadPrices() {
     if (inFlight.current || pending.current) return;
+    if (redeemTarget) beginRedeem();
     inFlight.current = true;
     setBusy(true);
     try {
@@ -455,6 +466,10 @@ export function GachaApp({
       key: input.action === 'enter' ? enterKey : crypto.randomUUID(),
       message,
     };
+    if (input.action === 'redeem') {
+      if (!previousOperation) setRedeemTarget({ product: input.product });
+      beginRedeem();
+    } else setRedeemTarget(null);
     remember(operation);
     inFlight.current = true;
     setBusy(true);
@@ -467,10 +482,12 @@ export function GachaApp({
       if (!mounted.current) return;
       if (!matchesAction(operation.input, result)) {
         setError(
-          t(
-            '无法核对这次操作的明细。请刷新页面，再重试原操作。',
-            'Could not verify the details of this action. Reload the page and retry the original action.',
-          ),
+          input.action === 'redeem'
+            ? t('兑换未核实。请先刷新页面。', 'Unverified. Reload first.')
+            : t(
+                '无法核对这次操作的明细。请刷新页面，再重试原操作。',
+                'Could not verify the details of this action. Reload the page and retry the original action.',
+              ),
         );
         return;
       }
@@ -742,13 +759,23 @@ export function GachaApp({
               </strong>
             </p>
           ) : null}
-          <p>
-            {error || t('还没收到结果。', 'No result yet.')}
-            {t(
-              '重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
-              ' Retrying completes the original request if needed. You won’t be charged twice.',
-            )}
-          </p>
+          {previous?.action === 'redeem' ? (
+            <p>
+              {withWordBreaks(
+                (error || t('结果待确认。', 'No result yet.')) +
+                  t('重试继续原兑换，不会重复扣费。', ' Retry to finish. No double charge.'),
+                ['结果', '确认', '兑换', '重复', '扣费', '核实', '刷新', '页面', '切换'],
+              )}
+            </p>
+          ) : (
+            <p>
+              {error || t('还没收到结果。', 'No result yet.')}
+              {t(
+                '重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
+                ' Retrying completes the original request if needed. You won’t be charged twice.',
+              )}
+            </p>
+          )}
         </div>
       </Note>
     ) : null;
@@ -807,14 +834,32 @@ export function GachaApp({
         <p role="status">{t('正在刷新价格…', 'Reloading prices…')}</p>
       ) : (
         <p>
-          {t(
-            '价格变了，本次没有兑换。请刷新价格后再确认。',
-            'Prices changed. Nothing was exchanged. Reload prices before confirming.',
+          {withWordBreaks(
+            t('价格变了，未兑换。请刷新后再确认。', 'Price changed. No exchange. Reload to check.'),
+            ['价格', '兑换', '刷新', '确认'],
           )}
         </p>
       )}
     </Note>
   ) : null;
+  const pageProblem = pageError || (dialog !== 'buy' && !pendingState && error);
+  const pageNotice = pageProblem ? (
+    <Note tone="bad">
+      {withWordBreaks(pageProblem, ['卡牌', '碎片', '不足', '额度', '兑换', '价格', '刷新'])}
+    </Note>
+  ) : dialog !== 'buy' ? (
+    (recovery ?? priceNotice)
+  ) : null;
+  const redemption =
+    redeemTarget && pageNotice ? (
+      <div className="gacha-shop-feedback" ref={shopFeedback} tabIndex={-1}>
+        {pageNotice}
+      </div>
+    ) : null;
+  const offerFeedback =
+    page === 'shop' && !shopStale && redemption && redeemTarget && redeemTarget !== 'page'
+      ? { product: redeemTarget.product, content: redemption }
+      : undefined;
   const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
     <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
@@ -857,7 +902,10 @@ export function GachaApp({
           <Tabs
             label={t('活动导航', 'Activity navigation')}
             value={page}
-            onChange={setPage}
+            onChange={(next) => {
+              if (page === 'shop' && next !== page && redeemTarget) setRedeemTarget('page');
+              setPage(next);
+            }}
             tabs={[
               {
                 value: 'pools',
@@ -941,10 +989,8 @@ export function GachaApp({
           aria-labelledby={'gacha-tab-' + page}
           tabIndex={0}
         >
-          {pageError && <Note tone="bad">{pageError}</Note>}
-          {dialog !== 'buy' && !pendingState && error && <Note tone="bad">{error}</Note>}
+          {!offerFeedback && (redemption ?? pageNotice)}
           {!besideDraw && failure}
-          {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && !selectedPool && (
             <div className="gacha-pool-nav">
               <div className="gacha-pool-choice" role="group" aria-labelledby="gacha-pool-missing">
@@ -1301,6 +1347,7 @@ export function GachaApp({
           {page === 'shop' && !shopStale && (
             <Shop
               state={currentState}
+              feedback={offerFeedback}
               english={english}
               busy={busy}
               act={(a, m) => void act(a, m)}
