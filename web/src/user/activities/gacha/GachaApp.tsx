@@ -104,6 +104,22 @@ function poolArtwork(pool: Snapshot['pools'][number]) {
   return ['cover:' + pool.cover, ...pool.featured.map((id) => 'card:' + id)];
 }
 
+function showDrawFeedback(target: Element, bar: HTMLElement | null) {
+  if (bar?.contains(target)) {
+    if (getComputedStyle(bar).position === 'fixed') return;
+    const header = bar.ownerDocument.querySelector('.site-header');
+    const start = Math.max(0, header?.getBoundingClientRect().bottom ?? 0);
+    const end = bar.ownerDocument.documentElement.clientHeight;
+    const rect = bar.getBoundingClientRect();
+    // Keep the reason and the two actions together if they fit.
+    if (rect.height <= end - start) {
+      if (rect.top < start || rect.bottom > end) bar.scrollIntoView?.({ block: 'end' });
+      return;
+    }
+  }
+  target.scrollIntoView?.({ block: 'nearest' });
+}
+
 export function GachaApp({
   port,
   english = false,
@@ -120,6 +136,7 @@ export function GachaApp({
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
   const drawActions = useRef<HTMLDivElement | null>(null);
+  const drawFeedback = useRef<HTMLParagraphElement | null>(null);
   const wallet = useRef<HTMLDivElement | null>(null);
   const cardTrigger = useRef<HTMLButtonElement | null>(null);
   const returnAfterReveal = useRef<HTMLElement | null>(null);
@@ -128,15 +145,27 @@ export function GachaApp({
     if (!bar) return;
     const root = bar.ownerDocument.documentElement;
     const measure = () => {
+      // Retest the fixed layout when the message, text size or viewport changes.
+      const wasShort = bar.dataset.inline === 'short';
+      if (wasShort) delete bar.dataset.inline;
       let height = 0;
       if (getComputedStyle(bar).position === 'fixed') {
-        if (!spansViewportBottom(bar)) {
+        const rect = bar.getBoundingClientRect();
+        const top =
+          bar.ownerDocument.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+        if (!spansViewportBottom(bar, rect)) {
           bar.dataset.inline = '';
+        } else if (rect.top - top < root.clientHeight / 4) {
+          bar.dataset.inline = 'short';
         } else {
           height = bar.offsetHeight;
         }
       }
       root.style.setProperty('--gacha-drawbar-h', `${height}px`);
+      const active = bar.ownerDocument.activeElement;
+      if (!wasShort && bar.dataset.inline === 'short' && active && bar.contains(active)) {
+        showDrawFeedback(active, bar);
+      }
     };
     let frame = 0;
     const schedule = () => {
@@ -191,6 +220,22 @@ export function GachaApp({
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [failedDraw, setFailedDraw] = useState<{ poolId: string; message: string } | null>(null);
+  useEffect(() => {
+    const target = drawFeedback.current;
+    // A disabled summon or a removed retry can leave keyboard focus on the page.
+    // Do not interrupt someone who has already moved to another control.
+    if (!failedDraw || working || !target) return;
+    const bar = drawActions.current;
+    // A tap in WebKit can leave focus on the surrounding group.
+    if (
+      document.activeElement !== document.body &&
+      !(document.activeElement === bar && bar?.contains(target))
+    )
+      return;
+    target.focus({ preventScroll: true });
+    if (target === document.activeElement) showDrawFeedback(target, bar);
+  }, [failedDraw, working]);
   const [ticket, setTicket] = useState<Ticket>('permanent'),
     [quantity, setQuantity] = useState('10');
   const [preferences, setPreferences] = useState<Preferences>(() => {
@@ -368,6 +413,7 @@ export function GachaApp({
     inFlight.current = true;
     setBusy(true);
     setError('');
+    setFailedDraw(null);
     setNotice('');
     try {
       void audio.playMusic(preferences.music);
@@ -416,14 +462,14 @@ export function GachaApp({
       const known = !!pair || (cause instanceof ApiError && !responseOutcomeUnknown(cause));
       if (known) {
         remember(null);
-        setError(
-          pair
-            ? t(...pair)
-            : t(
-                '本次操作未成功，请刷新后重试。',
-                'This action was not completed. Refresh and try again.',
-              ),
-        );
+        const reason = pair
+          ? t(...pair)
+          : t(
+              '本次操作未成功，请刷新后重试。',
+              'This action was not completed. Refresh and try again.',
+            );
+        if (input.action === 'draw') setFailedDraw({ poolId: input.pool_id, message: reason });
+        else setError(reason);
         await refreshAfterRejection(code === 'price-changed');
       }
     } finally {
@@ -532,6 +578,35 @@ export function GachaApp({
     closed: t('奖池未开放，暂不可召唤。', 'This pool is closed.'),
     open: null,
   }[status];
+  const failedPool = failedDraw && state.pools.find((value) => value.id === failedDraw.poolId);
+  const besideDraw = page === 'pools' && failedPool?.id === poolId;
+  const failure = failedDraw && (
+    <p
+      className="gacha-draw-failure"
+      ref={drawFeedback}
+      tabIndex={-1}
+      id="gacha-draw-failure"
+      role="alert"
+    >
+      {!besideDraw && (
+        <>
+          <bdi>
+            {failedPool
+              ? english && failedPool.name_en
+                ? failedPool.name_en
+                : failedPool.name
+              : t('原奖池已不在列表中', 'Original pool no longer listed')}
+          </bdi>
+          {' · '}
+        </>
+      )}
+      {failedDraw.message}
+    </p>
+  );
+  const drawDescription =
+    [besideDraw && 'gacha-draw-failure', poolNotice && 'gacha-pool-notice']
+      .filter(Boolean)
+      .join(' ') || undefined;
   const currentState = { ...state, server_time: currentTime };
   const repeatPool = draw && state.pools.find((value) => value.id === draw.pool_id);
   function ticketCost(kind: Ticket, count: 1 | 10) {
@@ -802,6 +877,7 @@ export function GachaApp({
           tabIndex={0}
         >
           {error && <Note tone="bad">{error}</Note>}
+          {!besideDraw && failure}
           {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && !selectedPool && (
             <div className="gacha-pool-nav">
@@ -1027,7 +1103,8 @@ export function GachaApp({
                     role="group"
                     aria-labelledby="gacha-pool-title"
                     className={
-                      'gacha-draw-actions' + (poolNotice ? ' gacha-draw-actions--unavailable' : '')
+                      'gacha-draw-actions' +
+                      (drawDescription ? ' gacha-draw-actions--unavailable' : '')
                     }
                   >
                     {recovery ? (
@@ -1043,6 +1120,7 @@ export function GachaApp({
                       </Button>
                     ) : (
                       <>
+                        {besideDraw && failure}
                         {poolNotice && (
                           <p className="gacha-draw-actions__notice" id="gacha-pool-notice">
                             {poolNotice}
@@ -1050,7 +1128,7 @@ export function GachaApp({
                         )}
                         <Button
                           aria-busy={drawing === 1 || undefined}
-                          aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                          aria-describedby={drawDescription}
                           disabled={busy || status !== 'open'}
                           onClick={() =>
                             state.tickets[pool.kind] < 1
@@ -1074,7 +1152,7 @@ export function GachaApp({
                         <Button
                           variant="primary"
                           aria-busy={drawing === 10 || undefined}
-                          aria-describedby={poolNotice ? 'gacha-pool-notice' : undefined}
+                          aria-describedby={drawDescription}
                           disabled={busy || status !== 'open'}
                           onClick={() =>
                             state.tickets[pool.kind] < 10

@@ -709,6 +709,50 @@ test('a recovered ten-pull names the original pool and price before a fresh draw
   expect(calls).toHaveLength(3);
 });
 
+test('a rejected summon explains why beside the controls before opening an exchange', async ({
+  page,
+}) => {
+  const snapshot = gachaSnapshot();
+  snapshot.tickets.limited = 1;
+  const enters = await ratedFixture(page, 'light', false, snapshot);
+  const calls: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'enter') return route.fallback();
+    calls.push(input.action);
+    snapshot.tickets.limited = 0;
+    return route.fulfill({ json: { rejection: 'tickets-insufficient' } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
+  const once = page.getByRole('button', { name: /Summon once/ });
+  await expect(once).toBeEnabled();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await once.click();
+  const reason = page.getByText(/You need more tickets/);
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await expect(once).toHaveAccessibleDescription(/You need more tickets/);
+  await expect(once).toBeEnabled();
+  const bar = page.locator('.gacha-draw-actions');
+  await page.setViewportSize({ width: 680, height: 390 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await expect(bar).toHaveCSS('position', 'static');
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('font-size');
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toHaveCSS('position', 'fixed');
+  await once.click();
+  const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+  await expect(buy).toBeVisible();
+  await expect(buy.getByText(/You need more tickets/)).toHaveCount(0);
+  await expect(buy.getByRole('tab', { selected: true })).toContainText(/Limited/i);
+  expect(calls).toEqual(['draw']);
+  expect(enters()).toBe(1);
+});
+
 test('a keyboard user returns to the card after replaying a memory', async ({ page }) => {
   const state = gachaSnapshot();
   state.visible_themes.push('n');
