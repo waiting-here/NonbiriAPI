@@ -866,6 +866,22 @@
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
+@container (width < 9rem) {
+  .nb-key-limits {
+    padding-inline: 2%;
+  }
+  .nb-key-limits .nb-field__label,
+  .nb-key-limits > legend {
+    font-size: min(1rem, 16px);
+  }
+  .nb-key-limits__hint {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .nb-key-limits input[inputmode='numeric'] {
+    padding-inline: 2%;
+    font-size: min(1rem, 16px);
+  }
+}
 .nb-key-limits__dimensions {
   display: flex;
   flex-wrap: wrap;

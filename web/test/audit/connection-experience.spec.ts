@@ -2612,6 +2612,27 @@ test('key and catalog details leave room for the actual actions in each table', 
       await expectSingleLineActions(button(note, copy.save));
       await expectWholeWords(button(detail, copy.editName), '修改|备注');
     });
+
+    await direct.goto(base + '/' + value.endpoint.id);
+    await button(direct, '＋ ' + userEn.user.core['endpoints.addKey'])
+      .first()
+      .click();
+    const editor = direct.getByRole('region', {
+      name: userEn.user.core['endpoints.addKey'],
+      exact: true,
+    });
+    const settings = await openFold(editor, services.keySettings);
+    const limits = settings.locator('.nb-key-limits');
+    for (const choice of await limits.getByRole('combobox').all()) {
+      await choice.selectOption('queue');
+    }
+    const numbers = limits.locator('input[inputmode="numeric"]');
+    await expect(numbers).toHaveCount(4);
+    for (const field of await numbers.all()) await field.fill('2147483647');
+    await withEnlargedView(direct, 320, 'both', async () => {
+      await expectReadableNumbers(numbers, '.nb-key-limits');
+      await expectWholeWords(limits.locator('legend, .nb-field__label, .nb-key-limits__hint'));
+    });
   } finally {
     await closeTestConnection(owner, group);
   }
