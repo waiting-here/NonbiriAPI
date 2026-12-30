@@ -2243,6 +2243,7 @@ button.nb-row:hover {
     padding-inline: 1%;
   }
   .nb-tabs-root > .nb-tabs.nb-tabs--workspace > [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 18px);
     padding-inline: 1%;
   }
 }

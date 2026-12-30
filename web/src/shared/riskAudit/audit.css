@@ -703,6 +703,11 @@
     align-items: start;
   }
 }
+@container review-panel (width < 140px) {
+  .review-tabs.nb-tabs [role='tab'] {
+    font-size: min(1rem, 16px);
+  }
+}
 .audit-page :is(.nb-field__label, .review-section-line h2):lang(zh) {
   word-break: keep-all;
   overflow-wrap: anywhere;

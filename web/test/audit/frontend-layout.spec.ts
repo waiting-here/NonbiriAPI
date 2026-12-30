@@ -1621,7 +1621,7 @@ test.describe('compact choices', () => {
 
 async function visitNarrow(
   browser: Browser,
-  role: 'admin' | 1 | 6,
+  role: 'admin' | 1 | 5 | 6,
   path: string,
   read: (page: Page) => Promise<void>,
   language = 'en',
@@ -1784,6 +1784,73 @@ test.describe('narrow navigation', () => {
       });
     });
   });
+
+  test('an illustrated background leaves room for donations and issue history', async ({
+    browser,
+  }) => {
+    const context = await session(browser, 1);
+    try {
+      const page = await context.newPage();
+      await page.route('**/api/appearance', (route) =>
+        route.fulfill({
+          json: {
+            selected: 'heart-moment',
+            visible: ['default', 'heart-moment'],
+            unlocked: ['default', 'heart-moment'],
+            updated_at: null,
+            moment: 'cover:permanent',
+            moments: ['cover:permanent'],
+          },
+        }),
+      );
+      const origin = fixture().user_url;
+      await page.goto(origin + '/charity');
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'heart-moment');
+      await withEnlargedView(page, 280, 'both', async () => {
+        const tabs = page.getByRole('tablist', { name: userCopy.user.charity.sections });
+        const labels = tabs.getByRole('tab');
+        await expectWholeWords(labels);
+        await expectControlsInFrame(labels, '[role=tablist]');
+        await labels.first().press('ArrowRight');
+        await expect(labels.nth(1)).toBeFocused();
+        await expect(labels.nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(page).toHaveURL(/tab=donations/);
+        await page.goBack();
+        await expect(labels.first()).toHaveAttribute('aria-selected', 'true');
+      });
+      await page.goto(origin + '/issues');
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'heart-moment');
+      await withEnlargedView(page, 280, 'both', async () => {
+        const tabs = page.getByRole('tablist', { name: userCopy.user.issues.stateLabel });
+        await exerciseTabs(tabs.getByRole('tab'), 'Closed history', 'Current');
+        await page.goBack();
+        await expect(page).toHaveURL(/state=closed/);
+        await expect(tabs.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  for (const role of [5, 6, 'admin'] as const) {
+    test(`charity workspace tabs stay readable at high zoom for ${role}`, async ({ browser }) => {
+      const path = role === 'admin' ? '/charity' : '/steward?tab=charity';
+      await visitNarrow(browser, role, path, async (page) => {
+        const tabs = page.locator('.charity-management > .nb-tabs-root > [role=tablist]');
+        await withEnlargedView(page, 280, 'both', async () => {
+          const labels = tabs.getByRole('tab');
+          await expectWholeWords(labels);
+          await expectControlsInFrame(labels, '[role=tablist]');
+          await labels.first().press('ArrowRight');
+          await expect(labels.nth(1)).toHaveAttribute('aria-selected', 'true');
+          await expect(labels.nth(1)).toBeFocused();
+          await labels.nth(1).press('Home');
+          await expect(labels.first()).toHaveAttribute('aria-selected', 'true');
+          await expect(labels.first()).toBeFocused();
+        });
+      });
+    });
+  }
 
   test('the charity explanations and donation tabs stay readable', async ({ browser }) => {
     await visitNarrow(browser, 1, '/charity', async (page) => {

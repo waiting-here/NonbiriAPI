@@ -135,7 +135,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
   background: var(--nb-color-surface);
 }
 html[data-appearance]:where(:not([data-appearance='default'])) .nb-tabs {
-  padding-inline: var(--nb-space-3);
+  padding-inline: min(var(--nb-space-3), 4%);
   border-radius: var(--nb-radius-sm);
 }
 

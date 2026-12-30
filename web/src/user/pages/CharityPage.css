@@ -1,6 +1,11 @@
 .economy-charity-page > .nb-tabs-root > .nb-tabs {
   margin-bottom: var(--nb-space-5);
 }
+@container (width < 148px) {
+  .economy-charity-page > .nb-tabs-root > .nb-tabs > [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
 .charity-donation-stats {
   margin-bottom: var(--nb-space-4);
 }
