@@ -269,7 +269,11 @@ export function AdminLayout() {
   const queryClient = useQueryClient();
   const toastContext = useOptionalToast();
   const clearToasts = toastContext?.clear;
-  const [logoutRequested, setLogoutRequested] = useState(false);
+  const [entry, setEntry] = useState<'normal' | 'signingOut' | 'signedOut' | 'checkingLogin'>(
+    'normal',
+  );
+  const logoutRequested = entry !== 'normal';
+  const logoutBusy = entry === 'signingOut';
   const session = useAdminSession(!logoutRequested);
   const branding = useAdminBranding();
   const config = usePublicConfig(Boolean(session.data) && !logoutRequested, '/admin/api/config');
@@ -286,7 +290,6 @@ export function AdminLayout() {
     drawerProps,
   } = useStationDrawer();
   const [logoutError, setLogoutError] = useState<unknown>(null);
-  const [logoutBusy, setLogoutBusy] = useState(false);
   const toastIdentity = logoutRequested
     ? 'logout'
     : session.data?.admin.username
@@ -304,38 +307,37 @@ export function AdminLayout() {
 
   useBrandFavicon(siteLogoURL);
 
-  if (logoutRequested) {
-    if (logoutBusy) return <LoadingState />;
+  // After sign-out the observer stays disabled. A new login receipt allows
+  // us to check the session again, including a manual retry of that read.
+  const checkSession = async () => {
+    const result = await session.refetch({ cancelRefetch: false });
+    if (result.data && !result.error) {
+      setLogoutError(null);
+      setEntry('normal');
+    } else if (logoutRequested) {
+      setEntry('checkingLogin');
+    }
+    return result;
+  };
+
+  if (logoutBusy || session.isPending) return <LoadingState />;
+  if (
+    entry !== 'signedOut' &&
+    session.error &&
+    !session.data &&
+    !isUnauthorized(session.error) &&
+    !isNotFoundError(session.error)
+  ) {
+    return <ErrorState error={session.error} onRetry={() => void checkSession()} />;
+  }
+  if (logoutRequested || !session.data) {
     return (
       <AdminLogin
         siteName={siteName}
         siteLogoURL={siteLogoURL}
         notice={logoutError}
         onSignedIn={async () => {
-          const result = await session.refetch();
-          if (result.error) throw result.error;
-          setLogoutError(null);
-          setLogoutRequested(false);
-        }}
-      />
-    );
-  }
-  if (session.isPending) return <LoadingState />;
-  if (
-    session.error &&
-    !session.data &&
-    !isUnauthorized(session.error) &&
-    !isNotFoundError(session.error)
-  ) {
-    return <ErrorState error={session.error} onRetry={() => void session.refetch()} />;
-  }
-  if (!session.data) {
-    return (
-      <AdminLogin
-        siteName={siteName}
-        siteLogoURL={siteLogoURL}
-        onSignedIn={async () => {
-          const result = await session.refetch();
+          const result = await checkSession();
           if (result.error) throw result.error;
         }}
       />
@@ -368,9 +370,8 @@ export function AdminLayout() {
     // Close the station at user intent, before the network request. A failed
     // logout must not retain the old admin's projections or shell.
     clearManagementSession(queryClient, 'admin');
-    setLogoutRequested(true);
+    setEntry('signingOut');
     setMenuOpen(false);
-    setLogoutBusy(true);
     try {
       await apiSignOut('admin');
       clearManagementSession(queryClient, 'admin');
@@ -378,7 +379,7 @@ export function AdminLayout() {
       clearManagementSession(queryClient, 'admin');
       setLogoutError(error);
     } finally {
-      setLogoutBusy(false);
+      setEntry('signedOut');
     }
   };
 

@@ -287,3 +287,53 @@ test('a stale session cannot substitute for an unconfirmed admin sign-in', async
   expect(posts).toBe(replies.length);
   expect(reads).toBe(2);
 });
+
+for (const confirmed of [true, false]) {
+  test(`admin re-entry retries only the session check after sign-out (confirmed: ${confirmed})`, async ({
+    page,
+  }) => {
+    await mockRoleSession(page, 'admin', 'admin');
+    await mockPublicConfig(page, 'admin');
+    let exits = 0;
+    let logins = 0;
+    let checks = 0;
+    await page.route(ADMIN_ORIGIN + '/admin/api/logout', (route) => {
+      exits++;
+      return confirmed ? route.fulfill({ status: 204 }) : route.abort('failed');
+    });
+    await page.route(ADMIN_ORIGIN + '/admin/api/login', (route) => {
+      logins++;
+      return route.fulfill({ json: { admin: { username: 'fixture-admin' } } });
+    });
+    await page.route(ADMIN_ORIGIN + '/admin/api/session', (route) => {
+      if (!exits) return route.fallback();
+      checks++;
+      if (checks === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: 'service_unavailable', message: 'Session check failed' } },
+        });
+      return route.fallback();
+    });
+
+    const destination = ADMIN_ORIGIN + '/alerts?resolved=true';
+    await page.goto(destination);
+    const menu = page.locator('.nb-account-trigger');
+    await menu.click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const form = page.locator('.login-form');
+    await form.locator('input[autocomplete=username]').fill('fixture-admin');
+    const password = form.locator('input[type=password]');
+    await password.fill('fixture');
+    await password.press('Enter');
+    const issue = page.getByRole('alert').filter({ hasText: 'Session check failed' });
+    await expect(issue).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await expect(form).toHaveCount(0);
+    await issue.getByRole('button', { name: 'Retry' }).press('Enter');
+    await expect(menu).toBeVisible();
+    await expect(page).toHaveURL(destination);
+    await expect(page.locator('.nb-signout-warning')).toHaveCount(0);
+    expect([exits, logins, checks]).toEqual([1, 1, 2]);
+  });
+}
