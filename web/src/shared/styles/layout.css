@@ -920,14 +920,14 @@ tr:first-child td {
     line-height: 1.35;
   }
 }
+/* Prioritize the field and its feedback even when the viewport grows
+ * past the compact breakpoint. The page reserves space for the header. */
+.login-form .nb-field input[aria-describedby]:focus-visible {
+  scroll-margin-block-start: 0;
+}
 @media (height <= 32rem) {
   .login-form {
     gap: min(1rem, 10px);
-  }
-  /* Make room below the focused field for its feedback. The page
-   * already reserves the height of the sticky header. */
-  .login-form .nb-field input[aria-describedby]:focus-visible {
-    scroll-margin-block-start: 0;
   }
   .login-form :is(.nb-input, .nb-btn) {
     min-height: min(2.5rem, 48px);

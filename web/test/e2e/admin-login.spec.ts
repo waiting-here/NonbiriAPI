@@ -172,7 +172,13 @@ test('submitting from the username keeps sign-in feedback next to the active fie
     });
   });
   await withEnlargedView(page, 280, 'both', async () => {
+    await page.setViewportSize({ width: 280, height: 513 });
+    await form.locator('button[type=submit]').press('Enter');
+    await expect(name).toBeFocused();
+    await expect(name).toBeInViewport({ ratio: 0.99 });
+    await expect(feedback).toBeInViewport({ ratio: 0.99 });
     await page.setViewportSize({ width: 280, height: 320 });
+    await expect(feedback).toBeInViewport({ ratio: 0.99 });
     await name.fill('   ');
     await password.fill('sample');
     await password.press('Enter');
