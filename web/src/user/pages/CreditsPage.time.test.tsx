@@ -83,7 +83,11 @@ describe('credit history time filters', () => {
     const range = 'from=' + (from + 35) + '&to=' + (from + 53);
     const path = '/api/credits/history?asset_type=all&page=1&page_size=20&' + range;
     const calls = installJsonFetchFixtures([
-      { method: 'GET', path: '/api/time-zones', body: { version: 'fixture', zones: ['UTC'] } },
+      {
+        method: 'GET',
+        path: '/api/time-zones',
+        body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
+      },
       { method: 'GET', path, body: page },
     ]);
     await renderWithProviders(<SessionCredits />, {
@@ -98,9 +102,56 @@ describe('credit history time filters', () => {
     await waitFor(() => expect(calls.mock.calls.map(([url]) => String(url))).toContain(path));
   });
 
+  it('clears a temporary time warning without applying the pending search', async () => {
+    const base = '/api/credits/history?asset_type=all&page=1&page_size=20';
+    const calls = installJsonFetchFixtures([
+      {
+        method: 'GET',
+        path: '/api/time-zones',
+        body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
+      },
+      { method: 'GET', path: base + '&to=' + to, body: page },
+      { method: 'GET', path: base + '&from=' + from + '&to=' + to, body: page },
+      {
+        method: 'GET',
+        path: '/api/time/resolve?' + new URLSearchParams({ local: localFrom, time_zone: 'UTC' }),
+        body: {
+          instant: from,
+          local: localFrom,
+          time_zone: 'UTC',
+          offset_seconds: 0,
+          adjustment: 'none',
+        },
+      },
+    ]);
+    const view = await renderWithProviders(<SessionCredits />, {
+      station: 'user',
+      role: 'user',
+      route: '/credits?to=' + to,
+    });
+    const search = await screen.findByRole('button', { name: 'Apply filters' });
+    await waitFor(() => expect(search).toBeEnabled());
+    const input = screen.getByLabelText('From');
+    const reads = () => calls.mock.calls.filter(([url]) => String(url).startsWith(base));
+    fireEvent.change(input, { target: { value: localFrom.slice(0, 16) } });
+    fireEvent.submit(search.closest('form')!);
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the dates and time zone');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText(/to use the edited dates/)).toBeVisible();
+    expect(input).toHaveValue(localFrom.slice(0, 16));
+    expect(reads()).toHaveLength(1);
+    await view.user.click(search);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads().at(-1)?.[0]).toBe(base + '&from=' + from + '&to=' + to);
+  });
+
   it('resets a failed time conversion without requiring the user to repair the input', async () => {
     installJsonFetchFixtures([
-      { method: 'GET', path: '/api/time-zones', body: { version: 'fixture', zones: ['UTC'] } },
+      {
+        method: 'GET',
+        path: '/api/time-zones',
+        body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
+      },
       {
         method: 'GET',
         path: '/api/credits/history?asset_type=all&page=1&page_size=20',
@@ -122,7 +173,7 @@ describe('credit history time filters', () => {
     await screen.findByRole('button', { name: 'Retry' });
     await view.user.click(screen.getByRole('button', { name: 'Apply filters' }));
     expect(
-      screen.getByText('Enter a valid time range, with the end after the start.'),
+      screen.getByText('Check the dates and time zone, then apply the filters again.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
     await view.user.click(screen.getByRole('button', { name: 'Reset' }));
@@ -204,13 +255,14 @@ describe('credit history time filters', () => {
     const toInput = screen.getByLabelText('Before');
     fireEvent.change(fromInput, { target: { value: localFrom.slice(0, 16) } });
     fireEvent.change(toInput, { target: { value: localTo.slice(0, 16) } });
-    await waitFor(() => expect(screen.queryByText('Resolving time…')).not.toBeInTheDocument());
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/time/resolve?')),
       ).toHaveLength(2),
     );
-    await view.user.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => expect(screen.queryAllByText('Checking this time…')).toHaveLength(0));
+    const search = screen.getByRole('button', { name: 'Apply filters' });
+    await view.user.click(search);
     await waitFor(() =>
       expect(fetchMock.mock.calls.map(([path]) => String(path))).toContain(
         `/api/credits/history?asset_type=all&page=1&page_size=20&from=${from}&to=${to}`,
@@ -219,5 +271,19 @@ describe('credit history time filters', () => {
     expect(fetchMock.mock.calls.map(([path]) => String(path))).not.toContain(
       '/admin/api/time-zones',
     );
+
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/credits/history?'));
+    const count = reads().length;
+    fireEvent.change(fromInput, { target: { value: localTo.slice(0, 16) } });
+    fireEvent.change(toInput, { target: { value: localFrom.slice(0, 16) } });
+    await waitFor(() => expect(screen.queryAllByText('Checking this time…')).toHaveLength(0));
+    await view.user.click(search);
+    expect(screen.getByRole('alert')).toHaveTextContent('the end after the start');
+    fireEvent.change(fromInput, { target: { value: localFrom.slice(0, 16) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('the end after the start');
+    fireEvent.change(toInput, { target: { value: localTo.slice(0, 16) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(reads()).toHaveLength(count);
   });
 });

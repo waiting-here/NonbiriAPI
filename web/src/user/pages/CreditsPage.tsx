@@ -66,11 +66,11 @@ function CreditHistory({
   const [toTimeDraft, setToTimeDraft] = useState<TimeDraft>(() =>
     createTimeDraft(url.filter.to ?? null),
   );
-  const [validation, setValidation] = useState<'range' | null>(null);
+  const [checkDates, setCheckDates] = useState<'zone' | 'dates' | null>(null);
   const restoreDates = useCallback((from?: number, to?: number) => {
     setFromTimeDraft(createTimeDraft(from ?? null));
     setToTimeDraft(createTimeDraft(to ?? null));
-    setValidation(null);
+    setCheckDates(null);
   }, []);
   useEffect(() => {
     let active = true;
@@ -122,9 +122,25 @@ function CreditHistory({
   const pendingTime = [fromTimeDraft, toTimeDraft].some(
     (draft) => draft.invalidInput || draft.text !== draft.originalText,
   );
+  // Recheck the current drafts when a pending conversion completes. Only an
+  // explicit submission may replace the previously applied filters.
+  const readDates = () => {
+    const zone = browserTimeZone();
+    const from = timeDraftValue(fromTimeDraft, zone);
+    const to = timeDraftValue(toTimeDraft, zone);
+    if (fromTimeDraft.browserZone !== zone || toTimeDraft.browserZone !== zone)
+      return { issue: 'zone' } as const;
+    if (from === undefined || to === undefined) return { issue: 'time' } as const;
+    if (from !== null && to !== null && from >= to) return { issue: 'range' } as const;
+    return { issue: null, from: from ?? undefined, to: to ?? undefined };
+  };
+  const issue =
+    checkDates === 'zone' && !pendingTime
+      ? 'zone'
+      : (checkDates || pendingTime) && readDates().issue;
   const applyDates = (from?: number, to?: number) => {
     if (!url.apply({ from, to })) {
-      setValidation('range');
+      setCheckDates('dates');
       return;
     }
     // Picking the current range again can still discard an unsubmitted edit.
@@ -157,19 +173,19 @@ function CreditHistory({
   };
   const apply = () => {
     if (requestInvalid) return;
-    const from = timeDraftValue(fromTimeDraft);
-    const to = timeDraftValue(toTimeDraft);
-    if (from === undefined || to === undefined) {
-      setValidation('range');
+    const dates = readDates();
+    if (dates.issue) {
+      setCheckDates(dates.issue === 'zone' ? 'zone' : 'dates');
       return;
     }
+    const { from, to } = dates;
     const request_id = draft.trim() || undefined;
-    if (!url.apply({ from: from ?? undefined, to: to ?? undefined, request_id })) {
-      setValidation('range');
+    if (!url.apply({ from, to, request_id })) {
+      setCheckDates('dates');
       return;
     }
     setRequest({ applied: appliedRequest, draft: request_id ?? '' });
-    restoreDates(from ?? undefined, to ?? undefined);
+    restoreDates(from, to);
   };
   if (url.blocked) {
     const problems = [
@@ -345,16 +361,16 @@ function CreditHistory({
       />
       <p className="credit-history__time-note">
         {copy.localTime} ({fromTimeDraft.zone})
-        {pendingTime && !validation ? <span role="status"> {copy.pendingTime}</span> : null}
+        {pendingTime && !issue ? <span role="status"> {copy.pendingTime}</span> : null}
       </p>
       {draft !== appliedRequest && !requestInvalid ? (
         <p className="nb-small" role="status">
           {copy.requestPending}
         </p>
       ) : null}
-      {validation ? (
+      {checkDates && issue ? (
         <p className="field-error" role="alert">
-          {copy.invalidRange}
+          {issue === 'range' ? copy.invalidRange : copy.checkTime}
         </p>
       ) : null}
     </>
