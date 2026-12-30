@@ -952,6 +952,24 @@ for (const width of [1440, 768, 390])
             await withEnlargedView(page, 280, 'both', async () => {
               await page.setViewportSize({ width: 280, height: 320 });
               await decline();
+              // Starting a zoom shortcut should not cancel the resize correction.
+              await page.keyboard.press('Control');
+              for (const width of [295, 280]) {
+                await page.setViewportSize({ width, height: 320 });
+                await expect(warning).toBeInViewport({ ratio: 0.99 });
+                await expect(warning).toBeFocused();
+              }
+              // Space on a message is a deliberate request to scroll away.
+              await page.keyboard.press('Space');
+              await expect(warning).not.toBeInViewport({ ratio: 0.99 });
+              await page.setViewportSize({ width: 295, height: 320 });
+              await page.evaluate(
+                () =>
+                  new Promise<void>((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                  ),
+              );
+              await expect(warning).not.toBeInViewport({ ratio: 0.99 });
             });
           } else {
             await decline();

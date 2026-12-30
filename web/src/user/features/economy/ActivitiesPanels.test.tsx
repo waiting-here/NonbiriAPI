@@ -403,6 +403,44 @@ describe('activity cards', () => {
     expect(fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true);
   });
 
+  it('keeps a pending resize correction through a live Thursday update', async () => {
+    const card = (revision: string) => (
+      <ThursdayCard
+        account="7"
+        thursday={{ ...thursday, current: { ...thursday.current!, revision } }}
+        masterAvailable
+      />
+    );
+    const view = await renderWithProviders(card('7'), { station: 'user', role: 'user' });
+    await view.user.click(screen.getByRole('button'));
+    contributionMutation.error = new ApiError('insufficient_credits', 'Denied', 403);
+    vi.useFakeTimers();
+    try {
+      view.rerender(card('7'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveFocus();
+      const group = notice.parentElement!;
+      const scroll = vi.fn();
+      group.scrollIntoView = scroll;
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, window.innerHeight + 100, 200, 120),
+      );
+      fireEvent(window, new Event('resize'));
+      view.rerender(card('8'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      fireEvent.wheel(notice);
+      fireEvent(window, new Event('resize'));
+      view.rerender(card('9'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the live countdown on server time when the device clock changes', async () => {
     vi.useFakeTimers();
     try {

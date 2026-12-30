@@ -42,9 +42,8 @@ function actionText(value: string) {
   ]);
 }
 
-function revealActivityResult(group: HTMLElement) {
-  const message = group.querySelector<HTMLElement>('.economy-notice');
-  if (!message || !group.isConnected) return;
+function revealActivityResult(group: HTMLElement, message: HTMLElement) {
+  if (!group.isConnected) return;
   const active = document.activeElement;
   const pageHasFocus = active === document.body || active === group.closest('main');
   if (!pageHasFocus && !group.contains(active)) return;
@@ -91,11 +90,13 @@ function ActivityActions({
 }) {
   const { t } = useTranslation();
   const group = useRef<HTMLDivElement>(null);
-  const requested = useRef(false);
+  const reveal = useRef<'result' | 'resize' | null>(null);
+  const focusedResult = useRef<HTMLElement | null>(null);
   const pending = action.isPending || action.isReconciling || refresh?.pending;
   const perform = (start: () => unknown) => {
     if (pending) return;
-    requested.current = true;
+    reveal.current = 'result';
+    focusedResult.current = null;
     void start();
   };
   const check = action.unknown || Boolean(action.reconcileError);
@@ -117,35 +118,62 @@ function ActivityActions({
             ? (rejection ?? t('user.activities.mutationRejected'))
             : null;
   useLayoutEffect(() => {
-    if (!requested.current || !group.current) return;
+    if (!group.current) return;
+    if (
+      reveal.current !== 'result' &&
+      (!focusedResult.current || focusedResult.current !== document.activeElement)
+    ) {
+      reveal.current = null;
+      focusedResult.current = null;
+      return;
+    }
     const current = group.current;
-    const leave = (event: Event) => {
-      if (
-        event instanceof KeyboardEvent &&
-        (event.key === 'Enter' || event.key === ' ') &&
-        current.contains(document.activeElement)
-      )
-        return;
-      requested.current = false;
-    };
-    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
-    for (const event of events) window.addEventListener(event, leave, { passive: true });
     let frame = 0;
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+    const leave = (event: Event) => {
+      // Keep the reading position during browser zoom and key activation.
+      // Space on the message itself, however, scrolls the document.
+      if (event instanceof WheelEvent && event.ctrlKey) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
+        if (
+          ![' ', 'PageUp', 'PageDown', 'Home', 'End', 'Tab', 'Escape'].includes(event.key) &&
+          !event.key.startsWith('Arrow')
+        )
+          return;
+      }
+      reveal.current = null;
+      focusedResult.current = null;
+      stop();
+    };
+    const schedule = () => {
+      // A live update can re-render this card between resize and paint.
+      reveal.current ??= 'resize';
+      cancelAnimationFrame(frame);
+      // The refreshed period can add or remove figures a frame after the
+      // receipt. On resize follow only the result that still has focus.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          const message = current.querySelector<HTMLElement>('.economy-notice');
+          const first = reveal.current === 'result';
+          reveal.current = null;
+          if (!message || (!first && message !== document.activeElement)) return;
+          revealActivityResult(current, message);
+          focusedResult.current = message === document.activeElement ? message : null;
+        });
+      });
+    };
     const stop = () => {
       cancelAnimationFrame(frame);
       for (const event of events) window.removeEventListener(event, leave);
+      window.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('resize', schedule);
     };
+    for (const event of events) window.addEventListener(event, leave, { passive: true });
     if (!pending) {
-      // The receipt can render a frame before the refreshed period adds
-      // a total or removes all its figures. Follow only this user action.
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          stop();
-          if (!requested.current) return;
-          requested.current = false;
-          revealActivityResult(current);
-        });
-      });
+      if (reveal.current) schedule();
+      window.addEventListener('resize', schedule);
+      window.visualViewport?.addEventListener('resize', schedule);
     }
     return stop;
   });
