@@ -161,7 +161,10 @@
   max-width: 100%;
 }
 
-.notice-page.nb-state h1 {
+.notice-page.nb-state h1,
+.notice-page.nb-state > div > p:lang(zh),
+.notice-page .error-state p:lang(zh),
+.nb-access-reasons > p:lang(zh) {
   text-wrap: balance;
 }
 
