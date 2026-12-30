@@ -2,12 +2,15 @@ package forward
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
@@ -243,6 +246,88 @@ func TestEmbeddingAuthorizationStages(t *testing.T) {
 			if got.Attempts != int64(tc.attempts) || counts == nil || *counts != tc.want {
 				t.Fatalf("attempts=%d unauthorized=%+v want=%+v", got.Attempts, counts, tc.want)
 			}
+		})
+	}
+}
+
+func TestEmbeddingGatewayFailureAroundKeepalive(t *testing.T) {
+	const interval = 120 * time.Second
+	const late = interval + 5460*time.Millisecond
+	for _, tc := range []struct {
+		name             string
+		delay, keepalive time.Duration
+		wire             int
+		bucket           string
+	}{
+		{"before", interval - time.Second, interval, 524, "60s-120s"},
+		{"after", late, interval, 200, "120s+"},
+		{"disabled", late, 0, 524, "120s+"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newServiceFixture(t, nil)
+				f.service.timeout = DefaultForwardTimeout
+				f.service.jsonKeepalive = func() time.Duration { return tc.keepalive }
+				f.charges.charge = 0
+				b := &delayedStreamBackend{do: func(*http.Request) (*http.Response, error) {
+					time.Sleep(tc.delay)
+					response := streamResponse(524, `{"error":{"message":"gateway timeout"}}`)
+					response.Header.Set("Content-Type", "application/json")
+					return response, nil
+				}}
+				useRealStreamConnector(t, f, contract.TypeOpenAICompatible, b, 0, false)
+				const body = `{"model":"[公益]care/model","input":"sample"}`
+				request, err := openai.DecodeEmbeddingRequest(strings.NewReader(body), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer request.Clear()
+				p := observability.NewPerformance()
+				w := httptest.NewRecorder()
+				p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					observability.MarkInferenceIdentity(r.Context())
+					f.service.Embeddings(r.Context(), w, 1, request, []byte(body), "application/json", "en")
+				})).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil))
+
+				var result struct{ Error *struct{} }
+				keptAlive := tc.wire == 200
+				if w.Code != tc.wire || strings.HasPrefix(w.Body.String(), "\n") != keptAlive ||
+					json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Error == nil {
+					t.Fatalf("wire response: %d %q", w.Code, w.Body.String())
+				}
+				if len(f.claims.requestResults) != 1 || f.claims.requestResults[0].Caller.Status != 524 {
+					t.Fatalf("recorded results: %+v", f.claims.requestResults)
+				}
+				var got *observability.InferencePerformance
+				for _, row := range p.Drain() {
+					if row.Embeddings != nil {
+						got = row.Embeddings
+					}
+				}
+				if got == nil || got.Attempts != 1 || got.AttemptedRequests != 1 || got.Retries != nil {
+					t.Fatalf("attempts: %+v", got)
+				}
+				want := observability.InferenceFailureDelivery{Total: 1, SameStatus: 1}
+				slow := observability.SlowEmbeddingCounts{Total: 1, Attempts: 1, FirstResponseAtLeast20s: 1}
+				if keptAlive {
+					want.SameStatus, want.AfterOK = 0, 1
+					slow.Status200 = 1
+					if got.Other5xxResponses != nil {
+						t.Fatalf("counted 524 as a wire response: %+v", got.Other5xxResponses)
+					}
+				} else {
+					slow.Status5xx, slow.ServerErrors = 1, 1
+					if r := got.Other5xxResponses; r == nil || r.Total != 1 || r.Upstream != 1 {
+						t.Fatalf("expected one upstream response: %+v", r)
+					}
+				}
+				if fail := got.Other5xxFailures; fail == nil || *fail != want || len(got.RecordedFailures) != 0 {
+					t.Fatalf("recorded 5xx: %+v, want %+v", fail, want)
+				}
+				if len(got.SlowByElapsed) != 1 || got.SlowByElapsed[tc.bucket] != slow {
+					t.Fatalf("slow requests: %+v, want %s %+v", got.SlowByElapsed, tc.bucket, slow)
+				}
+			})
 		})
 	}
 }
