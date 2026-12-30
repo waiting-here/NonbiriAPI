@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader, ErrorState, LoadingState, EmptyState } from '@shared/components/States';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
@@ -19,7 +20,7 @@ export function ActivityStatsPage() {
   const { tr } = useStatsCopy();
   const session = useAdminSession();
   const user = session.data?.admin.username;
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
   const location = useLocation();
   const query = reportParams(params);
   const search = query.toString();
@@ -32,26 +33,29 @@ export function ActivityStatsPage() {
   });
   const report = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
   const retained = !result.data || result.isPlaceholderData || !!result.error;
-  // Once a replacement has failed, future edits apply to the filters that
-  // are actually on screen. Retry still uses the original failed request.
-  const applied =
-    retained && result.error && report
-      ? filtered(
-          new URLSearchParams({
+  const edit = (change: (base: URLSearchParams) => URLSearchParams) =>
+    setParams(
+      (current) => {
+        // After a failed replacement, start with the visible report. Later
+        // changes in the same render must build on the first edit.
+        if (result.error && report && current.toString() === params.toString()) {
+          const visible = new URLSearchParams({
             from: report.period.from,
             through: report.period.through,
             grain: report.grain,
-          }),
-          report.filter,
-        )
-      : query;
-  const select = (next: Criteria | null) =>
-    setParams(filtered(applied, next), { preventScrollReset: true });
-  const update = (fields: Record<string, string>) => {
-    const next = new URLSearchParams(applied);
-    for (const [key, value] of Object.entries(fields)) next.set(key, value);
-    setParams(next, { preventScrollReset: true });
-  };
+          });
+          return change(filtered(visible, report.filter));
+        }
+        return change(reportParams(current));
+      },
+      { preventScrollReset: true },
+    );
+  const select = (next: Criteria | null) => edit((base) => filtered(base, next));
+  const update = (fields: Record<string, string>) =>
+    edit((base) => {
+      for (const [key, value] of Object.entries(fields)) base.set(key, value);
+      return base;
+    });
   const ready = !!result.data?.cleanup && !result.isPlaceholderData && !result.error;
   useEffect(() => {
     if (!ready || location.hash !== '#cleanup') return;

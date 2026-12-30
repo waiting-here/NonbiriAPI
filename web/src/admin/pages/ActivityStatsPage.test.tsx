@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import type { Period, Report } from '../features/audience/report';
@@ -50,7 +50,7 @@ const sample: Report = {
   },
 };
 
-it('never compares against a five-minute opening day or follows stale links after a failed filter', async () => {
+async function openStatistics(serve: (params: URLSearchParams) => Response | Promise<Response>) {
   const reads: URL[] = [];
   vi.stubGlobal(
     'fetch',
@@ -63,12 +63,7 @@ it('never compares against a five-minute opening day or follows stale links afte
         return Response.json({ admin: { username: 'stats-admin' } });
       if (!u.pathname.endsWith('/activity-stats')) throw Error(u.pathname);
       reads.push(u);
-      if (u.searchParams.get('any') === 'personal')
-        return Response.json(
-          { error: { code: 'service_unavailable', message: 'Timed out' } },
-          { status: 503 },
-        );
-      return Response.json(sample);
+      return serve(u.searchParams);
     }),
   );
   const view = await renderWithProviders(<ActivityStatsPage />, {
@@ -77,6 +72,20 @@ it('never compares against a five-minute opening day or follows stale links afte
     route: '/activity-stats?any=bluewhale&from=2026-12-02&through=2026-12-02',
   });
   expect(await screen.findByText('上期记录不全')).toBeVisible();
+  return { view, reads };
+}
+
+function withFailedChange(params: URLSearchParams) {
+  if (params.get('any') === 'personal')
+    return Response.json(
+      { error: { code: 'service_unavailable', message: 'Timed out' } },
+      { status: 503 },
+    );
+  return Response.json(sample);
+}
+
+it('never compares against a five-minute opening day or follows stale links after a failed filter', async () => {
+  const { view, reads } = await openStatistics(withFailedChange);
   expect(screen.getByText(/从 2026-12-01 23:55 开始记录/)).toBeVisible();
   expect(screen.queryByText('+14')).toBeNull();
   expect(screen.getByRole('link', { name: /扣减游戏悠哉积分/ })).toHaveAttribute(
@@ -89,4 +98,38 @@ it('never compares against a five-minute opening day or follows stale links afte
   await view.user.click(screen.getByRole('button', { name: '今天' }));
   await waitFor(() => expect(reads.at(-1)?.searchParams.get('through')).toBe('2026-12-03'));
   expect(reads.at(-1)?.searchParams.get('any')).toBe('bluewhale');
+});
+
+it('keeps a date change, a group and a trend interval selected in one render', async () => {
+  const { reads } = await openStatistics(() => Response.json(sample));
+  const week = screen.getByRole('radio', { name: '按周' });
+  const group = screen.getByRole('button', { name: '调用过接口' });
+  const range = screen.getByRole('button', { name: '近 7 天' });
+  act(() => {
+    week.click();
+    group.click();
+    range.click();
+  });
+  await waitFor(() => expect(reads.at(-1)?.searchParams.get('through')).toBe('2026-12-03'));
+  const params = reads.at(-1)!.searchParams;
+  expect(params.get('from')).toBe('2026-11-27');
+  expect(params.getAll('any')).toEqual(['personal']);
+  expect(params.get('grain')).toBe('week');
+});
+
+it('composes follow-up edits on the visible report when replacing it failed', async () => {
+  const { view, reads } = await openStatistics(withFailedChange);
+  await view.user.click(screen.getByRole('button', { name: '调用过接口' }));
+  await screen.findByText(/这里显示上次查询的清理记录/);
+  const week = screen.getByRole('radio', { name: '按周' });
+  const range = screen.getByRole('button', { name: '近 7 天' });
+  act(() => {
+    range.click();
+    week.click();
+  });
+  await waitFor(() => expect(reads.at(-1)?.searchParams.get('grain')).toBe('week'));
+  const params = reads.at(-1)!.searchParams;
+  expect(params.getAll('any')).toEqual(['bluewhale']);
+  expect(params.get('from')).toBe('2026-11-27');
+  expect(params.get('through')).toBe('2026-12-03');
 });
