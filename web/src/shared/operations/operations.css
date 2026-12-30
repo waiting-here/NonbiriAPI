@@ -177,6 +177,10 @@ form.nb-toolbar > label {
   }
 }
 
+.nb-subcard.announcement-conflict {
+  container: announcement-conflict / inline-size;
+  padding-inline: min(var(--nb-space-3), 3%);
+}
 .announcement-conflict__versions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -187,7 +191,7 @@ form.nb-toolbar > label {
   display: flex;
   flex-direction: column;
   gap: var(--nb-space-2);
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   background: var(--nb-color-surface-alt);
   border-radius: var(--nb-radius-control);
 }
@@ -198,11 +202,47 @@ form.nb-toolbar > label {
 .announcement-conflict__versions dd {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr auto;
   justify-items: start;
   gap: var(--nb-space-3);
   margin: 0;
 }
+.announcement-conflict__versions .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.announcement-conflict__versions :is(dt, .nb-btn) > span {
+  min-width: 0;
+  word-break: keep-all;
+}
+@container announcement-conflict (width < 18rem) {
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt {
+    text-wrap: balance;
+  }
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt,
+  .announcement-conflict__versions .nb-btn,
+  .announcement-conflict__value {
+    font-size: min(1rem, 18px);
+  }
+  .announcement-conflict__versions .nb-btn {
+    padding-inline: 3%;
+    width: 100%;
+  }
+}
+@container announcement-conflict (width < 135px) {
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt,
+  .announcement-conflict__versions .nb-btn,
+  .announcement-conflict__value {
+    font-size: min(1rem, 14px);
+  }
+}
+
 .announcement-read-value {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

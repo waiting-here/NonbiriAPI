@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expectControlsInFrame, expectSingleLineActions, expectWholeWords } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -56,6 +61,7 @@ for (const scenario of [
       effective_rpm_limit: '120',
     };
     const id = 'ann_' + 'A'.repeat(22);
+    const latestTitle = 'Latest ' + 'B'.repeat(120);
     const notice = {
       id,
       state: 'draft',
@@ -124,6 +130,15 @@ for (const scenario of [
         notice.draft.zh = { title: body.title_zh, body: body.body_zh };
         notice.draft.en = { title: body.title_en, body: body.body_en };
         await route.fulfill({ status: 201, json: { id, revision: '1' } });
+        return;
+      }
+      if (request.method() === 'PATCH' && path === api + '/announcements/' + id) {
+        notice.revision = '2';
+        notice.draft.en!.title = latestTitle;
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'revision_conflict', message: 'Changed' } },
+        });
         return;
       }
       await route.fulfill({ json: path === api + '/announcements' ? pageBody([]) : notice });
@@ -274,6 +289,32 @@ for (const scenario of [
         path: join(screenshotDir, `announcements-${scenario.role}.png`),
         fullPage: true,
       });
+    const title = page.getByLabel(copy.announcements.englishTitle, { exact: true });
+    const mine = 'Local ' + 'A'.repeat(120);
+    await title.fill(mine);
+    const save = page.getByRole('button', { name: actions.saveDraft, exact: true });
+    await save.click();
+    const comparison = page.getByRole('region', {
+      name: copy.announcements.englishTitle,
+      exact: true,
+    });
+    await expect(comparison).toBeVisible();
+    await expect(save).toBeDisabled();
+    await withEnlargedView(page, 320, 'both', async () => {
+      const values = comparison.locator('.announcement-conflict__value');
+      await expect(values).toHaveText([mine, latestTitle]);
+      const buttons = comparison.getByRole('button');
+      await expect(buttons).toHaveCount(2);
+      await expectControlsInFrame(values, '.announcement-conflict__versions dd');
+      await expectControlsInFrame(buttons, '.announcement-conflict__versions dd');
+      await expectWholeWords(buttons, '[A-Za-z]{3,}|使用|我的|最新|版本');
+      await comparison.getByRole('button', { name: actions.useLatest }).click();
+      await expect(title).toHaveValue(latestTitle);
+      await expect(comparison).toHaveCount(0);
+      await expect(save).toBeDisabled();
+    });
+    expect(writes).toHaveLength(3);
+    expect(writes[2].body).toMatchObject({ expected_revision: '1', title_en: mine });
     expect(errors).toEqual([]);
   });
 }

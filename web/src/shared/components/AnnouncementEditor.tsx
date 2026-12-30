@@ -1,4 +1,6 @@
 import { AnnouncementContentFields } from './AnnouncementContentFields';
+import { actionLabel } from './actionLabel';
+import { BreakableDateText } from './BreakableDateText';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
@@ -340,9 +342,11 @@ export function AnnouncementEditor({
     if (key === 'expires_at') {
       const { value: time, hidden } = announcementExpiry(values.expires_at);
       if (hidden) return t('common.time.storedTimeHidden');
-      return time != null
-        ? formatDateTime(time)
-        : values.expires_at.text || t('management.announcements.detail.emptyValue');
+      return time != null ? (
+        <BreakableDateText value={formatDateTime(time)} />
+      ) : (
+        values.expires_at.text || t('management.announcements.detail.emptyValue')
+      );
     }
     if (key === 'severity') return severityLabels[values.severity];
     const value = values[key];
@@ -453,16 +457,16 @@ export function AnnouncementEditor({
             <h3>{fieldLabels[key]}</h3>
             <dl className="announcement-conflict__versions">
               <div>
-                <dt>{t('management.announcements.detail.yourVersion')}</dt>
+                <dt>{actionLabel(t('management.announcements.detail.yourVersion'))}</dt>
                 <dd>
                   <div className="announcement-conflict__value">{displayField(key, draft)}</div>
                   <Button onClick={() => setConflicts(conflicts.filter((field) => field !== key))}>
-                    {t('management.announcements.detail.keepMine')}
+                    {actionLabel(t('management.announcements.detail.keepMine'))}
                   </Button>
                 </dd>
               </div>
               <div>
-                <dt>{t('management.announcements.detail.latestVersion')}</dt>
+                <dt>{actionLabel(t('management.announcements.detail.latestVersion'))}</dt>
                 <dd>
                   <div className="announcement-conflict__value">
                     {displayField(key, base.draft)}
@@ -473,7 +477,7 @@ export function AnnouncementEditor({
                       setConflicts(conflicts.filter((field) => field !== key));
                     }}
                   >
-                    {t('management.announcements.detail.useLatest')}
+                    {actionLabel(t('management.announcements.detail.useLatest'))}
                   </Button>
                 </dd>
               </div>
