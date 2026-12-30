@@ -48,7 +48,17 @@ async function prepareHistory(page: Page) {
     const selected = operations.find((row) => url.pathname === path + '/' + row.id);
     if (selected) return route.fulfill({ json: selected });
     if (url.pathname.endsWith('/items')) {
-      return route.fulfill({ json: { ...pageInfo, total: '0', items: [] } });
+      const target = {
+        ordinal: '1',
+        action: 'update',
+        target_kind: 'user',
+        target_id: '2',
+        target_name: 'Saved target',
+        outcome: 'succeeded',
+        code: '',
+        changes: [],
+      };
+      return route.fulfill({ json: { ...pageInfo, total: '1', items: [target] } });
     }
     return route.fallback();
   });
@@ -78,5 +88,33 @@ test('adjacent operations keep focus and Escape inside the sheet', async ({ page
     await page.keyboard.press('Escape');
     await expect(row('29')).toBeFocused();
   });
+  guard.assertNone();
+});
+
+test('operation details keep results and counts in view', async ({ page }) => {
+  const guard = await prepareHistory(page);
+  await page.getByRole('button', { name: 'Details · 28' }).click();
+  const reader = page.getByRole('dialog');
+  await expect(reader.getByText('Saved target')).toBeVisible();
+  const references = reader.locator('.management-history__references');
+  await references.locator('summary').click();
+  await expect(references.locator('dl')).toBeVisible();
+  const check = async () => {
+    const result = reader.locator('td .management-history__outcome');
+    await expect(result).toBeVisible();
+    await expect
+      .poll(() =>
+        reader.evaluate((sheet) => {
+          const nodes = sheet.querySelectorAll(
+            '.nb-sheet__body, .management-history__overview, .management-history__outcome, td',
+          );
+          return Math.max(...[sheet, ...nodes].map((el) => el.scrollWidth - el.clientWidth));
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  };
+  await check();
+  await withEnlargedView(page, 1440, 'both', check);
+  await withEnlargedView(page, 280, 'both', check);
   guard.assertNone();
 });

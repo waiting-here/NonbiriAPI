@@ -70,11 +70,11 @@
   font-size: var(--nb-font-size-sm);
 }
 .management-history__detail {
+  container: operation-detail / inline-size;
   display: grid;
   gap: var(--nb-space-4);
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-  scroll-margin-top: var(--nb-space-5);
 }
 .management-history__toolbar,
 .management-history__subject,
@@ -107,6 +107,7 @@
   font-weight: var(--nb-font-weight-semibold);
 }
 .management-history__overview {
+  grid-template-columns: minmax(0, 1fr);
   font-size: var(--nb-font-size-sm);
 }
 .management-history__references {
@@ -163,9 +164,47 @@
     flex: 1 1 auto;
   }
 }
-@media (width < 48rem) {
+/* The detail sheet is portalled outside the history list and its table container. */
+@container operation-detail (width < 42rem) {
+  .management-history__detail .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
   .management-history__detail :is(td, th)[data-column] {
     width: auto;
+  }
+}
+@container operation-detail (width < 22rem) {
+  .management-history__overview .management-history__counts > span,
+  .management-history__overview .agent-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .management-history__references .management-history__facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .management-history__references dt {
+    margin-block-start: var(--nb-space-2);
+  }
+  .management-history__overview :is(summary, dt) {
+    text-wrap: balance;
+  }
+}
+@container operation-detail (width < 13rem) {
+  .management-history__detail .management-history__subject {
+    font-size: min(var(--nb-font-size-lg), 20px);
+  }
+  .management-history__detail .management-history__overview,
+  .management-history__detail .management-history__byline,
+  .management-history__detail .agent-number {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+  .management-history__detail .nb-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    font-size: min(var(--nb-font-size-xs), 15px);
   }
 }
 
