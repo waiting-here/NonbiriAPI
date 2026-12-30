@@ -15,7 +15,9 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/lifecyclegate"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
+	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/transportpolicy"
 )
@@ -176,6 +178,72 @@ func TestEmbeddingSelectsOperationAndSkipsChatPolicies(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEmbeddingAuthorizationStages(t *testing.T) {
+	user := resources.CallerIdentity{UserID: 1}
+	for _, tc := range []struct {
+		name       string
+		present    bool
+		identities []resources.CallerIdentity
+		want       observability.InferenceResponses
+		rejections int
+		attempts   int
+	}{
+		{name: "missing", want: observability.InferenceResponses{Total: 1, BeforeIdentity: 1}},
+		{name: "unrecognized", present: true, want: observability.InferenceResponses{Total: 1, BeforeIdentity: 1}},
+		{
+			name: "changed before admission", present: true,
+			identities: []resources.CallerIdentity{user, {UserID: 1, Generation: 1}},
+			want:       observability.InferenceResponses{Total: 1, BeforeAttempt: 1}, rejections: 1,
+		},
+		{
+			name: "provider", present: true,
+			identities: []resources.CallerIdentity{user, user},
+			want:       observability.InferenceResponses{Total: 1, Upstream: 1}, attempts: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate, err := lifecyclegate.New(lifecyclegate.Config{MaxUsers: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolver := &sequenceCallerKeyResolver{identities: tc.identities}
+			var rejections int
+			middleware, err := NewCallerKeyMiddleware(resolver, gate, func(_ context.Context, id int64, fact requestattempt.Fact) error {
+				if id != user.UserID || fact.Path != "/v1/embeddings" || fact.Status != http.StatusUnauthorized {
+					t.Error("invalid authenticated rejection")
+				}
+				rejections++
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := newServiceFixture(t, nil)
+			f.addDispatch(f.personal.snapshot.Candidates[0])
+			f.openAI.results = []contract.AttemptResult{{Failure: contract.FailureUpstream, UpstreamStatus: http.StatusUnauthorized, ErrorDetail: reportedErrorForTest()}}
+			perf := observability.NewPerformance()
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/v1/embeddings", strings.NewReader(`{"model":"provider/model","input":"sample"}`))
+			if tc.present {
+				r.Header.Set("Authorization", "Bearer test-key")
+			}
+			perf.Wrap(middleware.Wrap(NewHandler(f.service))).ServeHTTP(w, r)
+			if w.Code != http.StatusUnauthorized || rejections != tc.rejections || f.openAI.calls != tc.attempts || len(f.claims.requestResults) != tc.attempts {
+				t.Fatalf("status=%d rejections=%d attempts=%d results=%d", w.Code, rejections, f.openAI.calls, len(f.claims.requestResults))
+			}
+			rows := perf.Drain()
+			if len(rows) != 1 || rows[0].Completed != 1 || rows[0].Embeddings == nil || rows[0].Chat != nil {
+				t.Fatal(rows)
+			}
+			got := rows[0].Embeddings
+			counts := got.Responses[http.StatusUnauthorized]
+			if got.Attempts != int64(tc.attempts) || counts == nil || *counts != tc.want {
+				t.Fatalf("attempts=%d unauthorized=%+v want=%+v", got.Attempts, counts, tc.want)
+			}
+		})
 	}
 }
 
