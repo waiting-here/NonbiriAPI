@@ -25,6 +25,7 @@ import { CardTile } from './CardTile';
 import { Collection } from './Collection';
 import { collectionProgress } from './collection-progress';
 import { useActionFeedback } from '../../components/useActionFeedback';
+import { placeReceipt } from './placeReceipt';
 import { withWordBreaks } from '@shared/components/messageText';
 import { Shop, TicketIcon } from './Shop';
 import { pendingLabel } from './pendingLabel';
@@ -1457,9 +1458,24 @@ export function GachaApp({
       </div>
       {notice &&
         createPortal(
-          <div className="gacha-toast" role="status">
+          <div className="gacha-toast" role="status" ref={placeReceipt}>
             <Icon name="check" />
-            <span>{notice}</span>
+            <span>
+              {withWordBreaks(notice, [
+                '常驻',
+                '限定',
+                '签到',
+                '抽奖券',
+                '主题',
+                '奖励',
+                '领取',
+                '兑换',
+                '到账',
+                '收藏',
+                '成功',
+                '购买',
+              ])}
+            </span>
           </div>,
           document.body,
         )}

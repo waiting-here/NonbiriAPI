@@ -266,3 +266,11 @@
 .gacha-shop .gacha-shop-card .nb-btn {
   margin-top: auto;
 }
+@container gacha-shell (width < 9rem) {
+  .gacha-app .gacha-shop :is(.gacha-ticket-option, .gacha-offer, .gacha-shop-card) .nb-btn {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    min-height: max(44px, 2.5em);
+    padding: 0.35em 1%;
+    line-height: 1.25;
+  }
+}

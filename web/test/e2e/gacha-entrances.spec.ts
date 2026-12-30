@@ -407,21 +407,28 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
     await expect(receipt).toContainText('standard ticket');
     await expectWholeWords(receipt);
     await expect(buttons.first()).toBeDisabled();
-    await buttons
-      .last()
-      .evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await expect
-      .poll(() =>
-        buttons.last().evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          const target = document.elementFromPoint(
-            (box.left + box.right) / 2,
-            (box.top + box.bottom) / 2,
-          );
-          return !!target && el.contains(target);
-        }),
-      )
-      .toBe(true);
+    for (const viewport of [
+      { width: 320, height: 840 },
+      { width: 280, height: 320 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await buttons
+        .last()
+        .evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expect
+        .poll(() =>
+          buttons.last().evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const x = (box.left + box.right) / 2;
+            return [box.top + 4, (box.top + box.bottom) / 2, box.bottom - 4].every((y) =>
+              el.contains(document.elementFromPoint(x, y)),
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(receipt).toBeInViewport({ ratio: 1 });
+      await expectWholeWords(receipt);
+    }
     await buttons.last().click();
     await expect(receipt).toContainText('limited ticket');
     await expectWholeWords(receipt);

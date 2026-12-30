@@ -7,10 +7,13 @@ import { gachaSnapshot } from '../fixtures/gacha';
 import type { Action } from '../../src/user/activities/gacha/types';
 
 for (const theme of ['light', 'dark'] as const)
-  for (const width of [1440, 390])
+  for (const width of [1440, 390, 360])
     test(`daily ticket bundles ${theme} ${width}`, async ({ page }) => {
       const guard = collectConsoleViolations(page);
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.setViewportSize({
+        width,
+        height: width === 360 ? 640 : width === 390 ? 844 : 900,
+      });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.addInitScript((theme) => {
         localStorage.setItem('nb.lang', 'zh');
@@ -24,6 +27,7 @@ for (const theme of ['light', 'dark'] as const)
       await mockPublicConfig(page, 'user');
       const state = gachaSnapshot();
       state.credits = { general: '5000', game: '15000' };
+      state.fragments.SSR = 3;
       await page.route('**/api/events', (route) =>
         route.fulfill({
           contentType: 'text/event-stream',
@@ -91,7 +95,12 @@ for (const theme of ['light', 'dark'] as const)
         // In older WebKit the shell also contains fixed descendants.
         await page.addStyleTag({ content: '.nb-user-shell { contain: layout }' });
       }
-      await shop.getByRole('button', { name: '购买', exact: true }).first().click();
+      const buy = shop.getByRole('button', { name: '购买', exact: true });
+      if (width === 360)
+        await buy
+          .first()
+          .evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await buy.first().click();
       await expect(shop.getByRole('button', { name: '今日已购买', exact: true })).toHaveCount(1);
       const added = page.getByText('购买成功，10张抽奖券已到账', { exact: true });
       await expect(added).toBeVisible();
@@ -102,12 +111,60 @@ for (const theme of ['light', 'dark'] as const)
         await withEnlargedView(page, 320, 'both', async () => {
           await expect(added).toBeInViewport({ ratio: 1 });
           await expectControlsInFrame(added, '.gacha-toast');
+          await expectWholeWords(added, '购买|成功|10张|抽奖券|到账');
         });
       }
-      await shop.getByRole('button', { name: '购买', exact: true }).click();
+      if (width === 360) {
+        // The other bundle is still visible at the bottom of this phone.
+        // A regular click could wait until the first receipt disappears.
+        await expect(buy).toBeInViewport({ ratio: 1 });
+        await expect
+          .poll(() =>
+            buy.evaluate((el) => {
+              const offer = el.closest('.gacha-offer')!;
+              const details = offer.querySelectorAll('h3, p, button');
+              return [...details].every((item) => {
+                const box = item.getBoundingClientRect();
+                const x = (box.left + box.right) / 2;
+                return [box.top + 4, (box.top + box.bottom) / 2, box.bottom - 4].every((y) =>
+                  item.contains(document.elementFromPoint(x, y)),
+                );
+              });
+            }),
+          )
+          .toBe(true);
+        await expect(added).toBeInViewport({ ratio: 1 });
+      }
+      await buy.click();
       await expect(shop.getByRole('button', { name: '今日已购买', exact: true })).toHaveCount(2);
       await expect(shop.getByText('今日剩余：0/1 件', { exact: true })).toHaveCount(2);
       expect(purchases).toEqual(['bulk-permanent', 'bulk-limited']);
+      if (width === 360) {
+        // The artwork above and below the price is also a button. Leave the
+        // cost readable while the receipt from the last exchange is on screen.
+        await page.getByRole('tab', { name: '卡牌收藏', exact: true }).click();
+        const next = page.locator('.gacha-shop-card:has(> .nb-btn:enabled)').first();
+        const action = next.getByRole('button', { name: '兑换收藏', exact: true });
+        await expect(action).toBeEnabled();
+        await action.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const price = next.locator('.gacha-shop-card__price');
+        await expect(price).toBeInViewport({ ratio: 1 });
+        await expect
+          .poll(
+            () =>
+              price.evaluate((el) => {
+                const { x, y, width, height } = el.getBoundingClientRect();
+                return [y + 2, y + height / 2, y + height - 2].every((top) =>
+                  el.contains(document.elementFromPoint(x + width / 2, top)),
+                );
+              }),
+            { timeout: 1800 },
+          )
+          .toBe(true);
+        await action.click({ trial: true });
+        await expect(page.locator('.gacha-toast')).toBeInViewport({ ratio: 1 });
+        expect(purchases).toHaveLength(2);
+      }
       guard.assertNone();
     });
 
@@ -204,7 +261,7 @@ for (const theme of ['light', 'dark'] as const)
       if (width === 390) {
         const store = page.locator('.gacha-shop');
         const tabs = store.locator('.nb-tabs [role="tab"]');
-        for (const size of [320, 920, 1440]) {
+        for (const size of [280, 320, 920, 1440]) {
           await withEnlargedView(page, size, 'both', async () => {
             await expectControlsInFrame(store, '.gacha-shell');
             await expectControlsInFrame(tabs, '.gacha-shop');
