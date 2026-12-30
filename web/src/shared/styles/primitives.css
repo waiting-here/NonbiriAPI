@@ -575,6 +575,9 @@
     word-break: keep-all;
   }
 }
+.nb-dialog .dialog-description:lang(zh):has(> wbr) {
+  word-break: keep-all;
+}
 @container nb-confirm (width < 12rem) {
   .nb-dialog .dialog-title-row:has(.dialog-close) {
     flex-direction: column-reverse;
@@ -584,7 +587,10 @@
     align-self: flex-end;
   }
   .nb-dialog .dialog-title-row h2 {
-    font-size: var(--nb-font-size-lg);
+    font-size: min(var(--nb-font-size-lg), 21px);
+  }
+  .nb-dialog .dialog-description {
+    font-size: min(1rem, 16px);
   }
   .nb-dialog .dialog-body p {
     margin-block: 0;
@@ -592,8 +598,11 @@
   }
 }
 @container nb-confirm (width < 190px) {
+  .nb-dialog .dialog-description {
+    font-size: min(1rem, 14px);
+  }
   .nb-dialog .nb-dialog-actions .nb-btn {
-    font-size: min(var(--nb-font-size-md), 25px);
+    font-size: min(var(--nb-font-size-md), 16px);
   }
 }
 @container nb-confirm (height < 11rem) and (width > 14rem) {

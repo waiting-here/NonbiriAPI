@@ -81,6 +81,18 @@ for (const locale of ['en', 'zh'] as const) {
       await remove.press('Enter');
       const confirmation = page.getByRole('alertdialog');
       await expect(confirmation).toBeVisible();
+      await expectWholeWords(
+        confirmation.locator('h2, .dialog-description, button'),
+        '[A-Za-z]{3,}|账户|身份|管理员|黑名单|删除|取消|访问权|不可逆',
+      );
+      const cancel = confirmation.getByRole('button', {
+        name: locale === 'zh' ? '取消' : 'Cancel',
+        exact: true,
+      });
+      if (await confirmation.evaluate((dialog) => document.activeElement === dialog))
+        await page.keyboard.press('Tab');
+      await expect(cancel).toBeFocused();
+      await expect(cancel).toBeInViewport({ ratio: 1 });
       await page.keyboard.press('Escape');
       await expect(confirmation).toHaveCount(0);
       await expect(remove).toBeFocused();

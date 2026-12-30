@@ -412,6 +412,15 @@ export function AccountLifecyclePanel({
   const busy = execute.isPending || elevation.isPending || authority.isPending;
   const unknown = execute.outcome === 'unknown';
   const failed = execute.outcome === 'failed' || execute.outcome === 'conflict';
+  const deleteNotice = withWordBreaks(t('account.deleteBody'), [
+    '账户',
+    '管理员',
+    '删号',
+    '黑名单',
+    '身份',
+    '不可逆',
+    '访问权',
+  ]);
   return (
     <>
       <section className="core-card">
@@ -467,7 +476,7 @@ export function AccountLifecyclePanel({
         <div className="core-card__header">
           <h2>{t('account.deleteTitle')}</h2>
         </div>
-        <p>{withWordBreaks(t('account.deleteBody'), ['账户', '管理员', '删号', '黑名单'])}</p>
+        <p>{deleteNotice}</p>
         {!adapter.capabilities.deleteAccount ? (
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}
@@ -517,7 +526,7 @@ export function AccountLifecyclePanel({
       <ConfirmDialog
         open={dialog || beforeElevation}
         title={t('account.deleteTitle')}
-        description={t('account.deleteBody')}
+        description={deleteNotice}
         confirmLabel={t('account.deleteConfirm')}
         danger
         busy={execute.isPending}
