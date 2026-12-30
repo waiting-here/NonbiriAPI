@@ -315,12 +315,13 @@ form.nb-toolbar > label {
 }
 
 .charity-model-name-preview {
+  container: model-name-preview / inline-size;
   display: grid;
   margin-block-end: var(--nb-space-4);
   gap: var(--nb-space-2);
   width: 100%;
   min-width: 0;
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 5%);
   background: var(--nb-color-surface-alt);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
@@ -348,6 +349,26 @@ form.nb-toolbar > label {
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-semibold);
   overflow-wrap: anywhere;
+}
+
+.charity-model-name-preview__value .nb-btn {
+  width: min(6em, 100cqi);
+  max-width: 100%;
+}
+
+@container model-name-preview (width < 14rem) {
+  .charity-model-name-preview__label,
+  .charity-model-name-preview__value output,
+  .charity-model-name-preview__value .nb-copy-value,
+  .charity-model-name-preview__value .nb-btn {
+    font-size: min(0.875rem, 14px);
+    overflow-wrap: anywhere;
+  }
+
+  .charity-model-name-preview__value .nb-btn {
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em min(0.75rem, 5cqi);
+  }
 }
 
 .nb-unframed,
