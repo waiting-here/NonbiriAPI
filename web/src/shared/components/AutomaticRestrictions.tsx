@@ -7,6 +7,7 @@ import { getAccessDenial } from '@shared/operations/accessDenial';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { Card, ErrorState, LoadingState } from './States';
+import { actionLabel } from './actionLabel';
 import { ReasonText } from './ReasonText';
 
 export function AutomaticRestrictions({ restrictions }: { restrictions: AutomaticRestriction[] }) {
@@ -76,13 +77,13 @@ export function LoginRestrictions() {
     blacklist_note: 'common.reasons.additionalNote',
   } as const;
   return (
-    <Card className="nb-stack" aria-label={t('common.reasons.accessTitle')}>
-      <h2>{t('common.reasons.accessTitle')}</h2>
+    <section className="nb-stack nb-access-reasons" aria-label={t('common.reasons.accessTitle')}>
+      <h2>{actionLabel(t('common.reasons.accessTitle'))}</h2>
       {query.data?.pages
         .flatMap((page) => page.items)
         .map((item, index) => (
-          <article key={index} className="nb-subcard">
-            <h3>{t(kinds[item.kind])}</h3>
+          <article key={index} className="nb-stack nb-stack--xs">
+            <h3>{actionLabel(t(kinds[item.kind]))}</h3>
             <ReasonText
               reason={item.reason}
               automatic={item.automatic_reason}
@@ -99,16 +100,16 @@ export function LoginRestrictions() {
           </article>
         ))}
       {query.hasNextPage ? (
-        <div className="nb-actions">
+        <div className="state-actions">
           <Button
             type="button"
             disabled={query.isFetchingNextPage}
             onClick={() => void query.fetchNextPage()}
           >
-            {t('common.reasons.more')}
+            {actionLabel(t('common.reasons.more'))}
           </Button>
         </div>
       ) : null}
-    </Card>
+    </section>
   );
 }

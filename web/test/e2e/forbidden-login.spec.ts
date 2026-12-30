@@ -51,3 +51,59 @@ test('a denied login opens the branded public 403 page without starting another 
   expect(authRequests).toEqual(['GET /api/auth/access-denied-reasons']);
   expect(errors).toEqual([]);
 });
+
+test('keeps the explanation and paging action readable on a zoomed narrow screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockPublicConfig(page, 'user');
+  await page.route('**/api/auth/access-denied-reasons**', (route) => {
+    const next = new URL(route.request().url()).searchParams.get('cursor') === 'more';
+    return route.fulfill({
+      json: {
+        restricted: true,
+        items: [
+          {
+            kind: 'blacklist_note',
+            reason: next ? 'Second note' : 'First note\nAnother line',
+            started_at: 1,
+            ends_at: null,
+          },
+        ],
+        next_cursor: next ? undefined : 'more',
+      },
+    });
+  });
+  await page.goto(`${USER_ORIGIN}/access-denied`);
+  const reasons = page.getByRole('region', { name: '当前访问限制原因' });
+  const more = reasons.getByRole('button', { name: '加载更多说明' });
+  await expect(more).toBeEnabled();
+  await page.evaluate(async () => {
+    document.documentElement.style.zoom = '2';
+    await document.fonts.ready;
+  });
+  await more.focus();
+  const lines = await more.evaluate((button) => {
+    // The label may include optional word breaks. Count text lines, not wrapper boxes.
+    const words = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    const tops: number[] = [];
+    const range = document.createRange();
+    while (words.nextNode()) {
+      range.selectNodeContents(words.currentNode);
+      for (const box of range.getClientRects()) {
+        if (box.width > 0 && !tops.some((top) => Math.abs(top - box.top) < 2)) tops.push(box.top);
+      }
+    }
+    return tops.length;
+  });
+  expect(lines).toBe(1);
+  await expect(more).toBeInViewport({ ratio: 0.95 });
+  await more.press('Enter');
+  await expect(reasons.getByText('Second note')).toBeVisible();
+  await expect(reasons.getByRole('article')).toHaveCount(2);
+  await expect(more).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});

@@ -235,6 +235,44 @@
   margin-top: var(--nb-space-3);
 }
 
+.nb-access-reasons article {
+  border-top: 1px solid var(--nb-color-border);
+  padding-top: var(--nb-space-3);
+}
+
+.nb-access-reasons :is(h2, h3, p) {
+  margin-block: 0;
+}
+
+.nb-access-reasons :is(h2, h3) {
+  text-wrap: balance;
+}
+
+.nb-access-reasons :is(h2, h3, .nb-btn):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+@container notice (width < 10rem) {
+  .notice-page .error-state.nb-state {
+    padding-inline: 3%;
+  }
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: 1rem;
+  }
+}
+
+@container notice (width < 7rem) {
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 23px);
+  }
+}
+
+@container notice (width < 5rem) {
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+}
+
 .empty-state.nb-state {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
