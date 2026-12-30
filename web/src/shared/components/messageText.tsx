@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 
 // Keep the original message for selection and speech. Only add break
-// opportunities between Han words, leaving dates, codes and IDs intact.
+// opportunities at word boundaries, leaving dates, codes and IDs intact.
 const words =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
 
@@ -12,7 +12,9 @@ export function withWordBreaks(text: string, terms: readonly string[] = []) {
     const pair = text.slice(index - 1, index + 1);
     // WebKit can otherwise keep the next word attached to the punctuation
     // and then break halfway through that word instead.
-    if (!/^[\p{Script=Han}。，；！？、]\p{Script=Han}$/u.test(pair)) continue;
+    // Leave room for the unit and trailing comma after expressions like 7×24.
+    const beforeProduct = /^\p{Script=Han}\d$/u.test(pair) && /^\d+×\d/u.test(text.slice(index));
+    if (!beforeProduct && !/^[\p{Script=Han}。，；！？、]\p{Script=Han}$/u.test(pair)) continue;
     // Some dictionaries split these terms into single characters.
     if (
       /^(新请求|预留|重试|调用|账务|时区|上游|响应|限流|环节|账号|用户)/u.test(

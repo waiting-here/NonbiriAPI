@@ -962,12 +962,23 @@ for (const locale of ['en', 'zh'] as const) {
       const boards = page.locator('.game-center-rankings .progression-ranking');
       await expect(boards).toHaveCount(2);
       for (const board of await boards.all()) {
-        await board.locator('summary').press('Enter');
+        const summary = board.locator('summary');
+        await summary.press('Enter');
+        const clearance = await summary.evaluate((el) => {
+          const header = el.closest('.progression-ranking')!.querySelector('.rank-heading__top')!;
+          return el.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+        });
+        expect(clearance).toBeGreaterThan(2);
+        await expectControlsInFrame(summary, '.progression-ranking');
         const help = board.locator('.nb-fold__body p');
         await expect(help).toBeVisible();
         await expectControlsInFrame(help, '.progression-ranking');
-        await expectWholeWords(help, '[A-Za-z]{3,}|游戏|奖励|积分|返还|对局');
+        await expectWholeWords(help, '[A-Za-z]{3,}|游戏|奖励|积分|返还|对局|7×24');
+        if (locale === 'zh') await expectWholeWords(help, '[^\\s][，。]');
         await expectWholeWords(board.locator('.rank-empty p'), '[A-Za-z]{3,}|游戏|完成');
+        await summary.press('Space');
+        await expect(help).toBeHidden();
+        await expect(summary).toBeFocused();
       }
     });
   });

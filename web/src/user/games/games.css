@@ -897,13 +897,11 @@ p.game-privacy-control > a {
   .game-card-reward {
     padding-inline: min(var(--nb-space-2), 4%);
   }
-  .game-center-rankings .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
-    padding-inline: 0 var(--nb-space-1);
-    margin-inline: 0;
-    gap: var(--nb-space-1);
+  .game-center-rankings .rank-heading + .nb-fold--plain {
+    margin-block-start: var(--nb-space-2);
   }
-  .game-center-rankings .nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
-    margin-inline: 0;
+  .game-center-rankings .nb-fold--plain[open] > summary {
+    margin-block-end: 0;
   }
 }
 
