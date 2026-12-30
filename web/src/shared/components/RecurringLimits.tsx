@@ -935,6 +935,49 @@ function scopeChanged(
   );
 }
 
+// Follow this editor's own action through a layout change, unless the operator
+// has already moved on. A disabled submit button may drop focus while saving.
+const leaveEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin'] as const;
+
+function useQuotaFeedback(scope: string, waiting: boolean) {
+  const form = useRef<HTMLFormElement>(null);
+  const next = useRef<'result' | 'controls' | null>(null);
+  const stop = useCallback(function stop() {
+    next.current = null;
+    for (const event of leaveEvents) document.removeEventListener(event, stop, true);
+  }, []);
+  useLayoutEffect(() => stop, [scope, stop]);
+
+  const follow = (target: 'result' | 'controls') => {
+    next.current = target;
+    for (const event of leaveEvents)
+      document.addEventListener(event, stop, { capture: true, passive: true });
+  };
+
+  useLayoutEffect(() => {
+    if (!next.current || waiting) return;
+    const root = form.current;
+    if (!root?.getClientRects().length) return stop();
+    const target =
+      next.current === 'controls'
+        ? root.querySelector('button[type="submit"]')
+        : (root.querySelector(':scope > [role="alert"]') ??
+          root.querySelector(':scope > [role="status"]'));
+    if (!target) return;
+    stop();
+    // Read long comparisons from the heading. Bring a distant receipt back
+    // into the middle of the window but leave an already visible one in place.
+    const { height, top, bottom } = target.getBoundingClientRect();
+    const outside = top < 0 || bottom > window.innerHeight;
+    target.scrollIntoView?.({
+      block: height > window.innerHeight / 2 ? 'start' : outside ? 'center' : 'nearest',
+      behavior: 'instant',
+      inline: 'nearest',
+    });
+  });
+  return { form, follow };
+}
+
 export function RecurringLimits({
   upstreamModelID,
   disabled = false,
@@ -1181,6 +1224,10 @@ export function RecurringLimits({
     comparisonUnavailable ||
     authoritySyncPending ||
     authoritySyncUnavailable;
+  const { form, follow } = useQuotaFeedback(
+    scope,
+    save.isPending || authoritySyncPending || read.isFetching,
+  );
   const addButton = useRef<HTMLButtonElement>(null);
   const ruleToggles = useRef(new Map<string, HTMLButtonElement>());
   const followRule = useRef<{
@@ -1293,6 +1340,7 @@ export function RecurringLimits({
     setAuthoritySyncPending(false);
     setAuthoritySyncUnavailable(false);
     setSaveFeedback(false);
+    follow('result');
     save.mutate(payload);
   };
   const retryOriginal = () => {
@@ -1307,6 +1355,7 @@ export function RecurringLimits({
     )
       return;
     setUnknownScope(null);
+    follow('result');
     save.mutate(attemptedPayload);
   };
   const retryAuthorityRead = async () => {
@@ -1322,6 +1371,7 @@ export function RecurringLimits({
       read.isFetching
     )
       return;
+    follow('result');
     await syncAuthoritativeRead(operation, attempted, true);
   };
   const retryAuthoritySync = async () => {
@@ -1338,10 +1388,12 @@ export function RecurringLimits({
       !authoritySyncUnavailable
     )
       return;
+    follow('result');
     await syncAuthoritativeRead(operation, attempted, false);
   };
   const useCurrent = () => {
     if (!comparison) return;
+    follow('controls');
     loadedDataRef.current = comparison.authority;
     setBaseline(comparison.authority);
     setExpectedRevision(comparison.authority.donation_revision);
@@ -1361,6 +1413,7 @@ export function RecurringLimits({
   };
   const keepDraft = () => {
     if (!comparison) return;
+    follow('controls');
     loadedDataRef.current = comparison.authority;
     setBaseline(comparison.authority);
     setExpectedRevision(comparison.authority.donation_revision);
@@ -1377,6 +1430,7 @@ export function RecurringLimits({
   };
   const discardChanges = () => {
     if (!baseline || save.isPending || unresolvedCommand) return;
+    follow('controls');
     loadedDataRef.current = baseline;
     setDraftRules(draftFromResponse(baseline));
     setExpanded(new Set(baseline.rules.map((rule) => rule.id ?? '')));
@@ -1643,6 +1697,7 @@ export function RecurringLimits({
       </div>
       {editable ? (
         <form
+          ref={form}
           className="recurring-limits__form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -1740,7 +1795,7 @@ export function RecurringLimits({
           !mutationCapabilityLost ? (
             <ErrorState error={mutationError} />
           ) : null}
-          {saveFeedback ? (
+          {saveFeedback && !authoritySyncPending ? (
             <p className="recurring-limits__saved" role="status">
               {ruleMessage(copy.saveSuccess)}
             </p>

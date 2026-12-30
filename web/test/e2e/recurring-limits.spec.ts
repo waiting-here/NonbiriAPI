@@ -531,8 +531,13 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect.poll(() => flow.state.writes.length).toBe(1);
     await expect(editor.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
     await expect(editor.getByLabel('Limit', { exact: true })).toBeDisabled();
+    const skip = page.locator('.skip-link');
+    await skip.focus();
+    await expect(skip).toBeInViewport();
     flow.state.releaseSave?.();
     await expect(editor).toContainText('Recurring limits saved.');
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport();
     expect(flow.state.writes[0]?.payload).toEqual({
       expected_revision: '7',
       rules: [
@@ -681,6 +686,7 @@ test.describe('recurring limits in the complete charity pages', () => {
         await expectWholeWords(changes, '[A-Za-z]{3,}|新请求|保存|规则');
         await expectControlsInFrame(changes.locator('li'), '.recurring-limits__changes');
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
+        await expect(panel.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
       });
       await expect.poll(() => flow.state.writes.length).toBe(1);
       await expect(panel).toContainText(zh ? '循环限量已保存' : 'Recurring limits saved.');
@@ -886,8 +892,12 @@ test.describe('recurring limits in the complete charity pages', () => {
     await flow.expand();
     await flow.expand();
     await expect(editor).toContainText('The save result is unknown.');
-    await editor.getByRole('button', { name: 'Retry the same save', exact: true }).click();
-    await expect(editor).toContainText('Recurring limits saved.');
+    await withEnlargedView(page, 280, 'both', async () => {
+      const retry = editor.getByRole('button', { name: 'Retry the same save', exact: true });
+      await retry.click();
+      await expect(editor).toContainText('Recurring limits saved.');
+      await expect(editor.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
+    });
     expect(flow.state.writes).toHaveLength(2);
     expect(flow.state.writes[1]).toEqual(flow.state.writes[0]);
     expect(flow.state.revision).toBe('8');
@@ -910,9 +920,15 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(comparison).toContainText('UTC');
     await expect(editor.getByRole('button', { name: '保存循环限量', exact: true })).toBeDisabled();
     await flow.check('quota-steward-conflict-320-dark-zh');
-    await editor.getByRole('button', { name: '保留我的草稿', exact: true }).click();
-    await editor.getByRole('button', { name: '保存循环限量', exact: true }).click();
-    await expect(editor).toContainText('循环限量已保存');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 656 });
+      await editor.getByRole('button', { name: '保留我的草稿', exact: true }).click();
+      const save = editor.getByRole('button', { name: '保存循环限量', exact: true });
+      await expect(save).toBeInViewport({ ratio: 0.95 });
+      await save.click();
+      await expect(editor).toContainText('循环限量已保存');
+      await expect(editor.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
+    });
     expect(flow.state.writes[1]?.payload.expected_revision).toBe('8');
     expect(flow.state.writes[1]?.payload.rules[0]?.time_zone).toBe('UTC');
     expect(flow.state.writes[1]?.key).not.toBe(flow.state.writes[0]?.key);

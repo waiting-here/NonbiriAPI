@@ -308,6 +308,20 @@
   background: var(--nb-color-info-soft);
 }
 
+.recurring-limits__form > :is([role='status'], [role='alert']) {
+  margin-block-start: 0.5em;
+}
+
+.recurring-limits__changes li:lang(zh),
+.recurring-limits__saved:lang(zh) {
+  text-wrap: balance;
+}
+
+.recurring-limits__form > :is([role='status'], [role='alert']),
+.recurring-limits__form button[type='submit'] {
+  scroll-margin-block-start: calc(var(--nb-header-height, 0px) + 0.5rem);
+}
+
 .recurring-limits__saved {
   color: var(--nb-color-success);
   font-weight: 650;
@@ -396,10 +410,6 @@
     padding: 0.4em min(0.75rem, 3%);
   }
 
-  .recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh) {
-    word-break: keep-all;
-  }
-
   .recurring-limits__changes,
   .recurring-limits__conflict,
   .recurring-limits__unknown {
@@ -466,6 +476,7 @@
 }
 
 .recurring-limits__rule-body .nb-field:has(.nb-suggestions) .nb-field__help:lang(zh),
+.recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh),
 .recurring-limits__summary-text:lang(zh),
 .recurring-limits__toolbar .nb-btn:lang(zh) {
   word-break: keep-all;
