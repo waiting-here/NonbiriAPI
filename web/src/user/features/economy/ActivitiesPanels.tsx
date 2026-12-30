@@ -1,10 +1,10 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { withWordBreaks } from '@shared/components/messageText';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,8 @@ import { isApiError } from '@shared/query/http';
 import { isConflictError } from './api';
 import { CreditAmount, ExactCount } from './ExactValue';
 import { calculateWelfareAward } from './normalize';
-import { useClaimWelfare, useContributeThursday, type ActivityConnectionState } from './queries';
+import { useActionFeedback } from '../../components/useActionFeedback';
+import { useClaimWelfare, useContributeThursday } from './queries';
 import type { ActivitiesSnapshot, ThursdayView, WelfareView } from './types';
 import type { ActivityRefresh } from './useActivityRefresh';
 
@@ -47,25 +48,6 @@ function actionText(value: string) {
     '领取',
     '低保',
   ]);
-}
-
-function revealActivityResult(group: HTMLElement, message: HTMLElement) {
-  if (!group.isConnected) return;
-  const active = document.activeElement;
-  const pageHasFocus = active === document.body || active === group.closest('main');
-  if (!pageHasFocus && !group.contains(active)) return;
-  const rect = group.getBoundingClientRect();
-  const height = window.visualViewport?.height ?? window.innerHeight;
-  const top = window.visualViewport?.offsetTop ?? 0;
-  // Resume at the result, never on a control that could spend more credits.
-  if (active !== message) message.focus({ preventScroll: true });
-  if (rect.top >= top && rect.bottom <= top + height) return;
-  const target = rect.height <= height ? group : message;
-  target.scrollIntoView?.({
-    block: target.getBoundingClientRect().height > height ? 'start' : 'center',
-    inline: 'nearest',
-    behavior: 'instant',
-  });
 }
 
 // Ignore keyboard auto-repeat even if a fast response re-enables the
@@ -97,13 +79,14 @@ function ActivityActions({
 }) {
   const { t } = useTranslation();
   const group = useRef<HTMLDivElement>(null);
-  const reveal = useRef<'result' | 'resize' | null>(null);
-  const focusedResult = useRef<HTMLElement | null>(null);
-  const pending = action.isPending || action.isReconciling || refresh?.pending;
+  const pending = action.isPending || action.isReconciling || Boolean(refresh?.pending);
+  const begin = useActionFeedback(pending, () => ({
+    group: group.current,
+    message: group.current?.querySelector<HTMLElement>('.economy-notice'),
+  }));
   const perform = (start: () => unknown) => {
     if (pending) return;
-    reveal.current = 'result';
-    focusedResult.current = null;
+    begin();
     void start();
   };
   const check = action.unknown || Boolean(action.reconcileError);
@@ -129,66 +112,6 @@ function ActivityActions({
   } else if (action.error) {
     warning = rejection ?? t('user.activities.mutationRejected');
   }
-  useLayoutEffect(() => {
-    if (!group.current) return;
-    if (
-      reveal.current !== 'result' &&
-      (!focusedResult.current || focusedResult.current !== document.activeElement)
-    ) {
-      reveal.current = null;
-      focusedResult.current = null;
-      return;
-    }
-    const current = group.current;
-    let frame = 0;
-    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
-    const leave = (event: Event) => {
-      // Keep the reading position during browser zoom and key activation.
-      // Space on the message itself, however, scrolls the document.
-      if (event instanceof WheelEvent && event.ctrlKey) return;
-      if (event instanceof KeyboardEvent) {
-        if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
-        if (
-          ![' ', 'PageUp', 'PageDown', 'Home', 'End', 'Tab', 'Escape'].includes(event.key) &&
-          !event.key.startsWith('Arrow')
-        )
-          return;
-      }
-      reveal.current = null;
-      focusedResult.current = null;
-      stop();
-    };
-    const schedule = () => {
-      // A live update can re-render this card between resize and paint.
-      reveal.current ??= 'resize';
-      cancelAnimationFrame(frame);
-      // The refreshed period can add or remove figures a frame after the
-      // receipt. On resize follow only the result that still has focus.
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          const message = current.querySelector<HTMLElement>('.economy-notice');
-          const first = reveal.current === 'result';
-          reveal.current = null;
-          if (!message || (!first && message !== document.activeElement)) return;
-          revealActivityResult(current, message);
-          focusedResult.current = message === document.activeElement ? message : null;
-        });
-      });
-    };
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      for (const event of events) window.removeEventListener(event, leave);
-      window.removeEventListener('resize', schedule);
-      window.visualViewport?.removeEventListener('resize', schedule);
-    };
-    for (const event of events) window.addEventListener(event, leave, { passive: true });
-    if (!pending) {
-      if (reveal.current) schedule();
-      window.addEventListener('resize', schedule);
-      window.visualViewport?.addEventListener('resize', schedule);
-    }
-    return stop;
-  });
 
   return (
     <div ref={group} className="economy-activity-actions">
@@ -328,23 +251,41 @@ export function ActivitiesMasterNotice({ snapshot }: { snapshot: ActivitiesSnaps
 export function ActivityConnectionNotice({
   recoveryError,
   onRetry,
+  heading,
 }: {
-  connection: ActivityConnectionState;
   recoveryError: unknown;
-  reconciled: boolean;
-  onRetry?: () => void;
+  onRetry: () => Promise<void>;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation();
+  const [pending, setPending] = useState(false);
+  const begin = useActionFeedback(pending, () => ({
+    message: recoveryError ? null : heading.current,
+  }));
   if (!recoveryError) return null;
   return (
     <div className="economy-stream-state">
-      <Note tone="warn">
-        {t('user.activities.stream.recoveryFailed')}
-        {onRetry ? (
-          <button type="button" className="nb-btn nb-btn--ghost nb-btn--sm" onClick={onRetry}>
-            {t('common.retry')}
+      <Note
+        tone="warn"
+        action={
+          <button
+            type="button"
+            className="nb-btn nb-btn--ghost nb-btn--sm"
+            aria-busy={pending}
+            aria-disabled={pending}
+            onKeyDown={guardRepeatedEntry}
+            onClick={() => {
+              if (pending) return;
+              begin();
+              setPending(true);
+              void onRetry().finally(() => setPending(false));
+            }}
+          >
+            {t(pending ? 'common.working' : 'common.retry')}
           </button>
-        ) : null}
+        }
+      >
+        {withWordBreaks(t('user.activities.stream.recoveryFailed'), ['更新', '活动', '状态'])}
       </Note>
     </div>
   );

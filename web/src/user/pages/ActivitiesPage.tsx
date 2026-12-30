@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
@@ -56,6 +56,7 @@ function ActivitySlot({
 function ActivitiesContent() {
   const { t } = useTranslation();
   const session = useUserSession();
+  const permanentHeading = useRef<HTMLHeadingElement>(null);
   const activities = useActivities();
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
@@ -84,7 +85,7 @@ function ActivitiesContent() {
       </LimitedActivitiesSection>
       {accountID && <AttendanceSection key={accountID} account={accountID} />}
       <section className="economy-permanent-section" aria-label={t('common.activities.permanent')}>
-        <SectionHead title={t('common.activities.permanent')} />
+        <SectionHead title={t('common.activities.permanent')} headingRef={permanentHeading} />
         {activities.isPending && !activities.data && (
           <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
             {['loan', 'welfare', 'thursday'].map((slot) => (
@@ -105,10 +106,10 @@ function ActivitiesContent() {
         {activities.data ? (
           <>
             <ActivityConnectionNotice
-              connection={stream.connection}
+              key={accountID}
               recoveryError={stream.recoveryError}
-              reconciled={stream.reconciledAt > 0}
-              onRetry={() => void stream.retry()}
+              onRetry={stream.retry}
+              heading={permanentHeading}
             />
             <ActivitiesMasterNotice snapshot={activities.data} />
             <section

@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './test';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -318,7 +319,16 @@ test('activity stream interruptions stay quiet until authority is unavailable fo
   await page.clock.runFor(1_100);
   await expect(page.locator('.economy-stream-state')).toHaveCount(1);
   await expect(page.getByText('Activity updates are temporarily unavailable.')).toBeVisible();
-  restored = true;
-  await page.locator('.economy-stream-state').getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('.economy-stream-state')).toHaveCount(0);
+  const retry = page.locator('.economy-stream-state').getByRole('button', { name: 'Retry' });
+  await withEnlargedView(page, 280, 'both', async () => {
+    await retry.scrollIntoViewIfNeeded();
+    await expectSingleLineActions(retry);
+    restored = true;
+    await retry.press('Enter');
+    await expect(page.locator('.economy-stream-state')).toHaveCount(0);
+    const heading = page.locator('.economy-permanent-section h2').first();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(heading);
+  });
 });

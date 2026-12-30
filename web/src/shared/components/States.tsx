@@ -64,11 +64,13 @@ export function PageHeader({
 /** Heading for a section embedded in another page, which already owns the h1. */
 export function SectionHead({
   title,
+  headingRef,
   description,
   actions,
   back,
 }: {
   title: string;
+  headingRef?: Ref<HTMLHeadingElement>;
   description?: string | ReactElement;
   actions?: ReactNode;
   back?: ReactNode;
@@ -77,7 +79,9 @@ export function SectionHead({
     <div className="nb-section-head">
       <div className="nb-section-head__copy">
         {back ? <div className="nb-page-header__back">{back}</div> : null}
-        <h2>{title}</h2>
+        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+          {title}
+        </h2>
         {description ? <p className="nb-small nb-muted">{description}</p> : null}
       </div>
       {actions ? <div className="nb-section-head__actions">{actions}</div> : null}
