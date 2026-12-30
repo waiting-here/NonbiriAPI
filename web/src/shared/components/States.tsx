@@ -199,12 +199,14 @@ export function ErrorState({
   error,
   onRetry,
   retryRef,
+  retryPending,
   retryLabel,
   detail,
 }: {
   error: unknown;
   onRetry?: () => void;
   retryRef?: Ref<HTMLButtonElement>;
+  retryPending?: boolean;
   retryLabel?: string;
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
@@ -235,7 +237,13 @@ export function ErrorState({
           </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
-          <Button ref={retryRef} type="button" onClick={onRetry}>
+          <Button
+            ref={retryRef}
+            type="button"
+            aria-busy={retryPending}
+            aria-disabled={retryPending}
+            onClick={retryPending ? undefined : onRetry}
+          >
             {retryLabel ?? t('common.retry')}
           </Button>
         ) : null}

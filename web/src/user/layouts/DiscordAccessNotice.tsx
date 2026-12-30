@@ -1,3 +1,4 @@
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { withWordBreaks } from '@shared/components/messageText';
 import { ErrorState, PageHeader } from '@shared/components/States';
@@ -25,6 +26,14 @@ export default function DiscordAccessNotice({
   onSignOut,
 }: Props) {
   const { t } = useTranslation();
+  const refresh = useRef<HTMLButtonElement>(null);
+  const retryRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      // A successful refresh removes the error panel and its retry button.
+      if (button === document.activeElement) refresh.current?.focus();
+    };
+  }, []);
   const denied = state === 'frozen';
   const title = denied ? t('user.discordAccess.frozen') : t('user.discordAccess.unavailable');
   const description = denied ? t('user.discordAccess.denied') : t('user.discordAccess.retryLater');
@@ -51,6 +60,7 @@ export default function DiscordAccessNotice({
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
+            ref={refresh}
             aria-disabled={refreshing}
             aria-busy={refreshing}
             onClick={refreshing ? undefined : onRefresh}
@@ -64,7 +74,14 @@ export default function DiscordAccessNotice({
             {withWordBreaks(t('user.discordAccess.contact'), ['申诉'])}
           </a>
         </p>
-        {error ? <ErrorState error={error} onRetry={onRefresh} /> : null}
+        {error ? (
+          <ErrorState
+            error={error}
+            onRetry={onRefresh}
+            retryRef={retryRef}
+            retryPending={refreshing}
+          />
+        ) : null}
       </section>
       <AccountLifecyclePanel accountId={accountId} adapter={productionAccountLifecycleAdapter} />
     </div>

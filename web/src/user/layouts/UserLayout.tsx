@@ -334,7 +334,7 @@ export function UserLayout() {
             state={profile.discord_access}
             refreshing={session.isFetching}
             error={session.error}
-            onRefresh={() => void session.refetch()}
+            onRefresh={() => void session.refetch({ cancelRefetch: false })}
             onSignOut={() => logout.mutate()}
           />
         </Suspense>

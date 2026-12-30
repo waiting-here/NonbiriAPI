@@ -37,6 +37,54 @@ test('refreshing Discord eligibility keeps focus without submitting twice', asyn
   expect(loads).toBe(2);
 });
 
+test('an eligibility error shares one refresh and returns focus when retry disappears', async ({
+  page,
+}) => {
+  await mockPublicConfig(page, 'user');
+  const { user } = userSession('user');
+  let loads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(USER_ORIGIN + '/api/session', async (route) => {
+    loads += 1;
+    if (loads === 2)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Unavailable.' } },
+      });
+    if (loads > 2) await pending;
+    return route.fulfill({ json: { user: { ...user, discord_access: 'frozen' } } });
+  });
+  await page.setViewportSize({ width: 320, height: 420 });
+  await page.goto(USER_ORIGIN + '/account');
+  const recovery = page.locator('.core-card').first();
+  const refresh = recovery.getByRole('button').first();
+  await refresh.press('Enter');
+  const retry = recovery.getByRole('alert').getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeEnabled();
+  try {
+    await retry.press('Enter');
+    await expect.poll(() => loads).toBe(3);
+    await expect(refresh).toBeDisabled();
+    await expect(retry).toBeDisabled();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await refresh.dispatchEvent('click');
+    await retry.dispatchEvent('click');
+    expect(loads).toBe(3);
+  } finally {
+    release();
+  }
+  await expect(retry).toHaveCount(0);
+  await expect(refresh).toBeEnabled();
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeInViewport({ ratio: 0.99 });
+  expect(loads).toBe(3);
+});
+
 for (const locale of ['en', 'zh'] as const) {
   test(`Discord eligibility notices keep account recovery readable (${locale})`, async ({
     page,
