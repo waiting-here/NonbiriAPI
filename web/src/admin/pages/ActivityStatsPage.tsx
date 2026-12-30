@@ -26,12 +26,17 @@ export function ActivityStatsPage() {
   const search = query.toString();
   const result = useQuery({
     queryKey: ['admin', user, 'activity-stats', search],
-    queryFn: ({ signal }) => fetchReport(search, signal),
+    queryFn: async ({ signal }) => {
+      const report = await fetchReport(search, signal);
+      // A placeholder has no dataUpdatedAt. Keep the receipt with its own site clock.
+      return { report, receivedAt: Date.now() };
+    },
     enabled: !!user,
     staleTime: 60_000,
     placeholderData: (previous, entry) => (entry?.queryKey[1] === user ? previous : undefined),
   });
-  const report = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
+  const snapshot = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
+  const report = snapshot?.report;
   const retained = !result.data || result.isPlaceholderData || !!result.error;
   const edit = (change: (base: URLSearchParams) => URLSearchParams) =>
     setParams(
@@ -56,7 +61,7 @@ export function ActivityStatsPage() {
       for (const [key, value] of Object.entries(fields)) base.set(key, value);
       return base;
     });
-  const ready = !!result.data?.cleanup && !result.isPlaceholderData && !result.error;
+  const ready = !!report?.cleanup && !retained;
   useEffect(() => {
     if (!ready || location.hash !== '#cleanup') return;
     const frame = requestAnimationFrame(() => {
@@ -78,7 +83,7 @@ export function ActivityStatsPage() {
           </Button>
         }
       />
-      <QueryFeedback query={{ ...result, data: report, retained: !!report && retained }} />
+      <QueryFeedback query={{ ...result, data: snapshot, retained: !!report && retained }} />
       {result.error && (
         <div>
           <ErrorState error={result.error} onRetry={() => void result.refetch()} />
@@ -99,7 +104,7 @@ export function ActivityStatsPage() {
             <div id="activity-filters" tabIndex={-1}>
               <Filters
                 report={report}
-                receivedAt={result.dataUpdatedAt}
+                receivedAt={snapshot?.receivedAt ?? 0}
                 select={select}
                 range={(from, through) => update({ from, through })}
               />

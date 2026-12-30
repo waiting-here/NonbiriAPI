@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import type { Period, Report } from '../features/audience/report';
+import { adminKeys } from '../data';
 import { ActivityStatsPage } from './ActivityStatsPage';
 
 const day: Period = {
@@ -50,7 +51,10 @@ const sample: Report = {
   },
 };
 
-async function openStatistics(serve: (params: URLSearchParams) => Response | Promise<Response>) {
+async function openStatistics(
+  serve: (params: URLSearchParams) => Response | Promise<Response>,
+  route = '/activity-stats?any=bluewhale&from=2026-12-02&through=2026-12-02',
+) {
   const reads: URL[] = [];
   vi.stubGlobal(
     'fetch',
@@ -69,7 +73,7 @@ async function openStatistics(serve: (params: URLSearchParams) => Response | Pro
   const view = await renderWithProviders(<ActivityStatsPage />, {
     station: 'admin',
     locale: 'zh',
-    route: '/activity-stats?any=bluewhale&from=2026-12-02&through=2026-12-02',
+    route,
   });
   expect(await screen.findByText('上期记录不全')).toBeVisible();
   return { view, reads };
@@ -132,4 +136,67 @@ it('composes follow-up edits on the visible report when replacing it failed', as
   expect(params.getAll('any')).toEqual(['bluewhale']);
   expect(params.get('from')).toBe('2026-11-27');
   expect(params.get('through')).toBe('2026-12-03');
+});
+
+it.each(['pending', 'failed'] as const)(
+  'advances the visible report across site midnight while a change is %s',
+  async (phase) => {
+    const base = Date.parse('2027-01-15T11:30:00Z');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(base);
+    let finish!: (reply: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      const { view, reads } = await openStatistics((params) => {
+        if (params.get('any') === 'personal') {
+          if (phase === 'pending') return pending;
+          return withFailedChange(params);
+        }
+        return Response.json({
+          ...sample,
+          offset_minutes: 480,
+          now: Date.parse('2026-12-03T15:59:59Z') / 1000,
+        });
+      });
+      await view.user.click(screen.getByRole('button', { name: '调用过接口' }));
+      await waitFor(() => expect(reads.at(-1)?.searchParams.get('any')).toBe('personal'));
+      if (phase === 'failed') await screen.findByRole('button', { name: '重试' });
+      now.mockReturnValue(base + 5000);
+      await view.user.click(screen.getByRole('button', { name: '今天' }));
+      await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(3));
+      const params = reads.at(-1)!.searchParams;
+      expect(params.get('from')).toBe('2026-12-04');
+      expect(params.get('through')).toBe('2026-12-04');
+      expect(params.get('any')).toBe(phase === 'failed' ? 'bluewhale' : 'personal');
+    } finally {
+      now.mockRestore();
+      finish(Response.json(sample));
+    }
+  },
+);
+
+it('does not carry a previous administrator report into a new session', async () => {
+  let first = true;
+  const { view, reads } = await openStatistics(() => {
+    if (!first)
+      return Response.json(
+        { error: { code: 'service_unavailable', message: 'Try again' } },
+        { status: 503 },
+      );
+    first = false;
+    return Response.json(sample);
+  });
+  act(() => {
+    view.queryClient.setQueryData(adminKeys.session, { admin: { username: 'another-admin' } });
+  });
+  await waitFor(() => expect(reads).toHaveLength(2));
+  await screen.findByRole('button', { name: '重试' });
+  expect(screen.queryByText('上期记录不全')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '今天' })).not.toBeInTheDocument();
+});
+
+it('focuses the cleanup section only once a linked report is ready', async () => {
+  await openStatistics(() => Response.json(sample), '/activity-stats#cleanup');
+  await waitFor(() => expect(document.getElementById('cleanup')).toHaveFocus());
 });
