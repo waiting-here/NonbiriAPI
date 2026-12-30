@@ -211,6 +211,13 @@ for (const locale of ['zh', 'en'] as const) {
     await tools.getByRole('button', { name: locale === 'zh' ? '刷新' : 'Refresh' }).click();
     await expect(feedback).toHaveAttribute('data-log-search-state', 'long');
     await expect(feedback).toContainText(locale === 'zh' ? '上一次' : 'earlier results');
+    await withEnlargedView(page, 280, 'both', async () => {
+      const trigger = tools.locator('.log-export summary');
+      await trigger.press('Enter');
+      await expectWholeWords(tools.locator('.log-export button'));
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    });
     await withEnlargedView(page, 320, 'both', async () => {
       await expectWholeWords(tools.locator('[data-log-search-state], .log-results-notice'));
       if (locale === 'zh') await expectSingleLineActions(action);

@@ -707,6 +707,12 @@
     padding-inline: 1%;
   }
 }
+@container log-tools (width < 126px) {
+  .log-export .nb-more__menu :is(a, button):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 14px);
+    padding-inline: 1%;
+  }
+}
 /* Size the dropdown against the full action row. Container units can scale twice in WebKit. */
 @container log-tools (width < 22rem) {
   .log-results-actions {
@@ -1087,6 +1093,9 @@
   }
 }
 @container log-tools (width < 160px) {
+  .log-results-actions > [role='status'] {
+    font-size: min(1rem, 18px);
+  }
   .log-search-feedback__status,
   .log-search-feedback__hint,
   .log-results-notice,
