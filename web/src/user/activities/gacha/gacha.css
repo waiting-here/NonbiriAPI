@@ -1483,6 +1483,9 @@
 .gacha-history {
   width: min(760px, calc(100vw - 24px));
 }
+.gacha-history .nb-note {
+  margin-block: min(var(--nb-space-3), 3cqi);
+}
 .gacha-history article {
   border-top: 1px solid var(--g-line);
   padding-top: var(--nb-space-4);

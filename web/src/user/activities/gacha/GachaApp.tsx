@@ -550,6 +550,10 @@ export function GachaApp({
     try {
       const result = await port.history(cursor, request.signal);
       if (historyRequest.current !== request) return;
+      if (!Array.isArray(result.items) || !result.items.every(canDisplayDraw)) {
+        setHistoryPage({ cursor, phase: 'failed' });
+        return;
+      }
       if (historyAction.current === document.activeElement) {
         historyFocus.current = result.items[0]?.id ?? null;
       }

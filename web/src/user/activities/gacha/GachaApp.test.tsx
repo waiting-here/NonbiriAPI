@@ -820,6 +820,28 @@ async function openHistory(history: GachaPort['history']) {
   return { open, view };
 }
 
+it('keeps earlier history and retries the same page for an unrecognized card', async () => {
+  const broken = drawPage('Older');
+  broken.items[0].items[0].card_id = 'not-in-this-catalog';
+  const history = vi
+    .fn<GachaPort['history']>()
+    .mockResolvedValueOnce(drawPage('Newest', 'next'))
+    .mockResolvedValueOnce(broken)
+    .mockResolvedValueOnce(drawPage('Older'));
+  await openHistory(history);
+  const more = await screen.findByRole('button', { name: '加载更多' });
+  more.focus();
+  fireEvent.click(more);
+  const retry = await screen.findByRole('button', { name: '重试' });
+  expect(screen.getByText('Newest')).toBeVisible();
+  expect(screen.queryByText('Older')).not.toBeInTheDocument();
+  expect(retry).toHaveFocus();
+  fireEvent.click(retry);
+  expect(await screen.findByText('Older')).toBeVisible();
+  expect(screen.getByText('Newest')).toBeVisible();
+  expect(history.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, 'next', 'next']);
+});
+
 it('keeps prior draws and retries the failed cursor exactly once', async () => {
   const history = vi
     .fn<GachaPort['history']>()
