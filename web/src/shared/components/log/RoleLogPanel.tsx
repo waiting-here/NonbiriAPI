@@ -577,6 +577,7 @@ interface RoleLogPanelProps {
   onRequestClose?: () => void;
   accountId?: string;
   scopeReady?: boolean;
+  scopeFallback?: ReactNode;
 }
 
 export function RoleLogPanel(props: RoleLogPanelProps) {
@@ -610,6 +611,7 @@ function ScopedRoleLogPanel({
   onRequestClose,
   accountID,
   scopeReady,
+  scopeFallback,
   sessionError,
 }: RoleLogPanelProps & {
   accountID: string;
@@ -1446,9 +1448,11 @@ function ScopedRoleLogPanel({
 
   if (!enabled || !scopeReady || !accountID)
     return (
-      <Card>
-        <LoadingState />
-      </Card>
+      scopeFallback ?? (
+        <Card>
+          <LoadingState />
+        </Card>
+      )
     );
 
   const pageData = invalidFilter ? undefined : retainedLogData;

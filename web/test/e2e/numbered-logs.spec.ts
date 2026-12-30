@@ -731,6 +731,47 @@ for (const role of ['user', 'admin', 'steward'] as const) {
   );
 }
 
+test('personal logs wait for a verified session and retry without losing the requested page', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'user', 'en', 393);
+  let checks = 0;
+  const seen: string[] = [];
+  await page.route(origin + '/api/session', (route) => {
+    checks++;
+    if (checks > 2) return route.fallback();
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: 'service_unavailable', message: 'Unable to read your session.' } },
+    });
+  });
+  await page.route(origin + '/api/logs?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    seen.push([params.get('operation'), params.get('page')].join('/'));
+    const data = Array.from({ length: 20 }, (_, index) => row('user', index + 61));
+    return route.fulfill({
+      json: { data, next_cursor: null, pagination: windowFor(100, 4, 20) },
+    });
+  });
+  await page.goto(origin + '/logs?operation=chat_completions&page=4');
+  const issue = page.getByRole('alert').filter({ hasText: 'Unable to read your session.' });
+  const retry = issue.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  expect(seen).toEqual([]);
+  await retry.press('Enter');
+  await expect.poll(() => checks).toBe(2);
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  expect(seen).toEqual([]);
+  await page.keyboard.press('Space');
+  await expect.poll(() => seen).toEqual(['chat_completions/4']);
+  await expect(issue).toHaveCount(0);
+  await expect(page.getByLabel('Model', { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('page')).toBe('4');
+  expect(checks).toBe(3);
+  guard.assertResourceErrors([503, 503]);
+});
+
 test('cold opening personal logs replaces a legacy private model once and restores it on forward', async ({
   page,
 }) => {

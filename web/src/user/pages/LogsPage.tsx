@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { logRequestID } from '@shared/components/log/data';
 import { RoleLogPanel } from '@shared/components/log';
+import { StationReadState } from '@shared/components/StationReadState';
 import '@shared/operations/operations.css';
 import { useUserSession } from '../data';
 
@@ -25,6 +26,7 @@ export function LogsPage() {
         accountId={session.data?.user.id}
         scopeReady={!session.isPending && !session.error && Boolean(session.data?.user.id)}
         enabled={!session.isPending && !session.error}
+        scopeFallback={<StationReadState query={session} />}
         requestID={requestID}
       />
     </div>
