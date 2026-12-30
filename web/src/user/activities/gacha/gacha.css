@@ -1267,6 +1267,12 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.gacha-dialog .gacha-recovery {
+  scroll-margin-block-start: 4px;
+}
+.gacha-dialog .gacha-recovery p {
+  line-height: inherit;
+}
 .gacha-buy-feedback {
   margin-bottom: min(var(--nb-space-4), 4cqi);
 }

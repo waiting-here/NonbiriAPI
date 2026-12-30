@@ -1097,6 +1097,71 @@ test('holding Enter to close the exchange does not reopen it', async ({ page }) 
   expect(enters()).toBe(1);
 });
 
+async function expectTicketControlVisible(control: Locator) {
+  await expect
+    .poll(() =>
+      control.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        return [rect.top + 3, rect.bottom - 3].every((y) =>
+          el.contains(document.elementFromPoint(x, y)),
+        );
+      }),
+    )
+    .toBe(true);
+}
+for (const close of [true, false]) {
+  test(`retrying an unconfirmed exchange ${close ? 'after closing the dialog' : 'in the dialog'} keeps the balance visible`, async ({
+    page,
+  }) => {
+    const snapshot = gachaSnapshot();
+    snapshot.tickets.permanent = 0;
+    const enters = await ratedFixture(page, 'light', false, snapshot);
+    const calls: { key: string; body: string }[] = [];
+    await page.route('**/api/gacha/actions', (route) => {
+      const request = route.request();
+      if (request.postDataJSON().action === 'enter') return route.fallback();
+      calls.push({ key: request.headers()['idempotency-key'], body: request.postData()! });
+      if (calls.length === 1) return route.abort('failed');
+      snapshot.tickets.permanent = 1;
+      return route.fulfill({ json: { snapshot } });
+    });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+    await page.getByRole('button', { name: /^Summon once/ }).press('Enter');
+    const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+    await buy.getByRole('button', { name: 'Exchange for 1 ticket', exact: true }).press('Enter');
+    const details = page.getByRole('group', { name: 'Pending action' });
+    const retry = page.getByRole('button', { name: 'Retry original action' });
+    for (const open of close ? [true, false] : [true]) {
+      if (!open) {
+        await page.keyboard.press('Escape');
+        await expect(buy).toBeHidden();
+      }
+      await expect(details).toBeFocused();
+      await expect(details).toContainText('1 standard ticket');
+      await expect(details).toBeInViewport({ ratio: 1 });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expectTicketControlVisible(retry);
+      expect(calls).toHaveLength(1);
+    }
+    await page.keyboard.press('Tab');
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    const wallet = page.getByRole('group', { name: 'Ticket balances' });
+    await expect(wallet).toBeFocused();
+    await expectTicketControlVisible(wallet.getByRole('button').first());
+    expect(calls[0].key).toBeTruthy();
+    expect(JSON.parse(calls[0].body)).toMatchObject({
+      action: 'buy',
+      ticket: 'permanent',
+      quantity: 1,
+    });
+    expect(calls).toEqual([calls[0], calls[0]]);
+    expect(enters()).toBe(1);
+  });
+}
+
 test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
   page,
 }) => {

@@ -3,21 +3,22 @@ import { useLayoutEffect, useRef } from 'react';
 type Feedback = {
   message: HTMLElement | null | undefined;
   group?: HTMLElement | null;
+  center?: boolean;
 };
 
-function showResult({ message, group }: Feedback, trigger: Element | null) {
+function showResult({ message, group, center }: Feedback, trigger: Element | null) {
   if (!message?.isConnected) return;
   group ??= message;
   const active = document.activeElement;
   const pageHasFocus = active === document.body || active === group.closest('main');
-  if (!pageHasFocus && active !== trigger && !group.contains(active)) return;
+  if (!pageHasFocus && active !== trigger && active !== message && !group.contains(active)) return;
   const rect = group.getBoundingClientRect();
   const height = window.visualViewport?.height ?? window.innerHeight;
   const top = window.visualViewport?.offsetTop ?? 0;
   // Resume at the result, never on a control that could spend more credits.
   if (active !== message) message.focus({ preventScroll: true });
   if (document.activeElement !== message) return;
-  if (rect.top >= top && rect.bottom <= top + height) return;
+  if (!center && rect.top >= top && rect.bottom <= top + height) return;
   const target = rect.height <= height ? group : message;
   target.scrollIntoView?.({
     block: target.getBoundingClientRect().height > height ? 'start' : 'center',
@@ -69,13 +70,14 @@ export function useActionFeedback(pending: boolean, find: () => Feedback) {
       // follow only the result that still has focus.
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
-          const { message, group } = find();
+          const feedback = find();
+          const { message } = feedback;
           const first = reveal.current === 'result';
           reveal.current = null;
           const source = trigger.current;
           trigger.current = null;
           if (!message || (!first && message !== document.activeElement)) return;
-          showResult({ message, group }, source);
+          showResult(feedback, source);
           focusedResult.current = message === document.activeElement ? message : null;
         });
       });

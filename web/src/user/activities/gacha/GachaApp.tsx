@@ -54,6 +54,7 @@ type Page = 'pools' | 'collection' | 'shop';
 type PendingAction = { input: Action; key: string; message: string };
 function resultLocation(input?: Action) {
   switch (input?.action) {
+    case 'buy':
     case 'redeem':
     case 'claim':
       return input;
@@ -149,6 +150,21 @@ function matchesAction(input: Action, { draw, message }: Outcome) {
   );
 }
 
+function reviewPending(details: HTMLDivElement | null) {
+  if (!details?.isConnected) return;
+  details.focus({ preventScroll: true });
+  if (document.activeElement !== details) return;
+  const group = details.closest('.gacha-action-feedback');
+  const dialog = details.closest('dialog');
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  const available = Math.min(height, dialog?.getBoundingClientRect().height ?? height);
+  if (group && group.getBoundingClientRect().height <= available) {
+    group.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  } else {
+    details.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }
+}
+
 function showDrawFeedback(target: Element, bar: HTMLElement | null) {
   if (bar?.contains(target)) {
     if (getComputedStyle(bar).position === 'fixed') return;
@@ -186,6 +202,7 @@ export function GachaApp({
   const wallet = useRef<HTMLDivElement | null>(null);
   const cardTrigger = useRef<HTMLButtonElement | null>(null);
   const returnAfterReveal = useRef<HTMLElement | null>(null);
+  const exchangedBalance = useRef<HTMLButtonElement | null>(null);
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
     drawActions.current = bar;
     if (!bar) return;
@@ -238,10 +255,11 @@ export function GachaApp({
   const [dialog, setDialog] = useState<Dialog>(null),
     [card, setCard] = useState<Card | null>(null),
     [group, setGroup] = useState<Theme | null>(null);
-  const dialogTrigger = useRef<HTMLButtonElement | null>(null);
+  const recoveryDetails = useRef<HTMLDivElement | null>(null);
+  const dialogTrigger = useRef<{ button: HTMLButtonElement; purchase: boolean } | null>(null);
   function openDialog(next: Exclude<Dialog, 'previous-draw' | null>, trigger: HTMLButtonElement) {
     // A tap can open a dialog without ever focusing its button in WebKit.
-    dialogTrigger.current = trigger;
+    dialogTrigger.current = { button: trigger, purchase: next === 'buy' };
     if (next === 'history') void showHistory();
     else setDialog(next);
   }
@@ -249,9 +267,13 @@ export function GachaApp({
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
   useEffect(() => {
-    const trigger = dialog ? null : dialogTrigger.current;
-    if (trigger) dialogTrigger.current = null;
-    const target = returnAfterReveal.current ?? trigger;
+    const closed = dialog ? null : dialogTrigger.current;
+    if (closed) dialogTrigger.current = null;
+    // An unresolved purchase disables the wallet and replaces the summon buttons.
+    const details = closed?.purchase ? recoveryDetails.current : null;
+    const trigger =
+      closed?.purchase && !closed.button.isConnected ? wallet.current : closed?.button;
+    const target = returnAfterReveal.current ?? details ?? trigger;
     if (!target) return;
     returnAfterReveal.current = null;
     // The submit or retry button may be gone when the response arrives.
@@ -260,9 +282,16 @@ export function GachaApp({
       if (!target.isConnected) return;
       const activeDialog = document.activeElement?.closest('dialog[open]');
       if (activeDialog && !activeDialog.contains(target)) return;
+      if (target === details) return reviewPending(details);
       target.focus({ preventScroll: true });
       if (target !== document.activeElement) return;
-      if (target === trigger) showDrawFeedback(target, drawActions.current);
+      if (target === wallet.current && exchangedBalance.current) {
+        exchangedBalance.current.scrollIntoView?.({
+          block: 'center',
+          inline: 'nearest',
+          behavior: 'instant',
+        });
+      } else if (target === closed?.button) showDrawFeedback(target, drawActions.current);
       else if (getComputedStyle(target).position !== 'fixed') {
         target.scrollIntoView?.({ block: 'nearest' });
       }
@@ -285,9 +314,20 @@ export function GachaApp({
     ReturnType<typeof resultLocation> | 'page'
   >(() => (resultLocation(pendingState?.input) ? 'page' : null));
   const actionFeedback = useRef<HTMLDivElement>(null);
-  const beginFeedback = useActionFeedback(working, () => ({
-    message: actionFeedback.current,
-  }));
+  const anchor = typeof feedbackLocation === 'object' ? feedbackLocation : null;
+  const exchangedTicket = anchor?.action === 'buy' ? anchor.ticket : null;
+  const beginFeedback = useActionFeedback(working, () => {
+    if (exchangedTicket && !actionFeedback.current) {
+      // Keep focus off the purchase buttons, but show the balance that changed.
+      return { message: wallet.current, group: exchangedBalance.current, center: true };
+    }
+    return {
+      message: exchangedTicket
+        ? (recoveryDetails.current ?? actionFeedback.current)
+        : actionFeedback.current,
+      group: actionFeedback.current,
+    };
+  });
   function changePage(next: Page) {
     if (next !== page && feedbackLocation) setFeedbackLocation('page');
     setPage(next);
@@ -297,6 +337,10 @@ export function GachaApp({
   const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
   const pageError = rejection?.scope === 'page' ? rejection.message : '';
   const exchangeIssue = dialog === 'buy' && !pendingState ? purchaseError || error : '';
+  useEffect(() => {
+    if (dialog !== 'buy' || working || pendingState?.input.action !== 'buy') return;
+    reviewPending(recoveryDetails.current);
+  }, [dialog, pendingState, working]);
   const exchangeFeedback = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const target = exchangeFeedback.current;
@@ -355,7 +399,6 @@ export function GachaApp({
   });
   const inFlight = useRef(false);
   const pending = useRef(pendingState);
-  const recoveryDetails = useRef<HTMLDivElement | null>(null);
   const focusChosenPool = useRef(false);
   const mounted = useRef(true);
   const busy = working || pendingState !== null;
@@ -496,8 +539,8 @@ export function GachaApp({
       message,
     };
     const target = resultLocation(input);
-    if (!previousOperation) setFeedbackLocation(target);
-    if (target) beginFeedback();
+    if (!previousOperation || input.action === 'buy') setFeedbackLocation(target);
+    if (target && dialog !== 'buy') beginFeedback();
     remember(operation);
     inFlight.current = true;
     setBusy(true);
@@ -510,7 +553,7 @@ export function GachaApp({
       if (!mounted.current) return;
       if (!matchesAction(operation.input, result)) {
         setError(
-          input.action === 'redeem'
+          input.action === 'redeem' || input.action === 'buy'
             ? t('兑换未核实。请先刷新页面。', 'Unverified. Reload first.')
             : target
               ? t('奖励未核实。请先刷新页面。', 'Unverified. Reload first.')
@@ -769,7 +812,7 @@ export function GachaApp({
             onClick={() => void act(pendingState.input, pendingState.message)}
             aria-label={t('重试原操作', 'Retry original action')}
           >
-            {english && originalLabel ? (
+            {english && (originalLabel || originalPurchase) ? (
               <span>
                 Retry<span className="gacha-retry-detail"> original action</span>
               </span>
@@ -787,7 +830,7 @@ export function GachaApp({
           aria-label={t('未确认的操作', 'Pending action')}
         >
           {originalPurchase ? (
-            <p>
+            <p className="gacha-recovery__item">
               <strong>
                 {t(
                   `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
@@ -835,7 +878,7 @@ export function GachaApp({
               </strong>
             </p>
           ) : null}
-          {originalLabel ? (
+          {originalLabel || originalPurchase ? (
             <p>
               {withWordBreaks(pendingSummary, [
                 '登录',
@@ -956,7 +999,6 @@ export function GachaApp({
         {pageNotice}
       </div>
     ) : null;
-  const anchor = typeof feedbackLocation === 'object' ? feedbackLocation : null;
   const offerFeedback =
     page === 'shop' && !shopStale && feedback && anchor?.action === 'redeem'
       ? { product: anchor.product, content: feedback }
@@ -1060,6 +1102,7 @@ export function GachaApp({
           >
             <Button
               variant="ghost"
+              ref={exchangedTicket === 'permanent' ? exchangedBalance : undefined}
               disabled={busy}
               onClick={(event) => {
                 setTicket('permanent');
@@ -1076,6 +1119,7 @@ export function GachaApp({
             </Button>
             <Button
               variant="ghost"
+              ref={exchangedTicket === 'limited' ? exchangedBalance : undefined}
               disabled={busy}
               onClick={(event) => {
                 setTicket('limited');
@@ -1334,17 +1378,7 @@ export function GachaApp({
                     {recovery ? (
                       <Button
                         className="gacha-draw-actions__review"
-                        onClick={() => {
-                          const details = recoveryDetails.current;
-                          details?.focus({ preventScroll: true });
-                          const group = actionFeedback.current;
-                          const height = window.visualViewport?.height ?? window.innerHeight;
-                          if (group && group.getBoundingClientRect().height <= height) {
-                            group.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-                          } else {
-                            details?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-                          }
-                        }}
+                        onClick={() => reviewPending(recoveryDetails.current)}
                       >
                         {t('查看未确认的操作', 'Review pending action')}
                       </Button>
@@ -1665,7 +1699,7 @@ export function GachaApp({
             working ? (
               <p role="status">{t('正在兑换抽奖券…', 'Exchanging tickets…')}</p>
             ) : (
-              recovery
+              <div className="gacha-action-feedback">{recovery}</div>
             )
           ) : priceNotice ? (
             priceNotice
