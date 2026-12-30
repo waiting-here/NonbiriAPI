@@ -829,6 +829,24 @@ for (const [role, locale] of [
     const zh = locale === 'zh';
     const path = role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
     const rows = [1, 2].map((v) => row(role, v, role === 'steward'));
+    Object.assign(rows[1], {
+      caller_result_class: 'failed',
+      caller_error_code: 'upstream',
+      caller_status: 502,
+      attempt_count: '1',
+    });
+    const reportedError = {
+      ...attempt(role, 1),
+      upstream_code: 'rate_limit_exceeded',
+      error_diagnostics: {
+        category: 'upstream',
+        phase: 'upstream_response',
+        code: 'upstream_error',
+        headers_received: true,
+        upstream_status: 200,
+        protocol_complete: false,
+      },
+    };
     await page.route('**' + path + '**', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === path)
@@ -841,7 +859,10 @@ for (const [role, locale] of [
           json: {
             request: selected,
             delivery: { http_status: 200, bytes: 12345, failed: false },
-            attempts: { data: [attempt(role, 1)], next_cursor: null },
+            attempts: {
+              data: [selected === rows[1] ? reportedError : attempt(role, 1)],
+              next_cursor: null,
+            },
             attempt_pagination: windowFor(1, 1, 20),
           },
         });
@@ -913,6 +934,21 @@ for (const [role, locale] of [
     });
     await page.getByRole('button', { name: zh ? '下一条记录' : 'Next record' }).click();
     await expect(reader).toContainText(rows[1].id);
+    const warning = reader.locator('.failure-diagnostics .nb-note');
+    await expect(warning).toContainText(zh ? '随后在响应中报告错误' : 'then reported an error');
+    await withEnlargedView(page, 250, 'both', async () => {
+      await expectWholeWords(
+        warning.locator('strong,p'),
+        zh ? '上游|随后|报告|错误|环节|响应|重试|HTTP|200' : undefined,
+      );
+      await expectWholeWords(
+        reader.locator('.failure-diagnostics:has(> .nb-note) > dl dt'),
+        zh ? '确认|上游|HTTP|状态|协议|完成' : undefined,
+      );
+      expect(
+        await warning.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    });
     await page.getByRole('button', { name: zh ? '上一条记录' : 'Previous record' }).click();
     await page.getByRole('button', { name: zh ? '关闭' : 'Close', exact: true }).click();
     await expect(first).toBeFocused();

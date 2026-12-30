@@ -112,6 +112,37 @@
 .failure-diagnostics .nb-note p + p {
   margin-top: var(--nb-space-2);
 }
+.failure-diagnostics > dl dt:lang(zh):has(wbr),
+.failure-diagnostics .nb-note :is(strong, p):lang(zh):has(wbr),
+.failure-diagnostics > p:lang(zh):has(wbr) {
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+@container diagnostics (width < 15rem) {
+  .failure-diagnostics > .nb-note {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: min(0.4em, 3%);
+    padding: 0.6em 4%;
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .failure-diagnostics > .nb-note > :last-child:empty {
+    display: none;
+  }
+  .failure-diagnostics .nb-note p + p {
+    margin-top: 0.4em;
+  }
+}
+@container diagnostics (width < 8rem) {
+  .failure-diagnostics > .nb-note {
+    display: block;
+    font-size: min(var(--nb-font-size-sm), 16px);
+    padding-inline: 2%;
+  }
+  .failure-diagnostics .nb-note__icon {
+    float: inline-start;
+    margin-inline-end: 0.3em;
+  }
+}
 .failure-diagnostics dl > div {
   gap: var(--nb-space-3);
   padding-block: var(--nb-space-1);

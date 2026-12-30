@@ -1,4 +1,5 @@
 import { BreakablePathText } from './BreakablePathText';
+import { withWordBreaks } from './messageText';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
 import { useQuotaPermissionDenied } from './charity/donationActionAccess';
 import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
@@ -9,15 +10,7 @@ import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
@@ -733,7 +726,7 @@ function RuleCard({
                   validTimeZone(draft.time_zone, zones) ? (
                     <BreakablePathText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
                   ) : (
-                    ruleMessage(copy.zonePrompt)
+                    withWordBreaks(copy.zonePrompt)
                   )
                 }
               >
@@ -812,29 +805,6 @@ function structuralChangeMessages(
   return [...new Set(messages)];
 }
 
-// Preserve the message for selection and speech. Only offer extra break points
-// between words: a saved rule ID, time zone or amount may be part of the line.
-const ruleWords =
-  typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
-
-function ruleMessage(text: string) {
-  if (!ruleWords || !/\p{Script=Han}/u.test(text)) return text;
-  const breaks: number[] = [];
-  for (const { index } of ruleWords.segment(text)) {
-    const pair = text.slice(index - 1, index + 1);
-    if (!/^\p{Script=Han}{2}$/u.test(pair)) continue;
-    // Some dictionaries split these terms into single characters.
-    if (/^(新请求|预留|重试|调用|账务|时区)/u.test(text.slice(index - 1, index + 2))) continue;
-    breaks.push(index);
-  }
-  return [...breaks, text.length].map((end, i) => (
-    <Fragment key={end}>
-      {i > 0 ? <wbr /> : null}
-      {text.slice(breaks[i - 1] ?? 0, end)}
-    </Fragment>
-  ));
-}
-
 function comparisonLines(
   rules: readonly RecurringLimitRuleView[] | readonly RecurringLimitRuleInput[],
   copy: RecurringLimitsCopy,
@@ -878,32 +848,32 @@ function ConflictPanel({
   const resetLabel = t('recurringLimits.exact.anchor');
   return (
     <aside className="recurring-limits__conflict" role="alert">
-      <h4>{ruleMessage(copy.conflictTitle)}</h4>
-      <p>{ruleMessage(copy.conflictBody)}</p>
+      <h4>{withWordBreaks(copy.conflictTitle)}</h4>
+      <p>{withWordBreaks(copy.conflictBody)}</p>
       <div className="recurring-limits__comparison">
         <div>
-          <strong>{ruleMessage(copy.conflictAuthority)}</strong>
+          <strong>{withWordBreaks(copy.conflictAuthority)}</strong>
           <ul>
             {comparisonLines(comparison.authority.rules, copy, resetLabel).map((line) => (
-              <li key={line}>{ruleMessage(line)}</li>
+              <li key={line}>{withWordBreaks(line)}</li>
             ))}
           </ul>
         </div>
         <div>
-          <strong>{ruleMessage(copy.conflictDraft)}</strong>
+          <strong>{withWordBreaks(copy.conflictDraft)}</strong>
           <ul>
             {comparisonLines(attempted, copy, resetLabel).map((line, index) => (
-              <li key={`${line}-${index}`}>{ruleMessage(line)}</li>
+              <li key={`${line}-${index}`}>{withWordBreaks(line)}</li>
             ))}
           </ul>
         </div>
       </div>
       <div className="recurring-limits__conflict-actions">
         <Button type="button" onClick={onUseCurrent}>
-          <span>{ruleMessage(copy.useCurrent)}</span>
+          <span>{withWordBreaks(copy.useCurrent)}</span>
         </Button>
         <Button type="button" variant="ghost" onClick={onKeepDraft}>
-          <span>{ruleMessage(copy.keepDraft)}</span>
+          <span>{withWordBreaks(copy.keepDraft)}</span>
         </Button>
       </div>
     </aside>
@@ -1728,7 +1698,7 @@ export function RecurringLimits({
                 disabled={zones.isFetching}
                 onClick={() => void zones.refetch()}
               >
-                <span>{ruleMessage(copy.retryTimeZones)}</span>
+                <span>{withWordBreaks(copy.retryTimeZones)}</span>
               </Button>
             </div>
           ) : null}
@@ -1739,13 +1709,13 @@ export function RecurringLimits({
           ) : null}
           {structureMessages.length > 0 ? (
             <aside className="recurring-limits__changes" aria-label={copy.structuralChanges}>
-              <strong>{ruleMessage(copy.structuralChanges)}</strong>
+              <strong>{withWordBreaks(copy.structuralChanges)}</strong>
               <ul>
                 {structureMessages.map((message) => (
-                  <li key={message}>{ruleMessage(message)}</li>
+                  <li key={message}>{withWordBreaks(message)}</li>
                 ))}
               </ul>
-              <p>{ruleMessage(copy.preserveUsage)}</p>
+              <p>{withWordBreaks(copy.preserveUsage)}</p>
             </aside>
           ) : null}
           {comparison ? (
@@ -1759,48 +1729,48 @@ export function RecurringLimits({
           ) : null}
           {comparisonUnavailable ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{ruleMessage(copy.conflictTitle)}</strong>
-              <p>{ruleMessage(copy.authorityUnavailable)}</p>
+              <strong>{withWordBreaks(copy.conflictTitle)}</strong>
+              <p>{withWordBreaks(copy.authorityUnavailable)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending || read.isFetching}
                 onClick={() => void retryAuthorityRead()}
               >
-                <span>{ruleMessage(copy.retryAuthority)}</span>
+                <span>{withWordBreaks(copy.retryAuthority)}</span>
               </Button>
             </aside>
           ) : null}
           {authoritySyncPending ? (
             <p className="recurring-limits__saved" role="status">
-              {ruleMessage(copy.authoritySyncPending)}
+              {withWordBreaks(copy.authoritySyncPending)}
             </p>
           ) : null}
           {authoritySyncUnavailable ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{ruleMessage(copy.authoritySyncTitle)}</strong>
-              <p>{ruleMessage(copy.authoritySyncUnavailable)}</p>
+              <strong>{withWordBreaks(copy.authoritySyncTitle)}</strong>
+              <p>{withWordBreaks(copy.authoritySyncUnavailable)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending || read.isFetching || authoritySyncPending}
                 onClick={() => void retryAuthoritySync()}
               >
-                <span>{ruleMessage(copy.retryAuthority)}</span>
+                <span>{withWordBreaks(copy.retryAuthority)}</span>
               </Button>
             </aside>
           ) : null}
           {unknownScope === scope ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{ruleMessage(copy.unknownTitle)}</strong>
-              <p>{ruleMessage(copy.unknownBody)}</p>
+              <strong>{withWordBreaks(copy.unknownTitle)}</strong>
+              <p>{withWordBreaks(copy.unknownBody)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending}
                 onClick={retryOriginal}
               >
-                <span>{ruleMessage(copy.retryOriginal)}</span>
+                <span>{withWordBreaks(copy.retryOriginal)}</span>
               </Button>
             </aside>
           ) : null}
@@ -1812,7 +1782,7 @@ export function RecurringLimits({
           ) : null}
           {saveFeedback && !authoritySyncPending ? (
             <p className="recurring-limits__saved" role="status">
-              {ruleMessage(copy.saveSuccess)}
+              {withWordBreaks(copy.saveSuccess)}
             </p>
           ) : null}
           <FormActions>
@@ -1830,7 +1800,7 @@ export function RecurringLimits({
                 !expectedRevision
               }
             >
-              <span>{ruleMessage(save.isPending ? copy.saving : copy.save)}</span>
+              <span>{withWordBreaks(save.isPending ? copy.saving : copy.save)}</span>
             </Button>
             {dirty ? (
               <Button
