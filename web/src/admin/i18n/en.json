@@ -1039,7 +1039,7 @@
       "loginDenied": "Check your username and password and try again.",
       "loginLimited": "Too many sign-in attempts. Try again later.",
       "loginUnavailable": "We can’t sign you in right now. Try again later.",
-      "loginSession": "We could not confirm your session. Check that this site can use cookies, then reload the page."
+      "loginSession": "Session unconfirmed. Check this site’s cookie settings and reload."
     },
     "navigation": {
       "findPage": "Find a page",

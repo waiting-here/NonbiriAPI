@@ -60,9 +60,15 @@ test('admin sign-in keeps the intended page and distinguishes rejection from an 
     await submit.press('Enter');
     await expect(feedback).toContainText('请输入用户名和密码');
     expect(posts).toBe(0);
+    await name.fill('   ');
+    await password.fill('example');
+    await expect(feedback).toContainText('请输入用户名和密码');
     await name.fill('fixture-admin');
+    await expect(feedback).toHaveCount(0);
     for (const [i, hint] of [/用户名和密码/, /尝试过多/, /暂时不可用/, /会话/].entries()) {
       await password.fill('sample');
+      if (i < 2) await expect(feedback).toHaveCount(0);
+      else await expect(feedback).toContainText(i === 2 ? /尝试过多/ : /暂时不可用/);
       await password.press('Enter');
       await expect(feedback).toContainText(hint);
       await expect(form.getByRole('link')).toHaveCount(0);
@@ -83,6 +89,7 @@ test('admin sign-in keeps the intended page and distinguishes rejection from an 
     }
   });
   await password.fill('sample');
+  await expect(feedback).toContainText('会话');
   await password.press('Enter');
   await expect(page.locator('.nb-admin-header__actions')).toBeVisible();
   await expect(form).toHaveCount(0);
@@ -91,3 +98,56 @@ test('admin sign-in keeps the intended page and distinguishes rejection from an 
   expect(posts).toBe(replies.length);
   guard.assertResourceErrors([401, 401, 429, 503, 401]);
 });
+
+for (const status of [401, 429, 503]) {
+  test(`editing during a pending sign-in keeps the next draft (${status})`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockPublicConfig(page, 'admin');
+    await mockRoleSession(page, 'admin', 'anonymous');
+    let posts = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(ADMIN_ORIGIN + '/admin/api/login', async (route) => {
+      posts++;
+      await gate;
+      const code =
+        status === 401 ? 'unauthorized' : status === 429 ? 'rate_limited' : 'unavailable';
+      await route.fulfill({ status, json: { error: { code, message: 'Fixture response' } } });
+    });
+    await page.goto(ADMIN_ORIGIN + '/alerts');
+    const form = page.locator('.login-form');
+    const name = form.locator('input[autocomplete=username]');
+    const password = form.locator('input[type=password]');
+    const submit = form.getByRole('button');
+    const feedback = form.getByRole('alert');
+    await expect(name).toBeVisible();
+    const width = status === 429 ? 844 : 280;
+    await withEnlargedView(page, width, 'both', async () => {
+      await page.setViewportSize({ width, height: 320 });
+      await name.fill('fixture');
+      await password.fill('example');
+      try {
+        await password.press('Enter');
+        await expect(submit).toBeDisabled();
+        await expect(password).toHaveValue('');
+        await password.fill('next-example');
+        await password.press('Enter');
+        await expect.poll(() => posts).toBe(1);
+      } finally {
+        release();
+      }
+      await expect(submit).toBeEnabled();
+      await expect(password).toHaveValue('next-example');
+      await expect(password).toBeFocused();
+      await expect(password).toBeInViewport({ ratio: 0.99 });
+      if (status === 401) {
+        await expect(feedback).toHaveCount(0);
+      } else {
+        await expect(feedback).toContainText(status === 429 ? 'Too many' : 'right now');
+        await expect(feedback).toBeInViewport({ ratio: 0.99 });
+        await expectControlsInFrame(feedback, '.login-card');
+      }
+      expect(posts).toBe(1);
+    });
+  });
+}

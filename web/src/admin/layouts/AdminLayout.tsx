@@ -106,13 +106,32 @@ function AdminLogin({
   const [issue, setIssue] = useState<keyof typeof feedback | null>(null);
   const [error, setError] = useState<unknown>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const editedSinceSubmit = useRef(false);
+  const submittedFromMain = useRef(false);
+
+  const edit = (name: string, secret: string) => {
+    editedSinceSubmit.current = true;
+    setUsername(name);
+    setPassword(secret);
+    if (issue === 'denied' || (issue === 'missing' && name.trim() && secret)) {
+      setIssue(null);
+    }
+  };
+
   useEffect(() => {
     const message = feedbackRef.current;
     if (!message || busy) return;
-    // A disabled submit button can leave focus on the body. Leave other controls alone.
+    // A disabled submit button can leave focus on the body. A WebKit pointer
+    // submission can stay on main. Leave focus moved elsewhere alone.
     const active = document.activeElement;
-    if (active === document.body || message.closest('form')?.contains(active)) {
-      message.scrollIntoView?.({ block: 'nearest' });
+    if (
+      active === document.body ||
+      message.closest('form')?.contains(active) ||
+      (submittedFromMain.current && active === message.closest('main'))
+    ) {
+      const options = { block: 'nearest', inline: 'nearest', behavior: 'instant' } as const;
+      message.scrollIntoView?.(options);
+      if (active instanceof HTMLButtonElement) active.scrollIntoView?.(options);
     }
   }, [issue, busy]);
 
@@ -121,10 +140,12 @@ function AdminLogin({
     if (busy) return;
     setError(null);
     setIssue(null);
+    submittedFromMain.current = document.activeElement === event.currentTarget.closest('main');
     if (!username.trim() || !password) {
       setIssue('missing');
       return;
     }
+    editedSinceSubmit.current = false;
     const submittedPassword = password;
     setPassword('');
     setBusy(true);
@@ -141,7 +162,8 @@ function AdminLogin({
         if (isUnauthorized(requestError) || isNotFoundError(requestError)) setIssue('session');
         else setError(requestError);
       } else if (isUnauthorized(requestError)) {
-        setIssue('denied');
+        // A late rejection describes the submitted values, not the next draft.
+        if (!editedSinceSubmit.current) setIssue('denied');
       } else if (isApiError(requestError) && requestError.status === 429) {
         setIssue('limited');
       } else if (isApiError(requestError) && requestError.status === 503) {
@@ -178,7 +200,7 @@ function AdminLogin({
                   {...props}
                   className="nb-input"
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => edit(event.target.value, password)}
                   autoComplete="username"
                   maxLength={128}
                   required
@@ -192,7 +214,7 @@ function AdminLogin({
                   className="nb-input"
                   type="password"
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => edit(username, event.target.value)}
                   autoComplete="current-password"
                   maxLength={512}
                   required
@@ -201,7 +223,7 @@ function AdminLogin({
             </Field>
             {issue ? (
               <p ref={feedbackRef} className="field-error" role="alert">
-                {withWordBreaks(feedback[issue])}
+                {withWordBreaks(feedback[issue], ['用户名', '不可用', '会话', '刷新'])}
               </p>
             ) : null}
             {notice ? (

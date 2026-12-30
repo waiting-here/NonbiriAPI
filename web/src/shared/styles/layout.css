@@ -914,6 +914,33 @@ tr:first-child td {
   }
 }
 
+@container admin-auth (width < 12rem) {
+  .login-card .login-form > .field-error {
+    font-size: min(0.84rem, 16px);
+    line-height: 1.35;
+  }
+}
+@media (height <= 32rem) {
+  .login-form {
+    gap: min(1rem, 10px);
+  }
+  .login-form :is(.nb-input, .nb-btn) {
+    min-height: min(2.5rem, 48px);
+    font-size: min(1rem, 18px);
+    padding-block: 0.25em;
+  }
+  .login-card .login-form > .field-error {
+    font-size: min(0.84rem, 16px);
+    line-height: 1.35;
+  }
+  @container admin-auth (width < 7rem) {
+    .login-card .login-form > .field-error {
+      font-size: min(0.84rem, 14px);
+      line-height: 1.22;
+    }
+  }
+}
+
 /* A custom site name may take several lines. Show the title first
  * when the skip link lands in a shallow window. */
 @media (height <= 38rem) {
