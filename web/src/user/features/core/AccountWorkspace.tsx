@@ -147,9 +147,13 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
       <div className="account-preference-row">
         <div>
           <h3>{t('account.language')}</h3>
-          <p className="core-muted">{t('account.languageBody')}</p>
+          <p className="core-muted">
+            {withWordBreaks(t('account.languageBody'), ['保存', '生效'])}
+          </p>
           {user.lang === '' ? (
-            <p className="nb-small nb-muted">{t('account.languageUnsetHint')}</p>
+            <p className="nb-small nb-muted">
+              {withWordBreaks(t('account.languageUnsetHint'), ['设置', '语言', '错误', '提示'])}
+            </p>
           ) : null}
         </div>
         <Segmented
@@ -258,8 +262,10 @@ function LocalPreferences() {
       ].map((preference) => (
         <div className="account-preference-row" key={preference.label}>
           <div>
-            <h3>{preference.label}</h3>
-            <p className="core-muted">{preference.hint}</p>
+            <h3>{withWordBreaks(preference.label)}</h3>
+            <p className="core-muted">
+              {withWordBreaks(preference.hint, ['系统', '大小', '保存', '浏览器', '间距'])}
+            </p>
           </div>
           <Segmented
             label={preference.label}
@@ -572,7 +578,11 @@ export function AccountWorkspace({
       <PageHeader
         icon="account"
         title={t('account.title')}
-        description={t('account.description')}
+        description={
+          <>
+            {withWordBreaks(t('account.description'), ['资料', '语言', '浏览器', '显示', '偏好'])}
+          </>
+        }
         actions={
           <Link className="nb-btn nb-btn--secondary" to="/credits">
             {t('home.creditHistory')}

@@ -24,7 +24,8 @@
   cursor: wait;
 }
 .discord-access .nb-page-header :is(h1, p):lang(zh):has(wbr),
-.account-workspace .core-card :is(h2, p, a):lang(zh):has(wbr) {
+.account-workspace .nb-page-header__description:lang(zh):has(wbr),
+.account-workspace .core-card :is(h2, h3, p, a):lang(zh):has(wbr) {
   word-break: keep-all;
 }
 @container public-shell (width < 20rem) {
@@ -98,6 +99,9 @@
   word-break: keep-all;
 }
 @container user-shell (width < 12rem) {
+  .account-workspace .nb-page-header__description:lang(zh) {
+    font-size: min(1rem, 18px);
+  }
   .account-profile h2 {
     font-size: min(1.25rem, 20px);
   }
@@ -193,6 +197,19 @@
   }
 }
 
+@container account-settings (width < 12rem) {
+  .core-account-preferences h2,
+  .account-preference-row h3 {
+    font-size: min(1.125rem, 18px);
+  }
+  .account-preference-row p {
+    font-size: min(1rem, 16px);
+  }
+  .account-preference-row .nb-seg label > span {
+    padding-inline: 0.25em;
+    font-size: min(1rem, 15px);
+  }
+}
 .account-preference-row .nb-seg {
   width: auto;
 }

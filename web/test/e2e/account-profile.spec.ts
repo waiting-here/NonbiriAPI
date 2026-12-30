@@ -4,6 +4,36 @@ import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { expect, test } from './test';
 
 for (const locale of ['en', 'zh'] as const) {
+  test(`account preferences stay readable in narrow cards (${locale})`, async ({ page }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    await page.goto(USER_ORIGIN + '/account');
+    const preferences = page.locator('.core-account-preferences');
+    const groups = preferences.getByRole('radiogroup');
+    await expect(groups).toHaveCount(6);
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(
+        page.locator('.account-workspace .page-description'),
+        '[A-Za-z]{3,}|管理|账号|资料|语言|浏览器|显示|偏好',
+      );
+      const text = preferences.locator('h2, h3, p, .nb-seg label');
+      await expectControlsInFrame(text, '.core-card');
+      await expectWholeWords(
+        text,
+        '[A-Za-z]{3,}|保存|生效|系统|大小|浏览器|游戏|音乐|音质|音效|中文|英文|间距',
+      );
+      await page.locator('.account-profile .core-copy-value button').focus();
+      for (const group of await groups.all()) {
+        const selected = group.getByRole('radio', { checked: true });
+        await expect(selected).toHaveCount(1);
+        await page.keyboard.press('Tab');
+        await expect(selected).toBeFocused();
+        await expect(group.locator('label[data-selected]')).toBeInViewport({ ratio: 0.99 });
+      }
+    });
+  });
+
   test(`profile copy feedback stays inside its card at high zoom (${locale})`, async ({ page }) => {
     await page.addInitScript((lang) => {
       localStorage.setItem('nb.lang', lang);

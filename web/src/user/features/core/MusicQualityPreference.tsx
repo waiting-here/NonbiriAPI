@@ -1,3 +1,4 @@
+import { withWordBreaks } from '@shared/components/messageText';
 import { Segmented } from '@shared/components/ui';
 import { useState } from 'react';
 import { readMusicQuality, writeMusicQuality } from '../../games/common/audio/preferences';
@@ -10,8 +11,16 @@ export function MusicQualityPreference() {
   return (
     <div className="account-preference-row">
       <div>
-        <h3>{t('account.musicQuality')}</h3>
-        <p className="core-muted">{t('account.musicQualityBody')}</p>
+        <h3>{withWordBreaks(t('account.musicQuality'), ['游戏', '音乐', '音质'])}</h3>
+        <p className="core-muted">
+          {withWordBreaks(t('account.musicQualityBody'), [
+            '保存',
+            '浏览器',
+            '音乐',
+            '游戏',
+            '音效',
+          ])}
+        </p>
       </div>
       <Segmented
         label={t('account.musicQuality')}
