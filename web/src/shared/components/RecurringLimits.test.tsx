@@ -1145,6 +1145,7 @@ describe('RecurringLimits', () => {
     expect(screen.getAllByText(/140 calls/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/120 calls/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Starts at: Calendar boundary/)).toBeVisible();
+    expect(screen.queryByText(/Reset date and time:/)).not.toBeInTheDocument();
     expect(screen.getByText(/Time zone: Europe\/Berlin/)).toBeVisible();
     expect(screen.getByText(/Week starts on: Wednesday/)).toBeVisible();
     expect(limit).toHaveValue('120');
@@ -1161,6 +1162,35 @@ describe('RecurringLimits', () => {
     expect(screen.queryByText('The rules changed while you were editing.')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Limit')).toHaveValue('120');
     expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeEnabled();
+  });
+
+  it('shows both local reset times when only the seconds differ in a conflict', async () => {
+    const local = (seconds: string) => `2027-01-31T03:00:${seconds}`;
+    const exact = (seconds: string) =>
+      rule({ interval: 'month', alignment: 'exact_time', anchor_local: local(seconds) });
+    const { requests } = installQuotaFetch({
+      reads: [
+        response({ rules: [exact('01')] }),
+        response({ revision: '10', rules: [exact('02')] }),
+      ],
+      writes: [jsonResponse({ error: { code: 'conflict', message: 'stale revision' } }, 409)],
+    });
+    await renderAdmin();
+    const input = await screen.findByLabelText('Reset date and time');
+    fireEvent.change(input, { target: { value: local('03') } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+
+    const warning = await screen.findByText('The rules changed while you were editing.');
+    const comparison = within(warning.closest('aside')!).getAllByRole('listitem');
+    expect(comparison).toHaveLength(2);
+    expect(comparison[0]).toHaveTextContent('Reset date and time: 2027-01-31 03:00:02');
+    expect(comparison[1]).toHaveTextContent('Reset date and time: 2027-01-31 03:00:03');
+    for (const line of comparison) expect(line).toHaveTextContent('Time zone: UTC');
+    expect(putRequests(requests)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my draft' }));
+    expect((input as HTMLInputElement).value).toMatch(/^2027-01-31T03:00:03(?:\.000)?$/);
+    expect(putRequests(requests)).toHaveLength(1);
   });
 
   it('anchors a kept draft to the latest authority revision', async () => {

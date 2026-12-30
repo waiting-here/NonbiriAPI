@@ -829,6 +829,7 @@ function ruleMessage(text: string) {
 function comparisonLines(
   rules: readonly RecurringLimitRuleView[] | readonly RecurringLimitRuleInput[],
   copy: RecurringLimitsCopy,
+  resetLabel: string,
 ): string[] {
   if (rules.length === 0) return [copy.noRules];
   return rules.map((rule, index) => {
@@ -841,6 +842,9 @@ function comparisonLines(
       `${copy.mode}: ${copy.modeValue[rule.mode]}`,
       `${copy.interval}: ${copy.intervalValue[rule.interval]}`,
       `${copy.alignment}: ${startsAt}`,
+      ...(rule.alignment === 'exact_time' && rule.anchor_local
+        ? [`${resetLabel}: ${rule.anchor_local.replace('T', ' ')}`]
+        : []),
       `${copy.timeZone}: ${rule.time_zone}`,
       `${copy.weekStartsOn}: ${copy.weekStartValue(rule.week_starts_on)}`,
       `${copy.limit}: ${metricWithUnit(rule.limit, rule.metric, copy)}`,
@@ -861,6 +865,8 @@ function ConflictPanel({
   onUseCurrent: () => void;
   onKeepDraft: () => void;
 }) {
+  const { t } = useTranslation();
+  const resetLabel = t('recurringLimits.exact.anchor');
   return (
     <aside className="recurring-limits__conflict" role="alert">
       <h4>{ruleMessage(copy.conflictTitle)}</h4>
@@ -869,7 +875,7 @@ function ConflictPanel({
         <div>
           <strong>{ruleMessage(copy.conflictAuthority)}</strong>
           <ul>
-            {comparisonLines(comparison.authority.rules, copy).map((line) => (
+            {comparisonLines(comparison.authority.rules, copy, resetLabel).map((line) => (
               <li key={line}>{ruleMessage(line)}</li>
             ))}
           </ul>
@@ -877,7 +883,7 @@ function ConflictPanel({
         <div>
           <strong>{ruleMessage(copy.conflictDraft)}</strong>
           <ul>
-            {comparisonLines(attempted, copy).map((line, index) => (
+            {comparisonLines(attempted, copy, resetLabel).map((line, index) => (
               <li key={`${line}-${index}`}>{ruleMessage(line)}</li>
             ))}
           </ul>
