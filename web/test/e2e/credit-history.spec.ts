@@ -7,8 +7,32 @@ import {
   userSession,
 } from './support';
 import { USER_ORIGIN } from './ports';
+import { withEnlargedView } from '../controls';
+import { appearanceFixtures } from './appearance-fixtures';
 
 test.use({ timezoneId: 'America/New_York' });
+
+test('arrow keys keep the selected asset visible on a short screen', async ({ page }) => {
+  await installLoopbackNetworkBoundary(page.context());
+  await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+  await page.goto(USER_ORIGIN + '/credits');
+  const group = page.locator('.credit-history__toolbar').getByRole('radiogroup');
+  const options = group.getByRole('radio');
+  await expect(options).toHaveCount(5);
+  await withEnlargedView(page, 280, 'both', async () => {
+    await page.setViewportSize({ width: 280, height: 320 });
+    await options.first().focus();
+    for (const key of ['ArrowRight', 'ArrowLeft']) {
+      for (let i = 1; i <= 5; i++) {
+        await page.keyboard.press(key);
+        const current = options.nth((key === 'ArrowRight' ? i : 5 - i) % 5);
+        await expect(current).toBeChecked();
+        await expect(current).toBeFocused();
+        await expect(group.locator('label[data-selected]')).toBeInViewport({ ratio: 0.99 });
+      }
+    }
+  });
+});
 
 test('credit history keeps the full selected reason readable on empty results', async ({
   page,
