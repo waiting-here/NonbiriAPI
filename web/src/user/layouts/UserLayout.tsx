@@ -24,7 +24,7 @@ import {
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import {
-  apiFetch,
+  apiSignOut,
   isApiError,
   isMfaRequired,
   isNotFoundError,
@@ -157,7 +157,7 @@ export function UserLayout() {
   // server response is delayed or the request fails, so stale session data
   // cannot briefly re-open the old account.
   const logout = useMutation({
-    mutationFn: () => apiFetch<void>('/api/auth/logout', { method: 'POST' }),
+    mutationFn: () => apiSignOut('user'),
     onMutate: () => {
       setLogoutRequested(true);
       clearManagementSession(queryClient, 'steward');

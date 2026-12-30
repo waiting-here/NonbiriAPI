@@ -5,6 +5,7 @@ import { publicConfigOptions } from './publicConfig';
 import {
   ApiError,
   apiFetch,
+  apiSignOut,
   isForbidden,
   isTemporaryReadError,
   isUnauthorized,
@@ -12,6 +13,37 @@ import {
 } from './http';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ['user', '/api/auth/logout'],
+  ['admin', '/admin/api/logout'],
+] as const)(
+  'only accepts the direct sign-out confirmation from the %s station',
+  async (station, path) => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetch);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(apiSignOut(station)).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({ method: 'POST', redirect: 'error', credentials: 'same-origin' }),
+    );
+    for (const response of [
+      new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
+      new Response('<html>Login</html>', { headers: { 'Content-Type': 'text/html' } }),
+      new Response(null, { status: 202 }),
+    ]) {
+      fetch.mockResolvedValueOnce(response);
+      await expect(apiSignOut(station)).rejects.toMatchObject({
+        code: 'invalid_response',
+        status: response.status,
+      });
+    }
+    fetch.mockRejectedValueOnce(new TypeError('Redirect blocked'));
+    await expect(apiSignOut(station)).rejects.toMatchObject({ code: 'network_error' });
+    expect(fetch).toHaveBeenCalledTimes(5);
+  },
+);
 
 it('accepts an MFA session check only from the session challenge response header', async () => {
   const check = 'x'.repeat(43);

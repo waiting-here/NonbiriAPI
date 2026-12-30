@@ -366,6 +366,16 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
   return { response, verify };
 }
 
+// Both sign-out endpoints confirm revocation with 204. A redirected login
+// page or a proxy's successful response is not that confirmation.
+export async function apiSignOut(station: 'user' | 'admin'): Promise<void> {
+  const path = station === 'admin' ? '/admin/api/logout' : '/api/auth/logout';
+  const { response } = await stationResponse(path, { method: 'POST', redirect: 'error' });
+  if (response.status !== 204) {
+    throw new ApiError('invalid_response', 'The server did not confirm sign-out.', response.status);
+  }
+}
+
 // Only save a complete attachment from the expected endpoint. An HTML
 // sign-in page or a successful JSON error envelope is not a download.
 export async function apiAttachment(

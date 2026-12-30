@@ -120,3 +120,40 @@ test('admin sign-out stays unconfirmed until a new login succeeds', async ({ pag
   expect(posts).toBe(2);
   expect(exits).toBe(1);
 });
+
+for (const station of ['user', 'admin'] as const) {
+  test(`${station} does not accept a replacement page as confirmation of sign-out`, async ({
+    page,
+  }) => {
+    const admin = station === 'admin';
+    const root = admin ? ADMIN_ORIGIN : USER_ORIGIN;
+    const logout = admin ? '/admin/api/logout' : '/api/auth/logout';
+    const session = admin ? '/admin/api/session' : '/api/session';
+    await mockRoleSession(page, station, station);
+    await mockPublicConfig(page, station);
+    let exits = 0;
+    let readsAfterExit = 0;
+    await page.route(root + session, (route) => {
+      if (exits) readsAfterExit++;
+      return route.fallback();
+    });
+    await page.route(root + logout, (route) => {
+      exits++;
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<h1>Unexpected gateway content</h1>',
+      });
+    });
+    await page.goto(root + (admin ? '/' : '/account'));
+    const menu = page.locator('.nb-account-trigger');
+    await menu.click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: /still be signed in/ })).toContainText(
+      'invalid response',
+    );
+    await expect(page.getByText('Unexpected gateway content')).toHaveCount(0);
+    expect(exits).toBe(1);
+    expect(readsAfterExit).toBe(0);
+  });
+}

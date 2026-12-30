@@ -18,7 +18,13 @@ import { ErrorState, LoadingState, PageFooter, RequestErrorText } from '@shared/
 import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
-import { apiFetch, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import {
+  apiFetch,
+  apiSignOut,
+  isApiError,
+  isNotFoundError,
+  isUnauthorized,
+} from '@shared/query/http';
 import { ThemeToggle, DisplayPreferences } from '@shared/theme/ThemeToggle';
 
 import { useAdminSession } from '../data';
@@ -375,7 +381,7 @@ export function AdminLayout() {
     setMenuOpen(false);
     setLogoutBusy(true);
     try {
-      await apiFetch<void>('/admin/api/logout', { method: 'POST' });
+      await apiSignOut('admin');
       clearManagementSession(queryClient, 'admin');
       await session.refetch();
       setMenuOpen(false);
