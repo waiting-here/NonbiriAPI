@@ -59,6 +59,42 @@ describe('failure observations', () => {
     expect(screen.getByText(/2027-01-15T08:00:01.000Z/)).toBeVisible();
   });
 
+  it('distinguishes a reported error after HTTP 200 from an HTTP refusal', () => {
+    const upstream = {
+      category: 'upstream',
+      phase: 'upstream_response',
+      code: 'upstream_error',
+      upstream_status: 200,
+      headers_received: true,
+      protocol_complete: false,
+    };
+    const renderDetails = (patch: Record<string, unknown> = {}) => (
+      <FailureDetails failure={normalizeFailure({ ...upstream, ...patch })} />
+    );
+    const { rerender } = render(renderDetails());
+    const reported = 'The upstream sent HTTP 200, then reported an error';
+    expect(screen.getByText(reported)).toBeVisible();
+    expect(screen.getByText('Observed during: Processing the upstream response.')).toBeVisible();
+    expect(screen.getByText('Completion was not confirmed')).toBeVisible();
+    expect(screen.queryByText(/This site started its response/)).toBeNull();
+    rerender(renderDetails({ upstream_status: 429 }));
+    expect(screen.getByText('429')).toBeVisible();
+    expect(screen.getByText('The upstream service returned an error')).toBeVisible();
+    expect(screen.queryByText(reported)).toBeNull();
+    for (const patch of [
+      { upstream_status: null },
+      { upstream_status: 201 },
+      { headers_received: false },
+      { headers_received: undefined },
+      { code: 'connection_reset' },
+      { category: 'protocol' },
+      { phase: 'parse_sse' },
+    ]) {
+      rerender(renderDetails({ ...patch, message: 'rate_limit_exceeded' }));
+      expect(screen.queryByText(reported)).toBeNull();
+    }
+  });
+
   it('keeps clean EOF distinct from the missing protocol end signal', () => {
     render(
       <FailureDetails

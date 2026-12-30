@@ -45,6 +45,12 @@ export function FailureDetails({
         {t(failure === null ? 'common.failure.unavailable' : 'common.failure.missing')}
       </p>
     );
+  const errorAfterOK =
+    failure.category === 'upstream' &&
+    failure.phase === 'upstream_response' &&
+    failure.code === 'upstream_error' &&
+    failure.headers_received === true &&
+    failure.upstream_status === 200;
   const facts = [
     ['common.failure.headers', flag(failure.headers_received)],
     ['common.failure.eof', flag(failure.body_eof)],
@@ -72,7 +78,11 @@ export function FailureDetails({
     >
       <Note
         tone="warn"
-        title={t(failureReasonKey(failure.code) ?? failureCategoryKey(failure.category))}
+        title={t(
+          errorAfterOK
+            ? 'common.failure.errorAfterOK'
+            : (failureReasonKey(failure.code) ?? failureCategoryKey(failure.category)),
+        )}
       >
         <p>{t('common.failure.atPhase', { phase: t(failurePhaseKey(failure.phase)) })}</p>
         <p>
