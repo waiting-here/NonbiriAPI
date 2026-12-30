@@ -176,7 +176,7 @@ function GameCard({ card }: { card: CenterCard }) {
           )}
         </div>
         <p className="game-card-desc" title={bodyText}>
-          {bodyText}
+          {withWordBreaks(bodyText, ['单竿', '签名靴', '三线', '下一局', '图鉴'])}
         </p>
         <div className="game-card-foot">
           <span className="game-card-meta">

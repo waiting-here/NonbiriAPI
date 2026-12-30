@@ -219,6 +219,11 @@
   overflow-wrap: anywhere;
 }
 
+.game-card-detail:lang(zh),
+.game-card-desc:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
 .game-card-detail .game-money,
 .game-card-reward {
   white-space: normal;
@@ -860,6 +865,17 @@ p.game-privacy-control > a {
   }
   .game-card-heading h2 {
     font-size: min(var(--nb-font-size-lg), 22px);
+  }
+}
+
+@container game-center (width < 6rem) {
+  .game-center-card__body .game-card-heading h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 18px);
+  }
+  .game-center-card__body .game-card-desc,
+  .game-card-detail,
+  .game-center-rankings .nb-toggle__text > span {
+    font-size: min(var(--nb-font-size-xs), 16px);
   }
 }
 

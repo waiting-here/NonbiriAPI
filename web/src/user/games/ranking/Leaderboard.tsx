@@ -1,5 +1,6 @@
 import { ProfileVisibility } from '../common/ProfileVisibility';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Illustration } from '@shared/components/Illustration';
 import { useTranslation } from 'react-i18next';
 import { Fold, Field } from '@shared/components/ui';
@@ -121,6 +122,7 @@ function RankingPanel({
           : board === 'bidding'
             ? text('ranking.positiveProfitsBeforeFeesAcrossAllThree')
             : text('ranking.positiveProfitsBeforeFeesAreAddedSeparately');
+  const explanation = withWordBreaks(help, ['返还', '输赢', '入场费', '调账', '对局', '入榜']);
   const data = !query.error && owner ? query.data : undefined;
   const rows = [...(data?.rows ?? []), ...(data?.me ? [data.me] : [])];
   const hasPeriodSelect = board === 'bidding' || board === 'blackjack';
@@ -144,10 +146,10 @@ function RankingPanel({
       </div>
       {foldHelp ? (
         <Fold plain title={t('user.games.presentation.calculation')}>
-          <p>{help}</p>
+          <p>{explanation}</p>
         </Fold>
       ) : (
-        <p className="nb-small nb-muted">{help}</p>
+        <p className="nb-small nb-muted">{explanation}</p>
       )}
       {hasPeriodSelect ? (
         <div className="rank-actions">
@@ -201,10 +203,12 @@ function RankingPanel({
             <Illustration name="empty" className="rank-empty__art" />
             <p className="rank-empty__title">{text('ranking.noQualifyingRankingsYet')}</p>
             <p className="nb-small nb-muted">
-              {t(
-                board === 'charity'
-                  ? 'user.games.ranking.charityEmptyHint'
-                  : 'user.games.ranking.emptyHint',
+              {withWordBreaks(
+                t(
+                  board === 'charity'
+                    ? 'user.games.ranking.charityEmptyHint'
+                    : 'user.games.ranking.emptyHint',
+                ),
               )}
             </p>
           </div>

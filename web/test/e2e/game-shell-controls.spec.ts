@@ -937,6 +937,42 @@ for (const width of [1440, 768, 390])
     });
   }
 
+for (const locale of ['en', 'zh'] as const) {
+  test(`game cards and expanded ranking help keep words intact (${locale})`, async ({ page }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    await page.route('**/api/games', (route) => route.fulfill({ json: gamesSnapshotWire() }));
+    await page.route('**/api/games/leaderboards/**', (route) =>
+      route.fulfill({
+        json: { as_of: 1800000000, statistics_start: 1700000000, window: '7d', rows: [], me: null },
+      }),
+    );
+    await page.goto(USER_ORIGIN + '/games');
+    const cards = page.locator('a.game-center-card');
+    await expect(cards).toHaveCount(10);
+    await withEnlargedView(page, 280, 'both', async () => {
+      const names = cards.locator('h2, .game-card-desc, .game-card-detail, .game-card-reward');
+      await expectControlsInFrame(names, '.game-center-card');
+      await expectWholeWords(names, '[A-Za-z]{3,}|游戏|积分|奖励|签名靴|图鉴|下一局');
+      await expectWholeWords(
+        page.locator('.game-center-rankings .nb-toggle__text > span'),
+        '[A-Za-z]{3,}|游戏|关闭|展示|对局|身份|昵称|头像',
+      );
+      const boards = page.locator('.game-center-rankings .progression-ranking');
+      await expect(boards).toHaveCount(2);
+      for (const board of await boards.all()) {
+        await board.locator('summary').press('Enter');
+        const help = board.locator('.nb-fold__body p');
+        await expect(help).toBeVisible();
+        await expectControlsInFrame(help, '.progression-ranking');
+        await expectWholeWords(help, '[A-Za-z]{3,}|游戏|奖励|积分|返还|对局');
+        await expectWholeWords(board.locator('.rank-empty p'), '[A-Za-z]{3,}|游戏|完成');
+      }
+    });
+  });
+}
+
 test('game anonymity keeps the existing idempotent profile save', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
   await mockRoleSession(page, 'user', 'user');

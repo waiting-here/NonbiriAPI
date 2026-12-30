@@ -1327,7 +1327,7 @@
           "anonymous": "在<term>排行榜</term>中<term>匿名</term>",
           "sharedPrivacy": "所有<term>游戏</term><term>排行榜</term>共用<term>游戏</term>大厅中的<term>匿名</term><term>设置。</term>",
           "anonymousSettings": "匿名设置",
-          "anonymousHelp": "适用于所有<term>游戏</term><term>排行榜。</term>关闭后将展示你的<term>昵称</term>和<term>头像。</term><term>三人猜拳</term>对局等强制公开身份的场景中，其他<term>玩家</term>仍会看到你的<term>昵称</term>和<term>头像。</term>",
+          "anonymousHelp": "<term>适用于</term><term>所有</term><term>游戏</term><term>排行榜。</term><term>关闭</term>后将<term>展示</term>你的<term>昵称</term>和<term>头像。</term><term>三人猜拳</term><term>对局</term>等<term>强制</term><term>公开</term><term>身份</term>的<term>场景</term>中，其他<term>玩家</term><term>仍会</term>看到你的<term>昵称</term>和<term>头像。</term>",
           "savingPrivacy": "正在保存匿名设置…",
           "checkPrivacy": "重新读取当前设置",
           "privacyChanged": "上次保存后，匿名设置又有变动。开关显示的是当前设置，如需更改，请重新选择。",

@@ -8,6 +8,9 @@
   align-items: start;
   gap: 1rem;
 }
+.progression-ranking p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .rank-actions {
   display: flex;
   align-items: flex-end;
@@ -142,6 +145,13 @@
   .progression-ranking .rank-empty .nb-small,
   .rank-privacy .nb-toggle__text > span {
     font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+
+@container (width < 8rem) {
+  .progression-ranking .nb-fold__body > p,
+  .progression-ranking > p.nb-small {
+    font-size: min(1rem, 16px);
   }
 }
 

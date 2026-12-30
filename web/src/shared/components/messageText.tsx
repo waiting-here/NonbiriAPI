@@ -5,7 +5,7 @@ import { Fragment } from 'react';
 const words =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
 
-export function withWordBreaks(text: string) {
+export function withWordBreaks(text: string, terms: readonly string[] = []) {
   if (!words || !/\p{Script=Han}/u.test(text)) return text;
   const breaks: number[] = [];
   for (const { index } of words.segment(text)) {
@@ -18,6 +18,15 @@ export function withWordBreaks(text: string) {
       /^(新请求|预留|重试|调用|账务|时区|上游|响应|限流|环节|账号|用户)/u.test(
         text.slice(index - 1, index + 2),
       )
+    )
+      continue;
+    // Keep short, page-specific terms intact even if the dictionary
+    // suggests breaks inside them. A break immediately before or after is fine.
+    if (
+      terms.some((term) => {
+        const start = text.lastIndexOf(term, index - 1);
+        return start >= 0 && start + term.length > index;
+      })
     )
       continue;
     breaks.push(index);
