@@ -28,6 +28,15 @@
 .log-model__kind {
   display: block;
 }
+.log-model__kind > span:lang(zh) {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+.log-result .nb-badge > span:lang(zh) {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .log-table :is(.log-model__kind, td[data-column='result'] .nb-sub):lang(zh) {
   word-break: keep-all;
   overflow-wrap: anywhere;

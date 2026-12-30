@@ -189,53 +189,83 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
-test('steward result badges keep longer words together under zoom', async ({ page }) => {
-  const { origin, guard } = await prepare(page, 'steward', 'en', 390);
-  const cases = [
-    [
-      429,
-      'rate_limited',
-      'model',
-      'the model connection has reached both its per-minute and concurrent request limits',
-    ],
-    [429, 'rate_limited', 'model', 'the model connections were unavailable for different reasons'],
-    [
-      503,
-      'service_unavailable',
-      'model',
-      'the request deadline expired while waiting for a model connection',
-    ],
-    [503, 'unbound_model', 'model', 'the model usage budget could not cover this request'],
-    [500, 'internal', 'request', 'the accounting service has no room for a new reservation'],
-  ] as const;
-  const data = cases.map(([caller_status, caller_error_code, field, reason], index) => ({
-    ...row('steward', 2),
-    id: requestID(index + 1),
-    caller_result_class: 'failed',
-    attempt_count: '0',
-    usage: { ...usage, total_tokens: '0', output_tokens: '0' },
-    caller_status,
-    caller_error_code,
-    rejection_detail: { field, reason },
-  }));
-  await page.route(origin + '/api/steward/logs?*', (route) =>
-    route.fulfill({ json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 20) } }),
-  );
-  await page.goto(origin + '/steward?tab=logs&from=&to=');
-  const badges = page.locator('.log-table .log-result .nb-badge');
-  await expect(badges).toHaveText([
-    /concurrency/,
-    /different reasons/,
-    /waiting for a model connection/,
-    /model quota/,
-    /accounting reservation/,
-  ]);
-  await withEnlargedView(page, 280, 'both', async () => {
-    await expectWholeWords(badges, '[A-Za-z]{3,}|429|503|500');
+for (const locale of ['zh', 'en'] as const) {
+  test(`steward result badges keep longer words together under zoom (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 390);
+    const cases = [
+      [
+        429,
+        'rate_limited',
+        'model',
+        'the model connection has reached both its per-minute and concurrent request limits',
+      ],
+      [
+        429,
+        'rate_limited',
+        'model',
+        'the model connections were unavailable for different reasons',
+      ],
+      [
+        503,
+        'service_unavailable',
+        'model',
+        'the request deadline expired while waiting for a model connection',
+      ],
+      [503, 'unbound_model', 'model', 'the model usage budget could not cover this request'],
+      [500, 'internal', 'request', 'the accounting service has no room for a new reservation'],
+      [
+        503,
+        'service_unavailable',
+        'request',
+        'the accounting service was busy while processing this request',
+      ],
+    ] as const;
+    const data = cases.map(([caller_status, caller_error_code, field, reason], index) => ({
+      ...row('steward', 2),
+      id: requestID(index + 1),
+      caller_result_class: 'failed',
+      attempt_count: '0',
+      usage: { ...usage, total_tokens: '0', output_tokens: '0' },
+      caller_status,
+      caller_error_code,
+      requested_streaming: [null, true, false][index % 3],
+      rejection_detail: { field, reason },
+    }));
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs&from=&to=');
+    const badges = page.locator('.log-table .log-result .nb-badge');
+    const zh = locale === 'zh';
+    await expect(badges).toHaveText(
+      zh
+        ? [/频率和并发/, /多种原因/, /等待模型连接/, /额度不足/, /预留空间不足/, /记账服务繁忙/]
+        : [
+            /concurrency/,
+            /different reasons/,
+            /waiting for a model connection/,
+            /model quota/,
+            /accounting reservation/,
+            /Accounting service busy/,
+          ],
+    );
+    const modes = page.locator('.log-model__kind');
+    await expect(modes.first()).toContainText(zh ? '请求方式未知' : 'Request mode unknown');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(
+        badges,
+        '[A-Za-z]{3,}|429|503|500|模型|连接|频率|并发|上限|多种|原因|不可用|额度|预留|空间|不足|繁忙|等待|超时',
+      );
+      if (zh) await expectWholeWords(modes, '请求|方式|未知|非流式|流式');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
   });
-  guard.assertNone();
-});
-
+}
 test('a narrow log filter keeps the entire site UTC offset together', async ({ page }) => {
   const { origin, guard } = await prepare(page, 'steward', 'zh', 390);
   await mockJson(page, {

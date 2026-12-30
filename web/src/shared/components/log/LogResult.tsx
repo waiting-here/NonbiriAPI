@@ -1,3 +1,4 @@
+import { withWordBreaks } from '../messageText';
 import { rejectionFieldLabel } from './rejectionField';
 import { useTranslation } from 'react-i18next';
 import type { RoleLogRow } from './data';
@@ -214,16 +215,35 @@ const platformResults: Record<string, string> = {
   service_unavailable: 'logs.platformResult.serviceUnavailable',
 };
 
+const resultTerms = [
+  '每分钟',
+  '并发',
+  '已满',
+  '额度',
+  '冷却中',
+  '不可用',
+  '路由',
+  '用量',
+  '超时',
+  '记账',
+  '繁忙',
+] as const;
+
 export function LogResultBadge({ row }: { row: RoleLogRow }) {
   const { t } = useTranslation();
   const result = logResult(row);
   const field = result.describesModel ? undefined : row.rejection_detail?.field;
+  const label = t(
+    logResultCopyKey(row.role, result.key, row.rejection_reason ?? row.caller_error_code),
+    {
+      status: row.caller_status ?? '—',
+    },
+  );
+  const words = withWordBreaks(label, resultTerms);
   return (
     <span className="log-result">
       <span className={`nb-badge nb-badge--${result.tone}`}>
-        {t(logResultCopyKey(row.role, result.key, row.rejection_reason ?? row.caller_error_code), {
-          status: row.caller_status ?? '—',
-        })}
+        {typeof words === 'string' ? words : <span>{words}</span>}
       </span>
       {field && field !== 'request' && (
         <small className="log-result__field">{rejectionFieldLabel(field, t)}</small>

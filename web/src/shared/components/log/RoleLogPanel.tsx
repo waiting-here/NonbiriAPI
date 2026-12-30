@@ -1,3 +1,4 @@
+import { withWordBreaks } from '../messageText';
 import { rejectionFieldLabel } from './rejectionField';
 import { LogReadError, logAccessLost } from '@shared/observability/logReadAccess';
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
@@ -1017,7 +1018,7 @@ function ScopedRoleLogPanel({
           {mode && (
             <>
               {' '}
-              · <span>{mode}</span>
+              · <span>{withWordBreaks(mode, ['请求方式', '非流式'])}</span>
             </>
           )}
         </span>
