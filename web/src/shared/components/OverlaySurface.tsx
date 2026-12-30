@@ -269,9 +269,11 @@ export function SuggestionSurface({
   return (
     <OverlayPortal>
       <FocusScope restoreFocus>
-        <section {...mergeProps(overlayProps, positionProps)} ref={ref} className={className}>
-          {content}
-        </section>
+        <div className="nb-suggestions-viewport">
+          <section {...mergeProps(overlayProps, positionProps)} ref={ref} className={className}>
+            {content}
+          </section>
+        </div>
       </FocusScope>
     </OverlayPortal>
   );

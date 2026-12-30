@@ -654,6 +654,23 @@ test.describe('recurring limits in the complete charity pages', () => {
         await expect(hint).toContainText(zh ? '当前偏移' : 'UTC+5:30');
         await expectWholeWords(hint, '[A-Za-z]{3,}|当前偏移|当地示例');
         await added.getByLabel(zh ? '上限' : 'Limit', { exact: true }).fill('20');
+
+        // Reopen the selected value in landscape. A moving option could receive the pointer up.
+        await page.setViewportSize({ width: 720, height: 320 });
+        await timeZone.evaluate((input) => {
+          input.scrollIntoView({ block: 'center', behavior: 'instant' });
+          const rect = input.getBoundingClientRect();
+          window.scrollBy({ top: rect.top + (rect.height - innerHeight) / 2, behavior: 'instant' });
+        });
+        const box = (await timeZone.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(city).toBeInViewport({ ratio: 0.9 });
+        await expect(timeZone).toBeFocused();
+        expect(Math.abs((await timeZone.boundingBox())!.y - box.y)).toBeLessThan(3);
+        await timeZone.press('Escape');
+        await expect(city).toHaveCount(0);
+        await expect(timeZone).toHaveValue(chosen);
+        await page.setViewportSize({ width: 280, height: 840 });
         await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
       });

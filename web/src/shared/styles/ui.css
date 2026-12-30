@@ -2906,8 +2906,15 @@ span.nb-inline {
   width: 100%;
   padding-inline: min(0.75rem, 4%);
 }
-.nb-suggestions-popover {
+/* Revealing the selected option must not scroll the page under a pressed pointer. */
+.nb-suggestions-viewport {
+  position: fixed;
+  inset: 0;
   z-index: var(--nb-z-dialog);
+  pointer-events: none;
+}
+.nb-suggestions-popover {
+  pointer-events: auto;
   zoom: calc(1 / var(--nb-suggestion-zoom, 1));
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -2940,6 +2947,18 @@ span.nb-inline {
     padding-block: min(0.35rem, 6px);
     font-size: min(1rem, 16px);
     line-height: 1.35;
+  }
+}
+@media (height < 26rem) {
+  .nb-suggestions > input {
+    min-height: min(2.5rem, max(40px, 2.5em));
+    padding-block: min(0.5rem, 0.4em);
+  }
+  .nb-suggestions-popover {
+    min-width: min(18rem, calc(100vw - 40px));
+  }
+  .nb-suggestions-list [role='option'] {
+    padding-block: min(0.375rem, 4px);
   }
 }
 .nb-suggestions-list [data-focused],
