@@ -10,9 +10,10 @@ const modeKeys = {
 
 function useCloudflareStatus(enabled: boolean, mode?: CloudflareProxyMode) {
   const { t } = useTranslation();
-  return enabled
-    ? t(mode ? modeKeys[mode] : 'common.cloudflareProxy.new')
-    : t('common.cloudflareProxy.off');
+  if (enabled) return t(mode ? modeKeys[mode] : 'common.cloudflareProxy.new');
+  if (mode === 'worker') return t('common.cloudflareProxy.offWorker');
+  if (mode === 'legacy') return t('common.cloudflareProxy.offLegacy');
+  return t('common.cloudflareProxy.off');
 }
 
 export function CloudflareProxyField({

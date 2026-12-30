@@ -240,7 +240,7 @@ describe('endpoint policy management', () => {
         'The universal Worker takes priority. These legacy endpoint routes are not used.',
       ),
     ).toBeVisible();
-    expect(screen.getByText(/not connectivity or health/)).toBeVisible();
+    expect(screen.getByText(/Check connectivity and health separately/)).toBeVisible();
     await view.user.click(screen.getByRole('tab', { name: 'Extra backoff rules' }));
     expect(screen.getByLabelText('Rule 1 value')).toHaveValue('draft-kept');
     await view.user.click(screen.getByRole('button', { name: 'Back to endpoints' }));
@@ -259,6 +259,15 @@ describe('endpoint policy management', () => {
       await open('/endpoint-policies?view=routes');
       const panel = screen.getByRole('tabpanel', { name: 'Outbound routes' });
       await within(panel).findByText('Forwarding service');
+      expect(
+        within(panel).getByText(/connects directly to the fixed Codex endpoints/),
+      ).toBeVisible();
+      const status = {
+        worker: /Model lists and key checks use the universal Cloudflare Worker/,
+        legacy: /Model lists and key checks use matching legacy routes/,
+        direct: /model lists and key checks go directly to the provider/,
+      };
+      expect(within(panel).getByText(status[mode])).toBeVisible();
       if (mode === 'worker') {
         expect(within(panel).getByText('https://worker.example')).toBeVisible();
         expect(

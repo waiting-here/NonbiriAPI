@@ -105,11 +105,13 @@
     "announcementTitleSearch": "Search by title",
     "cloudflareProxy": {
       "label": "Cloudflare forwarding",
-      "off": "Off. Requests connect directly to upstreams.",
-      "new": "When on, requests use the site’s configured forwarding service. If none is configured, requests connect directly.",
-      "worker": "A universal Cloudflare Worker is configured. Requests use it when forwarding is on.",
-      "legacy": "Legacy endpoint routes only: forwarding applies to matching upstreams. Ask an administrator to configure a universal Worker.",
-      "direct": "No forwarding service is configured. Requests currently connect directly to upstreams."
+      "off": "Off. Calls to this model go directly to the provider. This switch does not affect model lists or key checks.",
+      "offWorker": "Off. Calls to this model go directly to the provider. Model lists and key checks still use the Cloudflare Worker.",
+      "offLegacy": "Off. Calls to this model go directly to the provider. Model lists and key checks still use matching legacy routes.",
+      "new": "When on, model calls use forwarding if configured. This switch does not affect model lists or key checks.",
+      "worker": "On. Calls to this model use the Cloudflare Worker. Model lists and key checks use it even when this switch is off.",
+      "legacy": "On. Calls to this model use matching legacy routes. Model lists and key checks use matching routes even when this switch is off.",
+      "direct": "On, but no forwarding service is configured. Model calls, model lists and key checks go directly to the provider."
     },
     "headers": {
       "request": "Complete request headers",
@@ -2643,7 +2645,7 @@
         "week": "Weekly",
         "month": "Monthly"
       },
-      "routesHelp": "This page shows the running service’s configuration, not connectivity or health. Update deployment configuration and restart the service to change it.",
+      "routesHelp": "These are the active model forwarding settings. Check connectivity and health separately. Restart after changing the deployment settings. The assistant always connects directly to the fixed Codex endpoints.",
       "loadedCount": "{{count}} legacy endpoint routes",
       "loadedRoutes": "Legacy endpoint routes",
       "sourceURL": "Source base URL",
@@ -2658,9 +2660,9 @@
       "workerOrigin": "Worker origin",
       "legacyInactive": "The universal Worker takes priority. These legacy endpoint routes are not used.",
       "proxyMode": {
-        "worker": "Universal Cloudflare Worker configured. Models with forwarding on use it.",
-        "legacy": "Legacy endpoint routes configured. Only matching upstreams are forwarded; configure a universal Worker to cover new upstreams.",
-        "direct": "No forwarding service configured. Requests currently connect directly to upstreams."
+        "worker": "Model lists and key checks use the universal Cloudflare Worker. Model calls use it only when forwarding is on for that model.",
+        "legacy": "Model lists and key checks use matching legacy routes. Model calls also require forwarding to be on for that model.",
+        "direct": "No forwarding service is configured. Model calls, model lists and key checks go directly to the provider."
       }
     },
     "modalityPricing": {

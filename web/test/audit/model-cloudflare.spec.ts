@@ -284,7 +284,8 @@ test('personal models default on and retain a changed setting after a real revis
     await expect(toggle).toHaveCount(0);
     expect((await read(context, origin, path)).cloudflare_proxy_enabled).toBe(false);
     await page.reload();
-    await expect(page.getByText(copy.off, { exact: true })).toBeVisible();
+    const off = current.cloudflare_proxy_mode === 'worker' ? copy.offWorker : copy.off;
+    await expect(page.getByText(off, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Edit model', exact: true }).click();
     await expectManagedHeaders(page);
     expect((await read(context, origin, path)).session_headers).toEqual(managedHeaders);
