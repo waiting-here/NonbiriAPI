@@ -57,6 +57,10 @@
   min-width: 0;
 }
 
+.recurring-limits__account-scope {
+  min-width: min(100%, 9rem);
+}
+
 .recurring-limits__header p,
 .recurring-limits__notice,
 .recurring-limits__privacy,

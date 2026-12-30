@@ -351,7 +351,7 @@ const zh: RecurringLimitsCopy = {
   slidingStart: '滑动窗口；无固定起算',
   deleteEffect: '删除规则会停止它对新发送调用的约束；已有用量和账务保留。',
   preserveUsage: '已发出的请求仍按原规则结算。',
-  browserZone: (zone) => `当前浏览器时区：${zone}`,
+  browserZone: (zone) => `浏览器时区：${zone}`,
   zoneExample: (zone, offset, local) => `${zone} · 当前偏移 ${offset} · 当地示例 ${local}`,
   periodValue: (business, browser) => `${business} · ${browser}`,
   transitionValue: (business, browser) => `${business} · ${browser}`,
