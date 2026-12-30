@@ -242,12 +242,17 @@ export function SuggestionSurface({
     const trigger = triggerRef.current;
     const surface = ref.current;
     if (!open || !trigger || !surface) return;
+    const root = surface.ownerDocument.documentElement;
     const resize = () => {
+      // React Aria measures in viewport pixels. Only the list content should inherit page zoom.
+      const zoom = root.currentCSSZoom || parseFloat(getComputedStyle(root).zoom) || 1;
+      surface.style.setProperty('--nb-suggestion-zoom', String(zoom));
       surface.style.width = String(trigger.getBoundingClientRect().width) + 'px';
     };
     resize();
     const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     sizeObserver?.observe(trigger);
+    sizeObserver?.observe(root);
     const visibilityObserver =
       typeof IntersectionObserver === 'undefined'
         ? null

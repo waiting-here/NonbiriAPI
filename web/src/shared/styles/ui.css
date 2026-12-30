@@ -2907,7 +2907,10 @@ span.nb-inline {
 }
 .nb-suggestions-popover {
   z-index: var(--nb-z-dialog);
-  min-width: 0;
+  zoom: calc(1 / var(--nb-suggestion-zoom, 1));
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: min(15rem, calc(100vw - 40px));
   max-width: calc(100vw - var(--nb-space-4));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
@@ -2915,16 +2918,28 @@ span.nb-inline {
   box-shadow: var(--nb-elevation-overlay);
 }
 .nb-suggestions-list {
+  zoom: var(--nb-suggestion-zoom, 1);
+  container: suggestions / inline-size;
+  min-width: 0;
+  min-height: 0;
   max-height: 18rem;
   overflow-y: auto;
-  padding: var(--nb-space-1);
+  overscroll-behavior: contain;
+  padding: min(var(--nb-space-1), 2%);
   outline: none;
 }
 .nb-suggestions-list [role='option'] {
-  padding: var(--nb-space-2) var(--nb-space-3);
+  padding: var(--nb-space-2) min(var(--nb-space-3), 3%);
   overflow-wrap: anywhere;
   border-radius: var(--nb-radius-sm);
   cursor: pointer;
+}
+@container suggestions (width < 14rem) {
+  .nb-suggestions-list [role='option'] {
+    padding-block: min(0.35rem, 6px);
+    font-size: min(1rem, 16px);
+    line-height: 1.35;
+  }
 }
 .nb-suggestions-list [data-focused],
 .nb-suggestions-list [data-selected] {

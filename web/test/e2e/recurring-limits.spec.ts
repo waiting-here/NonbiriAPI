@@ -630,6 +630,19 @@ test.describe('recurring limits in the complete charity pages', () => {
         await button(zh ? '+ 每日重置' : '+ Daily reset').click();
         await expect(rule).toHaveCount(2);
         const added = rule.last();
+        const timeZone = added.getByRole('combobox', {
+          name: zh ? '时区' : 'Time zone',
+          exact: true,
+        });
+        await timeZone.fill('Asia/Kol');
+        await timeZone.press('ArrowDown');
+        const city = page.getByRole('option', { name: 'Asia/Kolkata', exact: true });
+        await expect(city).toBeInViewport({ ratio: 0.8 });
+        await expect(timeZone).toBeInViewport({ ratio: 0.5 });
+        if (zh) await city.click();
+        else await timeZone.press('Enter');
+        await expect(timeZone).toHaveValue('Asia/Kolkata');
+        await expect(added).toContainText('UTC+5:30');
         await added.getByLabel(zh ? '上限' : 'Limit', { exact: true }).fill('20');
         await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
@@ -639,7 +652,7 @@ test.describe('recurring limits in the complete charity pages', () => {
       expect(flow.state.writes[0]?.payload).toMatchObject({
         upstream_model_id: name,
         rules: [
-          { interval: 'day', limit: '20' },
+          { interval: 'day', limit: '20', time_zone: 'Asia/Kolkata' },
           { id: RULE_ID, interval: '5h', limit: '100' },
         ],
       });
