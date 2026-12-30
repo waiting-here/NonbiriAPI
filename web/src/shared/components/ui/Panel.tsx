@@ -1,4 +1,4 @@
-import { type AriaAttributes, type ReactNode } from 'react';
+import { type AriaAttributes, type ReactNode, type Ref } from 'react';
 
 export function Panel({
   children,
@@ -26,11 +26,13 @@ export function Panel({
 
 export function PanelHead({
   title,
+  headingRef,
   description,
   actions,
   level = 2,
 }: {
   title: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
   description?: ReactNode;
   actions?: ReactNode;
   level?: 2 | 3;
@@ -39,7 +41,9 @@ export function PanelHead({
   return (
     <div className="nb-panel__head">
       <div>
-        <H>{title}</H>
+        <H ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+          {title}
+        </H>
         {description ? <p>{description}</p> : null}
       </div>
       {actions ? <div className="nb-inline">{actions}</div> : null}

@@ -18,7 +18,7 @@ import {
   mockPublicConfig,
   mockRoleSession,
 } from './support';
-import { MFA_FIXTURE_SECRET, mockAccountMfa } from '../fixtures/mfa';
+import { MFA_FIXTURE_SECRET, MFA_FIXTURE_SESSION, mockAccountMfa } from '../fixtures/mfa';
 import { managedUserFixture } from '../fixtures/managedUsers';
 import en from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import zh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
@@ -210,6 +210,71 @@ for (const required of [false, true]) {
       expect.soft(metrics.overflow).toBeLessThanOrEqual(0);
       expect.soft(metrics.clipped).toEqual([]);
     }
+  });
+}
+
+for (const outcome of ['recover', 'leave', 'denied'] as const) {
+  test(`retry authenticator status without repeating account actions (${outcome})`, async ({
+    page,
+  }) => {
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    const fixture = await mockAccountMfa(page);
+    const requests: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(USER_ORIGIN + '/api/auth/mfa', async (route) => {
+      const req = route.request();
+      requests.push(req.method());
+      expect(req.headers()['x-mfa-session']).toBe(MFA_FIXTURE_SESSION);
+      if (requests.length === 2) await gate;
+      if (requests.length > 2) {
+        if (outcome !== 'denied') return route.fallback();
+        return route.fulfill({
+          status: 403,
+          json: { error: { code: 'forbidden', message: 'Access denied.' } },
+        });
+      }
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: 'rate_limited', message: 'Try again soon.' } },
+      });
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const panel = page.locator('.mfa-stack');
+    const retry = panel.getByRole('button', { name: en.common.retry });
+    const other = page.locator('.account-profile .core-copy-value button');
+    await expect(other).toBeVisible();
+    await expect(panel.getByRole('alert')).toBeVisible();
+    try {
+      await retry.press('Enter');
+      await expect(retry).toHaveAttribute('aria-busy', 'true');
+      await expect(retry).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await expect.poll(() => requests.length).toBe(2);
+    } finally {
+      release();
+    }
+    await expect(retry).toBeEnabled();
+    await expect(retry).toBeFocused();
+    if (outcome === 'leave') {
+      await other.focus();
+      await retry.dispatchEvent('click');
+    } else {
+      await retry.press('Enter');
+    }
+    await expect(retry).toHaveCount(0);
+    if (outcome === 'denied') {
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(panel.getByRole('button')).toHaveCount(0);
+    } else {
+      await expect(panel.getByRole('button', { name: en.mfa.enable })).toBeVisible();
+    }
+    const title = page.getByRole('heading', { name: en.mfa.accountTitle, exact: true });
+    await expect(outcome === 'leave' ? other : title).toBeFocused();
+    expect(requests).toEqual(['GET', 'GET', 'GET']);
+    expect(fixture.writes).toEqual([]);
   });
 }
 

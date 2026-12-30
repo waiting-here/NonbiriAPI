@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { ErrorState, LoadingState } from '@shared/components/States';
+import { isTemporaryReadError } from '@shared/query/http';
 import { getMfa, type MfaStatus } from '@shared/operations/mfa';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
@@ -22,44 +23,61 @@ function MfaSettings({ sessionCheck }: { sessionCheck: string }) {
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [mode, setMode] = useState<'enable' | 'disable' | 'verify' | null>(null);
-  const lifetime = useRef<AbortController | null>(null);
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      try {
-        const next = await getMfa(sessionCheck, signal);
-        if (!signal.aborted) setStatus(next);
-      } catch (failure) {
-        if (!signal.aborted) setError(failure);
-      }
-    },
-    [sessionCheck],
-  );
-  useEffect(() => {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retryRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (button === document.activeElement) heading.current?.focus();
+    };
+  }, []);
+  const [loading, setLoading] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    if (active.current) return;
     const controller = new AbortController();
-    lifetime.current = controller;
+    active.current = controller;
+    setLoading(true);
+    try {
+      const next = await getMfa(sessionCheck, controller.signal);
+      if (!controller.signal.aborted) {
+        setStatus(next);
+        setError(null);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setLoading(false);
+      }
+    }
+  }, [sessionCheck]);
+  useEffect(() => {
+    let disposed = false;
     queueMicrotask(() => {
-      if (!controller.signal.aborted) void load(controller.signal);
+      if (!disposed) void load();
     });
     return () => {
-      controller.abort();
-      lifetime.current = null;
+      disposed = true;
+      active.current?.abort();
+      active.current = null;
     };
   }, [load]);
   return (
     <Panel>
-      <PanelHead title={t('mfa.accountTitle')} description={t('mfa.accountDescription')} />
+      <PanelHead
+        headingRef={heading}
+        title={t('mfa.accountTitle')}
+        description={t('mfa.accountDescription')}
+      />
       <PanelBody>
         <div className="mfa-stack">
           {error ? (
             <ErrorState
               error={error}
-              onRetry={() => {
-                const signal = lifetime.current?.signal;
-                if (signal) {
-                  setError(null);
-                  void load(signal);
-                }
-              }}
+              retryRef={retryRef}
+              retryPending={loading}
+              onRetry={isTemporaryReadError(error) ? load : undefined}
             />
           ) : !status ? (
             <LoadingState />
