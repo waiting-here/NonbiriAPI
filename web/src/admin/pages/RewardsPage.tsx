@@ -764,27 +764,41 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
                     <p className="reward-summary-text">
                       {conditionSummary(c.conditions, assets, english, t, time)}
                     </p>
-                    <p>
-                      {english && c.claimed === 1
-                        ? '1 recipient'
-                        : t('common.rewards.claimedCount', {
-                            amount: formatCount(c.claimed).display,
-                          })}
-                      {c.quota != null
-                        ? ' / ' +
-                          formatCount(c.quota).display +
-                          ' · ' +
-                          text('剩余名额 ', 'Remaining ') +
-                          formatCount(Math.max(0, c.quota - c.claimed)).display
-                        : ''}
-                      {c.kind === 'broadcast' &&
-                        ' · ' +
-                          t('common.rewards.deliveryCounts', {
-                            pending: formatCount(c.pending).display,
-                            failed: formatCount(c.failed).display,
-                            skipped: formatCount(c.skipped).display,
-                          })}
-                    </p>
+                    <ul className="reward-totals">
+                      <li>
+                        {english && c.claimed === 1
+                          ? '1 recipient'
+                          : t('common.rewards.claimedCount', {
+                              amount: formatCount(c.claimed).display,
+                            })}
+                        {c.quota != null && ' / ' + formatCount(c.quota).display}
+                      </li>
+                      {c.quota != null && (
+                        <li>
+                          {text('剩余名额 ', 'Remaining ')}
+                          {formatCount(Math.max(0, c.quota - c.claimed)).display}
+                        </li>
+                      )}
+                      {c.kind === 'broadcast' && (
+                        <>
+                          <li>
+                            {t('common.rewards.deliveryPendingCount', {
+                              amount: formatCount(c.pending).display,
+                            })}
+                          </li>
+                          <li>
+                            {t('common.rewards.deliveryFailedCount', {
+                              amount: formatCount(c.failed).display,
+                            })}
+                          </li>
+                          <li>
+                            {t('common.rewards.deliverySkippedCount', {
+                              amount: formatCount(c.skipped).display,
+                            })}
+                          </li>
+                        </>
+                      )}
+                    </ul>
                     {c.kind === 'code' && (
                       <p className="nb-small nb-muted">
                         {t('common.rewards.starts')}:{' '}

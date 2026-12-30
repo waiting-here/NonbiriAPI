@@ -107,22 +107,47 @@ describe('reward management', () => {
     },
   );
 
+  const campaign = {
+    id: 'rw_abcdefghijklmnopqrstuv',
+    title: 'Earlier broadcast',
+    kind: 'broadcast',
+    enabled: true,
+    conditions: { op: 'all' },
+    rewards: [{ asset: 'general', quantity: '10' }],
+    claimed: 1,
+    matched: 1,
+    skipped: 0,
+    pending: 0,
+    failed: 0,
+    revision: 1,
+    created_at: 1800000000,
+  };
+
+  it('keeps each delivery count with its label and shows the remaining code quota', async () => {
+    const writes = fixture(0, () => ({
+      items: [
+        { ...campaign, pending: 3, skipped: 2, matched: 6 },
+        {
+          ...campaign,
+          id: 'rw_0000000000000000000002',
+          kind: 'code',
+          title: 'Earlier code',
+          code: 'SPRING',
+          quota: 1234,
+          claimed: 234,
+        },
+      ],
+      next_cursor: '',
+    }));
+    await openEditor();
+    await screen.findByText(campaign.title);
+    for (const label of ['1 recipient', 'Pending 3', 'Failed 0', 'Skipped 2', 'Remaining 1,000'])
+      expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText('234 recipients / 1,234')).toBeVisible();
+    expect(writes).toHaveLength(0);
+  });
+
   it('distinguishes an empty filter or page from an empty history without changing drafts', async () => {
-    const campaign = {
-      id: 'rw_abcdefghijklmnopqrstuv',
-      title: 'Earlier broadcast',
-      kind: 'broadcast',
-      enabled: true,
-      conditions: { op: 'all' },
-      rewards: [{ asset: 'general', quantity: '10' }],
-      claimed: 1,
-      matched: 1,
-      skipped: 0,
-      pending: 0,
-      failed: 0,
-      revision: 1,
-      created_at: 1800000000,
-    };
     const writes = fixture(0, (params) => {
       if (params.get('kind') === 'code' || params.get('reserved') || params.get('cursor'))
         return { items: [], next_cursor: '' };

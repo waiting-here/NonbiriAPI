@@ -48,6 +48,19 @@
 .reward-admin .reward-entry p {
   margin: 0;
 }
+.reward-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reward-totals li {
+  min-width: 0;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
 .reward-admin .reward-entry .reward-summary {
   max-width: none;
 }
