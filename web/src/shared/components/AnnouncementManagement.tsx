@@ -294,18 +294,20 @@ export function AnnouncementManagement({
         <Card>
           <h2>{t('management.announcements.newDraft')}</h2>
           <p>{t('management.announcements.draftHint')}</p>
+          <AnnouncementContentFields
+            disabled={locked}
+            draft={draft}
+            onReview={() => setReviewed(true)}
+            onChange={updateDraft}
+          />
+          {reviewed && !draftValid ? (
+            <p className="field-error" role="alert">
+              {t('management.announcements.validation')}
+            </p>
+          ) : null}
+          {/* Keep validation outside the fieldset. Inserting a sibling before a size
+              container here can collapse all its controls in Chromium. */}
           <fieldset disabled={locked} className="nb-fieldset nb-stack">
-            <AnnouncementContentFields
-              disabled={locked}
-              draft={draft}
-              onReview={() => setReviewed(true)}
-              onChange={updateDraft}
-            />
-            {reviewed && !draftValid ? (
-              <p className="field-error" role="alert">
-                {t('management.announcements.validation')}
-              </p>
-            ) : null}
             <Fields className="announcement-settings">
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (

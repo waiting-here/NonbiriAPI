@@ -64,6 +64,48 @@ const cases = [
   },
 ] as const;
 
+test('announcement settings stay usable when title and body validation changes', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockPublicConfig(page, 'admin');
+  await mockRoleSession(page, 'admin', 'admin');
+  await page.route('**/admin/api/time-context', (route) =>
+    route.fulfill({ json: { mode: 'site', offset_minutes: 330 } }),
+  );
+  await page.route('**/admin/api/announcements**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    await route.fulfill({
+      json: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      },
+    });
+  });
+  await page.goto(`${ADMIN_ORIGIN}/announcements`);
+  await page.getByRole('button', { name: '创建草稿', exact: true }).click();
+  const expiry = page.getByLabel('到期时间（可选）', { exact: true });
+  const pin = page.getByRole('checkbox', { name: '置顶', exact: true });
+  const save = page.getByRole('button', { name: '创建私有草稿', exact: true });
+  const body = page.getByLabel('中文正文', { exact: true });
+  await expect(expiry).toBeEnabled();
+  await pin.check();
+  await page.getByLabel('中文标题', { exact: true }).fill('时间测试');
+  await body.focus();
+  await expect(save).toBeDisabled();
+  await expect(pin).toBeVisible();
+  await body.fill('测试正文');
+  await expect(save).toBeEnabled();
+  await expect(expiry).toBeVisible();
+  await expect(pin).toBeChecked();
+  await pin.uncheck();
+  await expect(pin).not.toBeChecked();
+  guard.assertNone();
+});
+
 for (const scenario of cases) {
   const inputLocal = 'input' in scenario ? scenario.input : '2026-03-08T02:30:00';
   test.describe(`${scenario.zone} ${scenario.locale} ${scenario.theme}`, () => {
