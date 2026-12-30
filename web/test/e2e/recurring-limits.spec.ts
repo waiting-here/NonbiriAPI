@@ -4,7 +4,12 @@ import type {
   RecurringLimitRuleView,
   RecurringLimitsWritePayload,
 } from '../../src/shared/operations/recurringLimits';
-import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -672,6 +677,9 @@ test.describe('recurring limits in the complete charity pages', () => {
         await expect(timeZone).toHaveValue(chosen);
         await page.setViewportSize({ width: 280, height: 840 });
         await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
+        const changes = panel.locator('.recurring-limits__changes');
+        await expectWholeWords(changes, '[A-Za-z]{3,}|新请求|保存|规则');
+        await expectControlsInFrame(changes.locator('li'), '.recurring-limits__changes');
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
       });
       await expect.poll(() => flow.state.writes.length).toBe(1);

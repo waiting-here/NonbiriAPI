@@ -390,6 +390,37 @@
 }
 
 @container recurring-editor (width < 12rem) {
+  .recurring-limits__form .nb-btn {
+    max-width: 100%;
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em min(0.75rem, 3%);
+  }
+
+  .recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh) {
+    word-break: keep-all;
+  }
+
+  .recurring-limits__changes,
+  .recurring-limits__conflict,
+  .recurring-limits__unknown {
+    padding-block: 0.6em;
+    gap: 0.5em;
+  }
+
+  .recurring-limits__changes ul,
+  .recurring-limits__comparison ul {
+    list-style-position: inside;
+    padding-inline-start: 0;
+  }
+
+  .recurring-limits__form :is(h4, strong, p, li, .nb-btn, .recurring-limits__hint) {
+    text-wrap: pretty;
+  }
+
+  .recurring-limits__form :is(h4, strong, .nb-btn, .recurring-limits__saved) {
+    text-wrap: balance;
+  }
+
   .recurring-limits__toggle {
     display: block;
     padding-inline: 0;
@@ -404,6 +435,14 @@
     display: block;
   }
 
+  .recurring-limits__form,
+  .recurring-limits__form :is(h4, p, .nb-btn, .recurring-limits__hint),
+  .recurring-limits__notice,
+  .recurring-limits__privacy,
+  .recurring-limits__empty,
+  .recurring-limits__limit-note,
+  .recurring-limits__new-note,
+  .recurring-limits__state-help,
   .recurring-limits__header,
   .recurring-limits__header :is(h3, p),
   .recurring-limits__toolbar,
@@ -434,6 +473,8 @@
 }
 
 @container recurring-editor (width < 130px) {
+  .recurring-limits__form,
+  .recurring-limits__form :is(h4, p, .nb-btn, .recurring-limits__hint),
   .recurring-limits__metrics dt,
   .recurring-limits__header p,
   .recurring-limits__rule-body :is(.nb-wrapping-select__label, .nb-field__help) {
