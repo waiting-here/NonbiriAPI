@@ -249,11 +249,14 @@ export function GachaApp({
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
+    storedAction(port.scope),
+  );
   const [rejection, setRejection] = useState<Rejection | null>(null);
   const failedDraw = rejection?.scope === 'draw' ? rejection : null;
   const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
   const pageError = rejection?.scope === 'page' ? rejection.message : '';
-  const exchangeIssue = dialog === 'buy' ? purchaseError || error : '';
+  const exchangeIssue = dialog === 'buy' && !pendingState ? purchaseError || error : '';
   const exchangeFeedback = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const target = exchangeFeedback.current;
@@ -311,9 +314,6 @@ export function GachaApp({
     }
   });
   const inFlight = useRef(false);
-  const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
-    storedAction(port.scope),
-  );
   const pending = useRef(pendingState);
   const recoveryDetails = useRef<HTMLDivElement | null>(null);
   const focusChosenPool = useRef(false);
@@ -742,9 +742,10 @@ export function GachaApp({
             </p>
           ) : null}
           <p>
+            {error || t('还没收到结果。', 'No result yet.')}
             {t(
-              '还没收到结果。重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
-              'No result yet. Retrying completes the original request if needed. You won’t be charged twice.',
+              '重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
+              ' Retrying completes the original request if needed. You won’t be charged twice.',
             )}
           </p>
         </div>
@@ -940,7 +941,7 @@ export function GachaApp({
           tabIndex={0}
         >
           {pageError && <Note tone="bad">{pageError}</Note>}
-          {dialog !== 'buy' && error && <Note tone="bad">{error}</Note>}
+          {dialog !== 'buy' && !pendingState && error && <Note tone="bad">{error}</Note>}
           {!besideDraw && failure}
           {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && !selectedPool && (

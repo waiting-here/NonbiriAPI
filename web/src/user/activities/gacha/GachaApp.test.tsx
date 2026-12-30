@@ -742,6 +742,10 @@ it.each([true, false])(
     expect(await screen.findByText(/登录账号已切换/)).toBeVisible();
     expect(port.load).not.toHaveBeenCalled();
     if (retry) {
+      expect(screen.getByRole('group', { name: '未确认的操作' })).toHaveTextContent(
+        /登录账号已切换/,
+      );
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(keys).toEqual([keys[0], keys[0]]);
       expect(JSON.parse(sessionStorage.getItem(stored)!)).toMatchObject({ key: keys[0] });
       expect(screen.getByRole('button', { name: '重试原操作' })).toBeEnabled();
@@ -1136,6 +1140,11 @@ it.each(['missing', 'other pool', 'wrong count', 'empty', 'unknown card'])(
     const retry = await screen.findByRole('button', { name: '重试原操作' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText('已完成')).not.toBeInTheDocument();
+    const pending = screen.getByRole('group', { name: '未确认的操作' });
+    expect(pending).toHaveTextContent(/无法核对这次操作的明细/);
+    expect(pending).toHaveTextContent(/不会再扣费/);
+    expect(pending).not.toHaveTextContent(/还没收到结果/);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     const stored = 'nb.gacha.pending:' + scope;
     expect(JSON.parse(sessionStorage.getItem(stored)!)).toMatchObject({
       key: send.mock.calls[1][1],
