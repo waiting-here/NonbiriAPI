@@ -79,6 +79,25 @@ afterEach(() => {
 });
 
 describe('credit history time filters', () => {
+  it('shows the actual seconds on a link covering part of a minute', async () => {
+    const range = 'from=' + (from + 35) + '&to=' + (from + 53);
+    const path = '/api/credits/history?asset_type=all&page=1&page_size=20&' + range;
+    const calls = installJsonFetchFixtures([
+      { method: 'GET', path: '/api/time-zones', body: { version: 'fixture', zones: ['UTC'] } },
+      { method: 'GET', path, body: page },
+    ]);
+    await renderWithProviders(<SessionCredits />, {
+      station: 'user',
+      role: 'user',
+      route: '/credits?' + range,
+    });
+    expect(await screen.findByLabelText('From')).toHaveDisplayValue(
+      /^2026-09-08T12:34:35(?:\.000)?$/,
+    );
+    expect(screen.getByLabelText('Before')).toHaveDisplayValue(/^2026-09-08T12:34:53(?:\.000)?$/);
+    await waitFor(() => expect(calls.mock.calls.map(([url]) => String(url))).toContain(path));
+  });
+
   it('resets a failed time conversion without requiring the user to repair the input', async () => {
     installJsonFetchFixtures([
       { method: 'GET', path: '/api/time-zones', body: { version: 'fixture', zones: ['UTC'] } },

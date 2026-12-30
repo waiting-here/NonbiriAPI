@@ -1133,9 +1133,12 @@ it('restores the user model draft with the query on Back and Forward', async () 
   expect(await screen.findByText(comparisonTitle('A'))).toBeVisible();
   const model = screen.getByRole('textbox', { name: 'Model' });
   expect(model).toHaveValue('A');
+  const search = within(model.closest('form')!);
+  expect(search.getByLabelText('From')).toHaveAttribute('step', '1');
+  expect(search.getByLabelText('To')).toHaveAttribute('step', '1');
   await view.user.clear(model);
   await view.user.type(model, 'B');
-  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
+  await view.user.click(search.getByRole('button', { name: 'Search' }));
   expect(await screen.findByText(comparisonTitle('B'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
@@ -1146,6 +1149,8 @@ it('restores the user model draft with the query on Back and Forward', async () 
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('A');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('B');
+  for (const [, filters] of api.user.mock.calls)
+    expect(filters).toMatchObject({ from: 1790000000, to: 1790003600 });
 });
 
 it.each(['admin', 'steward'] as const)(

@@ -4,7 +4,13 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
-import { createTimeDraft, timeDraftValue, type TimeDraft, type TimeStation } from '@shared/time';
+import {
+  createTimeDraft,
+  timeDraftValue,
+  timePrecisionFor,
+  type TimeDraft,
+  type TimeStation,
+} from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import './logs.css';
 import { logRequestID, logFilterIssue, logFilterText } from './data';
@@ -50,7 +56,7 @@ export function LogFilters({
   onOpenRequest,
 }: LogFiltersProps) {
   const { t } = useTranslation();
-  const formatDateTime = useDateTimeFormatter();
+  const formatDateTime = useDateTimeFormatter(timePrecisionFor(state.fromUnix, state.toUnix));
   const form = useRef<HTMLFormElement>(null);
   const [lookupReset, setLookupReset] = useState(0);
   const initialDrafts = () => ({ ...state.filters, ...state.rejected });

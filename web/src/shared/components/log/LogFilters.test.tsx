@@ -62,6 +62,35 @@ describe('shared log filters', () => {
     });
   });
 
+  it('distinguishes linked bounds in the same minute and restores minute-only entry', async () => {
+    const onApply = vi.fn();
+    const start = Date.parse('2026-09-08T12:34:35Z') / 1000;
+    const render = (fromUnix: number, toUnix: number) => (
+      <LogFilters
+        station="user"
+        fields={fields}
+        state={{ filters: {}, fromUnix, toUnix }}
+        onApply={onApply}
+      />
+    );
+    const view = await renderWithProviders(render(start, start + 18), { station: 'user' });
+    const from = screen.getByLabelText('Filter by start time');
+    const to = screen.getByLabelText('Filter by end time');
+    expect(screen.getByText(/From: .*12:34:35/)).toBeVisible();
+    expect(screen.getByText(/To: .*12:34:53/)).toBeVisible();
+    expect(from).toHaveAttribute('step', '1');
+    expect(from).toHaveDisplayValue(/^2026-09-08T12:34:35(?:\.000)?$/);
+    expect(to).toHaveDisplayValue(/^2026-09-08T12:34:53(?:\.000)?$/);
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(onApply).toHaveBeenCalledWith({ filters: {}, fromUnix: start, toUnix: start + 18 });
+
+    view.rerender(render(start - 35, start + 25));
+    expect(screen.queryByText(/12:34:35/)).toBeNull();
+    expect(from).toHaveAttribute('step', '60');
+    expect(from).toHaveValue('2026-09-08T12:34');
+    expect(to).toHaveValue('2026-09-08T12:35');
+  });
+
   it('preserves a reversed time draft and keeps the current search', async () => {
     const onApply = vi.fn();
     const view = await renderWithProviders(
@@ -79,7 +108,9 @@ describe('shared log filters', () => {
     expect(end).toHaveAccessibleDescription('Choose an end time later than the start time.');
     expect(end).toHaveFocus();
     expect(end).toBeVisible();
-    expect(screen.getByLabelText('Filter by start time')).toHaveValue('1970-01-01T00:01');
+    expect(screen.getByLabelText('Filter by start time')).toHaveDisplayValue(
+      /^1970-01-01T00:01:15(?:\.000)?$/,
+    );
   });
 
   it('does not disable search for an unresolved time or send an invalid status', async () => {
@@ -282,7 +313,7 @@ describe('shared log filters', () => {
         onApply={onApply}
       />,
     );
-    await waitFor(() => expect(from).toHaveValue('2026-09-08T12:00'));
+    await waitFor(() => expect(from).toHaveDisplayValue(/^2026-09-08T12:00:45(?:\.000)?$/));
     expect(screen.getByLabelText('Model')).toHaveValue('seeded');
   });
 

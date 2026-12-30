@@ -311,9 +311,15 @@ export interface TimeDraft {
   errorKey?: string;
 }
 
+// A saved filter can start partway through a minute. Keep empty inputs and
+// whole minutes easy to enter without hiding seconds from a linked search.
+export function timePrecisionFor(...epochs: (number | null | undefined)[]): TimePrecision {
+  return epochs.some((epoch) => epoch != null && epoch % 60 !== 0) ? 'second' : 'minute';
+}
+
 export function createTimeDraft(
   epoch: number | null = null,
-  precision: TimePrecision = 'minute',
+  precision: TimePrecision = timePrecisionFor(epoch),
   browserZone = browserTimeZone(),
 ): TimeDraft {
   const zone = browserZone ?? 'UTC';
