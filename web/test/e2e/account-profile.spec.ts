@@ -120,3 +120,81 @@ test('the profile shows the complete account ID even above safe numeric precisio
     await expectControlsInFrame(profile.locator('dd, code, button'), '.core-card');
   });
 });
+
+for (const moveAway of [false, true]) {
+  test(`retry only the activity lookup without losing focus (leave=${moveAway})`, async ({
+    page,
+  }) => {
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    const requests: string[] = [];
+    const profile: string[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>((done) => (release = done));
+    await page.route(USER_ORIGIN + '/api/me', (route) => {
+      profile.push(route.request().method());
+      return route.fallback();
+    });
+    await page.route(USER_ORIGIN + '/api/inactivity-policy/status', async (route) => {
+      const request = route.request();
+      requests.push(request.method() + ' ' + request.headers()['x-expected-user-id']);
+      if (requests.length === 2) await wait;
+      if (requests.length > 2) return route.fallback();
+      await route.fulfill({
+        status: 429,
+        json: { error: { code: 'rate_limited', message: 'Try again soon.' } },
+      });
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const panel = page.locator('.account-activity');
+    const retry = panel.getByRole('button');
+    const other = page.locator('.account-profile .core-copy-value button');
+    await expect(other).toBeVisible();
+    await expect(panel.getByRole('alert')).toBeVisible();
+    const before = profile.length;
+    try {
+      await retry.press('Enter');
+      await expect(retry).toHaveAttribute('aria-busy', 'true');
+      await expect(retry).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await expect.poll(() => requests.length).toBe(2);
+    } finally {
+      release();
+    }
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(retry).toBeFocused();
+    if (moveAway) {
+      await other.focus();
+      await retry.dispatchEvent('click');
+    } else {
+      await retry.press('Enter');
+    }
+    await expect(panel.locator('dl').first()).toBeVisible();
+    await expect(moveAway ? other : panel.getByRole('heading')).toBeFocused();
+    expect(requests).toEqual(['GET 1', 'GET 1', 'GET 1']);
+    expect(profile).toHaveLength(before);
+  });
+}
+
+for (const status of [200, 403]) {
+  test(`a bad or denied activity response leaves the other account tools usable (${status})`, async ({
+    page,
+  }) => {
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    let reads = 0;
+    await page.route(USER_ORIGIN + '/api/inactivity-policy/status', (route) => {
+      reads++;
+      return route.fulfill({ status, json: {} });
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const panel = page.locator('.account-activity');
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(panel.locator('dl')).toHaveCount(0);
+    await expect(page.locator('.account-profile .core-copy-value button')).toBeEnabled();
+    await expect(page.locator('.account-delete-panel button')).toBeEnabled();
+    expect(reads).toBe(1);
+  });
+}
