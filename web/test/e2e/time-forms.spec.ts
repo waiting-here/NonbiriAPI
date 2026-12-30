@@ -105,7 +105,7 @@ for (const scenario of cases) {
           zh: { title: '时间测试', body: '测试正文' },
           en: { title: 'Time example', body: 'Example body' },
         },
-        severity: 'info',
+        severity: 'important',
         pinned: false,
         dismissible: true,
         expires_at: originalEpoch,
@@ -130,6 +130,7 @@ for (const scenario of cases) {
         } else if (request.method() === 'PATCH' && path.endsWith(announcementID)) {
           const body = request.postDataJSON();
           expect(body.expected_revision).toBe(authority.revision);
+          expect(body.severity).toBe('important');
           expect(Number.isSafeInteger(body.expires_at)).toBe(true);
           submitted.push(body.expires_at);
           authority = {
@@ -180,6 +181,18 @@ for (const scenario of cases) {
       await withEnlargedView(page, 320, 'both', async () => {
         const dismiss = scenario.locale === 'en' ? 'Dismissible' : '允许关闭';
         const label = page.getByText(pin, { exact: true });
+        const severity = page.getByRole('combobox', {
+          name: scenario.locale === 'en' ? 'Severity' : '严重度',
+          exact: true,
+        });
+        await expect(severity).toHaveValue('important');
+        const choice = page.locator('.nb-wrapping-select__label');
+        const important = scenario.locale === 'en' ? 'Important' : '重要';
+        await expect(choice).toHaveText(important);
+        await expectWholeWords(choice, important);
+        await severity.selectOption('warning');
+        await expect(severity).toHaveValue('warning');
+        await severity.selectOption('important');
         await expectWholeWords(label, pin);
         await expectWholeWords(page.getByText(dismiss, { exact: true }), dismiss);
         await pinned.press('Space');

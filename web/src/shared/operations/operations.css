@@ -144,6 +144,39 @@ form.nb-toolbar > label {
   overflow-wrap: anywhere;
 }
 
+.announcement-settings {
+  container: announcement-settings / inline-size;
+}
+@container announcement-settings (width < 200px) {
+  .time-input-field > label {
+    font-size: min(var(--nb-font-size-sm), 17px);
+    text-wrap: balance;
+  }
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+    padding-inline: 2%;
+    flex-wrap: wrap;
+  }
+  .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
+}
+@container announcement-settings (width < 110px) {
+  .time-input-field > label,
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 14px);
+  }
+  .nb-wrapping-select__label {
+    flex-direction: column;
+    justify-content: center;
+  }
+  .announcement-settings .nb-wrapping-select__label > svg {
+    margin-inline: auto;
+    width: 1em;
+    height: 1em;
+  }
+}
+
 .announcement-conflict__versions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

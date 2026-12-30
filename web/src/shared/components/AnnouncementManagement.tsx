@@ -306,7 +306,7 @@ export function AnnouncementManagement({
                 {t('management.announcements.validation')}
               </p>
             ) : null}
-            <Fields>
+            <Fields className="announcement-settings">
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (
                   <WrappingSelect

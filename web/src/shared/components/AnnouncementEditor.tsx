@@ -3,6 +3,7 @@ import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { Button } from '@shared/components/ui/Button';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import { useEffect, useRef, useState } from 'react';
@@ -491,20 +492,20 @@ export function AnnouncementEditor({
           </p>
         ) : null}
         <fieldset disabled={writeLocked}>
-          <Fields>
+          <Fields className="announcement-settings">
             <Field label={t('management.announcements.severityLabel')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={draft.severity}
                   onChange={(event) =>
                     update('severity', event.target.value as DraftState['severity'])
                   }
-                >
-                  <option value="info">{severityLabels.info}</option>
-                  <option value="warning">{severityLabels.warning}</option>
-                  <option value="important">{severityLabels.important}</option>
-                </select>
+                  options={Object.entries(severityLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                />
               )}
             </Field>
             <TimeInput
