@@ -1,4 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
 import { useTranslation } from 'react-i18next';
 import { Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
 import { Card } from '@shared/components/States';
@@ -13,6 +21,52 @@ import { calculateWelfareAward } from './normalize';
 import { useClaimWelfare, useContributeThursday, type ActivityConnectionState } from './queries';
 import type { ActivitiesSnapshot, ThursdayView, WelfareView } from './types';
 import type { ActivityRefresh } from './useActivityRefresh';
+
+function actionText(value: string) {
+  return withWordBreaks(value, [
+    '通用积分',
+    '投入',
+    '再投入',
+    '不足',
+    '本次',
+    '未扣除',
+    '未占用',
+    '投入次数',
+    '次数',
+    '核对',
+    '活动',
+    '结果',
+    '刷新',
+    '领取',
+    '低保',
+  ]);
+}
+
+function revealActivityResult(group: HTMLElement) {
+  const message = group.querySelector<HTMLElement>('.economy-notice');
+  if (!message || !group.isConnected) return;
+  const active = document.activeElement;
+  const pageHasFocus = active === document.body || active === group.closest('main');
+  if (!pageHasFocus && !group.contains(active)) return;
+  const rect = group.getBoundingClientRect();
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  const top = window.visualViewport?.offsetTop ?? 0;
+  // Resume at the result, never on a control that could spend more credits.
+  if (active !== message) message.focus({ preventScroll: true });
+  if (rect.top >= top && rect.bottom <= top + height) return;
+  const target = rect.height <= height ? group : message;
+  target.scrollIntoView?.({
+    block: target.getBoundingClientRect().height > height ? 'start' : 'center',
+    inline: 'nearest',
+    behavior: 'instant',
+  });
+}
+
+// Ignore keyboard auto-repeat even if a fast response re-enables the
+// button before the user's original key press ends.
+function guardRepeatedEntry(event: ReactKeyboardEvent<HTMLButtonElement>) {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault();
+}
 
 function ActivityActions({
   refresh,
@@ -36,7 +90,14 @@ function ActivityActions({
   same: boolean;
 }) {
   const { t } = useTranslation();
+  const group = useRef<HTMLDivElement>(null);
+  const requested = useRef(false);
   const pending = action.isPending || action.isReconciling || refresh?.pending;
+  const perform = (start: () => unknown) => {
+    if (pending) return;
+    requested.current = true;
+    void start();
+  };
   const check = action.unknown || Boolean(action.reconcileError);
   const update = check ? action.retryReconcile : refresh?.retry;
   const canRetry = !refresh && action.retryable && canSubmit && same;
@@ -55,20 +116,62 @@ function ActivityActions({
           : action.error
             ? (rejection ?? t('user.activities.mutationRejected'))
             : null;
+  useLayoutEffect(() => {
+    if (!requested.current || !group.current) return;
+    const current = group.current;
+    const leave = (event: Event) => {
+      if (
+        event instanceof KeyboardEvent &&
+        (event.key === 'Enter' || event.key === ' ') &&
+        current.contains(document.activeElement)
+      )
+        return;
+      requested.current = false;
+    };
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+    for (const event of events) window.addEventListener(event, leave, { passive: true });
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const event of events) window.removeEventListener(event, leave);
+    };
+    if (!pending) {
+      // The receipt can render a frame before the refreshed period adds
+      // a total or removes all its figures. Follow only this user action.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          stop();
+          if (!requested.current) return;
+          requested.current = false;
+          revealActivityResult(current);
+        });
+      });
+    }
+    return stop;
+  });
+
   return (
-    <>
+    <div ref={group} className="economy-activity-actions">
       {success ? (
-        <div className="inline-notice economy-notice" role="status">
-          {success}
+        <div className="inline-notice economy-notice" role="status" tabIndex={-1}>
+          {typeof success === 'string' ? actionText(success) : success}
         </div>
       ) : !pending && warning ? (
-        <p className="inline-notice economy-notice economy-notice--warning" role="alert">
-          {warning}
+        <p
+          className="inline-notice economy-notice economy-notice--warning"
+          role="alert"
+          tabIndex={-1}
+        >
+          {actionText(warning)}
         </p>
       ) : null}
       {(action.snapshotFailed || refresh) && !pending ? (
-        <p className="inline-notice economy-notice economy-notice--warning" role="alert">
-          {t('user.activities.snapshotFailed')}
+        <p
+          className="inline-notice economy-notice economy-notice--warning"
+          role="alert"
+          tabIndex={-1}
+        >
+          {actionText(t('user.activities.snapshotFailed'))}
         </p>
       ) : null}
       {(update || label || pending) && (
@@ -78,22 +181,27 @@ function ActivityActions({
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
-                disabled={pending}
-                onClick={() => void update()}
+                aria-busy={pending}
+                aria-disabled={pending}
+                onKeyDown={guardRepeatedEntry}
+                onClick={() => perform(update)}
               >
-                {pending
-                  ? t('common.working')
-                  : action.unknown
-                    ? t('user.activities.checkAttempt')
-                    : t('user.activities.refreshActivity')}
+                {actionText(
+                  pending
+                    ? t('common.working')
+                    : action.unknown
+                      ? t('user.activities.checkAttempt')
+                      : t('user.activities.refreshActivity'),
+                )}
               </button>
               {canRetry && !pending ? (
                 <button
                   type="button"
                   className="nb-btn nb-btn--primary"
-                  onClick={() => void action.retry()}
+                  onKeyDown={guardRepeatedEntry}
+                  onClick={() => perform(action.retry)}
                 >
-                  {retryLabel}
+                  {actionText(retryLabel)}
                 </button>
               ) : null}
             </>
@@ -101,15 +209,18 @@ function ActivityActions({
             <button
               type="button"
               className="nb-btn nb-btn--primary"
-              disabled={!canSubmit || pending}
-              onClick={() => void submit().catch(() => undefined)}
+              disabled={!pending && !canSubmit}
+              aria-busy={pending}
+              aria-disabled={pending || !canSubmit}
+              onKeyDown={guardRepeatedEntry}
+              onClick={() => perform(() => submit().catch(() => undefined))}
             >
-              {pending ? t('common.working') : label}
+              {actionText(pending ? t('common.working') : (label ?? ''))}
             </button>
           )}
         </FormActions>
       )}
-    </>
+    </div>
   );
 }
 
@@ -522,8 +633,8 @@ export function ThursdayCard({
             />
           ) : null}
           {!stale && current.myCount !== '0' && (
-            <p>
-              {t('user.activities.thursday.myContributed')}{' '}
+            <p className="economy-entry-total">
+              {actionText(t('user.activities.thursday.myContributed'))}{' '}
               <CreditAmount value={current.myContributed} />
             </p>
           )}

@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -390,6 +390,17 @@ describe('activity cards', () => {
     );
     await view.user.click(screen.getByRole('button', { name: activityCopy.welfare.claim }));
     expect(claimMutation.mutateAsync).toHaveBeenLastCalledWith('2026-09-01');
+  });
+
+  it('does not turn a held Enter key into a second Thursday entry', async () => {
+    await renderWithProviders(<ThursdayCard account="7" thursday={thursday} masterAvailable />, {
+      station: 'user',
+      role: 'user',
+    });
+    const button = screen.getByRole('button');
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: false })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true);
   });
 
   it('keeps the live countdown on server time when the device clock changes', async () => {

@@ -889,8 +889,13 @@ for (const width of [1440, 768, 390])
           const writes: string[] = [],
             checks: string[] = [];
           const path = '**/api/activities/thursday/contributions';
-          await page.route(path, (route) => {
+          let release!: () => void;
+          const pending = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          await page.route(path, async (route) => {
             writes.push(route.request().headers()['idempotency-key'] ?? '');
+            if (writes.length === 1 && width === 390) await pending;
             if (writes.length <= 2) {
               const code = writes.length === 1 ? 'insufficient_credits' : 'forbidden';
               return route.fulfill({
@@ -917,12 +922,40 @@ for (const width of [1440, 768, 390])
             name: locale === 'zh' ? '再投入 50 通用积分' : 'Enter again · 50 general credits',
           });
           const warning = card.getByRole('alert');
-          await enter.click();
-          await expect(warning).toHaveText(
-            locale === 'zh'
-              ? '通用积分不足，本次未扣除积分，也未占用投入次数。'
-              : 'Not enough general credits. No credits were spent and no entry was used.',
-          );
+          const decline = async () => {
+            if (width === 390) {
+              const busy = card.getByRole('button', { disabled: true });
+              try {
+                await enter.press('Enter');
+                await expect.poll(() => writes.length).toBe(1);
+                await expect(busy).toHaveAttribute('aria-busy', 'true');
+                await expect(busy).toBeFocused();
+                await page.keyboard.press('Enter');
+                await page.keyboard.press('Space');
+                await expect(busy).toBeFocused();
+              } finally {
+                release();
+              }
+            } else {
+              await enter.click();
+            }
+            await expect(warning).toHaveText(
+              locale === 'zh'
+                ? '通用积分不足，本次未扣除积分，也未占用投入次数。'
+                : 'Not enough general credits. No charge or entry.',
+            );
+            await expect(warning).toBeFocused();
+            await expect(warning).toBeInViewport({ ratio: 0.99 });
+            await expectWholeWords(warning, '[A-Za-z]{3,}|通用|积分|不足|扣除|占用|投入|次数');
+          };
+          if (width === 390) {
+            await withEnlargedView(page, 280, 'both', async () => {
+              await page.setViewportSize({ width: 280, height: 320 });
+              await decline();
+            });
+          } else {
+            await decline();
+          }
           expect(writes).toHaveLength(1);
           expect(checks).toHaveLength(0);
           await enter.click();

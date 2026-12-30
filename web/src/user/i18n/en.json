@@ -2589,7 +2589,7 @@
         "closesIn": "Closes in",
         "opensIn": "Opens in",
         "limitReached": "No entries left this round",
-        "insufficientCredits": "Not enough general credits. No credits were spent and no entry was used.",
+        "insufficientCredits": "Not enough general credits. No charge or entry.",
         "contributionAccepted": "Entry #{{entryNumber}} accepted for this round.",
         "earlierEntry": "Entry #{{entryNumber}} was accepted for that round.",
         "cost_one": "{{amount}} general credit",
