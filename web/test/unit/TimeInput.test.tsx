@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TimeContextProvider } from '../../src/shared/components/TimeContext';
+import { DisplayTimeContext } from '../../src/shared/components/timeContextValue';
+import { useDateTimeFormatter } from '../../src/shared/utils/datetime';
 import { TimeInput } from '../../src/shared/components/TimeInput';
 import {
   createTimeDraft,
@@ -81,7 +84,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function RecordTime({ label, epoch }: { label: string; epoch: number }) {
+  const formatTime = useDateTimeFormatter('second');
+  return <output aria-label={label}>{formatTime(epoch, 'zh')}</output>;
+}
+
 describe('wall-clock input', () => {
+  it('updates existing rows with the input zone on page restore but keeps site times fixed', async () => {
+    const epoch = Date.parse('2026-11-01T05:30:47Z') / 1000;
+    const fetchMock = vi.fn(() => Promise.resolve(json(registry)));
+    vi.stubGlobal('fetch', fetchMock);
+    const view = await renderWithProviders(
+      <TimeContextProvider station="user">
+        <RecordTime label="Local record" epoch={epoch} />
+        <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: 330 }}>
+          <RecordTime label="Site record" epoch={epoch} />
+        </DisplayTimeContext.Provider>
+        <Harness epoch={epoch} />
+      </TimeContextProvider>,
+      { station: 'user' },
+    );
+    await screen.findByText('Local time (America/New_York)');
+    expect(screen.getByLabelText('Local record')).toHaveTextContent('01:30:47');
+    expect(screen.getByLabelText('Site record')).toHaveTextContent('11:00:47');
+    const note = screen.getByLabelText('Note');
+    await view.user.type(note, 'unsent');
+    browserZone = 'Asia/Tokyo';
+    fireEvent(window, new Event('pageshow'));
+    await waitFor(() => expect(screen.getByLabelText('End time')).toHaveValue('2026-11-01T14:30'));
+    expect(screen.getByLabelText('Local record')).toHaveTextContent('14:30:47');
+    expect(screen.getByLabelText('Site record')).toHaveTextContent('11:00:47');
+    expect(note).toHaveValue('unsent');
+    browserZone = 'UTC';
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByLabelText('End time')).toHaveValue('2026-11-01T05:30'));
+    expect(screen.getByLabelText('Local record')).toHaveTextContent('05:30:47');
+    expect(screen.getByLabelText('Site record')).toHaveTextContent('11:00:47');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText('Saved')).toHaveTextContent(String(epoch));
+  });
+
   it.each(['user'] as const)(
     'shows the adjustment before a %s save and keeps unrelated edits',
     async (station) => {

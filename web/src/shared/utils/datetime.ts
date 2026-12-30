@@ -4,8 +4,9 @@
 // and shows minutes by default.
 
 import { useCallback } from 'react';
-import { useDisplayTimeContext } from '../components/timeContextValue';
-import { browserTimeContext, type TimeContext, type TimePrecision } from '../time';
+import { useDisplayTimeContext, type DisplayTime } from '../components/timeContextValue';
+import { observedBrowserTimeZone } from '../components/useBrowserTimeZone';
+import { browserTimeContext, type TimePrecision } from '../time';
 
 type Locale = 'zh' | 'en';
 
@@ -18,26 +19,8 @@ const DATETIME_OPTIONS: Intl.DateTimeFormatOptions = {
 };
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
-let browserZone: string | undefined;
 
-// Re-resolve after returning to the app so an OS timezone change is picked up.
-function refreshBrowserZone() {
-  browserZone = undefined;
-  formatters.clear();
-}
-if (typeof window !== 'undefined') window.addEventListener('focus', refreshBrowserZone);
-if (typeof document !== 'undefined')
-  document.addEventListener('visibilitychange', refreshBrowserZone);
-
-function formatter(
-  locale: Locale,
-  context: TimeContext,
-  precision: TimePrecision,
-): Intl.DateTimeFormat {
-  const zone =
-    context.mode === 'site'
-      ? 'UTC'
-      : (browserZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+function formatter(locale: Locale, zone: string, precision: TimePrecision): Intl.DateTimeFormat {
   const key = `${locale}:${zone}:${precision}`;
   let fmt = formatters.get(key);
   if (!fmt) {
@@ -76,27 +59,30 @@ function toDate(value: unknown): Date | null {
 export function formatDateTime(
   value: unknown,
   locale: Locale = currentLocale(),
-  context: TimeContext = browserTimeContext(),
+  context: DisplayTime = browserTimeContext(),
   precision: TimePrecision = 'minute',
 ): string {
   const date = toDate(value);
   if (!date) return '—';
   try {
-    if (context.mode === 'site' && context.offset_minutes === null) return '—';
-    if (context.mode === 'site' && context.offset_minutes !== null) {
-      return formatter(locale, context, precision).format(
+    if (context.mode === 'site') {
+      if (context.offset_minutes === null) return '—';
+      return formatter(locale, 'UTC', precision).format(
         new Date(date.getTime() + context.offset_minutes * 60_000),
       );
     }
-    return formatter(locale, context, precision).format(date);
+    const zone =
+      context.browserZone === undefined ? observedBrowserTimeZone() : context.browserZone;
+    if (zone) return formatter(locale, zone, precision).format(date);
   } catch {
-    return context.mode === 'site'
-      ? '—'
-      : date
-          .toISOString()
-          .replace('T', ' ')
-          .slice(0, precision === 'second' ? 19 : 16) + ' UTC';
+    if (context.mode === 'site') return '—';
   }
+  return (
+    date
+      .toISOString()
+      .replace('T', ' ')
+      .slice(0, precision === 'second' ? 19 : 16) + ' UTC'
+  );
 }
 
 /** Bind formatting to the nearest station; context changes rerender consumers. */

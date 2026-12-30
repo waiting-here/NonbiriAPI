@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
-import { type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -12,6 +12,12 @@ import {
 import { browserContext, DisplayTimeContext, unavailableSiteContext } from './timeContextValue';
 import { TimeZoneLabel, UtcFilterNotice } from './TimeZoneLabel';
 import { useBrowserTimeZone } from './useBrowserTimeZone';
+
+function BrowserTimeProvider({ children }: { children: ReactNode }) {
+  const zone = useBrowserTimeZone();
+  const value = useMemo(() => ({ ...browserContext, browserZone: zone }), [zone]);
+  return <DisplayTimeContext.Provider value={value}>{children}</DisplayTimeContext.Provider>;
+}
 
 /** Provides a reactive context scoped to this station and its descendants. */
 export function TimeContextProvider({
@@ -28,12 +34,8 @@ export function TimeContextProvider({
     staleTime: 30_000,
     retry: false,
   });
-  const value =
-    station === 'user'
-      ? browserContext
-      : query.isSuccess && query.data
-        ? query.data
-        : unavailableSiteContext;
+  if (station === 'user') return <BrowserTimeProvider>{children}</BrowserTimeProvider>;
+  const value = query.isSuccess && query.data ? query.data : unavailableSiteContext;
   return <DisplayTimeContext.Provider value={value}>{children}</DisplayTimeContext.Provider>;
 }
 
