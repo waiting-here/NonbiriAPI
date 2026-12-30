@@ -37,6 +37,13 @@ function actionText(value: string) {
     '活动',
     '结果',
     '刷新',
+    '变动',
+    '最新',
+    '数据',
+    '未能',
+    '加载',
+    '规则',
+    '金额',
     '领取',
     '低保',
   ]);
@@ -102,21 +109,26 @@ function ActivityActions({
   const check = action.unknown || Boolean(action.reconcileError);
   const update = check ? action.retryReconcile : refresh?.retry;
   const canRetry = !refresh && action.retryable && canSubmit && same;
-  const warning = action.unknown
-    ? action.reconcileError
+  let snapshotWarning = action.snapshotFailed || Boolean(refresh);
+  let warning: string | null = null;
+  if (action.unknown) {
+    warning = action.reconcileError
       ? t('user.activities.checkFailed')
       : canRetry
         ? t('user.activities.missingReceipt')
-        : t('user.activities.mutationResponseUnknown')
-    : action.decision === 'expired'
-      ? t('user.activities.retryExpired')
-      : action.decision === 'changed'
-        ? t('user.activities.attemptChanged')
-        : isConflictError(action.error)
-          ? t('user.activities.mutationConflictRefreshed')
-          : action.error
-            ? (rejection ?? t('user.activities.mutationRejected'))
-            : null;
+        : t('user.activities.mutationResponseUnknown');
+  } else if (action.decision === 'expired') {
+    warning = t('user.activities.retryExpired');
+  } else if (action.decision === 'changed') {
+    warning = t('user.activities.attemptChanged');
+  } else if (!success && isConflictError(action.error)) {
+    warning = snapshotWarning
+      ? t('user.activities.mutationConflictStale')
+      : t('user.activities.mutationConflictRefreshed');
+    snapshotWarning = false;
+  } else if (action.error) {
+    warning = rejection ?? t('user.activities.mutationRejected');
+  }
   useLayoutEffect(() => {
     if (!group.current) return;
     if (
@@ -193,7 +205,7 @@ function ActivityActions({
           {actionText(warning)}
         </p>
       ) : null}
-      {(action.snapshotFailed || refresh) && !pending ? (
+      {snapshotWarning && !pending ? (
         <p
           className="inline-notice economy-notice economy-notice--warning"
           role="alert"

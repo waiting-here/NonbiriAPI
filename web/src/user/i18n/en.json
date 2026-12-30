@@ -2514,6 +2514,7 @@
       "mutationConflictRefreshed": "This activity changed. Check the latest rules and amounts.",
       "mutationRejected": "This request didn’t go through. Check the current requirements before retrying.",
       "checkAttempt": "Check last result",
+      "mutationConflictStale": "Activity changed. Refresh failed.",
       "refreshActivity": "Refresh activity",
       "checkFailed": "We couldn’t verify this request yet. Check again in a moment.",
       "missingReceipt": "No receipt yet. Check again or retry the same request.",

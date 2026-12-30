@@ -392,6 +392,25 @@ describe('activity cards', () => {
     expect(claimMutation.mutateAsync).toHaveBeenLastCalledWith('2026-09-01');
   });
 
+  it('asks for a refresh before showing the latest figures after a conflict', async () => {
+    const card = () => <ThursdayCard account="7" thursday={thursday} masterAvailable />;
+    contributionMutation.error = new ApiError('conflict', 'Rejected', 409);
+    contributionMutation.snapshotFailed = true;
+    contributionMutation.reconcileError = new ApiError('network_error', 'Offline', 0);
+    const view = await renderWithProviders(card(), { station: 'user', role: 'user' });
+    expect(screen.getByRole('alert')).toHaveTextContent(activityCopy.mutationConflictStale);
+    await view.user.click(screen.getByRole('button', { name: activityCopy.refreshActivity }));
+    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+
+    contributionMutation.snapshotFailed = false;
+    contributionMutation.reconcileError = null;
+    view.rerender(card());
+    expect(screen.getByRole('alert')).toHaveTextContent(activityCopy.mutationConflictRefreshed);
+    expect(screen.getByRole('button', { name: /Enter again/ })).toBeEnabled();
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('does not turn a held Enter key into a second Thursday entry', async () => {
     await renderWithProviders(<ThursdayCard account="7" thursday={thursday} masterAvailable />, {
       station: 'user',
