@@ -2,6 +2,44 @@ import { rejectionFieldLabel } from './rejectionField';
 import { useTranslation } from 'react-i18next';
 import type { RoleLogRow } from './data';
 
+const limitKeys = {
+  connectionRate: 'logs.platformResult.connectionRate',
+  connectionConcurrency: 'logs.platformResult.connectionConcurrency',
+  connectionBoth: 'logs.platformResult.connectionBoth',
+  connectionQueue: 'logs.platformResult.connectionQueue',
+  modelBudget: 'logs.platformResult.modelBudget',
+  modelCooldown: 'logs.platformResult.modelCooldown',
+  modelMixed: 'logs.platformResult.modelMixed',
+  modelUnavailable: 'logs.platformResult.modelUnavailable',
+  modelCapacity: 'logs.platformResult.modelCapacity',
+  platformLimit: 'logs.platformResult.platformLimit',
+} as const;
+
+// These are exact platform reasons from requestattempt.AdmissionCause. Other
+// descriptions may be absent on historical logs or belong to a different field.
+function modelLimitKey(reason: string): keyof typeof limitKeys | undefined {
+  switch (reason) {
+    case 'the model connection has reached its per-minute request limit':
+      return 'connectionRate';
+    case 'the model connection has reached its concurrent request limit':
+      return 'connectionConcurrency';
+    case 'the model connection has reached both its per-minute and concurrent request limits':
+      return 'connectionBoth';
+    case 'the waiting queue for the model connection is full':
+      return 'connectionQueue';
+    case 'the model usage budget could not cover this request':
+      return 'modelBudget';
+    case 'the model connection is temporarily in cooldown':
+      return 'modelCooldown';
+    case 'the model connections were unavailable for different reasons':
+      return 'modelMixed';
+    case 'no usable model resource is available for this request':
+      return 'modelUnavailable';
+    case 'shared model resources are temporarily at capacity':
+      return 'modelCapacity';
+  }
+}
+
 export function logResult(
   row: Pick<
     RoleLogRow,
@@ -11,7 +49,8 @@ export function logResult(
     | 'caller_error_code'
     | 'phase'
     | 'rejection_reason'
-  >,
+    | 'rejection_detail'
+  > & { attempt_count?: string },
 ) {
   if (row.caller_result_class === 'success') {
     if (row.route_kind === 'model_discovery' && row.caller_status === 202)
@@ -25,6 +64,18 @@ export function logResult(
     return { key: 'credits', tone: 'bad', hint: 'creditsHint' } as const;
   if (code === 'unbound_model') return { key: 'noUsableKey', tone: 'bad' } as const;
   if (code === 'not_found') return { key: 'missingModel', tone: 'bad' } as const;
+  if (
+    row.route_kind !== 'model_discovery' &&
+    row.caller_status === 429 &&
+    row.caller_error_code === 'rate_limited' &&
+    (row.attempt_count === undefined || row.attempt_count === '0') &&
+    (row.phase === 'handler' || row.rejection_reason === 'resource_limit_exceeded')
+  ) {
+    const detail = row.rejection_detail;
+    const key = detail?.field === 'model' && modelLimitKey(detail.reason);
+    if (key) return { key, tone: 'bad', describesModel: true } as const;
+    if (row.phase === 'handler') return { key: 'platformLimit', tone: 'bad' } as const;
+  }
   if (row.phase === 'pre_handler') return { key: 'rejected', tone: 'bad' } as const;
   if (code === 'upstream') {
     if (row.caller_status === 401 || row.caller_status === 403)
@@ -42,6 +93,7 @@ export function logResult(
 }
 
 const userResultKeys = {
+  ...limitKeys,
   discoveryAccepted: 'common.operations.logs.discoveryAccepted',
   success: 'user.logs.result.success',
   pending: 'user.logs.result.pending',
@@ -58,6 +110,7 @@ const userResultKeys = {
 } as const;
 
 const resultKeys = {
+  ...limitKeys,
   discoveryAccepted: 'common.operations.logs.discoveryAccepted',
   success: 'common.operations.logs.presentation.result.success',
   pending: 'common.operations.logs.presentation.result.pending',
@@ -103,7 +156,7 @@ const platformResults: Record<string, string> = {
 export function LogResultBadge({ row }: { row: RoleLogRow }) {
   const { t } = useTranslation();
   const result = logResult(row);
-  const field = row.rejection_detail?.field;
+  const field = result.describesModel ? undefined : row.rejection_detail?.field;
   return (
     <span className="log-result">
       <span className={`nb-badge nb-badge--${result.tone}`}>

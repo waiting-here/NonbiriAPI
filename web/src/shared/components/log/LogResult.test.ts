@@ -60,6 +60,78 @@ describe('caller-safe log result presentation', () => {
   ] as const)('explains provider status %i with %s', (status, key) => {
     expect(logResult({ ...failure, caller_status: status }).key).toBe(key);
   });
+  const limited = {
+    ...failure,
+    caller_status: 429,
+    caller_error_code: 'rate_limited',
+    attempt_count: '0',
+  };
+  it.each([
+    ['the model connection has reached its per-minute request limit', 'connectionRate'],
+    ['the model connection has reached its concurrent request limit', 'connectionConcurrency'],
+    [
+      'the model connection has reached both its per-minute and concurrent request limits',
+      'connectionBoth',
+    ],
+    ['the waiting queue for the model connection is full', 'connectionQueue'],
+    ['the model usage budget could not cover this request', 'modelBudget'],
+    ['the model connection is temporarily in cooldown', 'modelCooldown'],
+    ['the model connections were unavailable for different reasons', 'modelMixed'],
+    ['no usable model resource is available for this request', 'modelUnavailable'],
+    ['shared model resources are temporarily at capacity', 'modelCapacity'],
+  ] as const)('explains a confirmed model limit: %s', (reason, expected) => {
+    const entry = { ...limited, rejection_detail: { field: 'model', reason } };
+    const { key } = logResult(entry);
+    expect(key).toBe(expected);
+    for (const role of ['user', 'admin', 'steward'] as const)
+      expect(logResultCopyKey(role, key)).toBe('logs.platformResult.' + expected);
+    // The user charity view never receives the attempt count.
+    expect(
+      logResult({
+        ...failure,
+        route_kind: 'charity_chat_completions',
+        caller_error_code: 'rate_limited',
+        caller_status: 429,
+        rejection_detail: entry.rejection_detail,
+      }).key,
+    ).toBe(expected);
+    expect(
+      logResult({ ...entry, phase: 'pre_handler', rejection_reason: 'resource_limit_exceeded' })
+        .key,
+    ).toBe(expected);
+  });
+  it('uses only confirmed model reasons without overriding other 429s or older records', () => {
+    const reason = 'the model connection has reached its per-minute request limit';
+    const entry = { ...limited, rejection_detail: { field: 'model', reason } };
+    expect(logResult(limited).key).toBe('platformLimit');
+    for (const rejection_detail of [
+      { field: 'request', reason },
+      { field: 'model', reason: reason + ' extra' },
+      { field: 'model', reason: '__proto__' },
+    ])
+      expect(logResult({ ...limited, rejection_detail }).key).toBe('platformLimit');
+
+    expect(logResult({ ...entry, caller_error_code: 'upstream' }).key).toBe('rateLimited');
+    expect(logResult({ ...entry, caller_error_code: null }).key).toBe('failed');
+    expect(logResult({ ...entry, attempt_count: '1' }).key).toBe('failed');
+    expect(logResult({ ...entry, caller_status: 503 }).key).toBe('failed');
+    expect(logResult({ ...entry, caller_result_class: 'cancelled' }).key).toBe('cancelled');
+    expect(logResult({ ...entry, route_kind: 'model_discovery' }).key).toBe('failed');
+    for (const [reason, label] of [
+      ['user_rpm', 'userRate'],
+      ['global_rpm', 'siteRate'],
+      ['shared_rpm', 'sharedRate'],
+      ['concurrency', 'concurrency'],
+    ]) {
+      const { key } = logResult({ ...entry, phase: 'pre_handler', rejection_reason: reason });
+      expect(key).toBe('rejected');
+      expect(logResultCopyKey('admin', key, reason)).toBe('logs.platformResult.' + label);
+    }
+    expect(
+      logResult({ ...limited, phase: 'pre_handler', rejection_reason: 'resource_limit_exceeded' })
+        .key,
+    ).toBe('rejected');
+  });
   it('keeps a gateway failure neutral when the provider may have returned 200', () => {
     for (const route_kind of [
       'openai_chat_completions',

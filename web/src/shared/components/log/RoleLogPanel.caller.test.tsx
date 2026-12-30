@@ -714,6 +714,11 @@ it.each(['en', 'zh'] as const)(
       role: 'user',
       locale,
     });
+    const result =
+      locale === 'en' ? 'No model resources available (429)' : '暂无可用模型资源（429）';
+    const badge = await screen.findByText(result);
+    expect(badge.closest('.log-result')).toHaveTextContent(result);
+    expect(badge.closest('.log-result')?.querySelector('.log-result__field')).toBeNull();
     await view.user.click(
       await screen.findByRole('button', { name: locale === 'en' ? 'Details' : '详情' }),
     );
@@ -728,6 +733,7 @@ it.each(['en', 'zh'] as const)(
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(view.i18n.t('logs.rejectionStage'))).not.toBeInTheDocument();
+    expect(screen.getAllByText(result).some((node) => !node.closest('.log-result'))).toBe(true);
     view.unmount();
   },
 );
