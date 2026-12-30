@@ -26,12 +26,13 @@ it.each([
     await expect(apiSignOut(station)).resolves.toBeUndefined();
     expect(fetch).toHaveBeenCalledWith(
       path,
-      expect.objectContaining({ method: 'POST', redirect: 'error', credentials: 'same-origin' }),
+      expect.objectContaining({ method: 'POST', redirect: 'manual', credentials: 'same-origin' }),
     );
     for (const response of [
       new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
       new Response('<html>Login</html>', { headers: { 'Content-Type': 'text/html' } }),
       new Response(null, { status: 202 }),
+      Object.defineProperty(Response.error(), 'type', { value: 'opaqueredirect' }),
     ]) {
       fetch.mockResolvedValueOnce(response);
       await expect(apiSignOut(station)).rejects.toMatchObject({
@@ -39,9 +40,9 @@ it.each([
         status: response.status,
       });
     }
-    fetch.mockRejectedValueOnce(new TypeError('Redirect blocked'));
+    fetch.mockRejectedValueOnce(new TypeError('Connection lost'));
     await expect(apiSignOut(station)).rejects.toMatchObject({ code: 'network_error' });
-    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch).toHaveBeenCalledTimes(6);
   },
 );
 

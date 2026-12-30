@@ -341,6 +341,11 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
     throw new ApiError('network_error', 'The network request failed.', 0);
   }
 
+  // A manual redirect returned a response, but not from the requested
+  // operation. Do not follow it or treat it as a lost connection.
+  if (response.type === 'opaqueredirect') {
+    throw new ApiError('invalid_response', 'The server returned a redirect.', response.status);
+  }
   if (!response.ok) {
     const detail = await parseErrorBody(response);
     verify?.(response.status, detail?.code);
@@ -370,7 +375,7 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
 // page or a proxy's successful response is not that confirmation.
 export async function apiSignOut(station: 'user' | 'admin'): Promise<void> {
   const path = station === 'admin' ? '/admin/api/logout' : '/api/auth/logout';
-  const { response } = await stationResponse(path, { method: 'POST', redirect: 'error' });
+  const { response } = await stationResponse(path, { method: 'POST', redirect: 'manual' });
   if (response.status !== 204) {
     throw new ApiError('invalid_response', 'The server did not confirm sign-out.', response.status);
   }
