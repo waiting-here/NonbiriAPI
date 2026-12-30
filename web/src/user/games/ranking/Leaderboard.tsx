@@ -190,7 +190,15 @@ function RankingPanel({
         {board === 'charity' ? <CharityPrivacy /> : null}
       </div>
       {foldHelp ? (
-        <Fold plain title={t('user.games.presentation.calculation')}>
+        <Fold
+          plain
+          title={
+            <>
+              {t('user.games.presentation.calculation')}
+              <span className="sr-only"> {names[board][0]}</span>
+            </>
+          }
+        >
           <p>{explanation}</p>
           {board === 'game_charity' || board === 'game_net_profit' ? <IncludedGames /> : null}
         </Fold>

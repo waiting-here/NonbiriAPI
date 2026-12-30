@@ -961,8 +961,13 @@ for (const locale of ['en', 'zh'] as const) {
       );
       const boards = page.locator('.game-center-rankings .progression-ranking');
       await expect(boards).toHaveCount(2);
-      for (const board of await boards.all()) {
+      const labels =
+        locale === 'zh'
+          ? [/怎么计算\s*游戏\s*慈善榜/u, /怎么计算\s*游戏\s*暴富榜/u]
+          : [/How ranks work\s+Game Charity/, /How ranks work\s+Game fortune/];
+      for (const [i, board] of (await boards.all()).entries()) {
         const summary = board.locator('summary');
+        await expect(summary).toHaveAccessibleName(labels[i]!);
         await summary.press('Enter');
         const clearance = await summary.evaluate((el) => {
           const header = el.closest('.progression-ranking')!.querySelector('.rank-heading__top')!;
