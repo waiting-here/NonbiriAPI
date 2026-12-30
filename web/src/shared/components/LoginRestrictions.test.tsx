@@ -45,9 +45,23 @@ afterEach(() => {
 });
 
 describe('access restriction pages', () => {
+  it('keeps an unrelated forbidden page intact without looking up a sign-in grant', async () => {
+    window.history.replaceState(null, '', '/models');
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    await renderWithProviders(<LoginRestrictions fallback={<h1>Unrelated page</h1>} />, {
+      station: 'user',
+      role: 'anonymous',
+    });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unrelated page');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('retires earlier reasons when a later page reports that access is restored', async () => {
     const { cursors } = await showReasons(Response.json({ restricted: false, items: [] }));
     expect(await screen.findByText(/The current restriction has ended/)).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sign-in status');
+    expect(screen.queryByText('Access not allowed')).not.toBeInTheDocument();
     expect(screen.queryByText('First note')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(cursors).toEqual([null, 'more']);
@@ -82,6 +96,7 @@ describe('access restriction pages', () => {
     );
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(retry).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Access not allowed');
     expect(screen.getByText('First note')).toBeVisible();
     await user.keyboard('{Enter}');
     expect(await screen.findByText('Next note')).toBeVisible();
@@ -117,6 +132,7 @@ describe('access restriction pages', () => {
     );
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.queryByText('First note')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sign-in status');
     expect(retry).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(await screen.findByText('Current decision')).toBeVisible();
@@ -143,10 +159,12 @@ describe('access restriction pages', () => {
     await user.keyboard('{Enter}');
     expect(cursors).toEqual([null, 'more', 'last', null]);
     expect(screen.getByRole('status')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sign-in status');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
     resume(page('Revised decision', 'revised'));
     expect(await screen.findByText('Revised decision')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Access not allowed');
     expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
     expect(cursors).toEqual([null, 'more', 'last', null]);
     await user.click(screen.getByRole('button', { name: 'Load more notes' }));

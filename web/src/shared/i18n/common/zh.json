@@ -1375,8 +1375,9 @@
       "charityRPM": "公益调用多次超过请求频率限制。",
       "charityShortContent": "公益调用的有效内容未达到最低长度要求。",
       "unspecified": "未提供原因。",
-      "recheckLogin": "请回到首页，用 Discord 重新登录后查看限制原因。",
-      "cleared": "当前限制已解除，可返回首页重新登录。",
+      "signInStatus": "登录状态",
+      "recheckLogin": "请回到首页，用 Discord 重新登录后核对访问权限。",
+      "cleared": "当前限制已解除。请回首页重新登录。",
       "more": "加载更多说明",
       "redemptionCode": "兑换码重复违规提交"
     },

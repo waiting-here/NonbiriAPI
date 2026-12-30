@@ -79,6 +79,12 @@ export function RouteErrorPage({
                 ? 'common.networkHint'
                 : 'common.routeErrorBody';
   const canReload = kind !== 'maintenance' && kind !== '403' && kind !== '404';
+  const summary = (
+    <>
+      <h1>{actionLabel(t(titleKey))}</h1>
+      <p>{t(bodyKey)}</p>
+    </>
+  );
   const body = (
     <section className="notice-page nb-state nb-state--error" data-error-kind={kind}>
       <span className="nb-state__icon nb-state__art" aria-hidden="true">
@@ -87,9 +93,7 @@ export function RouteErrorPage({
         />
       </span>
       <div>
-        <h1>{actionLabel(t(titleKey))}</h1>
-        <p>{t(bodyKey)}</p>
-        {kind === '403' && station === 'user' && <LoginRestrictions />}
+        {kind === '403' && station === 'user' ? <LoginRestrictions fallback={summary} /> : summary}
         <div className="state-actions">
           {canReload && (
             <Button type="button" variant="primary" onClick={() => window.location.reload()}>

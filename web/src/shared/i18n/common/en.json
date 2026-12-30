@@ -1375,7 +1375,8 @@
       "charityRPM": "Community calls repeatedly exceeded the rate limit.",
       "charityShortContent": "Community request content did not meet the minimum length.",
       "unspecified": "No reason provided.",
-      "recheckLogin": "Return home and sign in with Discord again to see why access is restricted.",
+      "signInStatus": "Sign-in status",
+      "recheckLogin": "Return home and sign in with Discord again to check your access.",
       "cleared": "The current restriction has ended. Return to the home page to sign in again.",
       "more": "Load more notes",
       "redemptionCode": "Repeated invalid code submissions"

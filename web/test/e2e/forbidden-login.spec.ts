@@ -35,10 +35,11 @@ test('a denied login opens the branded public 403 page without starting another 
   });
   await page.goto(`${USER_ORIGIN}/access-denied`);
   await expect(page.locator('[data-error-kind="403"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Access not allowed' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign-in status' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Access not allowed' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Back to home' })).toBeVisible();
   await expect(
-    page.getByText('Return home and sign in with Discord again to see why access is restricted.', {
+    page.getByText('Return home and sign in with Discord again to check your access.', {
       exact: true,
     }),
   ).toBeVisible();
@@ -79,6 +80,7 @@ test('keeps the explanation and paging action readable on a zoomed narrow screen
   const reasons = page.getByRole('region', { name: '当前访问限制原因' });
   const more = reasons.getByRole('button', { name: '加载更多说明' });
   await expect(more).toBeEnabled();
+  await expect(page.getByRole('heading', { level: 1, name: '无权访问' })).toBeVisible();
   await page.evaluate(async () => {
     document.documentElement.style.zoom = '2';
     await document.fonts.ready;

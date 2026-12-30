@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { type AutomaticRestriction } from '@shared/operations/restrictions';
@@ -46,7 +46,7 @@ export function AutomaticRestrictions({ restrictions }: { restrictions: Automati
   );
 }
 
-export function LoginRestrictions() {
+export function LoginRestrictions({ fallback = null }: { fallback?: ReactNode }) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const enabled = window.location.pathname === '/access-denied';
@@ -91,21 +91,29 @@ export function LoginRestrictions() {
     (heading ?? more.current ?? outcome.current)?.focus();
   }, [query.isFetching, query.data, query.error]);
 
-  if (!enabled) return null;
-  if (query.isPending) return <LoadingState />;
-  if (
+  if (!enabled) return fallback;
+
+  // A 403 at sign-in doesn't tell us whether a restriction is still active.
+  const status = (content: ReactNode) => (
+    <>
+      <h1>{actionLabel(t('common.reasons.signInStatus'))}</h1>
+      {content}
+    </>
+  );
+  if (query.isPending) return status(<LoadingState />);
+  const recheck =
     isUnauthorized(query.error) ||
     isForbidden(query.error) ||
     isAccountChanged(query.error) ||
-    (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400)
-  )
-    return (
+    (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400);
+  if (recheck || query.data?.pages.some((page) => !page.restricted))
+    return status(
       <p role="status" tabIndex={-1} ref={outcome}>
-        {t('common.reasons.recheckLogin')}
-      </p>
+        {t(recheck ? 'common.reasons.recheckLogin' : 'common.reasons.cleared')}
+      </p>,
     );
   if (query.error && !retryPage)
-    return (
+    return status(
       <ErrorState
         error={query.error}
         retryRef={more}
@@ -115,13 +123,7 @@ export function LoginRestrictions() {
           // Refetching an infinite query would also replay every prior page.
           void client.resetQueries({ queryKey, exact: true });
         }}
-      />
-    );
-  if (query.data?.pages.some((page) => !page.restricted))
-    return (
-      <p role="status" tabIndex={-1} ref={outcome}>
-        {t('common.reasons.cleared')}
-      </p>
+      />,
     );
   const kinds = {
     ban: 'common.reasons.ban',
@@ -129,55 +131,58 @@ export function LoginRestrictions() {
     blacklist_note: 'common.reasons.additionalNote',
   } as const;
   return (
-    <section
-      ref={list}
-      className="nb-stack nb-access-reasons"
-      aria-label={t('common.reasons.accessTitle')}
-    >
-      <h2>{actionLabel(t('common.reasons.accessTitle'))}</h2>
-      {items.map((item, index) => (
-        <article key={index} className="nb-stack nb-stack--xs">
-          <h3 tabIndex={-1}>{actionLabel(t(kinds[item.kind]))}</h3>
-          <ReasonText
-            reason={item.reason}
-            automatic={item.automatic_reason}
-            reasonCode={item.automatic?.reason_code}
-            reasonCodes={item.reason_codes}
-          />
-          <p>
-            {t('common.reasons.started')}: {formatDateTime(item.started_at)}
+    <>
+      <h1>{actionLabel(t('common.forbiddenTitle'))}</h1>
+      <section
+        ref={list}
+        className="nb-stack nb-access-reasons"
+        aria-label={t('common.reasons.accessTitle')}
+      >
+        <h2>{actionLabel(t('common.reasons.accessTitle'))}</h2>
+        {items.map((item, index) => (
+          <article key={index} className="nb-stack nb-stack--xs">
+            <h3 tabIndex={-1}>{actionLabel(t(kinds[item.kind]))}</h3>
+            <ReasonText
+              reason={item.reason}
+              automatic={item.automatic_reason}
+              reasonCode={item.automatic?.reason_code}
+              reasonCodes={item.reason_codes}
+            />
+            <p>
+              {t('common.reasons.started')}: {formatDateTime(item.started_at)}
+            </p>
+            <p>
+              {t('common.reasons.ends')}:{' '}
+              {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
+            </p>
+          </article>
+        ))}
+        {retryPage && !query.isFetching ? (
+          <p role="alert">
+            <RequestErrorText error={query.error} />
           </p>
-          <p>
-            {t('common.reasons.ends')}:{' '}
-            {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
-          </p>
-        </article>
-      ))}
-      {retryPage && !query.isFetching ? (
-        <p role="alert">
-          <RequestErrorText error={query.error} />
-        </p>
-      ) : null}
-      {query.hasNextPage ? (
-        <div className="state-actions">
-          <Button
-            type="button"
-            ref={more}
-            aria-busy={query.isFetchingNextPage}
-            disabled={query.isFetching}
-            onClick={() => {
-              firstNew.current = items.length;
-              void query.fetchNextPage({ cancelRefetch: false });
-            }}
-          >
-            {query.isFetchingNextPage
-              ? t('common.loading')
-              : retryPage
-                ? t('common.retry')
-                : actionLabel(t('common.reasons.more'))}
-          </Button>
-        </div>
-      ) : null}
-    </section>
+        ) : null}
+        {query.hasNextPage ? (
+          <div className="state-actions">
+            <Button
+              type="button"
+              ref={more}
+              aria-busy={query.isFetchingNextPage}
+              disabled={query.isFetching}
+              onClick={() => {
+                firstNew.current = items.length;
+                void query.fetchNextPage({ cancelRefetch: false });
+              }}
+            >
+              {query.isFetchingNextPage
+                ? t('common.loading')
+                : retryPage
+                  ? t('common.retry')
+                  : actionLabel(t('common.reasons.more'))}
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </>
   );
 }
