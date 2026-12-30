@@ -5,6 +5,7 @@ import { isApiError, isForbidden, isNotFoundError } from '@shared/query/http';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { routePath } from '@shared/routing/routeRegistry';
 import { actionLabel } from './actionLabel';
+import { withWordBreaks } from './messageText';
 import { Illustration } from './Illustration';
 import { PublicShell } from './PublicShell';
 import { LoginRestrictions } from './AutomaticRestrictions';
@@ -82,7 +83,7 @@ export function RouteErrorPage({
   const summary = (
     <>
       <h1>{actionLabel(t(titleKey))}</h1>
-      <p>{t(bodyKey)}</p>
+      <p>{withWordBreaks(t(bodyKey))}</p>
     </>
   );
   const body = (

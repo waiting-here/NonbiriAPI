@@ -48,6 +48,11 @@ html {
   scroll-margin-block-start: var(--nb-header-height, 0px);
 }
 
+/* The public header scrolls away with the page. It never covers a link. */
+html:where(:has(.nb-public-shell > #main)) {
+  --nb-header-height: 0px;
+}
+
 /* A return to the list may focus a button without matching :focus-visible.
  * Explicit detail jumps and the skip link position their own non-tabbable
  * targets. Keep measured action bar overrides more specific. */

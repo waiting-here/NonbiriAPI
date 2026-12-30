@@ -546,10 +546,21 @@ test('maintenance, registration and sign-in fit enlarged public notices', async 
             () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
           ),
         ).toBeLessThanOrEqual(1);
+        if (width === 280) {
+          await page.setViewportSize({ width: 720, height: 320 });
+          await page.locator('.skip-link').press('Enter');
+          await expect(page.locator('#main')).toBeFocused();
+          await expect(heading).toBeInViewport({ ratio: 0.95 });
+        }
         if (path === '/registration-closed') {
           const signIn = notice.getByRole('link', { name: 'Sign in' });
           await expect(signIn).toHaveAttribute('href', '/api/auth/discord/start');
           await expectWholeWords(signIn);
+          if (width === 280) {
+            await page.keyboard.press('Tab');
+            await expect(signIn).toBeFocused();
+            await expect(signIn).toBeInViewport({ ratio: 1 });
+          }
         }
       });
     }
@@ -568,8 +579,35 @@ test('Chinese public notices keep the words in each title together', async ({ pa
     await withEnlargedView(page, 320, 'both', async () => {
       await expectWholeWords(heading, '注册|关闭|站点|维护');
       await expectControlsInFrame(heading, '.notice-page');
+      await expectWholeWords(page.locator('main .notice-page p'), '注册|已有|账号|用户|登录|维护');
+      await page.setViewportSize({ width: 320, height: 320 });
+      await page.locator('.skip-link').press('Enter');
+      await expect(heading).toBeInViewport({ ratio: 0.95 });
     });
   }
+});
+
+test('a missing page in a short window identifies the error before the return link', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.goto(USER_ORIGIN + '/foundation/deep-route');
+  const heading = page.locator('main .notice-page h1');
+  await expect(heading).toHaveAccessibleName('页面未找到');
+  await withEnlargedView(page, 280, 'both', async () => {
+    await page.setViewportSize({ width: 280, height: 320 });
+    await page.locator('.skip-link').press('Enter');
+    await expect(heading).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press('Tab');
+    const back = page.locator('.notice-page a');
+    await expect(back).toBeFocused();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 769 });
+    await page.locator('.skip-link').press('Enter');
+    await expect(heading).toBeInViewport({ ratio: 0.99 });
+  });
 });
 
 test('the public shell fetches only site data and shares one legal request across footer links', async ({

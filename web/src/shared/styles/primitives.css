@@ -134,12 +134,15 @@
 }
 
 .nb-public-shell__main:has(> .notice-page) {
+  padding-block: min(4vh, 40px);
   padding-inline: min(var(--nb-page-gutter), max(1.5%, 50% - 2.9rem));
 }
 
 .notice-page.nb-state {
   display: flex;
   flex-wrap: wrap;
+  row-gap: min(var(--nb-space-4), 1.5vh, 16px);
+  padding-block: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 2.5vh, 24px);
   width: min(100%, 40rem);
   margin-inline: auto;
   padding-inline: min(
@@ -172,8 +175,30 @@
   font-size: 1.65rem;
 }
 
-.notice-page.nb-state h1:lang(zh):has(wbr) {
+.notice-page.nb-state :is(h1, p):lang(zh):has(wbr) {
   word-break: keep-all;
+}
+
+/* Reserve the first screen for the title when decoration wraps. Keep
+ * the vertical spacing proportional to the window at high text zoom. */
+.notice-page.nb-standalone-state {
+  margin-block: min(1.5vh, 16px);
+}
+
+@container notice (width < 22rem) {
+  .notice-page.nb-state > .nb-state__icon,
+  .notice-page .nb-state__art .nb-illustration {
+    max-width: min(100%, 48px);
+    max-height: 48px;
+  }
+}
+
+@media (height <= 26rem) {
+  @container notice (width < 22rem) {
+    .notice-page.nb-state > .nb-state__icon[aria-hidden='true'] {
+      display: none;
+    }
+  }
 }
 
 .notice-page.nb-state .state-actions > .nb-btn {
@@ -228,6 +253,12 @@
 @container notice (width < 5rem) {
   .notice-page.nb-state :is(h1, p):lang(en) {
     font-size: min(var(--nb-font-size-xs), 19px);
+  }
+}
+
+@container notice (width < 4rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: min(1.2rem, 28px);
   }
 }
 

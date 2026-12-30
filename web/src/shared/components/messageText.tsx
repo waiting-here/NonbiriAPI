@@ -10,7 +10,9 @@ export function withWordBreaks(text: string) {
   const breaks: number[] = [];
   for (const { index } of words.segment(text)) {
     const pair = text.slice(index - 1, index + 1);
-    if (!/^\p{Script=Han}{2}$/u.test(pair)) continue;
+    // WebKit can otherwise keep the next word attached to the punctuation
+    // and then break halfway through that word instead.
+    if (!/^[\p{Script=Han}。，；！？、]\p{Script=Han}$/u.test(pair)) continue;
     // Some dictionaries split these terms into single characters.
     if (
       /^(新请求|预留|重试|调用|账务|时区|上游|响应|限流|环节|账号|用户)/u.test(

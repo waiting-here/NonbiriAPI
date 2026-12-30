@@ -11,6 +11,7 @@ import {
 } from '@shared/query/http';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { actionLabel } from './actionLabel';
+import { withWordBreaks } from './messageText';
 import { Icon, type IconName } from './Icon';
 import { Illustration, type IllustrationName } from './Illustration';
 
@@ -343,7 +344,7 @@ export function NoticePage({
       )}
       <div>
         <h1>{actionLabel(t(titleKey))}</h1>
-        <p>{t(bodyKey)}</p>
+        <p>{withWordBreaks(t(bodyKey))}</p>
         {actions ? <div className="state-actions">{actions}</div> : null}
       </div>
     </div>

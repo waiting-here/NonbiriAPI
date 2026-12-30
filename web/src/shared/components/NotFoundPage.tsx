@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { routePath } from '@shared/routing/routeRegistry';
 import { actionLabel } from './actionLabel';
+import { withWordBreaks } from './messageText';
 import { Illustration } from './Illustration';
 
 export function NotFoundPage({ station = 'user' }: { station?: 'user' | 'admin' }) {
@@ -19,7 +20,7 @@ export function NotFoundPage({ station = 'user' }: { station?: 'user' | 'admin' 
       </span>
       <div>
         <h1>{actionLabel(t('common.notFoundTitle'))}</h1>
-        <p>{t('common.notFoundBody')}</p>
+        <p>{withWordBreaks(t('common.notFoundBody'))}</p>
         <div className="state-actions">
           <Link
             className="nb-btn nb-btn--secondary"
