@@ -297,6 +297,12 @@
     font-size: var(--nb-font-size-sm);
   }
 }
+@container nb-filter (width < 12rem) {
+  .log-filters .nb-filter__more > summary {
+    padding-inline: min(var(--nb-space-2), 3%);
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+}
 /* On phones, share a row when each select can still fit its label and arrow. */
 @container nb-filter (18rem <= width < 60rem) {
   .log-filters
@@ -455,6 +461,23 @@
   padding-block-end: var(--nb-space-2);
   user-select: text;
   white-space: pre-wrap;
+}
+@container nb-filter (width < 11rem) {
+  .log-filters .nb-chip {
+    padding-inline: 5%;
+    text-align: center;
+    border-radius: var(--nb-radius-control);
+    font-size: min(var(--nb-font-size-sm), 15px);
+    gap: 0;
+    flex-direction: column;
+  }
+  .log-filters .nb-chip:has(.log-filters__value) {
+    align-items: center;
+  }
+  .log-filters .nb-chip .log-filters__value {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
 }
 .log-filters__pending {
   color: var(--nb-color-text-muted);
