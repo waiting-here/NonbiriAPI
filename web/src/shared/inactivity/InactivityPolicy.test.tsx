@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InactivityPolicyPage } from './InactivityPolicyPage';
 import { InactivityStatus, PolicySummary } from './InactivityStatus';
-import { credits, type Configuration, type Policy } from './api';
+import { credits, getStatus, type Configuration, type Policy } from './api';
 import { DisplayTimeContext } from '@shared/components/timeContextValue';
 
 const requests = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -226,6 +226,51 @@ describe('inactivity policy', () => {
       expect.anything(),
     );
     expect(requests.apiFetch.mock.calls.some((call) => call[1]?.method)).toBe(false);
+  });
+});
+
+describe('account activity responses', () => {
+  const status = {
+    configuration,
+    activity: { observation_started_at: 1800000000, last_active_at: null },
+    exempt_reason: 'future_reason',
+    decay_at: null,
+    protection_at: null,
+  };
+  it('accepts a new reason, optional timestamps and extra fields without editing the policy', async () => {
+    const response = { ...status, extra: true, protection_at: 1800000100 };
+    requests.apiFetch.mockResolvedValue(response);
+    await expect(getStatus()).resolves.toEqual(response);
+    requests.apiFetch.mockResolvedValue({ ...status, exempt_reason: '__proto__' });
+    mount(<InactivityStatus accountId="17" />);
+    expect(await screen.findByText('__proto__')).toBeInTheDocument();
+  });
+
+  it.each([
+    {},
+    true,
+    { ...status, exempt_reason: {} },
+    { ...status, activity: null },
+    { ...status, activity: { ...status.activity, observation_started_at: -1 } },
+    { ...status, activity: { ...status.activity, last_active_at: 'not a time' } },
+    { ...status, decay_at: 253402300800 },
+    { ...status, protection_at: false },
+    { ...status, configuration: { ...configuration, decay: { enabled: true } } },
+    {
+      ...status,
+      configuration: { ...configuration, protection: { enabled: true, inactive_days: null } },
+    },
+    {
+      ...status,
+      configuration: {
+        ...configuration,
+        execution_time: '12:00',
+        site_timezone_offset_minutes: 999,
+      },
+    },
+  ])('rejects an unreadable status before rendering (%#)', async (response) => {
+    requests.apiFetch.mockResolvedValue(response);
+    await expect(getStatus()).rejects.toMatchObject({ code: 'invalid_response' });
   });
 });
 

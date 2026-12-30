@@ -103,7 +103,9 @@ export function InactivityStatus({ accountId }: { readonly accountId: string }) 
         <h2>{zh ? '账号活跃与保护' : 'Account activity and protection'}</h2>
         <StatusBadge tone={value.configuration.enabled && !value.exempt_reason ? 'ok' : 'neutral'}>
           {value.exempt_reason
-            ? (reasons[value.exempt_reason] ?? value.exempt_reason)
+            ? Object.hasOwn(reasons, value.exempt_reason)
+              ? reasons[value.exempt_reason]
+              : value.exempt_reason
             : value.configuration.enabled
               ? zh
                 ? '政策已启用'

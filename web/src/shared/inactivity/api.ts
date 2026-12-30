@@ -5,7 +5,8 @@ import {
   type PageMetadata,
   type PageSize,
 } from '@shared/operations/pageNumbers';
-import { invalidResponse } from '@shared/operations/wire';
+import { invalidResponse, nullableUnixSecond, unixSecond } from '@shared/operations/wire';
+import { fixedOffsetZone } from '@shared/time';
 import { matchesPolicy } from './policyDraft';
 
 export interface AssetRule {
@@ -87,7 +88,7 @@ export interface Audits {
   pagination: PageMetadata;
 }
 const root = '/admin/api/inactivity-policy';
-function savedConfiguration(value: Configuration) {
+function validatePolicy(value: Policy) {
   const validDays = (n: number | null) =>
     n === null || (Number.isInteger(n) && n >= 1 && n <= 36500);
   const validRule = (r: AssetRule | null) =>
@@ -99,8 +100,6 @@ function savedConfiguration(value: Configuration) {
       ));
   if (
     !value ||
-    typeof value.revision !== 'string' ||
-    !/^[1-9][0-9]{0,18}$/.test(value.revision) ||
     typeof value.enabled !== 'boolean' ||
     typeof value.decay?.enabled !== 'boolean' ||
     typeof value.protection?.enabled !== 'boolean' ||
@@ -115,12 +114,45 @@ function savedConfiguration(value: Configuration) {
     !validRule(value.decay.assets?.game)
   )
     invalidResponse('inactivity policy');
+}
+
+function savedConfiguration(value: Configuration) {
+  validatePolicy(value);
+  if (typeof value.revision !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value.revision))
+    invalidResponse('inactivity policy');
   return value;
 }
 export const getPolicy = async (signal?: AbortSignal) =>
   savedConfiguration(await apiFetch<Configuration>(root, { signal }));
-export const getStatus = (signal?: AbortSignal) =>
-  apiFetch<Status>('/api/inactivity-policy/status', { signal });
+export async function getStatus(signal?: AbortSignal) {
+  const value = await apiFetch<Status>('/api/inactivity-policy/status', { signal });
+  if (!value?.activity || typeof value.exempt_reason !== 'string')
+    invalidResponse('inactivity status');
+  const config = value.configuration;
+  validatePolicy(config);
+  const { decay, protection } = config;
+  if (
+    (decay.enabled &&
+      (decay.inactive_days === null ||
+        decay.interval_days === null ||
+        (!decay.assets.general && !decay.assets.game))) ||
+    (protection.enabled && protection.inactive_days === null)
+  )
+    invalidResponse('inactivity schedule');
+  if (config.execution_time && config.site_timezone_offset_minutes != null) {
+    try {
+      fixedOffsetZone(config.site_timezone_offset_minutes);
+    } catch {
+      invalidResponse('inactivity timezone');
+    }
+  }
+  unixSecond(value.activity.observation_started_at, 'observation start');
+  nullableUnixSecond(value.activity.last_active_at, 'last activity');
+  nullableUnixSecond(value.decay_at, 'next decay');
+  nullableUnixSecond(value.protection_at, 'next protection');
+  return value;
+}
+
 export async function putPolicy(revision: string, policy: Policy, key: string) {
   const updated = savedConfiguration(
     await apiFetch<Configuration>(root, {
