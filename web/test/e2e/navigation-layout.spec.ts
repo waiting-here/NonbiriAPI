@@ -431,6 +431,18 @@ async function expectHeaderControls(page: Page) {
     const mark = brand?.querySelector('.nb-brand__mark')?.getBoundingClientRect();
     if (brand && mark) {
       const link = brand.getBoundingClientRect();
+      const name = brand.querySelector('.nb-brand__name');
+      const menu = el.querySelector('.nb-menu-button');
+      if (
+        menu &&
+        !menu.getBoundingClientRect().width &&
+        name &&
+        name.clientWidth > 0 &&
+        name.scrollWidth > name.clientWidth + 1 &&
+        name.getBoundingClientRect().width < mark.width * 1.4
+      ) {
+        issues.push('site name reduced to a fragment');
+      }
       if (mark.left < link.left - 1 || mark.right > link.right + 1)
         issues.push('logo outside link');
       const x = link.left + link.width / 2;

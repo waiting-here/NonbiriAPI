@@ -234,6 +234,20 @@
   }
 }
 
+/* Reserve room for the mark when there is too little room for a legible site name. */
+@container user-shell (width >= max(1120px, 62rem)) and (width < 78rem) {
+  .nb-user-header:has(.nb-menu-button) .nb-brand {
+    container: station-name / inline-size;
+    contain-intrinsic-inline-size: 9rem;
+  }
+}
+
+@container station-name (width < 5.5rem) {
+  .nb-user-header .nb-brand__name {
+    display: none;
+  }
+}
+
 @container user-shell (width < max(1120px, 62rem)) {
   .nb-user-header {
     grid-template-columns: auto minmax(2rem, max-content) minmax(7rem, 1fr);
