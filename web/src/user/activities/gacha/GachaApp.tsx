@@ -55,6 +55,8 @@ function storedAction(scope: string): PendingAction | null {
   }
 }
 type Dialog = 'rules' | 'settings' | 'buy' | 'history' | 'previous-draw' | null;
+type Rejection =
+  { scope: 'draw'; poolId: string; message: string } | { scope: 'buy' | 'page'; message: string };
 const errorCopy: Record<string, [string, string]> = {
   maintenance: [
     '站点正在维护，请稍后再来。',
@@ -220,7 +222,13 @@ export function GachaApp({
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
-  const [failedDraw, setFailedDraw] = useState<{ poolId: string; message: string } | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
+  const failedDraw = rejection?.scope === 'draw' ? rejection : null;
+  const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
+  const pageError = rejection?.scope === 'page' ? rejection.message : '';
+  function clearPurchaseError() {
+    if (purchaseError) setRejection(null);
+  }
   useEffect(() => {
     const target = drawFeedback.current;
     // A disabled summon or a removed retry can leave keyboard focus on the page.
@@ -413,7 +421,7 @@ export function GachaApp({
     inFlight.current = true;
     setBusy(true);
     setError('');
-    setFailedDraw(null);
+    setRejection(null);
     setNotice('');
     try {
       void audio.playMusic(preferences.music);
@@ -468,8 +476,13 @@ export function GachaApp({
               '本次操作未成功，请刷新后重试。',
               'This action was not completed. Refresh and try again.',
             );
-        if (input.action === 'draw') setFailedDraw({ poolId: input.pool_id, message: reason });
-        else setError(reason);
+        if (input.action === 'draw') {
+          setRejection({ scope: 'draw', poolId: input.pool_id, message: reason });
+        } else if (code !== 'price-changed') {
+          // An unresolved purchase can also be retried from the activity page.
+          const scope = input.action === 'buy' && dialog === 'buy' ? 'buy' : 'page';
+          setRejection({ scope, message: reason });
+        }
         await refreshAfterRejection(code === 'price-changed');
       }
     } finally {
@@ -876,7 +889,8 @@ export function GachaApp({
           aria-labelledby={'gacha-tab-' + page}
           tabIndex={0}
         >
-          {error && <Note tone="bad">{error}</Note>}
+          {pageError && <Note tone="bad">{pageError}</Note>}
+          {dialog !== 'buy' && error && <Note tone="bad">{error}</Note>}
           {!besideDraw && failure}
           {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && !selectedPool && (
@@ -1408,10 +1422,14 @@ export function GachaApp({
       {dialog === 'buy' && (
         <GachaDialog
           title={t('兑换抽奖券', 'Exchange credits for tickets')}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            clearPurchaseError();
+            setDialog(null);
+          }}
           closeDisabled={working}
           closeLabel={t('关闭', 'Close')}
         >
+          {originalPurchase && error && <Note tone="bad">{error}</Note>}
           {originalPurchase ? (
             working ? (
               <p role="status">{t('正在兑换抽奖券…', 'Exchanging tickets…')}</p>
@@ -1424,7 +1442,10 @@ export function GachaApp({
             <Tabs
               label={t('票券类型', 'Ticket type')}
               value={ticket}
-              onChange={setTicket}
+              onChange={(value) => {
+                clearPurchaseError();
+                setTicket(value);
+              }}
               tabs={[
                 { value: 'permanent', label: t('常驻抽奖券', 'Standard tickets') },
                 { value: 'limited', label: t('限定抽奖券', 'Limited tickets') },
@@ -1457,7 +1478,10 @@ export function GachaApp({
                     autoComplete="off"
                     required
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
+                    onChange={(e) => {
+                      clearPurchaseError();
+                      setQuantity(e.target.value);
+                    }}
                     onPaste={(event) => {
                       // Browsers strip line breaks, turning two rows into one larger count.
                       const text = event.clipboardData.getData('text');
@@ -1470,6 +1494,7 @@ export function GachaApp({
                         field.selectionEnd ?? 0,
                         'end',
                       );
+                      clearPurchaseError();
                       setQuantity(field.value);
                     }}
                   />
@@ -1515,7 +1540,7 @@ export function GachaApp({
                   'Tickets never expire and cannot be exchanged back for credits.',
                 )}
               </p>
-              {error && <Note tone="bad">{error}</Note>}
+              {(purchaseError || error) && <Note tone="bad">{purchaseError || error}</Note>}
               <Button
                 variant="primary"
                 block

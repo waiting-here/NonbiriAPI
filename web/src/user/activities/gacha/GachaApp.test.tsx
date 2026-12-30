@@ -188,6 +188,75 @@ it('does not replace an invalid ticket quantity on blur or when switching ticket
   );
 });
 
+it('keeps a check-in rejection outside a new exchange', async () => {
+  const state = snapshot();
+  const act = vi.fn<GachaPort['act']>(async (input) => {
+    if (input.action === 'check-in') throw new Error('already-claimed');
+    return { snapshot: state };
+  });
+  render(
+    <GachaApp
+      port={{
+        scope: 'user:check-in-refused',
+        load: async () => state,
+        act,
+        history: async () => ({ items: [] }),
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '签到 · 常驻券 +1' }));
+  const reason = '这份奖励已经领取。';
+  expect(await screen.findByText(reason)).toBeVisible();
+  fireEvent.click(screen.getByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  expect(dialog.queryByText(reason)).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  expect(screen.getByText(reason)).toBeVisible();
+  expect(act.mock.calls.map(([input]) => input.action)).toEqual(['enter', 'check-in']);
+});
+
+it('clears a rejected exchange on editing or reopening without losing its quantity', async () => {
+  const state = snapshot();
+  state.credits = { game: '0', general: '10000000' };
+  const act = vi.fn<GachaPort['act']>(async (input) => {
+    if (input.action === 'buy') throw new Error('credits-insufficient');
+    return { snapshot: state };
+  });
+  render(
+    <GachaApp
+      port={{
+        scope: 'user:exchange-refused',
+        load: async () => state,
+        act,
+        history: async () => ({ items: [] }),
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  const count = () => dialog.getByLabelText('兑换数量');
+  const reason = '可用积分不足，请调整兑换数量。';
+  const submit = async (quantity: number) => {
+    fireEvent.click(dialog.getByRole('button', { name: `兑换 ${quantity} 张` }));
+    expect(await dialog.findByText(reason)).toBeVisible();
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+  };
+  await submit(10);
+  fireEvent.change(count(), { target: { value: '3' } });
+  expect(dialog.queryByText(reason)).not.toBeInTheDocument();
+  await submit(3);
+  fireEvent.click(dialog.getByRole('tab', { name: '限定抽奖券' }));
+  expect(dialog.queryByText(reason)).not.toBeInTheDocument();
+  await submit(3);
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTitle('兑换限定抽奖券'));
+  const reopened = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  expect(reopened.getByLabelText('兑换数量')).toHaveValue('3');
+  expect(reopened.queryByText(reason)).not.toBeInTheDocument();
+  expect(act.mock.calls.map(([input]) => input.action)).toEqual(['enter', 'buy', 'buy', 'buy']);
+});
+
 it('requires a fresh price after a rejected exchange without buying on reload', async () => {
   const state = snapshot();
   state.credits = { general: '100000', game: '0' };
@@ -228,6 +297,7 @@ it('requires a fresh price after a rejected exchange without buying on reload', 
   expect(act).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByTitle('兑换常驻抽奖券'));
   const updated = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  expect(updated.getByText(/兑换价格已更新/)).toBeVisible();
   expect(updated.getByLabelText('兑换数量')).toHaveValue('3');
   expect(updated.getByText('本次花费').nextElementSibling).toHaveTextContent('45,000 积分');
   fireEvent.click(updated.getByRole('button', { name: '兑换 3 张' }));
