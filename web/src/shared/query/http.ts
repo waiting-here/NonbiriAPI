@@ -76,6 +76,8 @@ export class ApiError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   /** Object payload, serialized to JSON automatically. */
   json?: unknown;
+  /** Require this success status when the operation uses an exact receipt. */
+  expectedStatus?: number;
   readHeaders?: (headers: Headers) => void;
 }
 
@@ -316,7 +318,7 @@ export function stationHeaders(initial?: HeadersInit, accept = 'application/json
 
 async function stationResponse(path: string, options: ApiRequestOptions, accept?: string) {
   const challenge = captureSessionChallenge(path);
-  const { json, headers, readHeaders, ...init } = options;
+  const { json, headers, readHeaders, expectedStatus, ...init } = options;
   const requestHeaders = stationHeaders(headers, accept);
   const verify =
     gameAccount.prepare(path, requestHeaders, init.method) ??
@@ -367,6 +369,13 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
   }
 
   verify?.(response.status);
+  if (expectedStatus !== undefined && response.status !== expectedStatus) {
+    throw new ApiError(
+      'invalid_response',
+      'The server returned an unexpected status.',
+      response.status,
+    );
+  }
   readHeaders?.(response.headers);
   return { response, verify };
 }
@@ -375,10 +384,7 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
 // page or a proxy's successful response is not that confirmation.
 export async function apiSignOut(station: 'user' | 'admin'): Promise<void> {
   const path = station === 'admin' ? '/admin/api/logout' : '/api/auth/logout';
-  const { response } = await stationResponse(path, { method: 'POST', redirect: 'manual' });
-  if (response.status !== 204) {
-    throw new ApiError('invalid_response', 'The server did not confirm sign-out.', response.status);
-  }
+  await stationResponse(path, { method: 'POST', redirect: 'manual', expectedStatus: 204 });
 }
 
 // Only save a complete attachment from the expected endpoint. An HTML

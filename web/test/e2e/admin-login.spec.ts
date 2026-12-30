@@ -239,3 +239,51 @@ test('a transport failure leaves a readable message and allows a manual retry', 
     }
   });
 });
+
+test('a stale session cannot substitute for an unconfirmed admin sign-in', async ({ page }) => {
+  await mockRoleSession(page, 'admin', 'admin');
+  await mockPublicConfig(page, 'admin');
+  const account = { admin: { username: 'fixture-admin' } };
+  const replies = [
+    { status: 200, body: '<h1>Unexpected page</h1>', contentType: 'text/html' },
+    { status: 204 },
+    { status: 202, json: account },
+    { status: 200, json: { admin: {} } },
+    { status: 200, json: { admin: { username: 'unexpected' } } },
+    { status: 200, json: account },
+  ];
+  let posts = 0;
+  let reads = 0;
+  await page.route(ADMIN_ORIGIN + '/admin/api/session', (route) => {
+    reads++;
+    return route.fallback();
+  });
+  await page.route(ADMIN_ORIGIN + '/admin/api/logout', (route) => route.abort('failed'));
+  await page.route(ADMIN_ORIGIN + '/admin/api/login', (route) => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill(replies[posts++]!);
+  });
+  await page.goto(ADMIN_ORIGIN + '/');
+  const menu = page.locator('.nb-account-trigger');
+  await menu.click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const form = page.locator('.login-form');
+  await form.locator('input[autocomplete=username]').fill('fixture-admin');
+  const pass = form.locator('input[type=password]');
+  for (let i = 0; i < replies.length - 1; i++) {
+    await pass.fill('fixture');
+    await pass.press('Enter');
+    await expect.poll(() => posts).toBe(i + 1);
+    await expect(form.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await expect(form.getByRole('alert')).toContainText('invalid response');
+    await expect(page.getByText('Unexpected page')).toHaveCount(0);
+    await expect(pass).toHaveValue('');
+    await expect(menu).toHaveCount(0);
+    expect(reads).toBe(1);
+  }
+  await pass.fill('fixture');
+  await pass.press('Enter');
+  await expect(menu).toBeVisible();
+  expect(posts).toBe(replies.length);
+  expect(reads).toBe(2);
+});

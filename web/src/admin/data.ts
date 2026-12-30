@@ -289,6 +289,21 @@ function pagePayload(payload: unknown, pageSize = ADMIN_PAGE_SIZE): PagePayload 
   };
 }
 
+// A previously active session can still answer after an unconfirmed logout.
+// Check the login receipt before asking the session endpoint for current access.
+export async function signInAdmin(username: string, password: string): Promise<void> {
+  const payload = await apiFetch<unknown>('/admin/api/login', {
+    method: 'POST',
+    redirect: 'manual',
+    expectedStatus: 200,
+    json: { username, password },
+  });
+  const admin = asRecord(asRecord(payload)?.admin);
+  if (admin?.username !== username) {
+    throw new ApiError('invalid_response', 'The server did not confirm sign-in.', 200);
+  }
+}
+
 function normalizeSession(payload: unknown): AdminSessionResponse {
   const record = asRecord(payload);
   const admin = record ? asRecord(record.admin) : null;

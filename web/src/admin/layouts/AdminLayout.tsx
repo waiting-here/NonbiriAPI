@@ -18,16 +18,10 @@ import { ErrorState, LoadingState, PageFooter, RequestErrorText } from '@shared/
 import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
-import {
-  apiFetch,
-  apiSignOut,
-  isApiError,
-  isNotFoundError,
-  isUnauthorized,
-} from '@shared/query/http';
+import { apiSignOut, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { ThemeToggle, DisplayPreferences } from '@shared/theme/ThemeToggle';
 
-import { useAdminSession } from '../data';
+import { signInAdmin, useAdminSession } from '../data';
 import { useAdminBranding } from '../branding';
 import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
@@ -169,10 +163,7 @@ function AdminLogin({
     setBusy(true);
     let accepted = false;
     try {
-      await apiFetch<unknown>('/admin/api/login', {
-        method: 'POST',
-        json: { username: username.trim(), password: submittedPassword },
-      });
+      await signInAdmin(username.trim(), submittedPassword);
       accepted = true;
       await onSignedIn();
     } catch (requestError) {
