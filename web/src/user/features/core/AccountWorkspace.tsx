@@ -438,7 +438,7 @@ export function AccountLifecyclePanel({
   ]);
   return (
     <>
-      <section className="core-card">
+      <section className="core-card account-lifecycle">
         <div className="core-card__header">
           <h2 ref={exportHeading} tabIndex={-1}>
             {t('account.exportTitle')}
@@ -491,7 +491,7 @@ export function AccountLifecyclePanel({
           </button>
         </div>
       </section>
-      <section className="core-card nb-panel--danger account-delete-panel">
+      <section className="core-card account-lifecycle nb-panel--danger account-delete-panel">
         <div className="core-card__header">
           <h2>{t('account.deleteTitle')}</h2>
         </div>

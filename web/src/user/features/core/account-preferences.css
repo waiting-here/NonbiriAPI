@@ -50,15 +50,10 @@
     display: none;
   }
   .discord-access .nb-page-header__eyebrow,
-  .discord-access .nb-page-header__description,
-  .discord-access .core-card p {
+  .discord-access .nb-page-header__description {
     font-size: min(1rem, 16px);
   }
-  .discord-access .core-card h2 {
-    font-size: min(1.25rem, 19px);
-  }
-  .discord-access .nb-page-header .nb-btn,
-  .discord-access .core-card .nb-btn {
+  .discord-access .nb-page-header .nb-btn {
     font-size: min(1rem, 16px);
     padding-inline: 3%;
   }
@@ -70,8 +65,20 @@
     }
   }
 }
-@container public-shell (width < 152px) {
-  .discord-access .core-card p {
+@container (width < 12rem) {
+  :is(.discord-access .core-card, .account-lifecycle) h2 {
+    font-size: min(1.25rem, 19px);
+  }
+  :is(.discord-access .core-card, .account-lifecycle) p,
+  :is(.discord-access .core-card, .account-lifecycle) .nb-btn {
+    font-size: min(1rem, 16px);
+  }
+  :is(.discord-access .core-card, .account-lifecycle) .nb-btn {
+    padding-inline: 3%;
+  }
+}
+@container (width < 152px) {
+  :is(.discord-access .core-card, .account-lifecycle) p {
     font-size: min(1rem, 14px);
   }
 }

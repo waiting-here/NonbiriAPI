@@ -34,6 +34,32 @@ for (const locale of ['en', 'zh'] as const) {
     });
   });
 
+  test(`export and deletion stay readable in the account workspace (${locale})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    await page.goto(USER_ORIGIN + '/account');
+    const panels = page.locator('.account-workspace > .core-card').filter({
+      has: page.getByRole('button', { name: /^(Export|Delete account|导出|删除账户)…$/ }),
+    });
+    await expect(panels).toHaveCount(2);
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 320 });
+      const text = panels.locator('h2, p, button');
+      await expectControlsInFrame(text, '.core-card');
+      await expectWholeWords(
+        text,
+        '[A-Za-z]{3,}|账户|导出|下载|删除|不可逆|管理员|删号|黑名单|身份|访问权',
+      );
+      for (const button of await panels.getByRole('button').all()) {
+        await button.focus();
+        await expect(button).toBeInViewport({ ratio: 0.99 });
+      }
+    });
+  });
+
   test(`profile copy feedback stays inside its card at high zoom (${locale})`, async ({ page }) => {
     await page.addInitScript((lang) => {
       localStorage.setItem('nb.lang', lang);
