@@ -1473,5 +1473,27 @@
 }
 
 .gacha-inspect .gacha-spotlight__stage {
-  width: min(100%, calc((100dvh - 290px) * 0.6667));
+  width: min(100%, calc(max(240px, 100dvh - 290px) * 2 / 3));
+}
+@media (height <= 34rem) {
+  .gacha-inspect .gacha-dialog__inner {
+    display: grid;
+    grid-template-columns: min(46%, calc(max(240px, 100dvh - 3rem) * 2 / 3)) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    column-gap: min(4%, var(--nb-space-4));
+    align-items: center;
+  }
+  .gacha-inspect .gacha-dialog__inner > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  @container gacha-dialog (min-width: 24rem) {
+    .gacha-inspect .gacha-dialog__inner > * {
+      grid-column: 2;
+    }
+    .gacha-inspect .gacha-dialog__inner > .gacha-spotlight__stage {
+      grid-area: 1 / 1 / 4 / 2;
+      width: 100%;
+    }
+  }
 }

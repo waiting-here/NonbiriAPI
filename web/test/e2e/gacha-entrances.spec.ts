@@ -672,6 +672,22 @@ test('a recovered ten-pull names the original pool and price before a fresh draw
     await expect(again).toBeVisible();
     await again.click({ trial: true });
   });
+  await slots.last().press('Enter');
+  const artwork = page.locator('dialog.gacha-inspect .gacha-art');
+  await expect(artwork).toBeVisible();
+  for (const [width, height] of [
+    [720, 320],
+    [680, 280],
+    [393, 741],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(artwork).toBeInViewport({ ratio: 0.99 });
+    const box = await artwork.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(150);
+    expect(box!.height / box!.width).toBeCloseTo(1.5, 1);
+  }
+  await page.getByRole('button', { name: 'Close artwork' }).press('Escape');
+  await expect(slots.last()).toBeFocused();
   expect(calls[0].key).toBeTruthy();
   expect(calls).toEqual([calls[0], calls[0]]);
   expect(JSON.parse(calls[0].body)).toEqual({ action: 'draw', pool_id: 'gp_sweet', quantity: 10 });
