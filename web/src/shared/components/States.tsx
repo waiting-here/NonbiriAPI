@@ -287,8 +287,21 @@ export function StatusBadge({
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`card ${className}`}>{children}</section>;
+export function Card({
+  children,
+  className = '',
+  ...label
+}: {
+  children: ReactNode;
+  className?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}) {
+  return (
+    <section className={`card ${className}`} {...label}>
+      {children}
+    </section>
+  );
 }
 
 export function ReadOnlyValue({ value }: { value: string }) {
