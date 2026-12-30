@@ -947,7 +947,14 @@ export function GachaApp({
   const checkinFeedback = page === 'pools' && feedbackLocation === 'checkins' && feedback;
   const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
-    <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
+    <div
+      className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}
+      onKeyDownCapture={(event) => {
+        // A ticket purchase can return focus to Summon while Enter is still held.
+        if (event.key === 'Enter' && event.repeat && event.target instanceof HTMLButtonElement)
+          event.preventDefault();
+      }}
+    >
       <PageHeader
         title={t('真·抽卡模拟器', 'The Gacha Simulator')}
         eyebrow={t('悠哉珍藏', 'NONBIRI · COLLECTION')}

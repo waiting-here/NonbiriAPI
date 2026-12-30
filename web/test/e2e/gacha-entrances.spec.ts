@@ -967,6 +967,82 @@ for (const action of ['claim', 'check-in', 'limited-check-in'] as const) {
   });
 }
 
+for (const quantity of [1, 10]) {
+  test(`holding Enter on a ticket exchange does not summon ${quantity} on return`, async ({
+    page,
+  }) => {
+    const snapshot = gachaSnapshot();
+    snapshot.credits.general = '2000000';
+    snapshot.tickets.permanent = quantity === 1 ? 0 : 3;
+    const needed = quantity - snapshot.tickets.permanent;
+    const enters = await ratedFixture(page, 'dark', false, snapshot);
+    const calls: { action: string; quantity: number }[] = [];
+    const keys: string[] = [];
+    await page.route('**/api/gacha/actions', (route) => {
+      const request = route.request();
+      const { action, quantity } = request.postDataJSON();
+      if (action === 'enter') return route.fallback();
+      calls.push({ action, quantity });
+      keys.push(request.headers()['idempotency-key']);
+      if (action !== 'buy') return route.fulfill({ json: { rejection: 'pool-closed' } });
+      snapshot.tickets.permanent += quantity;
+      return route.fulfill({ json: { snapshot } });
+    });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+    const summon = page.getByRole('button', {
+      name: quantity === 1 ? /^Summon once/ : /^Summon ten/,
+    });
+    await summon.press('Enter');
+    const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+    await expect(buy.getByRole('textbox')).toHaveValue(String(needed));
+    await buy.getByRole('button', { name: /^Exchange for / }).focus();
+    await page.keyboard.down('Enter');
+    try {
+      await expect(buy).toBeHidden();
+      await expect(summon).toBeFocused();
+      // The key is still down when the original summon button becomes actionable.
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+    } finally {
+      await page.keyboard.up('Enter');
+    }
+    await expect(summon).toBeFocused();
+    expect(calls).toEqual([{ action: 'buy', quantity: needed }]);
+
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]).toEqual({ action: 'draw', quantity });
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(enters()).toBe(1);
+  });
+}
+
+test('holding Enter to close the exchange does not reopen it', async ({ page }) => {
+  const enters = await ratedFixture(page, 'light');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const wallet = page.getByTitle('Buy standard tickets');
+  await wallet.press('Enter');
+  const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+  await buy.getByRole('button', { name: 'Close' }).focus();
+  await page.keyboard.down('Enter');
+  try {
+    await expect(wallet).toBeFocused();
+    await page.keyboard.down('Enter');
+  } finally {
+    await page.keyboard.up('Enter');
+  }
+  await expect(wallet).toBeFocused();
+  await expect(buy).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(buy).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(wallet).toBeFocused();
+  expect(enters()).toBe(1);
+});
+
 test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
   page,
 }) => {
