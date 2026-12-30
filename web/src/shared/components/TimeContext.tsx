@@ -10,7 +10,7 @@ import {
   type TimeStation,
 } from '../time';
 import { browserContext, DisplayTimeContext, unavailableSiteContext } from './timeContextValue';
-import { TimeZoneLabel } from './TimeZoneLabel';
+import { TimeZoneLabel, UtcFilterNotice } from './TimeZoneLabel';
 import { useBrowserTimeZone } from './useBrowserTimeZone';
 
 /** Provides a reactive context scoped to this station and its descendants. */
@@ -38,7 +38,13 @@ export function TimeContextProvider({
 }
 
 /** One context notice for a group of time inputs. */
-export function TimeContextNotice({ station }: { station: TimeStation }) {
+export function TimeContextNotice({
+  station,
+  utcFilters = false,
+}: {
+  station: TimeStation;
+  utcFilters?: boolean;
+}) {
   const { t } = useTranslation();
   const browserZone = useBrowserTimeZone();
   const query = useQuery({
@@ -51,7 +57,13 @@ export function TimeContextNotice({ station }: { station: TimeStation }) {
   if (station === 'user')
     return (
       <p className="field-help time-context-notice" role="status">
-        {browserZone ? <TimeZoneLabel local zone={browserZone} /> : t('common.time.fallback')}
+        {utcFilters ? (
+          <UtcFilterNotice browserZone={browserZone} />
+        ) : browserZone ? (
+          <TimeZoneLabel local zone={browserZone} />
+        ) : (
+          t('common.time.fallback')
+        )}
       </p>
     );
   const offset = query.isSuccess ? query.data?.offset_minutes : null;

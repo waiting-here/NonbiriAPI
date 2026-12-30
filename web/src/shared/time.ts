@@ -354,6 +354,10 @@ export function editTimeDraft(draft: TimeDraft, text: string, invalidInput = fal
   };
 }
 
+export function usesUtcFallback(draft: TimeDraft): boolean {
+  return draft.mode === 'browser' && draft.zone === 'UTC' && draft.browserZone !== 'UTC';
+}
+
 export function rezoneTimeDraft(
   draft: TimeDraft,
   browserZone: string | null,
@@ -374,7 +378,10 @@ export function rezoneTimeDraft(
     originalText,
     text: draft.text === draft.originalText ? originalText : draft.text,
     needsUTCConfirmation: !supported,
-    zoneChanged: draft.zoneChanged || draft.browserZone !== browserZone || draft.zone !== zone,
+    // A missing registry entry already asks for UTC confirmation. It does not
+    // mean the browser changed its time zone while the form was open.
+    zoneChanged:
+      draft.zoneChanged || draft.browserZone !== browserZone || (supported && draft.zone !== zone),
     resolved: undefined,
     errorKey: undefined,
   };

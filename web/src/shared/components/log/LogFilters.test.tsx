@@ -25,6 +25,7 @@ beforeEach(() => {
   ) {
     return { ...nativeOptions.call(this), timeZone: 'UTC' };
   });
+  fireEvent.focus(window);
   installJsonFetchFixtures([
     {
       method: 'GET',
@@ -60,6 +61,40 @@ describe('shared log filters', () => {
       fromUnix: undefined,
       toUnix: 75,
     });
+  });
+
+  it('keeps applied bounds in UTC when the browser zone is missing from the registry', async () => {
+    vi.mocked(Intl.DateTimeFormat.prototype.resolvedOptions).mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...nativeOptions.call(this), timeZone: 'Asia/Kathmandu' };
+    });
+    fireEvent.focus(window);
+    const onApply = vi.fn();
+    const start = Date.parse('2027-01-15T08:00:35Z') / 1000;
+    const view = await renderWithProviders(
+      <LogFilters
+        station="user"
+        fields={fields}
+        state={{ filters: {}, fromUnix: start, toUnix: start + 18 }}
+        onApply={onApply}
+      />,
+      { station: 'user' },
+    );
+    const from = screen.getByLabelText('Filter by start time');
+    const confirm = await screen.findAllByRole('button', { name: 'Use UTC' });
+    await waitFor(() => expect(from).toHaveDisplayValue(/^2027-01-15T08:00:35(?:\.000)?$/));
+    expect(screen.getByText(/From: .*08:00:35/)).toBeVisible();
+    expect(screen.getByText(/To: .*08:00:53/)).toBeVisible();
+    expect(screen.queryByText(/browser time zone changed/i)).not.toBeInTheDocument();
+    await view.user.click(confirm[0]);
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(onApply).toHaveBeenCalledWith({ filters: {}, fromUnix: start, toUnix: start + 18 });
+    expect(view.container.querySelector('.time-context-notice')).toHaveTextContent(
+      'Filter times use UTC. Records use Asia/Kathmandu.',
+    );
+    fireEvent.change(from, { target: { value: '' } });
+    expect(screen.getByText(/From: .*08:00:35/)).toBeVisible();
   });
 
   it('distinguishes linked bounds in the same minute and restores minute-only entry', async () => {

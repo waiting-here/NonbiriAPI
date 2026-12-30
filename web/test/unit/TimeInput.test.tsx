@@ -404,6 +404,8 @@ describe('wall-clock input', () => {
         target: { value: '1970-01-01T00:00' },
       });
       expect(await screen.findByRole('button', { name: 'Use UTC' })).toBeVisible();
+      expect(screen.queryByText('Local time (UTC)')).not.toBeInTheDocument();
+      expect(screen.queryByText(/browser time zone changed/i)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
       expect(fetchMock.mock.calls.every(([path]) => path.endsWith('/time-zones'))).toBe(true);
       await view.user.click(screen.getByRole('button', { name: 'Use UTC' }));

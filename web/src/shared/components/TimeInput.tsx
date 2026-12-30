@@ -23,6 +23,7 @@ import {
   timeDraftKey,
   timeDraftLocal,
   timeDraftValue,
+  usesUtcFallback,
   timeContextQueryKey,
   type TimeDraft,
   type TimeDraftUpdate,
@@ -246,7 +247,7 @@ export function TimeInput({
               ) : (
                 <TimeZoneLabel
                   zone={draft.zone}
-                  local={station === 'user' && Boolean(draft.browserZone)}
+                  local={station === 'user' && !usesUtcFallback(draft)}
                 />
               )}
             </span>

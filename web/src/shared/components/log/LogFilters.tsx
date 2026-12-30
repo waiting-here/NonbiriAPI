@@ -6,6 +6,8 @@ import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import {
   createTimeDraft,
+  localInputText,
+  usesUtcFallback,
   timeDraftValue,
   timePrecisionFor,
   type TimeDraft,
@@ -56,7 +58,8 @@ export function LogFilters({
   onOpenRequest,
 }: LogFiltersProps) {
   const { t } = useTranslation();
-  const formatDateTime = useDateTimeFormatter(timePrecisionFor(state.fromUnix, state.toUnix));
+  const precision = timePrecisionFor(state.fromUnix, state.toUnix);
+  const formatDateTime = useDateTimeFormatter(precision);
   const form = useRef<HTMLFormElement>(null);
   const [lookupReset, setLookupReset] = useState(0);
   const initialDrafts = () => ({ ...state.filters, ...state.rejected });
@@ -72,6 +75,10 @@ export function LogFilters({
   const [drafts, setDrafts] = useState<Record<string, string>>(initialDrafts);
   const [draftFrom, setDraftFrom] = useState<TimeDraft>(() => createTimeDraft(initialFrom));
   const [draftTo, setDraftTo] = useState<TimeDraft>(() => createTimeDraft(initialTo));
+  const utcFilters = station === 'user' && (usesUtcFallback(draftFrom) || usesUtcFallback(draftTo));
+  // Format the applied instants, even while either input has an unsent edit.
+  const formatBound = (epoch: number) =>
+    utcFilters ? localInputText(epoch, 'UTC', precision).replace('T', ' ') : formatDateTime(epoch);
   const [submitted, setSubmitted] = useState(false);
   const [detailConflict, setDetailConflict] = useState<string>();
   const seed = (value: FilterState) =>
@@ -468,7 +475,7 @@ export function LogFilters({
                 : [
                     {
                       key: bound.name,
-                      label: `${bound.label}: ${formatDateTime(bound.epoch)}`,
+                      label: `${bound.label}: ${formatBound(bound.epoch)}`,
                       removeLabel: t('logs.removeFilter', { field: bound.label }),
                       onRemove: () => {
                         bound.setDraft(createTimeDraft(null));
@@ -480,7 +487,7 @@ export function LogFilters({
           ]}
         />
       </form>
-      <TimeContextNotice station={station} />
+      <TimeContextNotice station={station} utcFilters={utcFilters} />
     </div>
   );
 }

@@ -20,10 +20,17 @@ import { Link, useLocation } from 'react-router';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { TimeInput } from '@shared/components/TimeInput';
+import { UtcFilterNotice } from '@shared/components/TimeZoneLabel';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DEFAULT_PAGE } from '@shared/operations/usePagePager';
-import { browserTimeZone, createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import {
+  browserTimeZone,
+  createTimeDraft,
+  timeDraftValue,
+  usesUtcFallback,
+  type TimeDraft,
+} from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
@@ -211,6 +218,7 @@ function CreditHistory({
     );
   }
   const zone = fromTimeDraft.zone;
+  const utcFilters = usesUtcFallback(fromTimeDraft) || usesUtcFallback(toTimeDraft);
   const zoneSplit = zone.lastIndexOf('/') + 1;
   const filters = (
     <>
@@ -365,9 +373,15 @@ function CreditHistory({
         }
       />
       <p className="credit-history__time-note">
-        {copy.localTime} ({zone.slice(0, zoneSplit)}
-        {zoneSplit > 0 && <wbr />}
-        {zone.slice(zoneSplit)})
+        {utcFilters ? (
+          <UtcFilterNotice browserZone={fromTimeDraft.browserZone} />
+        ) : (
+          <>
+            {copy.localTime} ({zone.slice(0, zoneSplit)}
+            {zoneSplit > 0 && <wbr />}
+            {zone.slice(zoneSplit)})
+          </>
+        )}
         {pendingTime && !issue ? <span role="status"> {copy.pendingTime}</span> : null}
       </p>
       {draft !== appliedRequest && !requestInvalid ? (
