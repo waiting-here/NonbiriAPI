@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   collectConsoleViolations,
@@ -62,5 +63,64 @@ for (const locale of ['en', 'zh'] as const) {
     expect(await page.evaluate(() => document.cookie)).not.toContain('nb_elevated');
     expect(await page.evaluate(() => sessionStorage.getItem('nb.pending.elevation'))).toBeNull();
     guard.assertNone();
+  });
+
+  test(`failed export verification keeps a usable retry action in ${locale}`, async ({ page }) => {
+    const { user } = userSession('user');
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockPublicConfig(page, 'user');
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/session',
+      body: { user: { ...user, lang: locale, discord_access: 'unavailable' } },
+    });
+    let attempts = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(USER_ORIGIN + '/api/auth/elevate', async (route) => {
+      expect(route.request().method()).toBe('POST');
+      attempts += 1;
+      if (attempts === 1) await pending;
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Unavailable.' } },
+      });
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const card = page.getByRole('main').locator('.core-card').nth(1);
+    const start = card.getByRole('button');
+    const retry = page.getByRole('main').locator('.core-card').first().getByRole('button');
+    await expect(start).toBeEnabled();
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 656 });
+      try {
+        await start.press('Enter');
+        await expect(start).toBeDisabled();
+        await expect(start).toBeFocused();
+        await page.keyboard.press('Space');
+        await page.keyboard.press('Enter');
+        if (locale === 'en') await retry.focus();
+      } finally {
+        release();
+      }
+      const alert = card.getByRole('alert');
+      await expect(alert).toContainText('Discord');
+      await expectWholeWords(alert, '[A-Za-z]{3,}|无法|开始|身份|验证');
+      await expect(start).toBeEnabled();
+      const current = locale === 'en' ? retry : start;
+      await expect(current).toBeFocused();
+      await expect(current).toBeInViewport({ ratio: 0.99 });
+      expect(attempts).toBe(1);
+      await start.press('Enter');
+      await expect.poll(() => attempts).toBe(2);
+      await expect(start).toBeEnabled();
+      await expect(start).toBeFocused();
+      await expect(start).toBeInViewport({ ratio: 0.99 });
+    });
+    expect(await page.evaluate(() => sessionStorage.getItem('nb.pending.elevation'))).toBeNull();
+    expect(attempts).toBe(2);
   });
 }

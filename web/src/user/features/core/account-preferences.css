@@ -19,7 +19,8 @@
   overflow-wrap: anywhere;
   padding-inline: min(4%, 1rem);
 }
-.discord-access .nb-inline [aria-busy='true'] {
+.discord-access .nb-inline [aria-busy='true'],
+.account-workspace .core-row-actions .nb-btn[aria-busy='true'] {
   cursor: wait;
 }
 .discord-access .nb-page-header :is(h1, p):lang(zh):has(wbr),
@@ -83,6 +84,9 @@
 .account-workspace .core-row-actions .nb-btn {
   word-break: keep-all;
 }
+.account-workspace .core-row-actions .nb-btn:only-child {
+  margin-inline-start: auto;
+}
 .account-workspace .account-profile {
   display: block;
 }
@@ -114,6 +118,14 @@
 }
 .account-delete-panel {
   border-color: var(--nb-color-danger);
+}
+.account-workspace .core-card :is(.core-inline-error, .core-inline-warning) {
+  padding: min(3%, var(--nb-space-3));
+}
+@container (width < 12rem) {
+  .account-workspace .core-card :is(.core-inline-error, .core-inline-warning) {
+    font-size: min(1rem, 15px);
+  }
 }
 .account-workspace .core-card {
   padding: var(--nb-space-5);

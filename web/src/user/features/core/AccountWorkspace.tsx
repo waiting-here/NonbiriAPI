@@ -286,6 +286,7 @@ export function AccountLifecyclePanel({
   const navigate = useNavigate();
   const tokenRef = useRef('');
   const exportHeading = useRef<HTMLHeadingElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const [intent, setIntent] = useState<LifecycleIntent | null>(null);
   const [dialog, setDialog] = useState(false);
   const [beforeElevation, setBeforeElevation] = useState(false);
@@ -410,8 +411,16 @@ export function AccountLifecyclePanel({
     setBeforeElevation(false);
   };
   const busy = execute.isPending || elevation.isPending || authority.isPending;
+  const startingExport = intent === 'export' && elevation.isPending;
+  useEffect(() => {
+    // Showing or removing the verification error above the button can move it offscreen.
+    const button = exportButton.current;
+    if (intent === 'export' && button && button === document.activeElement)
+      button.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [intent, startingExport, elevation.isError]);
   const unknown = execute.outcome === 'unknown';
   const failed = execute.outcome === 'failed' || execute.outcome === 'conflict';
+  const verificationFailed = withWordBreaks(t('account.elevationFailed'), ['身份', '验证']);
   const deleteNotice = withWordBreaks(t('account.deleteBody'), [
     '账户',
     '管理员',
@@ -435,13 +444,16 @@ export function AccountLifecyclePanel({
         ) : null}
         {intent === 'export' && (failed || elevation.isError) ? (
           <p className="core-inline-error" role="alert">
-            {t(
-              elevation.isError
-                ? 'account.elevationFailed'
-                : isForbidden(execute.error)
-                  ? 'account.exportReauthorize'
-                  : 'account.exportFailed',
-            )}
+            {elevation.isError
+              ? verificationFailed
+              : withWordBreaks(
+                  t(
+                    isForbidden(execute.error)
+                      ? 'account.exportReauthorize'
+                      : 'account.exportFailed',
+                  ),
+                  ['身份', '验证', '导出', '下载'],
+                )}
           </p>
         ) : null}
         {intent === 'export' && unknown ? (
@@ -457,14 +469,15 @@ export function AccountLifecyclePanel({
             <button type="button" className="nb-btn nb-btn--secondary" onClick={cancel}>
               {t('common.cancel')}
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            disabled={!adapter.capabilities.exportAccount || busy}
-            onClick={() => begin('export')}
+            ref={exportButton}
+            disabled={!adapter.capabilities.exportAccount || (busy && !startingExport)}
+            aria-disabled={startingExport || undefined}
+            aria-busy={startingExport || undefined}
+            onClick={busy ? undefined : () => begin('export')}
           >
             {busy && intent === 'export'
               ? t('common.working')
@@ -481,8 +494,8 @@ export function AccountLifecyclePanel({
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}
         {intent === 'delete' && (failed || elevation.isError) ? (
-          <p className="core-inline-error">
-            {t(elevation.isError ? 'account.elevationFailed' : 'common.errorBody')}
+          <p className="core-inline-error" role="alert">
+            {elevation.isError ? verificationFailed : t('common.errorBody')}
           </p>
         ) : null}
         {intent === 'delete' && unknown ? (
@@ -504,9 +517,7 @@ export function AccountLifecyclePanel({
             >
               {t('account.checkAuthority')}
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <button
             type="button"
             className="nb-btn nb-btn--danger-outline"
