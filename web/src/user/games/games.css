@@ -575,6 +575,10 @@ button .game-money__unit {
   overflow-wrap: anywhere;
 }
 
+.game-center-wallet > a:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
 .game-center-rankings {
   margin-top: var(--nb-space-6);
 }
@@ -850,6 +854,10 @@ p.game-privacy-control > a {
 }
 
 @container game-center (width < 10rem) {
+  .game-center-wallet > a {
+    font-size: min(var(--nb-font-size-xs), 17px);
+    line-height: 1.4;
+  }
   .game-card-heading h2 {
     font-size: min(var(--nb-font-size-lg), 22px);
   }

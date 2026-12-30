@@ -1,6 +1,7 @@
 import { useWhaleHavenAvailability } from './common/useWhaleHavenOpen';
 import { useRankingDestination } from './common/rankingNavigation';
 import { CreditText } from '@shared/components/CreditText';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Panel, PanelHead, PanelBody, StatusBadge } from '@shared/components/ui';
 import { GameWallets } from './common/GameWallets';
 import { Link } from 'react-router';
@@ -258,7 +259,7 @@ export function GameCenter() {
           snapshot.data ? (
             <div className="game-center-wallet">
               <GameWallets wallets={snapshot.data} />
-              <Link to="/activities">{text('presentation.activityWallet')}</Link>
+              <Link to="/activities">{withWordBreaks(text('presentation.activityWallet'))}</Link>
             </div>
           ) : undefined
         }

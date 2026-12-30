@@ -301,7 +301,21 @@ for (const width of [1440, 768, 390])
               await expect(main).toBeFocused();
               await expect(main.locator('h1')).toBeInViewport({ ratio: 0.95 });
               await page.keyboard.press('Tab');
-              await expect(main.locator(':focus')).toBeInViewport();
+              const wallet = main.locator('.game-center-wallet > a');
+              await expect(wallet).toBeFocused();
+              await expect(wallet).toBeInViewport({ ratio: 1 });
+              await expectWholeWords(wallet, '[A-Za-z]{3,}|游戏|积分|活动');
+              await page.setViewportSize({ width: 280, height: 320 });
+              await skip.press('Enter');
+              await page.keyboard.press('Tab');
+              await expect(wallet).toBeFocused();
+              await expect(wallet).toBeInViewport({ ratio: 1 });
+              await expectWholeWords(wallet, '[A-Za-z]{3,}|游戏|积分|活动');
+              await expectControlsInFrame(
+                main.locator('.game-center-wallet :is(dt, dd, a)'),
+                '.nb-page-header__actions',
+              );
+              await expect(wallet).toHaveAttribute('href', '/activities');
               await skip.focus();
             });
           }
