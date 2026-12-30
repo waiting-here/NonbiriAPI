@@ -182,6 +182,11 @@ for (const moveAway of [false, true]) {
     });
     await page.goto(USER_ORIGIN + '/account');
     const panel = page.locator('.account-activity');
+    await page.setViewportSize({ width: 280, height: 320 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+      document.documentElement.style.zoom = '2';
+    });
     const retry = panel.getByRole('button');
     const other = page.locator('.account-profile .core-copy-value button');
     await expect(other).toBeVisible();
@@ -206,7 +211,9 @@ for (const moveAway of [false, true]) {
       await retry.press('Enter');
     }
     await expect(panel.locator('dl').first()).toBeVisible();
-    await expect(moveAway ? other : panel.getByRole('heading')).toBeFocused();
+    const target = moveAway ? other : panel.getByRole('heading');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport({ ratio: 0.99 });
     expect(requests).toEqual(['GET 1', 'GET 1', 'GET 1']);
     expect(profile).toHaveLength(before);
   });

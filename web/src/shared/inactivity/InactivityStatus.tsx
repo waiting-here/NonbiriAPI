@@ -90,7 +90,15 @@ export function InactivityStatus({ accountId }: { readonly accountId: string }) 
   const retryRef = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
-      if (button === document.activeElement) heading.current?.focus();
+      const target = heading.current;
+      if (!target || button !== document.activeElement) return;
+      target.focus({ preventScroll: true });
+      // The replacement facts can change the page height after the ref detaches.
+      queueMicrotask(() => {
+        if (document.activeElement === target) {
+          target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+      });
     };
   }, []);
   const query = useQuery({
