@@ -1,6 +1,7 @@
 import { test, expect } from './test';
 import { mockJson, mockPublicConfig } from './support';
 import { USER_ORIGIN } from './ports';
+import { expectWholeWords, withEnlargedView } from '../controls';
 
 test('a denied login opens the branded public 403 page without starting another login', async ({
   page,
@@ -85,6 +86,9 @@ test('keeps the explanation and paging action readable on a zoomed narrow screen
     document.documentElement.style.zoom = '2';
     await document.fonts.ready;
   });
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectWholeWords(reasons.locator('p'), '开始|结束|时间|设定');
+  });
   await more.focus();
   const lines = await more.evaluate((button) => {
     // The label may include optional word breaks. Count text lines, not wrapper boxes.
@@ -108,4 +112,27 @@ test('keeps the explanation and paging action readable on a zoomed narrow screen
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test('expired and cleared login explanations keep the next step readable', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockPublicConfig(page, 'user');
+  let expired = true;
+  await page.route(USER_ORIGIN + '/api/auth/access-denied-reasons', (route) =>
+    expired
+      ? route.fulfill({
+          status: 401,
+          json: { error: { code: 'unauthorized', message: 'Expired.' } },
+        })
+      : route.fulfill({ json: { restricted: false, items: [] } }),
+  );
+  for (const missing of [true, false]) {
+    expired = missing;
+    await page.goto(USER_ORIGIN + '/access-denied');
+    const status = page.locator('.notice-page p[role=status]');
+    await expect(status).toContainText(missing ? 'Discord' : '解除');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(status, '首页|登录|重新|核对|访问|权限|限制|解除|Discord');
+    });
+  }
 });

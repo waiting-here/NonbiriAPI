@@ -15,6 +15,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { Card, ErrorState, LoadingState, RequestErrorText } from './States';
 import { actionLabel } from './actionLabel';
 import { ReasonText } from './ReasonText';
+import { withWordBreaks } from './messageText';
 
 export function AutomaticRestrictions({ restrictions }: { restrictions: AutomaticRestriction[] }) {
   const formatDateTime = useDateTimeFormatter();
@@ -109,7 +110,13 @@ export function LoginRestrictions({ fallback = null }: { fallback?: ReactNode })
   if (recheck || query.data?.pages.some((page) => !page.restricted))
     return status(
       <p role="status" tabIndex={-1} ref={outcome}>
-        {t(recheck ? 'common.reasons.recheckLogin' : 'common.reasons.cleared')}
+        {withWordBreaks(t(recheck ? 'common.reasons.recheckLogin' : 'common.reasons.cleared'), [
+          '首页',
+          '重新',
+          '核对',
+          '访问',
+          '权限',
+        ])}
       </p>,
     );
   if (query.error && !retryPage)
@@ -148,12 +155,14 @@ export function LoginRestrictions({ fallback = null }: { fallback?: ReactNode })
               reasonCode={item.automatic?.reason_code}
               reasonCodes={item.reason_codes}
             />
-            <p>
+            <p className="nb-access-period">
               {t('common.reasons.started')}: {formatDateTime(item.started_at)}
             </p>
-            <p>
+            <p className="nb-access-period">
               {t('common.reasons.ends')}:{' '}
-              {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
+              {item.ends_at === null
+                ? withWordBreaks(t('common.reasons.noEnd'), ['设定', '结束'])
+                : formatDateTime(item.ends_at)}
             </p>
           </article>
         ))}

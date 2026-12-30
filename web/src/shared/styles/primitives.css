@@ -287,6 +287,10 @@
 }
 
 @container notice (width < 10rem) {
+  .notice-page.nb-state .nb-access-reasons .nb-access-period {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    word-break: keep-all;
+  }
   .notice-page .error-state.nb-state {
     padding-inline: 3%;
   }
