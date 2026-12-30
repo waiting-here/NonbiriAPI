@@ -175,7 +175,7 @@ async function accountScopedHomeLoad<T>(
 
 const introTerms = { term: <span className="home-intro-term" /> };
 
-function SignedOutHome() {
+export function SignedOutHome() {
   const { t } = useCoreCopy();
   // Use the shell's snapshot. Some names differ only beyond the header's ellipsis.
   const siteName = usePublicConfig(false).data?.siteName;

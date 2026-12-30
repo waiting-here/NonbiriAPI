@@ -13,7 +13,13 @@ import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
 import { Brand, useBrandFavicon } from '@shared/components/Brand';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
-import { ErrorState, LoadingState, NoticePage, PageFooter } from '@shared/components/States';
+import {
+  AuthRequired,
+  ErrorState,
+  LoadingState,
+  NoticePage,
+  PageFooter,
+} from '@shared/components/States';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import {
@@ -56,6 +62,9 @@ import { useForegroundLanguage } from './useForegroundLanguage';
 import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
 
 const DiscordAccessNotice = lazy(() => import('./DiscordAccessNotice'));
+const SignedOutHome = lazy(async () => ({
+  default: (await import('../pages/HomePage')).SignedOutHome,
+}));
 
 function SignedInLanguageControl({
   accountId,
@@ -104,6 +113,7 @@ function SignedInLanguageControl({
   return <LanguageSwitcher save={save} savedLanguage={savedLanguage} />;
 }
 
+const USER_HOME_PATH = routePath('user', 'home');
 const USER_ACCOUNT_PATH = routePath('user', 'account');
 const USER_PRIVACY_PATH = routePath('user', 'privacy');
 const USER_TERMS_PATH = routePath('user', 'terms');
@@ -292,7 +302,7 @@ export function UserLayout() {
     );
   }
 
-  if (!profile && isApiError(session.error) && isMfaRequired(session.error)) {
+  if (!logoutRequested && !profile && isApiError(session.error) && isMfaRequired(session.error)) {
     return (
       <PublicShell
         languageControl={accountLanguage}
@@ -354,7 +364,7 @@ export function UserLayout() {
         </a>
         <header className="site-header user-header nb-user-header" ref={observeStationHeader}>
           <Brand
-            href={routePath('user', 'home')}
+            href={USER_HOME_PATH}
             siteName={siteName}
             siteLogoURL={siteLogoURL}
             className="brand"
@@ -499,7 +509,19 @@ export function UserLayout() {
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>
             <VisibilitySettings.Provider value={visibility}>
-              {(inGames || inHaven) && profile && reloadGames ? (
+              {/* Route components subscribe to the session independently. After
+                  sign-out even a reconnect or Back must not reopen an account. */}
+              {logoutRequested ? (
+                logout.isPending ? (
+                  <LoadingState />
+                ) : location.pathname === USER_HOME_PATH ? (
+                  <Suspense fallback={<LoadingState />}>
+                    <SignedOutHome />
+                  </Suspense>
+                ) : (
+                  <AuthRequired station="user" />
+                )
+              ) : (inGames || inHaven) && profile && reloadGames ? (
                 <NoticePage
                   titleKey="common.gachaAccountChanged"
                   bodyKey="common.gameCheckAccount"
