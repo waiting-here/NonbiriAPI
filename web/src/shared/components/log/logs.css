@@ -169,6 +169,10 @@
 .log-usage__pair > span:last-child {
   overflow-wrap: break-word;
 }
+/* Cap the radius so wrapped results keep their background. */
+.log-result .nb-badge {
+  border-radius: 0.85em;
+}
 .log-result__field {
   display: block;
   margin-top: var(--nb-space-1);
@@ -851,6 +855,15 @@
   }
   .log-table .nb-table .nb-sub {
     margin: 0;
+  }
+}
+@container nb-card-table (width < 130px) {
+  .log-result .nb-badge {
+    border-radius: var(--nb-radius-control);
+    text-align: center;
+  }
+  .log-result .nb-badge::before {
+    display: none;
   }
 }
 @container nb-card-table (width >= 16rem) {
