@@ -222,6 +222,12 @@ label > .nb-binding-proposal {
   }
 }
 
+@container price-area (width < 10rem) {
+  .nb-price-config-fields .nb-fold:not(.nb-fold--plain) > .nb-fold__body:has(.time-context-notice) {
+    padding-inline: min(var(--nb-space-2), 3%);
+  }
+}
+
 .nb-price-fields-section,
 .charity-management .nb-price-fields-section {
   display: grid;

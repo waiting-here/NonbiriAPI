@@ -935,6 +935,42 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.time-input-hint {
+  container-type: inline-size;
+}
+.time-zone-offset {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container (width < 10rem) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 20px);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+}
+@container (width < 14rem) {
+  .time-zone-difference {
+    display: block;
+  }
+  .time-zone-difference > [aria-hidden] {
+    display: none;
+  }
+}
+@container (width < 160px) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 16px);
+  }
+}
+@container (width < 92px) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 14px);
+  }
+}
 
 /* The native picker can hide the year or clock even when the input itself fits. */
 .nb-date-control {

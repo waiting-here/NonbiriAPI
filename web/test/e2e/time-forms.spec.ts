@@ -1,4 +1,5 @@
 import { expect, test } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
@@ -160,11 +161,17 @@ for (const scenario of cases) {
         exact: true,
       });
       await expect(expiry).toHaveValue(originalSiteText);
+      await withEnlargedView(page, 320, 'both', async () => {
+        const zone = page.locator('.time-input-hint').filter({ hasText: 'UTC' });
+        await expectWholeWords(zone, 'UTC[+-][0-9]{2}:[0-9]{2}|[A-Za-z]{4,}');
+      });
       await page
         .getByLabel(scenario.locale === 'en' ? 'Chinese title' : '中文标题', { exact: true })
         .fill('时间测试更新');
       await save.click();
       await expect.poll(() => submitted).toEqual([originalEpoch]);
+      await expect(save).toBeDisabled();
+      await expect(expiry).toBeEnabled();
       await page.reload();
       await expect(expiry).toHaveValue(originalSiteText);
       await expiry.fill(inputLocal.slice(0, 16));
@@ -179,6 +186,8 @@ for (const scenario of cases) {
       );
       await save.click();
       await expect.poll(() => submitted).toEqual([originalEpoch, editedEpoch]);
+      await expect(save).toBeDisabled();
+      await expect(expiry).toBeEnabled();
       await page.reload();
       await expect(expiry).toHaveValue(inputLocal.slice(0, 16));
       guard.assertNone();

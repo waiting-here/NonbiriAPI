@@ -21,6 +21,7 @@ import {
   type TimeDraftUpdate,
   type TimeStation,
 } from '../time';
+import { TimeZoneLabel } from './TimeZoneLabel';
 import { checkBrowserTimeZone, useBrowserTimeZone } from './useBrowserTimeZone';
 
 interface TimeInputProps extends Omit<
@@ -240,15 +241,18 @@ export function TimeInput({
         <span id={hintId} className="field-help time-input-hint" aria-live="polite">
           {showZoneHint && (!storedTimeHidden || contextPending || contextFailed) && (
             <span>
-              {contextFailed
-                ? t('common.time.contextFailed')
-                : contextPending
-                  ? t('common.time.contextLoading')
-                  : draft.mode === 'site' && draft.siteOffsetMinutes === null
-                    ? t('common.time.siteUnavailable')
-                    : station === 'user' && draft.browserZone
-                      ? t('common.time.localZone', { zone: draft.zone })
-                      : t('common.time.zone', { zone: draft.zone })}
+              {contextFailed ? (
+                t('common.time.contextFailed')
+              ) : contextPending ? (
+                t('common.time.contextLoading')
+              ) : draft.mode === 'site' && draft.siteOffsetMinutes === null ? (
+                t('common.time.siteUnavailable')
+              ) : (
+                <TimeZoneLabel
+                  zone={draft.zone}
+                  local={station === 'user' && Boolean(draft.browserZone)}
+                />
+              )}
             </span>
           )}
           {storedTimeHidden && <span>{t('common.time.storedTimeHidden')}</span>}

@@ -10,6 +10,7 @@ import {
   type TimeStation,
 } from '../time';
 import { browserContext, DisplayTimeContext, unavailableSiteContext } from './timeContextValue';
+import { TimeZoneLabel } from './TimeZoneLabel';
 import { useBrowserTimeZone } from './useBrowserTimeZone';
 
 /** Provides a reactive context scoped to this station and its descendants. */
@@ -50,9 +51,7 @@ export function TimeContextNotice({ station }: { station: TimeStation }) {
   if (station === 'user')
     return (
       <p className="field-help time-context-notice" role="status">
-        {browserZone
-          ? t('common.time.localZone', { zone: browserZone })
-          : t('common.time.fallback')}
+        {browserZone ? <TimeZoneLabel local zone={browserZone} /> : t('common.time.fallback')}
       </p>
     );
   const offset = query.isSuccess ? query.data?.offset_minutes : null;
@@ -72,9 +71,12 @@ export function TimeContextNotice({ station }: { station: TimeStation }) {
         t('common.time.siteUnavailable')
       ) : (
         <>
-          {t('common.time.zone', { zone: fixedOffsetZone(offset) })}
+          <TimeZoneLabel zone={fixedOffsetZone(offset)} />
           {browserOffset !== null && browserOffset !== offset && (
-            <> · {t('common.time.siteBrowserNotice')}</>
+            <span className="time-zone-difference">
+              <span aria-hidden="true"> · </span>
+              {t('common.time.siteBrowserNotice')}
+            </span>
           )}
         </>
       )}

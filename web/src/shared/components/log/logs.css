@@ -322,7 +322,7 @@
     flex-basis: 100%;
   }
 }
-.log-filters .time-context-notice {
+:where(.log-filters) .time-context-notice {
   margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);

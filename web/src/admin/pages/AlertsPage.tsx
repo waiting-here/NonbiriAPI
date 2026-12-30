@@ -33,6 +33,7 @@ import {
 import { ATTEMPT_SEQ_PARAM } from '@shared/components/log/managementFailures';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { TimeZoneLabel } from '@shared/components/TimeZoneLabel';
 import { useDisplayTimeContext } from '@shared/components/timeContextValue';
 import { fixedOffsetZone } from '@shared/time';
 import { useAdminSession } from '../data';
@@ -1104,9 +1105,11 @@ export function AlertsPage() {
               </Button>
             ) : null}
             <p className="field-help time-context-notice" role="status">
-              {timeContext.mode === 'site' && timeContext.offset_minutes !== null
-                ? t('common.time.zone', { zone: fixedOffsetZone(timeContext.offset_minutes) })
-                : t('common.time.siteUnavailable')}
+              {timeContext.mode === 'site' && timeContext.offset_minutes !== null ? (
+                <TimeZoneLabel zone={fixedOffsetZone(timeContext.offset_minutes)} />
+              ) : (
+                t('common.time.siteUnavailable')
+              )}
             </p>
           </div>
           {bulk.error && !isAuthorityError(bulk.error) ? <ErrorState error={bulk.error} /> : null}

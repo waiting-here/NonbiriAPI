@@ -440,7 +440,7 @@
       "jumpShort": "页码"
     },
     "time": {
-      "zone": "时区：{{zone}}",
+      "zone": "时区：<offset/>",
       "localZone": "本地时间（{{zone}}）",
       "zoneChanged": "浏览器时区已改变，请在保存前核对时间。",
       "siteOffsetChanged": "站点时区已改变，请重新输入此时间后再保存。",

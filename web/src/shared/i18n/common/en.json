@@ -440,7 +440,7 @@
       "jumpShort": "Page"
     },
     "time": {
-      "zone": "Time zone: {{zone}}",
+      "zone": "Time zone: <offset/>",
       "localZone": "Local time ({{zone}})",
       "zoneChanged": "Your browser time zone changed. Check the time before saving.",
       "siteOffsetChanged": "The site time zone changed. Re-enter this time before saving.",

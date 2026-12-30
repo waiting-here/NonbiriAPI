@@ -189,6 +189,26 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
+test('a narrow log filter keeps the entire site UTC offset together', async ({ page }) => {
+  const { origin, guard } = await prepare(page, 'steward', 'zh', 390);
+  await mockJson(page, {
+    origin,
+    method: 'GET',
+    path: '/api/steward/time-context',
+    body: { mode: 'site', offset_minutes: -210 },
+  });
+  await page.route(origin + '/api/steward/logs?*', (route) =>
+    route.fulfill({ json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) } }),
+  );
+  await page.goto(origin + '/steward?tab=logs&from=&to=');
+  const notice = page.locator('.log-filters .time-context-notice');
+  await expect(notice).toContainText('UTC-03:30');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(notice, 'UTC-03:30');
+  });
+  guard.assertNone();
+});
+
 for (const locale of ['zh', 'en'] as const) {
   test('steward can read and cancel a log refresh under zoom in ' + locale, async ({ page }) => {
     const { origin, guard } = await prepare(page, 'steward', locale, 390);
