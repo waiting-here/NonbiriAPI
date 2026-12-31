@@ -1,5 +1,7 @@
 import { imageUrl } from '../../imageUrl';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
+import { focusAfterClear } from '@shared/components/ui/focusAfterClear';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { MomentPicker } from '../../appearance/MomentPicker';
@@ -40,6 +42,7 @@ export function Collection({
   const [view, setView] = useState<'cards' | 'themes' | 'moments'>('cards');
   // Returning to the theme list should not bury an outstanding retry again.
   const [byTabs, setByTabs] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState(''),
     [character, setCharacter] = useState(''),
     [rarity, setRarity] = useState(''),
@@ -114,12 +117,18 @@ export function Collection({
             <FilterBar
               ariaLabel={t('查找卡牌', 'Find cards')}
               search={
-                <Field label={t('搜索', 'Search')}>
+                <Field
+                  label={withWordBreaks(t('搜索主题或角色', 'Search a theme or character'), [
+                    '搜索',
+                    '主题',
+                    '或角色',
+                  ])}
+                >
                   {(props) => (
                     <input
                       {...props}
+                      ref={searchInput}
                       value={search}
-                      placeholder={t('搜索主题或角色', 'Search a theme or character')}
                       onChange={(e) => setSearch(e.target.value)}
                     />
                   )}
@@ -189,9 +198,24 @@ export function Collection({
             {!filtered.length && (
               <div className="gacha-empty">
                 <Icon name="search" />
-                <h3>{t('没有找到这张卡', 'No cards found')}</h3>
-                <p>{t('换个角色或主题试试。', 'Try another character or theme.')}</p>
-                <Button onClick={clearFilters}>{t('清除筛选', 'Clear filters')}</Button>
+                <h3>
+                  {withWordBreaks(t('没有找到这张卡', 'No cards found'), ['没有找到', '这张卡'])}
+                </h3>
+                <p>
+                  {withWordBreaks(t('换个角色或主题试试。', 'Try another character or theme.'), [
+                    '换个角色',
+                    '或主题',
+                    '试试',
+                  ])}
+                </p>
+                <Button
+                  onClick={(event) => {
+                    focusAfterClear(event, searchInput.current);
+                    clearFilters();
+                  }}
+                >
+                  {t('清除筛选', 'Clear filters')}
+                </Button>
               </div>
             )}
           </>

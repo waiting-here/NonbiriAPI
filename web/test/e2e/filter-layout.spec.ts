@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { withEnlargedView, expectWholeWords } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { gachaSnapshot } from '../fixtures/gacha';
@@ -49,10 +50,13 @@ for (const theme of ['light', 'dark'] as const) {
     const filters = page.getByRole('form', { name: 'Find cards' });
     const character = filters.getByRole('combobox', { name: 'Character', exact: true });
     await expect(character).toBeVisible();
-    const search = filters.getByRole('textbox', { name: 'Search', exact: true });
+    const search = filters.getByRole('textbox', {
+      name: 'Search a theme or character',
+      exact: true,
+    });
     await search.fill('ChatGPT');
     await character.selectOption('ChatGPT');
-    for (const width of [1440, 900, 390]) {
+    for (const width of [1440, 900, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const more = filters.locator('summary');
       if (width === 390) {
@@ -89,6 +93,21 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(character).toHaveValue('ChatGPT');
       }
     }
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(filters.locator('.nb-filter__search label'));
+      await character.selectOption({ label: 'DeepSeek' });
+      await expectWholeWords(filters.locator('.nb-wrapping-select__label'));
+      await search.fill('No matching card');
+      const empty = page.locator('.gacha-collection .gacha-empty');
+      await expectWholeWords(empty.locator('h3, p, button'));
+      await empty.getByRole('button', { name: 'Clear filters' }).press('Enter');
+      await expect(search).toBeFocused();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await expect(search).toHaveValue('');
+      await expect(character).toHaveValue('');
+      await page.keyboard.type('ChatGPT');
+      await expect(search).toHaveValue('ChatGPT');
+    });
     guard.assertNone();
   });
 }
