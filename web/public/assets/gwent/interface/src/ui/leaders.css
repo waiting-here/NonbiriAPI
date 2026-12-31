@@ -4,15 +4,15 @@
   gap: 0.7rem;
   flex-wrap: wrap;
 }
-.leader-picker select {
+.leader-picker .deck-select {
   flex: 1 1 15rem;
   min-width: 0;
   max-width: 100%;
-  padding: 0.55rem;
+}
+.leader-picker select {
   color: var(--text, #e9e6df);
-  background: #111722;
+  background-color: #111722;
   border: 1px solid #647185;
-  border-radius: 0.45rem;
 }
 .leader-control {
   display: inline-flex;

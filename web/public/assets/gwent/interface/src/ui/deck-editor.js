@@ -3,7 +3,7 @@ import { DEFAULT_PRESET, exportDeck, importDeck, MAX_PROFILES } from '../cards/d
 import { validateDeck, validateStoredDeck, heroCount, MAX_HEROES } from '../game/rules.js';
 import { models } from '../ai/models.js';
 import { cardElement, cardDescription } from './card.js';
-import { sortCards, matchesCard } from './catalog.js';
+import { sortCards, matchesCard, showSelection } from './catalog.js';
 import { setTooltip, showTooltip } from './tooltip.js';
 import { isBuiltInSelection, isRandomSelection } from '../cards/presets.js';
 import { leaderDefinitions } from '../cards/leaders.js';
@@ -184,6 +184,8 @@ export class DeckEditor {
         : side === 'opponent'
           ? 'random-preset'
           : DEFAULT_PRESET;
+      showSelection(document.getElementById(`${side}-faction`));
+      showSelection(picker);
       const profile = this.arena.decks.profile(chosenFaction, picker.value, side);
       const map = new Map(this.arena.catalog.map((card) => [card.id, card]));
       const heroes = profile.deck.cards.reduce(
@@ -314,6 +316,7 @@ export class DeckEditor {
     );
     this.leaderPicker.replaceChildren(...leaders.map((card) => new Option(card.name, card.id)));
     this.leaderPicker.value = this.draft.leader;
+    showSelection(this.leaderPicker);
     const leader = leaders.find((card) => card.id === this.draft.leader);
     const explanation = leader
       ? `${leader.name}\n${cardDescription(leader)}\n本阵营三种领袖方案，每套卡组选一种，整场不能切换。主动技能占用一次行动，换小局不会重置次数。`
@@ -382,6 +385,7 @@ export class DeckEditor {
     this.filter();
   }
   filter() {
+    showSelection(document.getElementById('deck-kind'));
     let visible = 0;
     for (const { card, item } of this.controls) {
       item.hidden =

@@ -1650,6 +1650,73 @@ dialog > p {
 .card-filters select {
   padding-right: 32px;
 }
+.deck-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.deck-select > select,
+.deck-select-value {
+  grid-area: 1 / 1;
+  min-width: 0;
+  width: 100%;
+}
+.deck-select > select {
+  height: 100%;
+  min-height: 38px;
+}
+.deck-select-value:not(:empty) {
+  position: relative;
+  display: flex;
+  width: auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: min(6px, 4%);
+  margin: 1px;
+  padding: 8px min(10px, 6%);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: start;
+  color: var(--text);
+  background: var(--bg-2);
+  border-radius: calc(var(--radius-sm) - 1px);
+  pointer-events: none;
+}
+.deck-select-value:not(:empty)::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.deck-select > :disabled + .deck-select-value {
+  opacity: 1;
+  color: var(--muted);
+}
+@media (forced-colors: active) {
+  .deck-select-value:not(:empty) {
+    color: FieldText;
+    background: Field;
+  }
+  .deck-select > :disabled + .deck-select-value {
+    color: GrayText;
+  }
+}
+.setup-side {
+  container-type: inline-size;
+  min-width: 0;
+}
+@container (max-width: 260px) {
+  .setup-side label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
 .deck-profile-tools button {
   padding: 10px 12px;
   font-size: 12px;
@@ -2258,13 +2325,9 @@ dialog > p {
   .deck-editor .leader-picker {
     gap: 4px;
   }
-  .deck-editor .leader-picker select {
-    padding-right: 22px;
-  }
   .deck-stats {
     padding: 8px;
   }
-  .deck-editor .leader-picker select,
   .deck-profile-tools input,
   .card-filters input:not([type='checkbox']),
   .card-filters select {

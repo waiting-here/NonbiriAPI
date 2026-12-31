@@ -30,6 +30,23 @@ export function matchesCard(card, query, kind = 'all') {
   );
 }
 
+// Keep the native select in charge of interaction. Its visual label can
+// occupy more than one line, including after a programmatic selection.
+export function showSelection(select) {
+  let text = select.nextElementSibling;
+  if (!text?.classList.contains('deck-select-value')) {
+    const wrapper = document.createElement('span');
+    wrapper.className = 'deck-select';
+    text = document.createElement('span');
+    text.className = 'deck-select-value';
+    text.setAttribute('aria-hidden', 'true');
+    select.before(wrapper);
+    wrapper.append(select, text);
+  }
+  const label = select.selectedOptions[0]?.label ?? '';
+  if (text.textContent !== label) text.textContent = label;
+}
+
 export class CardCatalog {
   constructor(arena) {
     this.arena = arena;
@@ -59,6 +76,8 @@ export class CardCatalog {
     document.getElementById('view-all-cards').focus();
   }
   draw() {
+    showSelection(document.getElementById('catalog-kind'));
+    showSelection(document.getElementById('catalog-faction'));
     const faction = document.getElementById('catalog-faction').value;
     const list = sortCards(this.arena.catalog).filter(
       (card) =>

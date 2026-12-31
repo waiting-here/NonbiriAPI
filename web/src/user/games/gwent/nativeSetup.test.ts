@@ -74,6 +74,40 @@ it('keeps keyboard focus on a visible quantity when a deck control disappears', 
   expect(editor.draft).toBeNull();
   expect(decks.profile('openai').deck).toEqual(original);
 });
+it('keeps the complete label for native deck selections after filtering and reset', () => {
+  const decks = new DeckStore(cards, localStorage);
+  const arena = { catalog: cards, decks, view: { modalOpen: false } };
+  const editor = new DeckEditor(arena, document.getElementById('player-faction'));
+  const selected = (id: string) => {
+    const select = document.getElementById(id) as HTMLSelectElement;
+    const label = select.nextElementSibling!;
+    expect(label).toHaveAttribute('aria-hidden', 'true');
+    expect(label.textContent).toBe(select.selectedOptions[0].label);
+    expect(select.parentElement!.querySelectorAll('select')).toHaveLength(1);
+    return select;
+  };
+  editor.updateSummary();
+  selected('player-faction');
+  selected('player-deck');
+  editor.open();
+  const leader = selected('deck-leader-select');
+  const initial = leader.value;
+  leader.selectedIndex = 2;
+  leader.dispatchEvent(new Event('change'));
+  selected('deck-leader-select');
+  expect(leader.value).not.toBe(initial);
+  const kind = selected('deck-kind');
+  kind.value = 'frontier';
+  kind.dispatchEvent(new Event('change'));
+  selected('deck-kind');
+  expect(kind.nextElementSibling).toHaveTextContent('旗舰与核心单位');
+  editor.close();
+  editor.open();
+  expect(selected('deck-leader-select').value).toBe(initial);
+  expect(selected('deck-kind').value).toBe('all');
+  expect(leader.closest('.deck-select')!.parentElement).not.toHaveClass('deck-select');
+});
+
 it('uses the selected deck for player matching and free companion starts', () => {
   const decks = new DeckStore(cards, localStorage);
   const arena = { catalog: cards, decks, view: { modalOpen: false } };
