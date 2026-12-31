@@ -300,7 +300,7 @@ export function GachaApp({
         target.scrollIntoView?.({ block: 'nearest' });
       }
     });
-  }, [draw, replay, dialog]);
+  }, [draw, replay, dialog, card]);
   function closePreviousDraw() {
     returnAfterReveal.current = wallet.current;
     setDialog(null);
@@ -1590,6 +1590,8 @@ export function GachaApp({
           title={t(card.name, card.name_en)}
           closeLabel={t('关闭', 'Close')}
           onClose={() => {
+            // Removing the dialog can change the column count before focus returns.
+            returnAfterReveal.current = cardTrigger.current;
             cardTrigger.current = null;
             setCard(null);
           }}

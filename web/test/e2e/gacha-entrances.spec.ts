@@ -1257,6 +1257,31 @@ test('a mobile exchange shows the rejection when the form returns from its busy 
   expect(enters()).toBe(1);
 });
 
+scrollbarTest(
+  'closing a card keeps the original row in view across grid breakpoints',
+  async ({ page }) => {
+    const state = gachaSnapshot();
+    state.visible_themes = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    state.owned['g-deepseek'] = { source: 'draw', at: state.server_time };
+    const enters = await ratedFixture(page, 'light', false, state);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(USER_ORIGIN + '/activities/gacha');
+    await page.getByRole('tab', { name: /^Collection/ }).click();
+    for (const name of [/Slow afternoons · DeepSeek/, /Origin echo · DeepSeek/]) {
+      const card = page.getByRole('button', { name });
+      await card.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await card.press('Enter');
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+      await expect(card).toBeFocused();
+      await expect(card).toBeInViewport({ ratio: 0.9 });
+    }
+    expect(enters()).toBe(1);
+  },
+);
+
 test('a keyboard user returns to the card after replaying a memory', async ({ page }) => {
   const state = gachaSnapshot();
   state.visible_themes.push('n');
