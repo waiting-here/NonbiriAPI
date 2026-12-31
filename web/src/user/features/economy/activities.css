@@ -249,6 +249,36 @@
     font-size: min(1em, 14px);
   }
 }
+@container activity-card (width < 14rem) {
+  .economy-thursday-card .economy-literature {
+    padding: min(5%, var(--nb-space-4));
+    border-inline-start-width: min(0.25rem, 4px);
+    font-size: min(1em, 20px);
+  }
+  .economy-thursday-card .economy-literature table {
+    font-size: min(1em, 0.88rem);
+  }
+  .economy-thursday-card .economy-literature th {
+    font-size: min(1em, 0.76rem);
+  }
+  .economy-thursday-card .economy-literature :is(th, td) {
+    min-width: min(8rem, 5.5em);
+    padding-inline: 0.4em;
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-thursday-card .economy-literature {
+    font-size: min(1em, 16px);
+  }
+  .economy-thursday-card .economy-literature :is(ol, ul) {
+    padding-inline-start: 0;
+    list-style-position: inside;
+    text-wrap: balance;
+  }
+  .economy-thursday-card .economy-literature :is(th, td) {
+    min-width: 4.5em;
+  }
+}
 @container activity-card (width < 13rem) {
   .economy-activity-card .economy-thursday-result {
     padding-inline: 2%;
