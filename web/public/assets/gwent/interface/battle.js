@@ -51,8 +51,14 @@ export class PlatformBattle {
       return showDialog(...args);
     };
     arena.view.closeDialog = () => this.closeInfo();
-    document.getElementById('arena-dialog').addEventListener('close', () => {
+    const dialog = document.getElementById('arena-dialog');
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      // Only the server can advance a mandatory card decision.
       if (this.infoOpen) this.closeInfo();
+    });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && this.infoOpen) this.closeInfo();
     });
     arena.view.inspect = (card) => this.inspect([card], '卡牌详情');
     for (const [id, kind] of [
@@ -579,7 +585,7 @@ export class PlatformBattle {
     document.querySelector('.shell').inert = false;
     this.host.returnLobby();
   }
-  history(page) {
+  history(page, currentID) {
     this.openInfo();
     const dialog = document.getElementById('arena-dialog');
     this.decision = null;
@@ -605,10 +611,10 @@ export class PlatformBattle {
     if (!page.items.length) list.textContent = '暂无对局记录。';
     document.getElementById('dialog-cards').replaceChildren(list);
     document.getElementById('dialog-actions').replaceChildren(
-      ...(this.snapshot.home?.current
+      ...(currentID
         ? [
             this.button('验证当前对局随机性', () =>
-              this.host.send({ type: 'proof', id: this.snapshot.home.current.id, terminal: false }),
+              this.host.send({ type: 'proof', id: currentID, terminal: false }),
             ),
           ]
         : []),

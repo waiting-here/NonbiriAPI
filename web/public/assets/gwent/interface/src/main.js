@@ -110,9 +110,6 @@ export async function boot(storage, host) {
     deckEditor.updateSummary();
   };
   updateFaction();
-  document
-    .getElementById('arena-dialog')
-    .addEventListener('cancel', (event) => event.preventDefault());
   const speed = document.getElementById('arena-speed');
   speed.value = String(arena.speed);
   speed.onchange = (event) => {

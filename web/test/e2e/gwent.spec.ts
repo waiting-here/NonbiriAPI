@@ -314,6 +314,7 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
       return route.fulfill({
         json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
       });
+    if (path.endsWith('/history')) return route.fulfill({ json: { items: [], next_cursor: null } });
     if (path !== '/api/games/gwent/state') return route.fallback();
     const n = ++reads;
     if (n === 3) await hold;
@@ -347,6 +348,16 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
     await expect(retry).toBeHidden();
     expect(reads).toBe(4);
     expect(wallets).toBe(3);
+    // This player has no current match or previous result to initialize a battle.
+    const history = arena.locator('#platform-history');
+    await history.click();
+    await expect(arena.locator('.platform-ledger')).toHaveText('暂无对局记录。');
+    const actions = arena.locator('#dialog-actions');
+    await expect(actions.getByRole('button')).toHaveCount(1);
+    await expect(actions.getByRole('button', { name: '关闭' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(arena.locator('#arena-dialog')).toBeHidden();
+    await expect(history).toBeFocused();
     errors.assertResourceErrors([503, 503]);
   } finally {
     release();

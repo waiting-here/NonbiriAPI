@@ -134,7 +134,8 @@ window.addEventListener('message', (event) => {
       runtime?.battle.stopReplayTimer();
       suspendSound();
     }
-  } else if (message.type === 'history') runtime?.battle.history(message.page);
+  } else if (message.type === 'history')
+    runtime?.battle.history(message.page, latest?.home?.current?.id);
   else if (message.type === 'replay') runtime?.battle.replay(message.replay);
   else if (message.type === 'read-error') {
     document.getElementById('loading-label').hidden = false;

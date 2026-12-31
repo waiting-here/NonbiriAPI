@@ -250,8 +250,13 @@ describe('original battlefield with authoritative actions', () => {
       legal_actions: [{ kind: 'choose', card: 3 }],
     };
     f.renderer.render({ ...f.snapshot, home: { current: { ...f.snapshot.home.current, view } } });
-    f.renderer.history({ items: [], nextCursor: null });
-    document.querySelector<HTMLButtonElement>('#dialog-actions button:last-child')!.click();
+    const dialog = document.getElementById('arena-dialog')!;
+    const dismiss = () => dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(dismiss()).toBe(false);
+    expect(dialog.hasAttribute('open')).toBe(true);
+    f.renderer.history({ items: [], nextCursor: null }, f.snapshot.home.current.id);
+    expect(document.getElementById('dialog-title')!.textContent).toBe('对局记录');
+    expect(dismiss()).toBe(false);
     expect(document.getElementById('dialog-title')!.textContent).toContain('检查点恢复');
     expect(document.querySelectorAll('#dialog-cards button')).toHaveLength(1);
     f.renderer.arena.view.showDialog('规则', '说明', []);
