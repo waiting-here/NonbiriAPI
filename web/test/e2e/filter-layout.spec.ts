@@ -21,6 +21,7 @@ for (const theme of ['light', 'dark'] as const) {
     await mockPublicConfig(page, 'user');
     const snapshot = gachaSnapshot();
     snapshot.visible_themes = ['a', 'b', 'c', 'g'];
+    snapshot.owned['g-deepseek'] = { source: 'draw', at: snapshot.server_time };
     await page.route('**/api/events', (route) =>
       route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
     );
@@ -105,6 +106,17 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(search).toHaveValue('');
       await expect(character).toHaveValue('');
+      const cards = page.locator('.gacha-collection .gacha-catalog');
+      await expectWholeWords(cards.locator('.gacha-card__footer > *'));
+      const owned = cards.locator('.gacha-card--SSR.is-owned').first();
+      await expect(owned.locator('.gacha-card__owned')).toBeVisible();
+      expect(
+        await owned.evaluate((card) => {
+          const rarity = card.querySelector('.gacha-card__rarity')!.getBoundingClientRect();
+          const mark = card.querySelector('.gacha-card__owned')!.getBoundingClientRect();
+          return rarity.right <= mark.left;
+        }),
+      ).toBe(true);
       await page.keyboard.type('ChatGPT');
       await expect(search).toHaveValue('ChatGPT');
     });

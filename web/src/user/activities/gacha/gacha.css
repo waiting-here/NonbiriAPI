@@ -2264,6 +2264,21 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
     white-space: nowrap;
   }
 }
+@container album-tile (width < 184px) and (width < 8rem) {
+  .gacha-card__footer {
+    padding-inline: 8px;
+  }
+  .gacha-card__footer :is(span, strong, small) {
+    font-size: min(var(--nb-font-size-sm), 20px);
+    text-wrap: balance;
+  }
+  .gacha-card__footer :is(span, small):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+  .gacha-card__rarity {
+    font-size: min(var(--nb-font-size-lg), 17px);
+  }
+}
 
 .gacha-collection .gacha-theme {
   container: album-theme / inline-size;
