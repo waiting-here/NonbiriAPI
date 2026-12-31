@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectSingleLineActions } from '../controls';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
 import {
@@ -798,6 +798,55 @@ for (const width of [390, 1440]) {
 }
 
 for (const locale of ['zh', 'en'] as const) {
+  test(`catalog clears duplicate words and a missing result from the keyboard (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const zh = locale === 'zh';
+    const fixture: CatalogFixture = {
+      models: [catalogModel('1', [1, 3], true, false, 'request')],
+      requests: [],
+    };
+    const setup = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      locale,
+      zh ? 'dark' : 'light',
+      393,
+      `clear-catalog-${locale}`,
+    );
+    const card = page.locator('.economy-catalog-card');
+    const search = card.getByRole('searchbox');
+    const terms = '[A-Za-z]{3,}|清除|搜索词|全部|筛选|显示|模型';
+    const clear = card.getByRole('button', { name: zh ? '清除搜索词' : 'Clear search term' });
+    const reset = card.getByRole('button', { name: zh ? '清除全部筛选' : 'Clear all filters' });
+    const results = card.locator('.charity-model-name');
+    for (const query of ['q=one&q=two', 'q=no-match']) {
+      await page.goto(
+        USER_ORIGIN + '/charity?' + query + '&allowed_for_me=all&currently_available=all',
+      );
+      await expect(clear).toBeVisible();
+      await withEnlargedView(page, 280, 'both', async () => {
+        await expectWholeWords(clear, terms);
+        await expectWholeWords(reset, terms);
+        const count = fixture.requests.length;
+        await clear.press('Enter');
+        await expect(results).toHaveCount(1);
+        await expect(search).toBeFocused();
+        await expect(search).toBeInViewport({ ratio: 1 });
+        await expect(search).toHaveValue('');
+        await expect(reset).toBeDisabled();
+        await page.keyboard.type('another');
+        await expect(search).toHaveValue('another');
+        await reset.press('Space');
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue('');
+        expect(fixture.requests.length).toBe(count + 1);
+      });
+    }
+    setup.consoleGuard.assertNone();
+  });
   test(`catalog choices and prices stay legible with large text (${locale})`, async ({
     context,
     page,

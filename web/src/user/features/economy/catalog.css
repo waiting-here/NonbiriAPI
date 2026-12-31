@@ -21,6 +21,30 @@
 .economy-catalog-filters {
   margin-block: var(--nb-space-4);
 }
+.charity-recovery-label {
+  min-width: 0;
+  text-wrap: balance;
+}
+.charity-recovery-label:lang(zh) {
+  word-break: keep-all;
+}
+@container nb-filter (width < 220px) {
+  .economy-catalog-filters .nb-filter__search .nb-btn:has(> .charity-recovery-label) {
+    flex-basis: 100%;
+    padding-inline: 3%;
+  }
+  .economy-catalog-filters .charity-recovery-label {
+    font-size: min(1em, 21cqi, 21px);
+  }
+}
+@container charity-catalog (width < 220px) {
+  .economy-catalog-results .nb-btn:has(> .charity-recovery-label) {
+    padding-inline: 3%;
+  }
+  .economy-catalog-results .charity-recovery-label {
+    font-size: min(1em, 20cqi, 20px);
+  }
+}
 .economy-catalog-filters .nb-filter__more {
   display: contents;
 }
