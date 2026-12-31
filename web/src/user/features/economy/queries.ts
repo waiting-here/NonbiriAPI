@@ -269,6 +269,9 @@ export function useActivities(enabled = true) {
     },
     enabled,
     staleTime: 0,
+    // Once a snapshot exists, the account stream handles reconnects and
+    // reports a stalled recovery. Until then the query is the only reader.
+    refetchOnReconnect: (query) => query.state.data === undefined,
   });
 }
 

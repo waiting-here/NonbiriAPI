@@ -475,6 +475,52 @@ describe('activity query authority recovery', () => {
     }
   });
 
+  it.each(['loaded', 'failed'] as const)(
+    'reads once after reconnecting when the initial activities request %s',
+    async (status) => {
+      vi.useFakeTimers();
+      const recovery = deferred<ActivitiesSnapshot>();
+      if (status === 'loaded') mocks.getActivities.mockResolvedValueOnce(OLD_SNAPSHOT);
+      else mocks.getActivities.mockRejectedValueOnce(new ApiError('network_error', 'offline', 0));
+      mocks.getActivities.mockReturnValue(recovery.promise);
+      const { result, unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(!!read.data, '7');
+          return { data: read.data, isError: read.isError };
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(20));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        expect(result.current.isError).toBe(status === 'failed');
+        expect(mocks.connect).toHaveBeenCalledTimes(status === 'loaded' ? 1 : 0);
+        await act(async () => {
+          window.dispatchEvent(new Event('offline'));
+          await vi.advanceTimersByTimeAsync(5);
+          window.dispatchEvent(new Event('online'));
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(result.current.data).toEqual(status === 'loaded' ? OLD_SNAPSHOT : undefined);
+        await act(async () => {
+          recovery.resolve(NEW_SNAPSHOT);
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        expect(result.current.data).toEqual(NEW_SNAPSHOT);
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(mocks.connect).toHaveBeenCalledTimes(1);
+        expect(mocks.claimWelfare).not.toHaveBeenCalled();
+        expect(mocks.contributeThursday).not.toHaveBeenCalled();
+      } finally {
+        recovery.resolve(NEW_SNAPSHOT);
+        unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('prevents an ordinary activities GET from overwriting a newer SSE snapshot', async () => {
     const request = deferred<ActivitiesSnapshot>();
     mocks.getActivities.mockReturnValue(request.promise);
