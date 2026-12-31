@@ -332,6 +332,7 @@ export function GachaApp({
   }
   const [shopStale, setShopStale] = useState(false);
   const [openAttempt, setOpenAttempt] = useState(0);
+  const [openError, setOpenError] = useState<readonly [string, string]>();
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
@@ -495,17 +496,15 @@ export function GachaApp({
       })
       .catch((cause: unknown) => {
         if (!cancelled)
-          setError(
+          setOpenError(
             cause instanceof ApiError && cause.code === 'crypto_unavailable' && cause.status === 0
-              ? t(...noSecureKey)
-              : t('暂时无法打开活动，请重试。', 'Could not open the activity. Please retry.'),
+              ? noSecureKey
+              : ['暂时无法打开活动，请重试。', 'Could not open the activity. Please retry.'],
           );
       });
     return () => {
       cancelled = true;
     };
-    // Language changes only affect presentation, never the entry operation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, openAttempt]);
   useEffect(() => {
     try {
@@ -696,12 +695,15 @@ export function GachaApp({
     setCard(value);
     setMotion(!preferences.reduced);
   };
-  if (!state)
+  if (!state) {
+    const message = openError
+      ? t(...openError)
+      : t('正在打开星光收藏册…', 'Opening your book of starlight…');
     return (
       <div className="gacha-loading" role="status">
         <Icon name="spark" />
         <p>
-          {withWordBreaks(error || t('正在打开星光收藏册…', 'Opening your book of starlight…'), [
+          {withWordBreaks(message, [
             '打开',
             '星光',
             '收藏册',
@@ -713,10 +715,10 @@ export function GachaApp({
             '再试',
           ])}
         </p>
-        {error && (
+        {openError && (
           <Button
             onClick={() => {
-              setError('');
+              setOpenError(undefined);
               setOpenAttempt((n) => n + 1);
             }}
           >
@@ -725,6 +727,7 @@ export function GachaApp({
         )}
       </div>
     );
+  }
   const selectedPool = state.pools.find((p) => p.id === poolId);
   // Keep the standard pool's rules available, but never switch a draw to it.
   const pool = selectedPool ?? state.pools[0];

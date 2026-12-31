@@ -358,7 +358,13 @@ it('keeps entry identity through a lost response and language change', async () 
     history: async () => ({ items: [] }),
   };
   const view = render(<GachaApp port={port} />);
-  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  await screen.findByRole('button', { name: '重试' });
+  view.rerender(<GachaApp port={port} english />);
+  expect(screen.getByRole('status')).toHaveTextContent('Could not open the activity.');
+  expect(act).toHaveBeenCalledTimes(1);
+  view.rerender(<GachaApp port={port} />);
+  expect(screen.getByRole('status')).toHaveTextContent('暂时无法打开活动');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByRole('button', { name: '签到 · 常驻券 +1' });
   expect(act).toHaveBeenCalledTimes(2);
   expect(act.mock.calls[0][1]).toBe(act.mock.calls[1][1]);
