@@ -1,6 +1,6 @@
 import { apiFetch } from '@shared/query/http';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
-import { decodeAttendancePage } from './decode';
+import { decodeAttendancePage, decodeSavedAttendance, decodeSignInResult } from './decode';
 import type { PageSize, PageMetadata } from '@shared/operations/pageNumbers';
 import type { Item, Result } from '@shared/rewards/api';
 
@@ -105,8 +105,9 @@ export const signIn = (
   account: string,
   signal?: AbortSignal,
 ) =>
-  apiFetch<SignInResult>(
+  decoded(
     '/api/attendance/' + encodeURIComponent(id) + '/sign-in',
+    (value) => decodeSignInResult(value, id, siteDate),
     idempotentOptions(key, {
       method: 'POST',
       headers: { 'X-Expected-User-ID': account },
@@ -120,8 +121,9 @@ export const saveAttendance = (
   period?: Pick<AttendancePeriod, 'id' | 'revision'>,
   signal?: AbortSignal,
 ) =>
-  apiFetch<AttendancePeriod>(
+  decoded(
     '/admin/api/attendance' + (period ? '/' + encodeURIComponent(period.id) : ''),
+    (value) => decodeSavedAttendance(value, period?.id),
     idempotentOptions(key, {
       method: period ? 'PUT' : 'POST',
       json: { ...input, ...(period ? { expected_revision: period.revision } : {}) },

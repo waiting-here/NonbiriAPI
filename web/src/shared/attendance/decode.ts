@@ -11,7 +11,13 @@ import {
   unixSecond,
 } from '../operations/wire';
 import type { Item, Result } from '../rewards/api';
-import type { AttendanceCover, AttendancePage, AttendancePeriod, AttendanceTier } from './api';
+import type {
+  AttendanceCover,
+  AttendancePage,
+  AttendancePeriod,
+  AttendanceTier,
+  SignInResult,
+} from './api';
 
 function date(value: unknown): string {
   const raw = string(value, 'attendance date');
@@ -160,5 +166,37 @@ export function decodeAttendancePage(value: unknown): AttendancePage {
     unavailable_reason: optionalField(r, 'unavailable_reason', (v) =>
       string(v, 'unavailable reason'),
     ),
+  };
+}
+
+export function decodeSavedAttendance(value: unknown, expectedID?: string): AttendancePeriod {
+  const current = period(value);
+  if (expectedID !== undefined && current.id !== expectedID) invalidResponse('saved campaign');
+  return current;
+}
+
+export function decodeSignInResult(value: unknown, id: string, siteDate: string): SignInResult {
+  const r = record(
+    value,
+    ['period', 'period_id', 'site_date', 'signed_at', 'already_signed', 'awards'],
+    'sign-in receipt',
+  );
+  // A replay returns the original receipt alongside the current period.
+  // Its calendar may have rolled over, but its identity must still match.
+  if (r.period_id !== id || r.site_date !== siteDate) invalidResponse('sign-in receipt');
+  return {
+    period: decodeSavedAttendance(r.period, id),
+    period_id: id,
+    site_date: siteDate,
+    already_signed: boolean(r.already_signed, 'sign-in replay state'),
+    signed_at: unixSecond(r.signed_at, 'sign-in time'),
+    awards: array(r.awards, 'sign-in awards').map((value) => {
+      const a = record(value, ['days', 'awarded_at', 'results'], 'sign-in award');
+      return {
+        days: integer(a.days, 'milestone day', 1),
+        awarded_at: unixSecond(a.awarded_at, 'award time'),
+        results: array(a.results, 'award results').map(result),
+      };
+    }),
   };
 }
