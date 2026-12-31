@@ -213,7 +213,12 @@ it('shows the scheduled opening window and the next step without offering premat
   expect(
     screen.getByText('You can enter when it opens. Check the start time.'),
   ).toBeInTheDocument();
-  expect(screen.getByText(/Schedule:/)).toBeInTheDocument();
+  const schedule = screen.getByText(/Schedule:/).closest('p')!;
+  const boundaries = Array.from(schedule.querySelectorAll('time'));
+  expect(boundaries.map((el) => el.dateTime)).toEqual(
+    [activity.starts_at, activity.ends_at].map((at) => new Date(at * 1000).toISOString()),
+  );
+  for (const boundary of boundaries) expect(boundary).toHaveTextContent(/UTC/);
   expect(screen.getByRole('link', { name: /View activity: Picture book/ })).toHaveAttribute(
     'href',
     '/activities/picture-book',

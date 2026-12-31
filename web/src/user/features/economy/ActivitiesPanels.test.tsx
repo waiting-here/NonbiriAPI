@@ -1,6 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
+import { DisplayTimeContext } from '@shared/components/timeContextValue';
 import { renderWithProviders } from '../../../../test/unit/support';
 import userEn from '../../i18n/en.json';
 import { ActivitiesPage } from '../../pages/ActivitiesPage';
@@ -460,6 +461,65 @@ describe('activity cards', () => {
     }
   });
 
+  it('shows the local UTC offset at each activity boundary, including a repeated hour', async () => {
+    const opensAt = Date.parse('2026-11-01T05:30:00Z') / 1000;
+    const closesAt = opensAt + 3600;
+    const card = (browserZone: string | null) => (
+      <DisplayTimeContext.Provider value={{ mode: 'browser', offset_minutes: null, browserZone }}>
+        <ThursdayCard
+          account="7"
+          masterAvailable
+          thursday={{
+            ...thursday,
+            serverNow: opensAt - 90,
+            current: null,
+            state: 'not_open',
+            next: { ...thursday.current!, opensAt, closesAt },
+          }}
+        />
+      </DisplayTimeContext.Provider>
+    );
+    const view = await renderWithProviders(card('America/New_York'), {
+      station: 'user',
+      role: 'user',
+    });
+    const dates = () =>
+      Array.from(view.container.querySelectorAll('.economy-thursday-preview time'));
+    const offsets = () => dates().map((el) => el.querySelector('bdi')?.textContent);
+    expect(offsets()).toEqual(['UTC-04:00', 'UTC-05:00']);
+    expect(dates().map((el) => el.getAttribute('datetime'))).toEqual([
+      '2026-11-01T05:30:00.000Z',
+      '2026-11-01T06:30:00.000Z',
+    ]);
+    expect(dates()[0].firstChild?.textContent).toBe(dates()[1].firstChild?.textContent);
+    view.rerender(card('Asia/Kathmandu'));
+    expect(offsets()).toEqual(['UTC+05:45', 'UTC+05:45']);
+    view.rerender(card('Asia/Shanghai'));
+    expect(offsets()).toEqual(['UTC+08:00', 'UTC+08:00']);
+    const parts = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
+      .mockImplementation(() => {
+        throw new RangeError('No offset information');
+      });
+    try {
+      view.rerender(card('Asia/Kathmandu'));
+      expect(dates().map((el) => el.textContent)).toEqual([
+        '2026-11-01 05:30 UTC',
+        '2026-11-01 06:30 UTC',
+      ]);
+    } finally {
+      parts.mockRestore();
+    }
+    for (const zone of [null, 'Invalid/Zone']) {
+      view.rerender(card(zone));
+      expect(dates().map((el) => el.textContent)).toEqual([
+        '2026-11-01 05:30 UTC',
+        '2026-11-01 06:30 UTC',
+      ]);
+    }
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('keeps the live countdown on server time when the device clock changes', async () => {
     vi.useFakeTimers();
     try {
@@ -477,6 +537,12 @@ describe('activity cards', () => {
       );
       const clock = view.container.querySelector('.economy-countdown strong');
       expect(clock).toHaveTextContent('00:01:30');
+      const closesAt = view.container.querySelector('.economy-countdown time');
+      expect(closesAt).toHaveAttribute(
+        'datetime',
+        new Date((thursday.serverNow + 90) * 1000).toISOString(),
+      );
+      expect(closesAt).toHaveTextContent(/UTC/);
       vi.setSystemTime(now + 3_600_000);
       await act(() => vi.advanceTimersByTimeAsync(1_000));
       expect(clock).toHaveTextContent('00:01:29');

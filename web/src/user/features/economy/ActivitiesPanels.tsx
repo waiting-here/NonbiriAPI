@@ -12,7 +12,7 @@ import { Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
 import { Card } from '@shared/components/States';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { elapsedClock } from '@shared/operations/elapsedClock';
-import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { ActivityTime } from '../../components/ActivityTime';
 import { formatCredits } from '@shared/utils/formatNumber';
 import { isApiError } from '@shared/query/http';
 import { isConflictError } from './api';
@@ -214,7 +214,6 @@ function Countdown({
   target: number;
   labelKey: string;
 }) {
-  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const remaining = useServerCountdown(serverNow, target);
   const days = Math.floor(remaining / 86_400);
@@ -229,7 +228,9 @@ function Countdown({
     <div className="economy-countdown" aria-live="off">
       <span>{t(labelKey)}</span>
       <strong className="mono">{clock}</strong>
-      <small>{formatDateTime(target)}</small>
+      <small>
+        <ActivityTime at={target} />
+      </small>
     </div>
   );
 }
@@ -454,7 +455,6 @@ function ThursdayPreview({
   serverNow: number;
   compact: boolean;
 }) {
-  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const preview = (
     <section
@@ -492,7 +492,7 @@ function ThursdayPreview({
         labelKey="user.activities.thursday.opensIn"
       />
       <p>
-        {t('user.activities.thursday.closesAt')} {formatDateTime(next.closesAt)}
+        {t('user.activities.thursday.closesAt')} <ActivityTime at={next.closesAt} />
       </p>
     </section>
   );

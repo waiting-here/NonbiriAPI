@@ -33,7 +33,7 @@ import {
   type ExchangeResult,
 } from '@shared/limitedactivities/api';
 import { currencyLabel, statusLabel, useActivityText } from '@shared/limitedactivities/copy';
-import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { ActivityTime } from '../../components/ActivityTime';
 import { useUserSession } from '../../data';
 import { UserPageGate } from '../../components/UserPageGate';
 import { economySessionRequest } from '../economy/queries';
@@ -54,7 +54,6 @@ export function LimitedActivitiesSection({
   hideEmpty = false,
   children,
 }: { hideEmpty?: boolean; children?: ReactNode } = {}) {
-  const formatDateTime = useDateTimeFormatter();
   const text = useActivityText(),
     session = useUserSession(),
     client = useQueryClient(),
@@ -130,7 +129,8 @@ export function LimitedActivitiesSection({
                   {activity.starts_at !== null && activity.ends_at !== null && (
                     <p className="limited-entry__schedule">
                       <span>{text('common.schedule')}: </span>
-                      {formatDateTime(activity.starts_at)} — {formatDateTime(activity.ends_at)}
+                      <ActivityTime at={activity.starts_at} /> —{' '}
+                      <ActivityTime at={activity.ends_at} />
                     </p>
                   )}
                   <p className="limited-entry__next">{text(nextStep[activity.status])}</p>
@@ -148,7 +148,6 @@ export function LimitedActivitiesSection({
   );
 }
 function ActivityInformation({ detail }: { readonly detail: ActivityDetail }) {
-  const formatDateTime = useDateTimeFormatter();
   const text = useActivityText();
   return (
     <Note
@@ -163,7 +162,7 @@ function ActivityInformation({ detail }: { readonly detail: ActivityDetail }) {
     >
       {detail.starts_at !== null && detail.ends_at !== null ? (
         <p>
-          {formatDateTime(detail.starts_at)} — {formatDateTime(detail.ends_at)}
+          <ActivityTime at={detail.starts_at} /> — <ActivityTime at={detail.ends_at} />
         </p>
       ) : null}
       <p>{text('common.balancesAndRecordsContinueWhenTheActivity')}</p>

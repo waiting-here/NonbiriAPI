@@ -235,6 +235,20 @@
     padding-inline: 4%;
   }
 }
+@container activity-card (width < 16rem) {
+  .economy-thursday-card .economy-countdown small,
+  .economy-thursday-preview p:has(> time) {
+    font-size: min(1em, 20px);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-thursday-card .economy-countdown small,
+  .economy-thursday-preview p:has(> time) {
+    font-size: min(1em, 14px);
+  }
+}
 @container activity-card (width < 13rem) {
   .economy-activity-card .economy-thursday-result {
     padding-inline: 2%;
