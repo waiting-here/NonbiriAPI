@@ -22,7 +22,6 @@
   border-radius: var(--nb-radius-2xl) 0 0 var(--nb-radius-2xl);
   background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
-  animation: nb-sheet-in var(--nb-motion-standard) var(--nb-motion-ease);
 }
 
 .nb-sheet--lg {
@@ -203,13 +202,8 @@
   }
 }
 
-@keyframes nb-sheet-in {
-  from {
-    transform: translateX(100%);
-  }
-}
-
-/* Fade only the scrim. Group opacity makes the underlying table show through the form. */
+/* Only animate the scrim. A sliding close button can move off the pointer
+   between press and release. Keep the panel opaque over the table. */
 @keyframes nb-sheet-fade {
   from {
     background-color: transparent;
@@ -217,7 +211,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nb-sheet,
   .nb-sheet-backdrop {
     animation: none;
   }
