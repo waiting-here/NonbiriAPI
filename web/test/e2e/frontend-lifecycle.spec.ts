@@ -411,7 +411,17 @@ test('permanent activities identify an unreadable section and retry only the rea
   const before = reads;
   response = 'ready';
   try {
+    await page.context().setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
     await page.keyboard.down('Enter');
+    await expect(section.getByRole('alert')).toContainText('借款');
+    await expect(section.getByRole('alert')).toContainText('读取已暂停');
+    await expect(retry).toBeFocused();
+    await expect(retry).toBeDisabled();
+    await page.keyboard.down('Enter');
+    expect(reads).toBe(before);
+    await page.context().setOffline(false);
+    await expect(section).not.toContainText('读取已暂停');
     await expect(retry).toHaveAttribute('aria-busy', 'true');
     await expect(retry).toBeFocused();
     await page.keyboard.down('Enter');
@@ -420,6 +430,7 @@ test('permanent activities identify an unreadable section and retry only the rea
   } finally {
     release();
     await page.keyboard.up('Enter');
+    await page.context().setOffline(false);
   }
   await expect(retry).toHaveCount(0);
   await expect(section.getByRole('heading', { name: '常驻活动' })).toBeFocused();

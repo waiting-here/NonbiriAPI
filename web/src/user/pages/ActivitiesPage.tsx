@@ -68,13 +68,30 @@ function ActivityReadState({
   // The first refetch clears query.error until the new read settles.
   // Keep the retry control mounted without retaining any account data.
   const [retryError, setRetryError] = useState<Error | null>(null);
-  const pending = query.isFetching || retryError !== null;
+  const pending = query.isFetching || query.isPaused || retryError !== null;
   const retryRef = useRef<HTMLButtonElement>(null);
   const begin = useActionFeedback(pending, () => ({
     message: query.data ? heading.current : retryRef.current,
   }));
   if (query.data) return null;
   const error = query.error ?? retryError;
+  const paused = query.isPaused
+    ? withWordBreaks(t('user.activities.readFailure.paused'), [
+        '读取',
+        '暂停',
+        '联网',
+        '回到',
+        '本页',
+        '自动',
+        '继续',
+      ])
+    : null;
+  const notice = paused && (
+    <div className="economy-read-state">
+      <Note>{paused}</Note>
+    </div>
+  );
+  if (!error && notice) return notice;
   if (!error)
     return (
       <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
@@ -97,7 +114,12 @@ function ActivityReadState({
     void query.refetch({ cancelRefetch: false }).finally(() => setRetryError(null));
   };
   if (!isInvalidActivityResponse(error))
-    return <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />;
+    return (
+      <>
+        <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />
+        {notice}
+      </>
+    );
   const section = error instanceof ActivityReadError ? error.section : 'response';
   const message = {
     response: 'user.activities.readFailure.response',
@@ -139,17 +161,18 @@ function ActivityReadState({
           </RetryButton>
         }
       >
-        {withWordBreaks(t('user.activities.readFailure.help'), [
-          '重试',
-          '无效',
-          '刷新',
-          '页面',
-          '提示',
-          '时间',
-          '浏览器',
-          '站务',
-          '说明',
-        ])}
+        {paused ??
+          withWordBreaks(t('user.activities.readFailure.help'), [
+            '重试',
+            '无效',
+            '刷新',
+            '页面',
+            '提示',
+            '时间',
+            '浏览器',
+            '站务',
+            '说明',
+          ])}
       </Note>
     </div>
   );

@@ -2514,6 +2514,7 @@
       "mutationConflictRefreshed": "活动刚刚有变动，请看最新的规则和金额。",
       "mutationRejected": "这次操作未完成，请核对当前条件后再试。",
       "readFailure": {
+        "paused": "读取已暂停。联网并回到本页后会自动继续。",
         "response": "常驻活动数据不完整或不一致",
         "document": "未能读取常驻活动，返回格式标为网页",
         "body": "未能读取常驻活动的返回内容",
