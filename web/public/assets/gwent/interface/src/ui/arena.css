@@ -1580,7 +1580,10 @@ dialog > p {
 .deck-editor {
   width: min(1120px, 94vw);
   max-height: 90vh;
+  container-type: inline-size;
   padding: 24px;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 10px 98px;
 }
 .deck-editor-heading,
 .deck-editor-actions {
@@ -1591,6 +1594,21 @@ dialog > p {
 }
 .deck-editor-heading {
   margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.deck-editor-heading h2 {
+  text-wrap: balance;
+}
+.deck-editor-heading button,
+.deck-editor-actions button {
+  flex: none;
+}
+.deck-editor button {
+  max-width: 100%;
+  text-wrap: balance;
+}
+.deck-editor .deck-help {
+  min-height: 28px;
 }
 .deck-editor-note {
   color: var(--muted);
@@ -1613,7 +1631,8 @@ dialog > p {
   display: grid;
   gap: 6px;
   flex: 1;
-  min-width: 160px;
+  min-width: min(100%, 160px);
+  grid-template-columns: minmax(0, 1fr);
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -1664,13 +1683,18 @@ dialog > p {
   padding: 10px 0;
 }
 .deck-grid {
+  isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
   gap: 18px 14px;
   margin: 18px 0;
 }
 .deck-choice {
   min-width: 0;
+}
+.deck-choice .card-label,
+.dialog-card .card-label {
+  -webkit-line-clamp: 3;
 }
 .deck-choice .arena-card {
   --card-w: 100%;
@@ -1716,6 +1740,11 @@ dialog > p {
   gap: 8px;
   margin-top: 8px;
 }
+.deck-count:focus-visible {
+  outline: 2px solid var(--selected-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .deck-count span {
   min-width: 44px;
   text-align: center;
@@ -1735,6 +1764,7 @@ dialog > p {
   color: var(--selected-color);
 }
 .deck-editor-actions {
+  z-index: 1;
   position: sticky;
   bottom: -24px;
   margin: 0 -24px -24px;
@@ -1743,6 +1773,7 @@ dialog > p {
   background: var(--panel-solid);
 }
 .deck-editor-actions p {
+  min-width: 0;
   flex: 1;
   font-size: 12.5px;
   color: var(--soft);
@@ -2168,16 +2199,16 @@ dialog > p {
     padding: 12px 16px 16px;
   }
   .deck-editor {
-    padding: 16px;
+    --deck-padding: clamp(6px, calc(var(--frame-viewport-width, 100vw) / 26), 16px);
+    padding: var(--deck-padding);
+    scroll-padding-bottom: 128px;
   }
-  .deck-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+
   .deck-editor-actions {
     flex-wrap: wrap;
-    bottom: -16px;
-    margin: 0 -16px -16px;
-    padding: 12px 16px;
+    bottom: calc(0px - var(--deck-padding));
+    margin: 0 calc(0px - var(--deck-padding)) calc(0px - var(--deck-padding));
+    padding: 12px var(--deck-padding);
     gap: 10px;
   }
   .deck-editor-actions p {
@@ -2185,6 +2216,95 @@ dialog > p {
   }
   .deck-editor-heading h2 {
     font-size: 18px;
+  }
+}
+
+/* A short screen needs room to reach the cards above the actions. */
+:root[data-compact-viewport] .deck-editor {
+  scroll-padding-bottom: 10px;
+}
+:root[data-compact-viewport] .deck-editor-actions {
+  position: static;
+}
+@media (max-width: 330px) {
+  .deck-editor {
+    scroll-padding-bottom: 10px;
+  }
+  .deck-editor-actions {
+    position: static;
+  }
+}
+@container (max-width: 272px) {
+  .deck-editor-actions {
+    position: static;
+  }
+  .deck-editor-heading {
+    gap: 8px;
+  }
+  .deck-editor-heading .eyebrow {
+    letter-spacing: 1px;
+  }
+  .deck-editor-heading button,
+  .deck-profile-tools button,
+  .deck-editor-actions button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+    min-height: 36px;
+  }
+  .deck-editor-heading button {
+    flex-grow: 0;
+    min-width: min(68px, 100%);
+  }
+  .deck-editor .leader-picker {
+    gap: 4px;
+  }
+  .deck-editor .leader-picker select {
+    padding-right: 22px;
+  }
+  .deck-stats {
+    padding: 8px;
+  }
+  .deck-editor .leader-picker select,
+  .deck-profile-tools input,
+  .card-filters input:not([type='checkbox']),
+  .card-filters select {
+    padding-inline: 4px;
+    min-height: 36px;
+  }
+  .card-filters select {
+    padding-right: 23px;
+  }
+}
+@container (max-width: 140px) {
+  .deck-stats {
+    border-inline: 0;
+    padding: 8px 0;
+  }
+  .deck-editor-heading .eyebrow {
+    letter-spacing: 0;
+  }
+  .deck-editor-heading h2 {
+    font-size: 16px;
+  }
+  .deck-profile-tools button {
+    padding-inline: 2px;
+  }
+  .deck-count {
+    gap: 4px;
+  }
+  .deck-count span {
+    min-width: 36px;
+  }
+}
+@container (max-width: 110px) {
+  .deck-count {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+  }
+  .deck-count span {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
 }
 
