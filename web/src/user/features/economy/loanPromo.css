@@ -41,6 +41,13 @@
 .loan-promo__copy h2 {
   margin: 0;
   font-size: var(--nb-font-size-xl);
+  text-wrap: balance;
+}
+
+@container loan-promo (width < 5rem) {
+  .loan-promo__copy h2:lang(en) {
+    font-size: min(var(--nb-font-size-xl), 29cqi, 28px);
+  }
 }
 
 .loan-promo__slogan {

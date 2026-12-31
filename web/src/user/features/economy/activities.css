@@ -114,6 +114,25 @@
 .economy-activity-card .card-title-row {
   flex-wrap: wrap;
 }
+.economy-activity-card .card-title-row h2:has(wbr) {
+  word-break: keep-all;
+}
+.economy-activity-card .card-title-row h2,
+:is(.economy-thursday-card, .economy-thursday-preview, .economy-thursday-result) > h3 {
+  text-wrap: balance;
+}
+@container activity-card (width < 8rem) {
+  /* Keep the weekday together. WebKit can count page zoom again in cqi. */
+  .economy-activity-card .card-title-row h2 {
+    font-size: min(var(--nb-font-size-lg), 32cqi, 32px);
+  }
+  .economy-activity-card .card-title-row h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 19cqi, 20px);
+  }
+  :is(.economy-thursday-card, .economy-thursday-preview, .economy-thursday-result) > h3:lang(en) {
+    font-size: min(1rem, 21cqi, 20px);
+  }
+}
 .economy-activity-card .card-title-row > * {
   max-inline-size: 100%;
   white-space: normal;

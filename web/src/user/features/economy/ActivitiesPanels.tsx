@@ -345,7 +345,7 @@ export function WelfareCard({
       <div className="card-title-row">
         <div>
           <h2 ref={heading} tabIndex={-1}>
-            {t('user.activities.welfare.title')}
+            {withWordBreaks(t('user.activities.welfare.title'), ['每日', '游戏', '低保'])}
           </h2>
         </div>
         <StatusBadge
@@ -571,7 +571,7 @@ export function ThursdayCard({
       <div className="card-title-row">
         <div>
           <h2 ref={heading} tabIndex={-1}>
-            {t('user.activities.thursday.title')}
+            {withWordBreaks(t('user.activities.thursday.title'), ['疯狂', '星期四'])}
           </h2>
         </div>
         <StatusBadge
