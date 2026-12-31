@@ -1046,12 +1046,23 @@ for (const [role, locale] of [
     const warning = reader.locator('.failure-diagnostics .nb-note');
     await expect(warning).toContainText(zh ? '随后在响应中报告错误' : 'then reported an error');
     await withEnlargedView(page, 250, 'both', async () => {
+      const notice = reader.locator('.log-detail-content > .nb-note');
+      await expect(notice).toContainText('HTTP 200');
+      await expect(notice).toContainText('1,234,567.891');
+      await expectWholeWords(notice.locator('p'), 'HTTP\\s200|[0-9]{3}');
+      await expectWholeWords(
+        notice.locator('strong, p'),
+        zh ? '失败|发送|回复|状态码|本站|最终|核对|调用费|积分|服务商|用量|付费' : undefined,
+      );
       const facts = reader.locator('.log-detail-facts');
       const charge = facts.locator('dd > .nb-amount');
       await expect(charge).toHaveText('1,234,567.891');
       await expectWholeWords(charge, '[0-9]+');
       await expectWholeWords(facts.locator('.status-badge'));
-      if (!zh) await expectWholeWords(facts.getByText('Call processing', { exact: true }));
+      if (!zh) {
+        await expectWholeWords(facts.getByText('Call processing', { exact: true }));
+        await expectWholeWords(facts.locator('dd').filter({ hasText: 'chat completions' }));
+      }
       expect(
         await facts
           .locator('dd')

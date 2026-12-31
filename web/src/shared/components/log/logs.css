@@ -361,6 +361,13 @@
   }
 }
 @container (width < 9rem) {
+  .log-detail-content > .nb-note:has(> span:empty:last-child) {
+    display: flow-root;
+  }
+  .log-detail-content > .nb-note:has(> span:empty:last-child) > .nb-note__icon {
+    float: inline-start;
+    margin-inline-end: 0.35em;
+  }
   .log-detail-content > .nb-note {
     font-size: min(var(--nb-font-size-sm), 16px);
     padding-inline: 4%;
@@ -807,6 +814,15 @@
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
+.log-detail-content > .nb-note p > .credit-number {
+  display: inline-block;
+  max-inline-size: 100%;
+  vertical-align: top;
+}
+.log-detail-content > .nb-note :is(p, strong, .log-recovery-actions > a):has(wbr):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .log-route__observations p,
 .log-outcome__reason p {
   margin: var(--nb-space-1) 0;
@@ -833,7 +849,7 @@
 }
 @container nb-facts (width < 9rem) {
   .log-detail-facts dd:not(:has(> *)) {
-    font-size: min(1em, 20px);
+    font-size: min(1em, 18px);
   }
   .log-detail-facts dd:has(> .nb-amount) {
     font-size: min(1em, 16px);

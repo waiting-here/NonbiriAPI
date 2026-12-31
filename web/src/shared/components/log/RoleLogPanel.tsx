@@ -1557,23 +1557,34 @@ function ScopedRoleLogPanel({
                           ? 'warn'
                           : outcome.tone
                       }
-                      title={[
-                        t(
-                          logResultCopyKey(
-                            role,
-                            outcome.key,
-                            detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                      title={withWordBreaks(
+                        [
+                          t(
+                            logResultCopyKey(
+                              role,
+                              outcome.key,
+                              detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                            ),
+                            {
+                              status: detailRequest.caller_status ?? '—',
+                            },
                           ),
-                          {
-                            status: detailRequest.caller_status ?? '—',
-                          },
-                        ),
-                        writeFailure,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                          writeFailure,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                        ['发送', '回复', '出错'],
+                      )}
                     >
-                      {statusDifference && <p>{statusDifference}</p>}
+                      {statusDifference && (
+                        <p>
+                          {withWordBreaks(statusDifference.replace('HTTP ', 'HTTP\u00a0'), [
+                            '本站',
+                            '最终',
+                            '状态码',
+                          ])}
+                        </p>
+                      )}
                       {detailRequest.phase === 'pre_handler' && !statusDifference && (
                         <p>
                           {t('logs.stoppedBeforeDispatch', { status: detailRequest.caller_status })}
