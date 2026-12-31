@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { focusAfterClear } from '@shared/components/ui/focusAfterClear';
 import { useLocation } from 'react-router';
 import { fieldSearch, neighborTerms } from './whaleSearch';
 import { Button, Field, Fold } from '@shared/components/ui';
@@ -128,6 +129,7 @@ export function WhaleFields({
     const phrase = fieldSearch(location.state?.settingSearch);
     return phrase && base.fields.some((f) => fieldMatches(f, phrase, t)) ? phrase : '';
   });
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState(initialSearch);
   useEffect(() => {
     if (!initialSearch) return;
@@ -230,6 +232,7 @@ export function WhaleFields({
       <div className="whale-field-tools" id="whale-tools" tabIndex={-1}>
         <div className="whale-field-filters">
           <SettingsSearch
+            inputRef={searchInput}
             label={t('查找小筑设置', 'Find a Whale Haven setting')}
             examples={[t('蹭饭', 'visits'), t('工资', 'wages'), t('茶泡饭', 'rice bowl')]}
             value={search}
@@ -248,7 +251,8 @@ export function WhaleFields({
           {searching && (
             <Button
               variant="ghost"
-              onClick={() => {
+              onClick={(event) => {
+                focusAfterClear(event, searchInput.current);
                 changeSearch('');
                 changeFilter('all');
               }}

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { focusAfterClear } from '@shared/components/ui/focusAfterClear';
 import { useTranslation } from 'react-i18next';
 import { Button, StatusBadge, Toggle } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -151,6 +152,7 @@ export function Directory({
 }) {
   const text = useGameAdminText(),
     { t } = useTranslation();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState('all');
   const label = (name: ConfigGame) => configurationName(name, t, text);
@@ -168,6 +170,7 @@ export function Directory({
     <div className="game-directory">
       <div className="game-filters">
         <SettingsSearch
+          inputRef={searchInput}
           label={text('查找游戏和设置', 'Find a game or setting')}
           examples={[text('首通', 'rewards'), text('抽成', 'fees'), text('串门', 'visits')]}
           value={search}
@@ -187,7 +190,8 @@ export function Directory({
         {(search || scope !== 'all') && (
           <Button
             variant="ghost"
-            onClick={() => {
+            onClick={(event) => {
+              focusAfterClear(event, searchInput.current);
               setSearch('');
               setScope('all');
             }}

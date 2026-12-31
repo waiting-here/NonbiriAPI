@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { Button, Field, Fold, Note } from '@shared/components/ui';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { formatCredits } from '../../../user/games/common/strict';
@@ -106,11 +106,13 @@ export function Review({
 }
 
 export function SettingsSearch({
+  inputRef,
   label,
   examples,
   value,
   onChange,
 }: {
+  inputRef: Ref<HTMLInputElement>;
   label: string;
   examples: [string, string, string];
   value: string;
@@ -138,6 +140,7 @@ export function SettingsSearch({
         {(field) => (
           <input
             {...field}
+            ref={inputRef}
             type="search"
             className="nb-input"
             value={value}

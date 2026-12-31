@@ -1085,8 +1085,17 @@ for (const width of [344, 1440]) {
           page.locator('.admin-game-main .nb-toggle strong, .admin-game-list > [role="status"]'),
           '[A-Za-z]{3,}|游戏|总开关|清除|筛选',
         );
-        await page.locator('.game-filters button').click();
+        const clear = page.locator('.game-filters button');
+        await clear.click();
+        await expect(directory).not.toBeFocused();
+        await directory.fill('zzzz');
+        await clear.press('Enter');
+        await expect(directory).toBeFocused();
+        await expect(directory).toBeInViewport({ ratio: 1 });
         await expect(directory).toHaveValue('');
+        await page.keyboard.type('zzzz');
+        await expect(directory).toHaveValue('zzzz');
+        await directory.clear();
         await expect(page.locator('.admin-game-row')).toHaveCount(10);
       });
       await directory.fill(zh ? '小筑 蹭饭' : 'forage');
@@ -1188,7 +1197,15 @@ for (const width of [344, 1440]) {
       await homes.selectText();
       await homes.pressSequentially('128');
       await expect(homes).toHaveValue('128');
-      await filter.selectOption('all');
+      await page.locator('.whale-field-filters button').press('Space');
+      await expect(filter).toHaveValue('all');
+      await expect(search).toHaveValue('');
+      await expect(search).toBeFocused();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await search.fill(zh ? '邻居' : 'forage');
+      await expect(homes).toHaveValue('128');
+      await expect(visit).toHaveValue('100');
+      expect(patches).toEqual([]);
       await expect(save).toBeEnabled();
       const visual = process.env.NONBIRI_VISUAL_DIR;
       if (visual) {
