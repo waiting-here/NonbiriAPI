@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   normalizeDiscoveryPreset,
@@ -317,28 +318,28 @@ function patchBody(input: AdminMainstreamChannelPatch): AdminMainstreamChannelPa
   };
   let changed = false;
   for (const field of ['entries', 'discovery_source', 'model_mappings'] as const) {
-    if (Object.hasOwn(input, field)) {
+    if (hasOwn(input, field)) {
       Object.assign(body, { [field]: input[field] });
       changed = true;
     }
   }
-  if (Object.hasOwn(input, 'name')) {
+  if (hasOwn(input, 'name')) {
     body.name = requestName(input.name);
     changed = true;
   }
-  if (Object.hasOwn(input, 'category')) {
+  if (hasOwn(input, 'category')) {
     body.category = requestCategory(input.category);
     changed = true;
   }
-  if (!Object.hasOwn(input, 'entries') && Object.hasOwn(input, 'connector_type')) {
+  if (!hasOwn(input, 'entries') && hasOwn(input, 'connector_type')) {
     body.connector_type = requestConnector(input.connector_type);
     changed = true;
   }
-  if (!Object.hasOwn(input, 'entries') && Object.hasOwn(input, 'base_url')) {
+  if (!hasOwn(input, 'entries') && hasOwn(input, 'base_url')) {
     body.base_url = requestBaseURL(input.base_url);
     changed = true;
   }
-  if (Object.hasOwn(input, 'enabled')) {
+  if (hasOwn(input, 'enabled')) {
     body.enabled = requestEnabled(input.enabled);
     changed = true;
   }

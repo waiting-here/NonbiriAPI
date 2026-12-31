@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { withWordBreaks } from '../messageText';
 import { rejectionFieldLabel } from './rejectionField';
 import { useTranslation } from 'react-i18next';
@@ -193,7 +194,7 @@ export function logResultCopyKey(
   key: ReturnType<typeof logResult>['key'],
   reason?: string | null,
 ) {
-  if ((key === 'rejected' || key === 'failed') && reason && Object.hasOwn(platformResults, reason))
+  if ((key === 'rejected' || key === 'failed') && reason && hasOwn(platformResults, reason))
     return platformResults[reason];
   return (role === 'user' ? userResultKeys : resultKeys)[key];
 }

@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useEffect, useLayoutEffect, useRef, useTransition } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigationType } from 'react-router';
@@ -81,7 +82,7 @@ export function useResourceFilters(
         (previous) => {
           const next = new URLSearchParams(previous);
           for (const field of fields) {
-            if (!clearAll && !stale && !Object.hasOwn(patch, field)) continue;
+            if (!clearAll && !stale && !hasOwn(patch, field)) continue;
             const value = cleaned[field];
             if (value) next.set(prefix + field, value);
             else next.delete(prefix + field);

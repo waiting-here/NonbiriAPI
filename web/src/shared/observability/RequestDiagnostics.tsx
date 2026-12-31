@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { LogReadError, logAccessLost } from './logReadAccess';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -99,7 +100,7 @@ export function RequestSourceDetails({ source }: { source: SourceFacts }) {
   const fields = Object.entries(source).filter(([key]) => key !== 'quality');
   // An invalid or fully truncated header can have quality flags but no stored value.
   for (const [key, flags] of Object.entries(source.quality ?? {})) {
-    if (!Object.hasOwn(source, key) && Object.values(flags).some(Boolean)) fields.push([key, '']);
+    if (!hasOwn(source, key) && Object.values(flags).some(Boolean)) fields.push([key, '']);
   }
   return (
     <section className="request-diagnostics" aria-label={t('common.diagnostics.requestSource')}>

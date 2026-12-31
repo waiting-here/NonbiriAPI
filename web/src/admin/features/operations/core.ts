@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { normalizeEndpointOverview } from '@shared/operations/endpoints';
 export {
   normalizeEndpointOverview,
@@ -203,7 +204,7 @@ function normalizeAccountDeletion(value: unknown): AccountDeletion {
     sketch_paper: amount(root.sketch_paper, 'paper', false),
     sketch_brush: amount(root.sketch_brush, 'brush', false),
   };
-  if (!metadata.some((field) => Object.hasOwn(root, field))) return amounts;
+  if (!metadata.some((field) => hasOwn(root, field))) return amounts;
   record(root, [...balances, ...metadata], 'account deletion');
   return {
     ...amounts,
@@ -264,7 +265,7 @@ export function normalizeAdminAlert(value: unknown): AdminAlert {
     'administrator alert',
     fields,
   );
-  if ((root.kind === 'account_deleted') !== Object.hasOwn(root, 'account_deletion'))
+  if ((root.kind === 'account_deleted') !== hasOwn(root, 'account_deletion'))
     invalidResponse('account deletion snapshot');
   const resolved = boolean(root.resolved, 'alert resolution');
   const resolvedAt = nullableUnixSecond(root.resolved_at, 'alert resolution time');
@@ -626,7 +627,7 @@ export function patchSiteSettings(
         maxSettingsPerSave,
       ).map((value) => string(value, 'configuration key', { min: 1, ascii: true }));
       if (
-        changed.some((name) => !Object.hasOwn(input.values, name)) ||
+        changed.some((name) => !hasOwn(input.values, name)) ||
         new Set(changed).size !== changed.length
       )
         invalidResponse('changed configuration keys');

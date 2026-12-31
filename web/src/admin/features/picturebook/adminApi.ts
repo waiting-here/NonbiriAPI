@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { exactRecord } from '@shared/operations/wire';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
 import {
@@ -88,13 +89,13 @@ export function decodeAdapter(value: unknown) {
   );
   const path = (entry: unknown) => string(entry, 'relative path', { min: 1 });
   const optionalPointer = (entry: Record<string, unknown>, key: string) =>
-    Object.hasOwn(entry, key) ? { [key]: pointer(entry[key]) } : {};
+    hasOwn(entry, key) ? { [key]: pointer(entry[key]) } : {};
   const states = (entry: unknown) =>
     array(entry, 'response states', 32).map((item) => string(item, 'response state', { min: 1 }));
-  const poll = Object.hasOwn(v, 'poll')
+  const poll = hasOwn(v, 'poll')
     ? exactRecord(v.poll, ['method', 'path'], 'poll adapter')
     : undefined;
-  const receipt = Object.hasOwn(s, 'receipt')
+  const receipt = hasOwn(s, 'receipt')
     ? (() => {
         const value = exactRecord(
           s.receipt,
@@ -110,7 +111,7 @@ export function decodeAdapter(value: unknown) {
         };
       })()
     : undefined;
-  if (receipt && (!poll || !Object.hasOwn(r, 'task_id_pointer')))
+  if (receipt && (!poll || !hasOwn(r, 'task_id_pointer')))
     invalidResponse('submission receipt requires polling and task identity');
   const result = {
     discovery: {
@@ -291,10 +292,10 @@ export function decodeAdminModel(value: unknown) {
     parameter_capabilities: parameterCapabilities,
     capability_issues: array(v.capability_issues, 'capability issues', 64).map(decodeIssue),
     combinations: decodeCombinations(v.combinations),
-    ...(Object.hasOwn(v, 'capability_revision')
+    ...(hasOwn(v, 'capability_revision')
       ? { capability_revision: revision(v.capability_revision, true) }
       : {}),
-    ...(Object.hasOwn(v, 'capability_readiness')
+    ...(hasOwn(v, 'capability_readiness')
       ? {
           capability_readiness: oneOf(
             v.capability_readiness,
@@ -303,17 +304,17 @@ export function decodeAdminModel(value: unknown) {
           ),
         }
       : {}),
-    ...(Object.hasOwn(v, 'pricing_revision')
+    ...(hasOwn(v, 'pricing_revision')
       ? { pricing_revision: revision(v.pricing_revision, true) }
       : {}),
-    ...(Object.hasOwn(v, 'pricing') ? { pricing: decodePricingPolicy(v.pricing) } : {}),
-    ...(Object.hasOwn(v, 'size_capability')
+    ...(hasOwn(v, 'pricing') ? { pricing: decodePricingPolicy(v.pricing) } : {}),
+    ...(hasOwn(v, 'size_capability')
       ? { size_capability: decodeSizeCapability(v.size_capability) }
       : {}),
-    ...(Object.hasOwn(v, 'catalog_type')
+    ...(hasOwn(v, 'catalog_type')
       ? { catalog_type: oneOf(v.catalog_type, ['image', 'unknown', 'other'], 'catalog type') }
       : {}),
-    ...(Object.hasOwn(v, 'missing') ? { missing: boolean(v.missing, 'missing catalog item') } : {}),
+    ...(hasOwn(v, 'missing') ? { missing: boolean(v.missing, 'missing catalog item') } : {}),
   };
 }
 export type AdminModel = ReturnType<typeof decodeAdminModel>;
@@ -329,7 +330,7 @@ export function decodeRefresh(value: unknown) {
   );
   return {
     id: opaqueID(v.id, 'op_', 'discovery operation'),
-    ...(Object.hasOwn(v, 'http_status')
+    ...(hasOwn(v, 'http_status')
       ? { http_status: integer(v.http_status, 'discovery HTTP status', 100, 599) }
       : {}),
     state: oneOf(v.state, ['queued', 'running', 'succeeded', 'failed'], 'discovery state'),

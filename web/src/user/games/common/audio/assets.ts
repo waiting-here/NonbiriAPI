@@ -1,3 +1,5 @@
+import { hasOwn } from '../../../../shared/utils/hasOwn';
+
 export const musicTracks = [
   'lobby',
   'battle',
@@ -152,5 +154,5 @@ export const effectUrls = {
 } as const;
 export type EffectCue = keyof typeof effectUrls;
 export function isEffectCue(cue: string): cue is EffectCue {
-  return Object.hasOwn(effectUrls, cue);
+  return hasOwn(effectUrls, cue);
 }

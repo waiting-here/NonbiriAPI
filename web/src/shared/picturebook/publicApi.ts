@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
 import {
   array,
@@ -100,7 +101,7 @@ export function decodeSizeCapability(value: unknown): SizeCapability {
       ['resolution_ratio_grid', 'ratio_size_map', 'ratio_resolution', 'width_height'],
       'size mode',
     ),
-    combinations: Object.hasOwn(v, 'combinations')
+    combinations: hasOwn(v, 'combinations')
       ? array(v.combinations, 'size combinations', 2048).map((entry) => {
           const row = record(
             entry,
@@ -109,32 +110,24 @@ export function decodeSizeCapability(value: unknown): SizeCapability {
             [],
           );
           return {
-            ...(Object.hasOwn(row, 'ratio')
-              ? { ratio: string(row.ratio, 'ratio', { min: 1 }) }
-              : {}),
-            ...(Object.hasOwn(row, 'resolution')
+            ...(hasOwn(row, 'ratio') ? { ratio: string(row.ratio, 'ratio', { min: 1 }) } : {}),
+            ...(hasOwn(row, 'resolution')
               ? {
                   resolution: string(row.resolution, 'resolution', { min: 1 }),
                 }
               : {}),
-            ...(Object.hasOwn(row, 'width')
-              ? { width: integer(row.width, 'width', 1, 65536) }
-              : {}),
-            ...(Object.hasOwn(row, 'height')
-              ? { height: integer(row.height, 'height', 1, 65536) }
-              : {}),
-            ...(Object.hasOwn(row, 'tier')
-              ? { tier: string(row.tier, 'tier', { min: 1 }) }
-              : {}),
+            ...(hasOwn(row, 'width') ? { width: integer(row.width, 'width', 1, 65536) } : {}),
+            ...(hasOwn(row, 'height') ? { height: integer(row.height, 'height', 1, 65536) } : {}),
+            ...(hasOwn(row, 'tier') ? { tier: string(row.tier, 'tier', { min: 1 }) } : {}),
           };
         })
       : [],
-    ...(Object.hasOwn(v, 'width') ? { width: axis(v.width) } : {}),
-    ...(Object.hasOwn(v, 'height') ? { height: axis(v.height) } : {}),
-    ...(Object.hasOwn(v, 'max_pixels')
+    ...(hasOwn(v, 'width') ? { width: axis(v.width) } : {}),
+    ...(hasOwn(v, 'height') ? { height: axis(v.height) } : {}),
+    ...(hasOwn(v, 'max_pixels')
       ? { max_pixels: integer(v.max_pixels, 'max pixels', 0, 65536 ** 2) }
       : {}),
-    ...(Object.hasOwn(v, 'auto') ? { auto: boolean(v.auto, 'auto size') } : {}),
+    ...(hasOwn(v, 'auto') ? { auto: boolean(v.auto, 'auto size') } : {}),
   };
   if (!validSizeCapability(capability)) invalidResponse('size capability');
   return capability;
@@ -144,9 +137,7 @@ function finite(value: unknown): number {
   return value;
 }
 function scalar(value: unknown): Scalar {
-  return typeof value === 'number'
-    ? finite(value)
-    : string(value, 'parameter value');
+  return typeof value === 'number' ? finite(value) : string(value, 'parameter value');
 }
 function decodeDimensions(value: unknown): SizeDimensions {
   const dimensions = record(value, ['format', 'width', 'height'], 'size dimensions');
@@ -195,22 +186,22 @@ export function decodeParameters(value: unknown): ParameterRule[] {
       type: oneOf(v.type, ['string', 'integer', 'number'], 'parameter type'),
     };
     for (const key of ['minimum', 'maximum', 'step'] as const)
-      if (Object.hasOwn(v, key)) rule[key] = finite(v[key]);
+      if (hasOwn(v, key)) rule[key] = finite(v[key]);
     for (const key of ['min_length', 'max_length'] as const)
-      if (Object.hasOwn(v, key)) rule[key] = integer(v[key], 'text limit', 0, 65536);
-    if (Object.hasOwn(v, 'length_unit'))
+      if (hasOwn(v, key)) rule[key] = integer(v[key], 'text limit', 0, 65536);
+    if (hasOwn(v, 'length_unit'))
       rule.length_unit = oneOf(
         v.length_unit,
         ['utf8_bytes', 'unicode_scalars', 'utf16_units'],
         'length unit',
       );
-    if (Object.hasOwn(v, 'enum')) {
+    if (hasOwn(v, 'enum')) {
       rule.enum = array(v.enum, 'parameter choices', 128).map(scalar);
       if (rule.enum.length === 0 || new Set(rule.enum).size !== rule.enum.length)
         invalidResponse('parameter choices');
     }
-    if (Object.hasOwn(v, 'default')) rule.default = scalar(v.default);
-    if (Object.hasOwn(v, 'dimensions')) {
+    if (hasOwn(v, 'default')) rule.default = scalar(v.default);
+    if (hasOwn(v, 'dimensions')) {
       if (!rule.supported || rule.key !== 'size' || rule.type !== 'string')
         invalidResponse('size dimensions');
       rule.dimensions = decodeDimensions(v.dimensions);
@@ -312,14 +303,14 @@ export function decodeModel(value: unknown): ImageModel {
     price: decodePrice(v.price),
     parameters: decodeParameters(v.parameters),
     combinations: decodeCombinations(v.combinations),
-    ...(Object.hasOwn(v, 'pricing_revision') && Object.hasOwn(v, 'pricing')
+    ...(hasOwn(v, 'pricing_revision') && hasOwn(v, 'pricing')
       ? { pricing_revision: revision(v.pricing_revision), pricing: decodePricingPolicy(v.pricing) }
       : {}),
-    ...(Object.hasOwn(v, 'size_capability')
+    ...(hasOwn(v, 'size_capability')
       ? { size_capability: decodeSizeCapability(v.size_capability) }
       : {}),
   };
-  if (Object.hasOwn(v, 'pricing_revision') !== Object.hasOwn(v, 'pricing'))
+  if (hasOwn(v, 'pricing_revision') !== hasOwn(v, 'pricing'))
     invalidResponse('image price revision');
   if (
     (model.price.paper === '0' && model.price.brush === '0') ||
@@ -382,10 +373,7 @@ export function decodeTask(value: unknown): ImageTask {
     queue_position: nullableInteger(v.queue_position, 'queue position', 1, 10000),
     result_expires_at: nullableUnixSecond(v.result_expires_at, 'image expiry'),
     result_available: boolean(v.result_available, 'image availability'),
-    error_code:
-      v.error_code === null
-        ? null
-        : string(v.error_code, 'task error', { ascii: true }),
+    error_code: v.error_code === null ? null : string(v.error_code, 'task error', { ascii: true }),
     images: array(v.images, 'task images', 16).map(decodeImageInfo),
   };
 
@@ -434,9 +422,7 @@ export function decodeQueue(value: unknown): ImageQueue {
 export function imagePage<T>(value: unknown, decode: (entry: unknown) => T): ImagePage<T> {
   const v = record(value, ['data', 'next_cursor'], 'image page');
   const cursor =
-    v.next_cursor === null
-      ? null
-      : string(v.next_cursor, 'image cursor', { min: 1, ascii: true });
+    v.next_cursor === null ? null : string(v.next_cursor, 'image cursor', { min: 1, ascii: true });
   return { data: array(v.data, 'image page entries', 100).map(decode), next_cursor: cursor };
 }
 export const getModels = (cursor?: string, signal?: AbortSignal) =>
@@ -487,24 +473,19 @@ export function decodeQuote(value: unknown) {
     pricing_revision: revision(v.pricing_revision),
     effective_selection: {
       values: Object.fromEntries(
-        Object.entries(values).map(([key, entry]) => [
-          key,
-          string(entry, key, { min: 1 }),
-        ]),
+        Object.entries(values).map(([key, entry]) => [key, string(entry, key, { min: 1 })]),
       ),
       selection: {
-        ...(Object.hasOwn(selection, 'width')
+        ...(hasOwn(selection, 'width')
           ? { width: integer(selection.width, 'quote width', 1, 65536) }
           : {}),
-        ...(Object.hasOwn(selection, 'height')
+        ...(hasOwn(selection, 'height')
           ? { height: integer(selection.height, 'quote height', 1, 65536) }
           : {}),
-        ...(Object.hasOwn(selection, 'tier')
+        ...(hasOwn(selection, 'tier')
           ? { tier: string(selection.tier, 'quote tier', { min: 1 }) }
           : {}),
-        ...(Object.hasOwn(selection, 'auto')
-          ? { auto: boolean(selection.auto, 'automatic size') }
-          : {}),
+        ...(hasOwn(selection, 'auto') ? { auto: boolean(selection.auto, 'automatic size') } : {}),
       },
     },
     unit: decodePrice(v.unit),

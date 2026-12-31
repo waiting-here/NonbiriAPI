@@ -1,3 +1,4 @@
+import { hasOwn } from '../../../shared/utils/hasOwn';
 import { BreakableIdentifier } from '@shared/components/MessagesView';
 import type { DuelRound, Seat } from '../common/duel/types';
 import { useDuelText } from '../common/duel/copy';
@@ -107,7 +108,7 @@ function EventData({
     denominator: text('likes.candidateCount'),
     draw: text('likes.drawOrdinalEmptyMeansGuaranteed'),
   };
-  const field = (key: string) => (Object.hasOwn(labels, key) ? labels[key] : key);
+  const field = (key: string) => (hasOwn(labels, key) ? labels[key] : key);
   const render = (value: JSONValue, key: string, parent = ''): string => {
     if (value === null) return parent === 'plans' && key === 'main' ? text('likes.skip') : '—';
     if (kind === 'reveal' && key === 'pay') {

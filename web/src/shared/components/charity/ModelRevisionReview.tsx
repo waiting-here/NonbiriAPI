@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { useTranslation } from 'react-i18next';
 import type { CharityRole } from '@shared/operations/charity';
 import { sessionIdleSeconds } from '@shared/sessionHeaders';
@@ -73,9 +74,7 @@ export function ModelRevisionReview({
             return {
               label: t('common.operations.charity.routeStrategy'),
               value: (item) =>
-                Object.hasOwn(names, item.routeStrategy)
-                  ? names[item.routeStrategy]
-                  : item.routeStrategy,
+                hasOwn(names, item.routeStrategy) ? names[item.routeStrategy] : item.routeStrategy,
             };
           }
           case 'modelTypes':

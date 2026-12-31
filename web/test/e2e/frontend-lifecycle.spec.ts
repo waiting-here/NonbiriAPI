@@ -483,6 +483,22 @@ async function mockActivityReader(page: Page) {
   );
 }
 
+test('opening activities does not require Object.hasOwn', async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Object, 'hasOwn');
+  });
+  await mockActivityReader(page);
+  await page.route('**/api/attendance**', (route) => route.fulfill({ json: attendancePage() }));
+  await page.route('**/api/limited-activities**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/rewards/assets**', (route) => route.fulfill({ json: attendanceAssets }));
+  await page.goto(USER_ORIGIN + '/activities');
+  await expect(page.getByText('Autumn days', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.economy-thursday-card')).toBeVisible();
+  await expect(page.locator('.loan-card:not(.activity-loading-card)')).toBeVisible();
+  await expect(page.locator('.economy-welfare-card')).toBeVisible();
+  expect(await page.evaluate(() => typeof Object.hasOwn)).toBe('undefined');
+});
+
 test('expanding sign-in rewards keeps the focused control in view', async ({ page }) => {
   await mockActivityReader(page);
   const writes: string[] = [];

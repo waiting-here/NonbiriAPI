@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { keyQueueFields, keyQueuePatch } from '@shared/operations/keyQueue';
 import { normalizeNativeServices, normalizeRerankFormat } from '@shared/connections';
 import { normalizeSessionHeaders } from '@shared/sessionHeaders';
@@ -108,7 +109,7 @@ function exactInput(
   const allowed = new Set([...required, ...optional]);
   if (
     Object.keys(record).some((key) => !allowed.has(key)) ||
-    required.some((key) => !Object.hasOwn(record, key) || record[key] === undefined)
+    required.some((key) => !hasOwn(record, key) || record[key] === undefined)
   ) {
     throw new ApiError('invalid_request', `Invalid ${label}.`, 400);
   }
@@ -539,7 +540,7 @@ export async function patchEndpoint(
   );
   if (
     !['note', 'enabled', 'connection_id', 'native_services', 'rerank_format', 'rerank_path'].some(
-      (key) => Object.hasOwn(record, key),
+      (key) => hasOwn(record, key),
     )
   ) {
     throw new ApiError('invalid_request', 'Invalid endpoint update input.', 400);
@@ -547,10 +548,10 @@ export async function patchEndpoint(
   const payload: EndpointPatchInput = {
     ...endpointScopeInput(record),
     expected_revision: revisionField(record.expected_revision, 'endpoint revision', true),
-    ...(Object.hasOwn(record, 'note')
+    ...(hasOwn(record, 'note')
       ? { note: validateScalarInput(record.note, 1_024, 'endpoint note') }
       : {}),
-    ...(Object.hasOwn(record, 'enabled')
+    ...(hasOwn(record, 'enabled')
       ? { enabled: exactBooleanInput(record.enabled, 'endpoint enabled state') }
       : {}),
   };
@@ -646,7 +647,7 @@ export async function createEndpointKey(
   if (record.ownership_confirmed !== true) {
     throw new ApiError('invalid_request', 'Endpoint key ownership must be confirmed.', 400);
   }
-  if (Object.hasOwn(record, 'secret') === Object.hasOwn(record, 'credential_id'))
+  if (hasOwn(record, 'secret') === hasOwn(record, 'credential_id'))
     throw new ApiError('invalid_request', 'Choose a credential or enter a secret.', 400);
   const payload: EndpointKeyCreateInput = {
     ...(record.discovery_source_id === undefined
@@ -720,7 +721,7 @@ export async function patchEndpointKey(
       'credential_id',
       'native_services',
       'discovery_source_id',
-    ].some((key) => Object.hasOwn(record, key))
+    ].some((key) => hasOwn(record, key))
   ) {
     throw new ApiError('invalid_request', 'Invalid endpoint key update input.', 400);
   }
@@ -741,17 +742,17 @@ export async function patchEndpointKey(
       : { native_services: normalizeNativeServices(record.native_services) }),
     expected_revision: revisionField(record.expected_revision, 'endpoint key revision', true),
     ...keyQueuePatch(record),
-    ...(Object.hasOwn(record, 'max_concurrency')
+    ...(hasOwn(record, 'max_concurrency')
       ? { max_concurrency: keyLimitInput(record.max_concurrency) }
       : {}),
-    ...(Object.hasOwn(record, 'max_rpm') ? { max_rpm: keyLimitInput(record.max_rpm) } : {}),
-    ...(Object.hasOwn(record, 'note')
+    ...(hasOwn(record, 'max_rpm') ? { max_rpm: keyLimitInput(record.max_rpm) } : {}),
+    ...(hasOwn(record, 'note')
       ? { note: validateScalarInput(record.note, 1_024, 'endpoint key note') }
       : {}),
-    ...(Object.hasOwn(record, 'enabled')
+    ...(hasOwn(record, 'enabled')
       ? { enabled: exactBooleanInput(record.enabled, 'endpoint key enabled state') }
       : {}),
-    ...(Object.hasOwn(record, 'force_store_false')
+    ...(hasOwn(record, 'force_store_false')
       ? {
           force_store_false: exactBooleanInput(
             record.force_store_false,
@@ -901,7 +902,7 @@ export async function updateManualEntry(
     ['response'],
     'manual catalog update input',
   );
-  if (Object.hasOwn(record, 'response') && record.response !== 'receipt') {
+  if (hasOwn(record, 'response') && record.response !== 'receipt') {
     throw new ApiError('invalid_request', 'Invalid manual update response mode.', 400);
   }
   if (!Array.isArray(record.replacements) || record.replacements.length > 256) {
@@ -1104,13 +1105,13 @@ export async function createModel(
     provider: validatePersonalProviderName(record.provider as string),
     model: validateLogicalName(record.model as string),
     ...(routeStrategy === undefined ? {} : { route_strategy: routeStrategy }),
-    ...(Object.hasOwn(record, 'model_types')
+    ...(hasOwn(record, 'model_types')
       ? { model_types: record.model_types as ModelCreateInput['model_types'] }
       : {}),
-    ...(Object.hasOwn(record, 'silent_retry')
+    ...(hasOwn(record, 'silent_retry')
       ? { silent_retry: exactBooleanInput(record.silent_retry, 'silent retry setting') }
       : {}),
-    ...(Object.hasOwn(record, 'cloudflare_proxy_enabled')
+    ...(hasOwn(record, 'cloudflare_proxy_enabled')
       ? {
           cloudflare_proxy_enabled: exactBooleanInput(
             record.cloudflare_proxy_enabled,
@@ -1118,7 +1119,7 @@ export async function createModel(
           ),
         }
       : {}),
-    ...(Object.hasOwn(record, 'auto_ignore_unsupported_parameters')
+    ...(hasOwn(record, 'auto_ignore_unsupported_parameters')
       ? {
           auto_ignore_unsupported_parameters: exactBooleanInput(
             record.auto_ignore_unsupported_parameters,
@@ -1126,18 +1127,16 @@ export async function createModel(
           ),
         }
       : {}),
-    ...(Object.hasOwn(record, 'flatten_tool_calls')
+    ...(hasOwn(record, 'flatten_tool_calls')
       ? { flatten_tool_calls: exactBooleanInput(record.flatten_tool_calls, 'tool call setting') }
       : {}),
-    ...(Object.hasOwn(record, 'transport_rule')
+    ...(hasOwn(record, 'transport_rule')
       ? { transport_rule: normalizeTransportRule(record.transport_rule) }
       : {}),
-    ...(Object.hasOwn(record, 'session_headers')
+    ...(hasOwn(record, 'session_headers')
       ? { session_headers: normalizeSessionHeaders(record.session_headers, 'input') }
       : {}),
-    ...(Object.hasOwn(record, 'role_policy')
-      ? { role_policy: rolePolicyInput(record.role_policy) }
-      : {}),
+    ...(hasOwn(record, 'role_policy') ? { role_policy: rolePolicyInput(record.role_policy) } : {}),
   };
   const response = await coreRequest('/api/models', {
     method: 'POST',
@@ -1186,7 +1185,7 @@ export async function patchModel(
       'role_policy',
       'transport_rule',
       'session_headers',
-    ].some((key) => Object.hasOwn(record, key))
+    ].some((key) => hasOwn(record, key))
   ) {
     throw new ApiError('invalid_request', 'Invalid logical model update input.', 400);
   }
@@ -1200,22 +1199,20 @@ export async function patchModel(
   }
   const payload: ModelPatchInput = {
     expected_revision: revisionField(record.expected_revision, 'model revision', true),
-    ...(Object.hasOwn(record, 'provider')
+    ...(hasOwn(record, 'provider')
       ? { provider: validatePersonalProviderName(record.provider as string) }
       : {}),
-    ...(Object.hasOwn(record, 'model')
-      ? { model: validateLogicalName(record.model as string) }
-      : {}),
-    ...(Object.hasOwn(record, 'route_strategy')
+    ...(hasOwn(record, 'model') ? { model: validateLogicalName(record.model as string) } : {}),
+    ...(hasOwn(record, 'route_strategy')
       ? { route_strategy: record.route_strategy as ModelPatchInput['route_strategy'] }
       : {}),
-    ...(Object.hasOwn(record, 'model_types')
+    ...(hasOwn(record, 'model_types')
       ? { model_types: record.model_types as ModelCreateInput['model_types'] }
       : {}),
-    ...(Object.hasOwn(record, 'silent_retry')
+    ...(hasOwn(record, 'silent_retry')
       ? { silent_retry: exactBooleanInput(record.silent_retry, 'silent retry setting') }
       : {}),
-    ...(Object.hasOwn(record, 'cloudflare_proxy_enabled')
+    ...(hasOwn(record, 'cloudflare_proxy_enabled')
       ? {
           cloudflare_proxy_enabled: exactBooleanInput(
             record.cloudflare_proxy_enabled,
@@ -1223,7 +1220,7 @@ export async function patchModel(
           ),
         }
       : {}),
-    ...(Object.hasOwn(record, 'auto_ignore_unsupported_parameters')
+    ...(hasOwn(record, 'auto_ignore_unsupported_parameters')
       ? {
           auto_ignore_unsupported_parameters: exactBooleanInput(
             record.auto_ignore_unsupported_parameters,
@@ -1231,18 +1228,16 @@ export async function patchModel(
           ),
         }
       : {}),
-    ...(Object.hasOwn(record, 'flatten_tool_calls')
+    ...(hasOwn(record, 'flatten_tool_calls')
       ? { flatten_tool_calls: exactBooleanInput(record.flatten_tool_calls, 'tool call setting') }
       : {}),
-    ...(Object.hasOwn(record, 'transport_rule')
+    ...(hasOwn(record, 'transport_rule')
       ? { transport_rule: normalizeTransportRule(record.transport_rule) }
       : {}),
-    ...(Object.hasOwn(record, 'session_headers')
+    ...(hasOwn(record, 'session_headers')
       ? { session_headers: normalizeSessionHeaders(record.session_headers, 'input') }
       : {}),
-    ...(Object.hasOwn(record, 'role_policy')
-      ? { role_policy: rolePolicyInput(record.role_policy) }
-      : {}),
+    ...(hasOwn(record, 'role_policy') ? { role_policy: rolePolicyInput(record.role_policy) } : {}),
   };
   const response = await coreRequest(`/api/models/${pathID(modelId, 'model id')}`, {
     method: 'PATCH',
@@ -1366,7 +1361,7 @@ export async function addBindings(
       };
     return { endpoint_key_id: endpointKeyId, upstream_model_id: upstreamModelId };
   });
-  const compact = canonicalSelections.some((selection) => Object.hasOwn(selection, 'targets'));
+  const compact = canonicalSelections.some((selection) => hasOwn(selection, 'targets'));
   const response = await coreRequest(
     `/api/models/${pathID(modelId, 'model id')}/bindings/${compact ? 'batch-receipt' : 'batch'}`,
     {

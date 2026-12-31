@@ -1,3 +1,5 @@
+import { hasOwn } from '../utils/hasOwn';
+
 export const FAILURE_CATEGORIES = [
   'configuration',
   'connection',
@@ -95,11 +97,11 @@ const FAILURE_REASON_KEYS: Record<string, string> = {
 };
 
 export function failureReasonKey(code: string | undefined): string | undefined {
-  return code && Object.hasOwn(FAILURE_REASON_KEYS, code) ? FAILURE_REASON_KEYS[code] : undefined;
+  return code && hasOwn(FAILURE_REASON_KEYS, code) ? FAILURE_REASON_KEYS[code] : undefined;
 }
 
 export function isGoogleModelQuotaReason(code: string): boolean {
-  return Object.hasOwn(GOOGLE_MODEL_QUOTA_REASON_KEYS, code);
+  return hasOwn(GOOGLE_MODEL_QUOTA_REASON_KEYS, code);
 }
 
 export interface FailureCause {
@@ -181,7 +183,7 @@ export function normalizeFailure(
   if (
     includeProviderReason &&
     typeof raw.provider_reason === 'string' &&
-    Object.hasOwn(PROVIDER_REASON_KEYS, raw.provider_reason)
+    hasOwn(PROVIDER_REASON_KEYS, raw.provider_reason)
   ) {
     result.provider_reason = raw.provider_reason;
   }

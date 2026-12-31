@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -417,9 +418,7 @@ export function SettingsPage() {
   const save = useSettingsSave(authority.refetch, (input) => {
     clearHistory(Object.keys(input.values));
     setDrafts((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([key]) => !Object.hasOwn(input.values, key)),
-      ),
+      Object.fromEntries(Object.entries(current).filter(([key]) => !hasOwn(input.values, key))),
     );
   });
   const uncertain = save.outcome === 'unknown' ? save.variables : undefined;
@@ -632,7 +631,7 @@ export function SettingsPage() {
   const canChoose = Boolean(limit || rejected) && Object.keys(pending).length > 1;
   const singleOver = limit && !canChoose;
   const overField = singleOver
-    ? authority.data?.catalog.find((entry) => Object.hasOwn(pending, entry.key))
+    ? authority.data?.catalog.find((entry) => hasOwn(pending, entry.key))
     : null;
   const correction = hiddenErrors[0]?.entry ?? dependencyField ?? overField;
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));

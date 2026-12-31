@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { FilterBar } from '@shared/components/ui/FilterBar';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@shared/components/ui/Field';
@@ -89,8 +90,7 @@ const names: Record<string, readonly [string, string]> = {
 };
 function useName() {
   const text = useLoanText();
-  return (key: string) =>
-    Object.hasOwn(names, key) ? text(...names[key]!) : text('其他', 'Other');
+  return (key: string) => (hasOwn(names, key) ? text(...names[key]!) : text('其他', 'Other'));
 }
 function useProtectedQuery<T>(
   scope: Scope,

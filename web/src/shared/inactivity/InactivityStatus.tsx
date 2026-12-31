@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { useCallback, useRef } from 'react';
 import { isTemporaryReadError } from '@shared/query/http';
 import { shouldRetry } from '@shared/query/client';
@@ -166,7 +167,7 @@ function ActivityBadge({ value, zh }: { value: Status; zh: boolean }) {
   const reason = value.exempt_reason;
   const enabled = value.configuration.enabled && !reason;
   const label = reason
-    ? Object.hasOwn(reasons, reason)
+    ? hasOwn(reasons, reason)
       ? reasons[reason]
       : reason
     : enabled

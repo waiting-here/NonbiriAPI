@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import {
   exactTextIssue,
   exceedsCodePointLimit,
@@ -1050,9 +1051,7 @@ export function normalizeEndpoint(value: unknown): Endpoint {
   const endpointID = id(record.id, 'endpoint id');
   const enabled = exactBoolean(record.enabled, 'endpoint enabled state');
   const keyCount = decimal(record.key_count, 'endpoint key count');
-  const browse = Object.hasOwn(record, 'browse')
-    ? normalizeEndpointBrowse(record.browse)
-    : undefined;
+  const browse = hasOwn(record, 'browse') ? normalizeEndpointBrowse(record.browse) : undefined;
   return {
     connection_id:
       record.connection_id === null ? null : id(record.connection_id, 'endpoint connection'),
@@ -1092,7 +1091,7 @@ export function normalizeEndpointKey(value: unknown): EndpointKey {
   if (updatedAt < createdAt) invalid('endpoint key update time');
   const endpointID = id(record.endpoint_id, 'endpoint owner id');
   const keyID = id(record.id, 'endpoint key id');
-  const browse = Object.hasOwn(record, 'browse')
+  const browse = hasOwn(record, 'browse')
     ? normalizeEndpointKeyBrowse(record.browse, endpointID, keyID)
     : undefined;
   return {
@@ -1460,7 +1459,7 @@ export function normalizeModel(value: unknown): Model {
   if (updatedAt < createdAt) invalid('logical model update time');
   const modelID = id(record.id, 'logical model id');
   const bindingCount = decimal(record.binding_count, 'binding count');
-  const browse = Object.hasOwn(record, 'browse')
+  const browse = hasOwn(record, 'browse')
     ? normalizeModelBrowse(record.browse, modelID, bindingCount)
     : undefined;
   return {

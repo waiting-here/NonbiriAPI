@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { imageUrl } from '../../imageUrl';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { artSourceSet } from './art-resolution';
@@ -131,7 +132,7 @@ function canDisplayDraw(receipt: DrawReceipt) {
     receipt.items.every(
       (item) =>
         typeof item?.card_id === 'string' &&
-        Object.hasOwn(cardById, item.card_id) &&
+        hasOwn(cardById, item.card_id) &&
         typeof item.duplicate === 'boolean',
     )
   );

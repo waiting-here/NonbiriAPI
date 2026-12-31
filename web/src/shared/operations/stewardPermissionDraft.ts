@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import {
   defaultStewardPermissions,
   STEWARD_LIMIT_MAXIMUMS,
@@ -118,7 +119,7 @@ export function restoreSetting(
   key: SettingKey,
 ): PermissionDraft {
   if (key === 'donation_scope') return { ...draft, donation_scope: policy.donation_scope };
-  if (Object.hasOwn(policy.limits, key)) {
+  if (hasOwn(policy.limits, key)) {
     const limit = key as StewardLimit;
     return {
       ...draft,

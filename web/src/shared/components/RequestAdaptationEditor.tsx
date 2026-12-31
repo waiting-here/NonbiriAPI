@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import {
   assessCache,
   cacheChanges,
@@ -118,7 +119,7 @@ function parseMap(value: unknown): MapProjection {
   const safe: MapProjection['values'] = Object.create(null) as MapProjection['values'];
   for (const [name, raw] of Object.entries(values)) {
     const entry = record(raw);
-    const readable = Object.hasOwn(entry, 'value');
+    const readable = hasOwn(entry, 'value');
     if (entry.has_value !== true || (!readable && typeof entry.mask !== 'string'))
       throw new Error('Invalid adaptation projection');
     safe[name] = {
@@ -171,7 +172,7 @@ function mapDraft(section: MapProjection, kind: MapKind): MapDraft {
   return {
     mode: section.mode,
     rows: Object.entries(section.values).map(([name, entry]) => {
-      const savedValue = Object.hasOwn(entry, 'value')
+      const savedValue = hasOwn(entry, 'value')
         ? kind === 'fixed_headers'
           ? String(entry.value)
           : JSON.stringify(entry.value, null, 2)

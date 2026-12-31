@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { BreakableIdentifier, MessageField, MessagesView } from '@shared/components/MessagesView';
@@ -162,7 +163,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
       ) : null}
       {Array.isArray(root?.messages) ? (
         <MessagesView messages={root.messages} />
-      ) : root && Object.hasOwn(root, 'messages') ? (
+      ) : root && hasOwn(root, 'messages') ? (
         <dl>
           <MessageField name="messages" value={root.messages} />
         </dl>

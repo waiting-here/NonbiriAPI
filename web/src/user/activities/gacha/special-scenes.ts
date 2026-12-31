@@ -1,3 +1,5 @@
+import { hasOwn } from '@shared/utils/hasOwn';
+
 export const lunarCards = {
   'ink-spring': 'v-glm',
   'paper-pair': 'w-claude',
@@ -14,8 +16,7 @@ export type LunarTheme = keyof typeof lunarCards;
 export type SpecialTheme =
   'mirrorsea' | 'amber' | 'elopement' | 'heart-thief' | 'tomorrow' | LunarTheme;
 
-export const isLunarTheme = (value: string): value is LunarTheme =>
-  Object.hasOwn(lunarCards, value);
+export const isLunarTheme = (value: string): value is LunarTheme => hasOwn(lunarCards, value);
 
 const lunarMoments = new Map<
   string,

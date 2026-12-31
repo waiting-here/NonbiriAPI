@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import type { ConnectorType, DiscoverySafeClass } from './types';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
@@ -381,7 +382,7 @@ export const DISCOVERY_REASON_KEYS = {
 
 // Issue history may contain unrecognized reasons. Only translate known discovery codes.
 export function discoveryIssueLabelKey(detail: string) {
-  return Object.hasOwn(DISCOVERY_REASON_KEYS, detail)
+  return hasOwn(DISCOVERY_REASON_KEYS, detail)
     ? keys[DISCOVERY_REASON_KEYS[detail as keyof typeof DISCOVERY_REASON_KEYS]]
     : undefined;
 }

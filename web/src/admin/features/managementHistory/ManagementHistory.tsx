@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { Link, useLocation } from 'react-router';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { useInspectionFocus } from '@shared/components/log/useInspectionFocus';
@@ -202,7 +203,7 @@ function ActionTitle({
   const domainLabel = t(`admin.managementHistory.domains.${domain}`, { defaultValue: domain });
   const verbLabel = t(`admin.managementHistory.actions.${verb}`, { defaultValue: verb });
   const actionKey = domain + '/' + action;
-  const known = Object.hasOwn(actionTitles, actionKey)
+  const known = hasOwn(actionTitles, actionKey)
     ? actionTitles[actionKey as keyof typeof actionTitles]
     : undefined;
   const chinese = i18n.resolvedLanguage?.startsWith('zh');
