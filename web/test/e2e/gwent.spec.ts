@@ -177,6 +177,37 @@ for (const theme of ['light', 'dark']) {
     await expect(arena.locator('#arena-me-close')).toHaveClass(/target-row/);
     await handCard.click();
     await expect(arena.locator('#arena-me-close')).not.toHaveClass(/target-row/);
+    // At high zoom a 280px page can leave only 112 CSS pixels for the arena.
+    // The help icon used to land underneath the surrender button there.
+    const table = page.locator('iframe.gwent-original-frame');
+    await table.evaluate((frame: HTMLIFrameElement) => {
+      frame.style.width = '112px';
+    });
+    await page.setViewportSize({ width: 280, height: 610 });
+    const help = arena.getByRole('button', { name: '查看领袖技能说明' });
+    await expect(arena.locator('#arena-leader')).toBeDisabled();
+    await expect
+      .poll(() =>
+        help.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            innerWidth <= 112 &&
+            button.contains(
+              document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+    await help.click({ timeout: 4000 });
+    await expect(arena.getByRole('dialog', { name: '领袖技能' })).toContainText('领袖尚未使用');
+    await expect(arena.locator('#arena-dialog')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(help).toBeFocused();
+    expect(writes).toEqual([]);
+    await table.evaluate((frame: HTMLIFrameElement) => {
+      frame.style.removeProperty('width');
+    });
     for (const size of [
       { width: 1440, height: 900 },
       { width: 1280, height: 720 },

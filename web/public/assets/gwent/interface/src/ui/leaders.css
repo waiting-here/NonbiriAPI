@@ -28,3 +28,66 @@
   padding-inline: 9px;
   color: var(--card-color, var(--soft));
 }
+
+/* Leader use and its explanation are separate actions. Keep the whole pair
+   in one track so neither button can slide underneath Concede. */
+.hand-header h2,
+.hand-actions button {
+  max-width: 100%;
+  min-width: 0;
+  line-height: 1.45;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.hand-actions button {
+  min-height: 36px;
+}
+.hand-actions .leader-help {
+  flex: none;
+  min-width: 36px;
+}
+@container hand (max-width: 768px) {
+  .hand-header {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .battle-status {
+    order: 3;
+    flex-basis: 100%;
+    white-space: normal;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .hand-actions {
+    order: 4;
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .hand-actions button {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+}
+@container hand (max-width: 355px) {
+  .hand-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr);
+  }
+}
+@container hand (max-width: 222px) {
+  .hand-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container hand (max-width: 134px) {
+  .hand-actions .leader-control {
+    flex-direction: column;
+  }
+  .hand-actions .leader-help::after {
+    content: ' 说明';
+  }
+  .hand-actions button {
+    padding-inline: 2px;
+  }
+}

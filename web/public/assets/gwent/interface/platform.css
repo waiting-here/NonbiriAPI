@@ -4,6 +4,11 @@ body {
 }
 body {
   min-height: 0;
+  /* Some zoomed frames report a layout width larger than their host. */
+  max-width: var(--frame-viewport-width, 100%);
+}
+.shell {
+  padding-inline: clamp(4px, calc(var(--frame-viewport-width, 100vw) / 26), 32px);
 }
 dialog[open] {
   top: calc(var(--visible-top, 0px) + var(--visible-height, 100vh) / 2);
@@ -158,8 +163,33 @@ dialog[open] {
   gap: 10px;
 }
 .platform-replay-controls input {
-  min-width: 150px;
+  min-width: min(100%, 150px);
+  margin: 0;
+  min-height: 36px;
   flex: 1;
+}
+@container hand (max-width: 580px) {
+  .platform-replay-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .platform-replay-controls button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 4px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .platform-replay-controls input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+@container hand (max-width: 156px) {
+  .platform-replay-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 #platform-back {
   white-space: nowrap;
