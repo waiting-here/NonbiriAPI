@@ -203,6 +203,10 @@ export function GachaApp({
   const cardTrigger = useRef<HTMLButtonElement | null>(null);
   const returnAfterReveal = useRef<HTMLElement | null>(null);
   const exchangedBalance = useRef<HTMLButtonElement | null>(null);
+  const showReceipt = useCallback(
+    (toast: HTMLDivElement | null) => placeReceipt(toast, exchangedBalance.current),
+    [],
+  );
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
     drawActions.current = bar;
     if (!bar) return;
@@ -1514,7 +1518,12 @@ export function GachaApp({
       </div>
       {notice &&
         createPortal(
-          <div className="gacha-toast" role="status" ref={placeReceipt}>
+          <div
+            className="gacha-toast"
+            data-exchange={exchangedTicket || undefined}
+            role="status"
+            ref={showReceipt}
+          >
             <Icon name="check" />
             <span>
               {withWordBreaks(notice, [

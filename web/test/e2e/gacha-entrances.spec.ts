@@ -1162,6 +1162,65 @@ for (const close of [true, false]) {
   });
 }
 
+test('a ticket receipt leaves the purchased balance visible at high zoom', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  snapshot.tickets.limited = 0;
+  snapshot.credits.general = '4000000';
+  await ratedFixture(page, 'light', false, snapshot);
+  const calls: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const request = route.request();
+    const input = request.postDataJSON();
+    if (input.action === 'enter') return route.fallback();
+    expect(input).toMatchObject({ action: 'buy', ticket: 'limited', quantity: 10 });
+    calls.push(request.headers()['idempotency-key']);
+    if (calls.length === 1) return route.abort('failed');
+    snapshot.tickets.limited = 10;
+    return route.fulfill({ json: { snapshot } });
+  });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const ticket = page.getByTitle('Buy limited tickets');
+  await expect(ticket).toBeEnabled();
+  await withEnlargedView(page, 393, 'both', async () => {
+    await page.setViewportSize({ width: 393, height: 741 });
+    await ticket.press('Enter');
+    const buy = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+    await buy.getByRole('button', { name: 'Exchange for 10 tickets', exact: true }).press('Enter');
+    await expect(page.getByRole('group', { name: 'Pending action' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(buy).toBeHidden();
+    await page.getByRole('button', { name: 'Retry original action' }).press('Enter');
+    const receipt = page.getByRole('status').filter({ hasText: 'Tickets added' });
+    await expect(receipt).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Ticket balances' })).toBeFocused();
+    await expect(ticket).toContainText('10');
+    await expect
+      .poll(
+        async () => {
+          const notice = await receipt.boundingBox();
+          if (!notice) return false;
+          const balances = page.locator('.gacha-wallet button');
+          const conflicts = await balances.evaluateAll(
+            (buttons, zone) =>
+              buttons.filter((button) => {
+                const rect = button.getBoundingClientRect();
+                return rect.top < zone.y + zone.height && rect.bottom > zone.y;
+              }).length,
+            notice,
+          );
+          return conflicts === 0;
+        },
+        { timeout: 2300 },
+      )
+      .toBe(true);
+    await expectTicketControlVisible(ticket);
+    await expect(receipt).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(receipt);
+  });
+  expect(calls[0]).toBeTruthy();
+  expect(calls).toEqual([calls[0], calls[0]]);
+});
+
 test('a mobile exchange shows the rejection when the form returns from its busy state', async ({
   page,
 }) => {

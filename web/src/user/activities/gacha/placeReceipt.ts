@@ -6,6 +6,7 @@ function receiptBottom(
   top: number,
   bottom: number,
   height: number,
+  balance?: DOMRect,
 ) {
   // The entire illustration can be a button. On a short screen prefer its
   // edge to covering the price of the adjacent purchase.
@@ -14,6 +15,7 @@ function receiptBottom(
     [16, false],
     [4, false],
   ];
+  if (balance) passes.unshift([20, true]);
   if (details.length) passes.unshift([Infinity, true], [40, true]);
   for (const [radius, protectDetails] of passes) {
     const protectedAreas = controls.map((box) => {
@@ -21,6 +23,8 @@ function receiptBottom(
       const space = Math.min(box.height / 2 + 4, radius);
       return { start: center - space, end: center + space };
     });
+    // A confirmed exchange should never cover the balance being verified.
+    if (balance) protectedAreas.push({ start: balance.top - 4, end: balance.bottom + 4 });
     if (protectDetails) {
       for (const box of details) {
         protectedAreas.push({ start: box.top - 2, end: box.bottom + 2 });
@@ -35,7 +39,7 @@ function receiptBottom(
   return bottom;
 }
 
-export function placeReceipt(toast: HTMLDivElement | null) {
+export function placeReceipt(toast: HTMLDivElement | null, balance?: HTMLElement | null) {
   if (!toast) return;
   const doc = toast.ownerDocument;
   const root = doc.documentElement.style;
@@ -73,7 +77,15 @@ export function placeReceipt(toast: HTMLDivElement | null) {
     const details = visible(
       '.gacha-offer h3, .gacha-offer__number, .gacha-shop-card__price, .gacha-ticket-option__price, .gacha-ticket-option__availability, .gacha-theme__reward > span',
     );
-    const target = receiptBottom(controls, details, top, bottom, rect.height);
+    if (balance) details.push(...visible('.gacha-wallet button'));
+    const target = receiptBottom(
+      controls,
+      details,
+      top,
+      bottom,
+      rect.height,
+      balance?.isConnected ? balance.getBoundingClientRect() : undefined,
+    );
     lift = (bottom - target) / rect.height;
     const y = `${-100 * lift}%`;
     // A keyboard or scrollIntoView target needs room below it as well.
