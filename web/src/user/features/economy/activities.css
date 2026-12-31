@@ -22,10 +22,12 @@
 :is(.economy-stream-state, .economy-read-state) {
   min-width: 0;
 }
+.economy-permanent-section > .nb-note > div:lang(zh):has(wbr),
 :is(.economy-stream-state, .economy-read-state) .nb-note > div:lang(zh):has(wbr) {
   word-break: keep-all;
 }
 @container permanent-activities (width < 17rem) {
+  .economy-permanent-section > .nb-note,
   :is(.economy-stream-state, .economy-read-state) .nb-note {
     gap: min(var(--nb-space-2), 8px);
     padding: min(0.65rem, 8px) 4%;
@@ -43,11 +45,17 @@
   .economy-permanent-section > .nb-section-head h2 {
     font-size: min(var(--nb-font-size-lg), 17px);
   }
+  .economy-permanent-section > .nb-note {
+    border-radius: min(var(--nb-radius-md), 10px);
+    text-wrap: balance;
+    font-size: min(1rem, 14px);
+  }
   :is(.economy-stream-state, .economy-read-state) .nb-note {
     padding: 4px 2%;
     gap: 4px;
     font-size: min(1rem, 14px);
   }
+  .economy-permanent-section > .nb-note > .nb-note__icon,
   :is(.economy-stream-state, .economy-read-state) .nb-note > .nb-note__icon {
     display: none;
   }
@@ -82,6 +90,12 @@
 .activity-slot:not(.is-available) {
   align-self: start;
 }
+.activity-slot > summary .nb-fold__title strong {
+  text-wrap: balance;
+}
+.activity-slot > summary .nb-fold__title strong:has(wbr) {
+  word-break: keep-all;
+}
 .activity-slot__body > .card {
   margin: 0;
 }
@@ -99,6 +113,20 @@
     gap: var(--nb-space-2);
     padding-inline: var(--nb-space-3);
     overflow-wrap: anywhere;
+  }
+}
+@container permanent-activities (width < 158px) {
+  .activity-slot:not(.is-available) > summary {
+    gap: 4px;
+    padding: min(0.625rem, 10px) 4%;
+  }
+  .activity-slot:not(.is-available) > summary::after {
+    width: min(0.55rem, 9px);
+    height: min(0.55rem, 9px);
+  }
+  .activity-slot > summary .nb-badge {
+    padding-inline: 0.2em;
+    gap: 0.2em;
   }
 }
 .economy-activities-page .loan-card {

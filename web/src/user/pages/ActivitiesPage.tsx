@@ -43,7 +43,7 @@ function ActivitySlot({
   if (state.available !== available) setState({ available, expanded: state.available });
   return (
     <Fold
-      title={title}
+      title={withWordBreaks(title, ['每日', '游戏', '低保', '疯狂', '星期四'])}
       className={`activity-slot${available ? ' is-available' : ''}`}
       open={available || state.expanded}
       onOpenChange={(expanded) => {

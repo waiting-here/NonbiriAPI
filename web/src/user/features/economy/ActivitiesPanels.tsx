@@ -273,7 +273,15 @@ export function ActivitiesMasterNotice({ snapshot }: { snapshot: ActivitiesSnaps
   if (snapshot.master.available) return null;
   return (
     <Note tone={snapshot.master.reason === 'configuration_error' ? 'warn' : 'info'}>
-      {t('user.activities.presentation.closed')}
+      {withWordBreaks(t('user.activities.presentation.closed'), [
+        '活动',
+        '暂时',
+        '关闭',
+        '已有',
+        '结果',
+        '仍可',
+        '查看',
+      ])}
     </Note>
   );
 }
