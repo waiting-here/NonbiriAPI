@@ -1223,6 +1223,84 @@ it.each(['missing', 'other pool', 'wrong count', 'empty', 'unknown card'])(
   },
 );
 
+it('uses secure random bytes to reopen the same entry and start a separate draw', async () => {
+  const state = snapshot();
+  const send = vi
+    .fn<GachaPort['act']>()
+    .mockRejectedValueOnce(new Error('lost entry reply'))
+    .mockResolvedValueOnce({ snapshot: state })
+    .mockRejectedValueOnce(new Error('lost draw reply'))
+    .mockResolvedValue({ snapshot: state, message: 'receipt-expired' });
+  const port: GachaPort = {
+    scope: 'user:random-bytes',
+    load: async () => state,
+    history: async () => ({ items: [] }),
+    act: send,
+  };
+  const bytes = crypto.getRandomValues.bind(crypto);
+  try {
+    vi.stubGlobal('crypto', { getRandomValues: bytes });
+    const first = render(<GachaApp port={port} english />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const entry = send.mock.calls[0][1];
+    expect(entry).toMatch(/^[a-zA-Z0-9_-]{22,128}$/);
+    expect(sessionStorage.getItem('nb.gacha.enter:' + port.scope)).toBe(entry);
+    fireEvent.click(retry);
+    fireEvent.click(await screen.findByRole('button', { name: /Summon ten/ }));
+    await screen.findByRole('button', { name: 'Retry original action' });
+    const draw = send.mock.calls[2][1];
+    expect(draw).toMatch(/^[a-zA-Z0-9_-]{22,128}$/);
+    expect(draw).not.toBe(entry);
+    first.unmount();
+    vi.stubGlobal('crypto', {});
+    render(<GachaApp port={port} english />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry original action' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+    expect(send.mock.calls.map(([input, key]) => [input.action, key])).toEqual([
+      ['enter', entry],
+      ['enter', entry],
+      ['draw', draw],
+      ['draw', draw],
+    ]);
+    expect(sessionStorage.getItem('nb.gacha.enter:' + port.scope)).toBeNull();
+    expect(sessionStorage.getItem('nb.gacha.pending:' + port.scope)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('offers another try without sending or saving a new action when secure IDs fail', async () => {
+  const state = snapshot();
+  const send = vi.fn<GachaPort['act']>().mockResolvedValue({ snapshot: state });
+  const port: GachaPort = {
+    scope: 'user:no-random',
+    load: async () => state,
+    history: async () => ({ items: [] }),
+    act: send,
+  };
+  const unavailable = () => {
+    throw new Error('unavailable');
+  };
+  try {
+    vi.stubGlobal('crypto', {});
+    render(<GachaApp port={port} english />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(send).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('nb.gacha.enter:' + port.scope)).toBeNull();
+    vi.unstubAllGlobals();
+    fireEvent.click(retry);
+    const draw = await screen.findByRole('button', { name: /Summon ten/ });
+    vi.stubGlobal('crypto', { randomUUID: unavailable, getRandomValues: unavailable });
+    fireEvent.click(draw);
+    expect(await screen.findByText(/not sent/i)).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('nb.gacha.pending:' + port.scope)).toBeNull();
+    expect(draw).toBeEnabled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),
     keys: string[] = [];

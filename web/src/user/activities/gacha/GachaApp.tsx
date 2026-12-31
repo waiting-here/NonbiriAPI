@@ -13,7 +13,7 @@ import { Fold } from '@shared/components/ui/Fold';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { Note } from '@shared/components/ui/Note';
 import { ApiError } from '@shared/query/http';
-import { responseOutcomeUnknown } from '@shared/operations/api';
+import { responseOutcomeUnknown, tryOperationKey } from '@shared/operations/api';
 import { createPortal } from 'react-dom';
 import { Icon } from '@shared/components/Icon';
 import { PageHeader } from '@shared/components/States';
@@ -66,6 +66,30 @@ function resultLocation(input?: Action) {
       return null;
   }
 }
+const noSecureKey = [
+  '浏览器无法生成安全编号。本次未提交，请更新浏览器再试。',
+  'This browser could not create a secure ID. Request not sent. Update your browser and retry.',
+] as const;
+
+function entryIdentity(scope: string) {
+  const storageKey = 'nb.gacha.enter:' + scope;
+  try {
+    const stored = sessionStorage.getItem(storageKey);
+    if (stored) return stored;
+  } catch {
+    // A blocked storage area still allows retries during this visit.
+  }
+  const key = tryOperationKey();
+  if (key) {
+    try {
+      sessionStorage.setItem(storageKey, key);
+    } catch {
+      // Keep the same key in memory even when storage is full.
+    }
+  }
+  return key;
+}
+
 function storedAction(scope: string): PendingAction | null {
   try {
     return JSON.parse(sessionStorage.getItem('nb.gacha.pending:' + scope) ?? 'null');
@@ -392,16 +416,7 @@ export function GachaApp({
   });
   const [motion, setMotion] = useState(true);
   const [audio] = useState(() => new GachaAudio());
-  const [enterKey] = useState(() => {
-    const storageKey = 'nb.gacha.enter:' + port.scope;
-    try {
-      const key = sessionStorage.getItem(storageKey) || crypto.randomUUID();
-      sessionStorage.setItem(storageKey, key);
-      return key;
-    } catch {
-      return crypto.randomUUID();
-    }
-  });
+  const enterKey = useRef<string | null>(null);
   const inFlight = useRef(false);
   const pending = useRef(pendingState);
   const focusChosenPool = useRef(false);
@@ -457,28 +472,33 @@ export function GachaApp({
   }, [state, receivedAt, clock]);
   useEffect(() => {
     let cancelled = false;
-    void (
-      pending.current
-        ? port.load()
-        : port.act({ action: 'enter' }, enterKey).then((value) => {
-            try {
-              sessionStorage.removeItem('nb.gacha.enter:' + port.scope);
-            } catch {
-              /* Optional storage. */
-            }
-            return value.snapshot;
-          })
-    )
+    async function open() {
+      if (pending.current) return port.load();
+      const key = (enterKey.current ??= entryIdentity(port.scope));
+      if (!key) {
+        throw new ApiError('crypto_unavailable', 'Secure request identity is unavailable.', 0);
+      }
+      const value = await port.act({ action: 'enter' }, key);
+      try {
+        sessionStorage.removeItem('nb.gacha.enter:' + port.scope);
+      } catch {
+        /* Optional storage. */
+      }
+      return value.snapshot;
+    }
+    void open()
       .then((value) => {
         if (!cancelled) {
           setReceivedAt(Date.now());
           setState(value);
         }
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (!cancelled)
           setError(
-            english ? 'Could not open the activity. Please retry.' : '暂时无法打开活动，请重试。',
+            cause instanceof ApiError && cause.code === 'crypto_unavailable' && cause.status === 0
+              ? t(...noSecureKey)
+              : t('暂时无法打开活动，请重试。', 'Could not open the activity. Please retry.'),
           );
       });
     return () => {
@@ -538,14 +558,22 @@ export function GachaApp({
     if (shopStale && (input.action === 'buy' || input.action === 'redeem')) return;
     if (pending.current && JSON.stringify(pending.current.input) !== JSON.stringify(input)) return;
     const previousOperation = pending.current;
-    const operation = previousOperation ?? {
-      input,
-      key: input.action === 'enter' ? enterKey : crypto.randomUUID(),
-      message,
-    };
+    const key = previousOperation ? previousOperation.key : tryOperationKey();
     const target = resultLocation(input);
     if (!previousOperation || input.action === 'buy') setFeedbackLocation(target);
     if (target && dialog !== 'buy') beginFeedback();
+    if (!key) {
+      const reason = t(...noSecureKey);
+      setError('');
+      setNotice('');
+      setRejection(
+        input.action === 'draw'
+          ? { scope: 'draw', poolId: input.pool_id, message: reason }
+          : { scope: input.action === 'buy' && dialog === 'buy' ? 'buy' : 'page', message: reason },
+      );
+      return;
+    }
+    const operation = previousOperation ?? { input, key, message };
     remember(operation);
     inFlight.current = true;
     setBusy(true);
@@ -1661,7 +1689,7 @@ export function GachaApp({
                   key={String(duplicate)}
                   onClick={() => {
                     setReplay({
-                      id: crypto.randomUUID(),
+                      id: 'replay-' + card.id + (duplicate ? '-again' : '-first'),
                       pool_id: card.theme,
                       pool_name: themeById[card.theme].name,
                       created_at: state.owned[card.id].at,

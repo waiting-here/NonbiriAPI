@@ -9,11 +9,29 @@ export function operationKey(): string {
   globalThis.crypto.getRandomValues(bytes);
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  const encoded = globalThis.btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  const encoded = globalThis
+    .btoa(binary)
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
   if (!/^[A-Za-z0-9_-]{22}$/.test(encoded)) {
     throw new ApiError('crypto_unavailable', 'Secure request identity is unavailable.', 0);
   }
   return encoded;
+}
+
+// For callers that can leave a form or a pending action available on failure.
+export function tryOperationKey(): string | null {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  } catch {
+    // Some webviews expose the method but do not let the page call it.
+  }
+  try {
+    return operationKey();
+  } catch {
+    return null;
+  }
 }
 
 export function idempotentOptions(
@@ -52,7 +70,10 @@ export async function elevateAdmin(password: string): Promise<AdminElevation> {
   };
 }
 
-export function queryPath(path: string, values: Record<string, string | number | boolean | null | undefined>): string {
+export function queryPath(
+  path: string,
+  values: Record<string, string | number | boolean | null | undefined>,
+): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
@@ -62,11 +83,18 @@ export function queryPath(path: string, values: Record<string, string | number |
 }
 
 export function conflictOrUnknown(error: unknown): boolean {
-  return error instanceof ApiError
-    && (error.status === 409 || error.status === 0 || error.status >= 500 || error.code === 'invalid_response');
+  return (
+    error instanceof ApiError &&
+    (error.status === 409 ||
+      error.status === 0 ||
+      error.status >= 500 ||
+      error.code === 'invalid_response')
+  );
 }
 
 export function responseOutcomeUnknown(error: unknown): boolean {
-  return error instanceof ApiError
-    && (error.status === 0 || error.status >= 500 || error.code === 'invalid_response');
+  return (
+    error instanceof ApiError &&
+    (error.status === 0 || error.status >= 500 || error.code === 'invalid_response')
+  );
 }
