@@ -3,7 +3,7 @@ import { isApiError } from '@shared/query/http';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActionFeedback } from '../components/useActionFeedback';
-import { ActivitySectionError } from '../features/economy/normalize';
+import { ActivityReadError } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
@@ -99,9 +99,11 @@ function ActivityReadState({
   };
   if (!isApiError(error) || error.code !== 'invalid_response' || error.status !== 200)
     return <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />;
-  const section = error instanceof ActivitySectionError ? error.section : 'response';
+  const section = error instanceof ActivityReadError ? error.section : 'response';
   const message = {
     response: 'user.activities.readFailure.response',
+    document: 'user.activities.readFailure.document',
+    body: 'user.activities.readFailure.body',
     master: 'user.activities.readFailure.master',
     loan: 'user.activities.readFailure.loan',
     welfare: 'user.activities.readFailure.welfare',
@@ -116,6 +118,13 @@ function ActivityReadState({
           '读取',
           '常驻',
           '活动',
+          '数据',
+          '不完整',
+          '不一致',
+          '内容',
+          '网页',
+          '格式',
+          '返回',
           '核对',
           '开放',
           '状态',
@@ -131,7 +140,17 @@ function ActivityReadState({
           </RetryButton>
         }
       >
-        {withWordBreaks(t('user.activities.readFailure.help'), ['重试', '无效', '刷新', '页面'])}
+        {withWordBreaks(t('user.activities.readFailure.help'), [
+          '重试',
+          '无效',
+          '刷新',
+          '页面',
+          '提示',
+          '时间',
+          '浏览器',
+          '站务',
+          '说明',
+        ])}
       </Note>
     </div>
   );

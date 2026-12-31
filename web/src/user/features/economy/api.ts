@@ -4,6 +4,7 @@ import { ApiError, apiFetch, isApiError } from '@shared/query/http';
 import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
+  ActivityReadError,
   normalizeActivitiesSnapshot,
   normalizeWelfareReceipt,
   normalizeContributionReceipt,
@@ -241,12 +242,25 @@ export async function getActivities(
   account: string,
   signal?: AbortSignal,
 ): Promise<ActivitiesSnapshot> {
-  return normalizeActivitiesSnapshot(
-    await apiFetch<unknown>('/api/activities', {
+  let markedAsPage = false;
+  let body: unknown;
+  try {
+    body = await apiFetch<unknown>('/api/activities', {
       headers: { 'X-Expected-User-ID': account },
       signal,
-    }),
-  );
+      readHeaders(headers) {
+        const type = headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        markedAsPage = type === 'text/html' || type === 'application/xhtml+xml';
+      },
+    });
+  } catch (error) {
+    if (!isApiError(error) || error.code !== 'invalid_response' || error.status !== 200)
+      throw error;
+    throw new ActivityReadError('body', error);
+  }
+  // Proxies can mislabel valid JSON. Only consult the media type if reading failed.
+  if (body === undefined) throw new ActivityReadError(markedAsPage ? 'document' : 'body');
+  return normalizeActivitiesSnapshot(body);
 }
 
 function postActivity(

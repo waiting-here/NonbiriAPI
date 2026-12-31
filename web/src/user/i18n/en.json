@@ -2514,12 +2514,14 @@
       "mutationConflictRefreshed": "This activity changed. Check the latest rules and amounts.",
       "mutationRejected": "This request didn’t go through. Check the current requirements before retrying.",
       "readFailure": {
-        "response": "Could not load permanent activities",
+        "response": "Permanent activity data is incomplete or inconsistent",
+        "document": "The activity response was marked as a web page",
+        "body": "Could not read the response for permanent activities",
         "master": "Could not verify which activities are open",
         "loan": "Could not verify loan details",
         "welfare": "Could not verify daily game welfare",
         "thursday": "Could not verify Crazy Thursday details",
-        "help": "Try again. If this continues, reload the page."
+        "help": "If retrying or reloading the page does not help, tell staff what this message says, when it happened and which browser you used."
       },
       "checkAttempt": "Check last result",
       "mutationConflictStale": "Activity changed. Refresh failed.",

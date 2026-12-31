@@ -1041,12 +1041,16 @@ type ActivitySection = 'master' | 'loan' | 'welfare' | 'thursday';
 
 // Only attach a locally chosen section. A malformed payload must never
 // supply display text or let part of a financial snapshot through.
-export class ActivitySectionError extends ApiError {
+export class ActivityReadError extends ApiError {
   constructor(
-    readonly section: ActivitySection,
-    error: ApiError,
+    readonly section: ActivitySection | 'body' | 'document',
+    error?: ApiError,
   ) {
-    super('invalid_response', error.message, error.status);
+    super(
+      'invalid_response',
+      error?.message ?? 'Could not read the activity response.',
+      error?.status ?? 200,
+    );
   }
 }
 
@@ -1055,7 +1059,7 @@ function activitySection<T>(section: ActivitySection, read: () => T): T {
     return read();
   } catch (error) {
     if (error instanceof ApiError && error.code === 'invalid_response')
-      throw new ActivitySectionError(section, error);
+      throw new ActivityReadError(section, error);
     throw error;
   }
 }

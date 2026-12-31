@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
+import { loanActivity } from '../../../../test/fixtures/loans';
 import { normalizeDonationKey } from './normalize';
 import {
+  getActivities,
   editDonation,
   withdrawDonation,
   terminateDonation,
@@ -60,6 +62,45 @@ function jsonResponse(value: unknown): Response {
     headers: { 'content-type': 'application/json' },
   });
 }
+
+describe('permanent activity read failures', () => {
+  it.each([
+    ['application/json', '{"master":', 'body'],
+    ['text/plain', '', 'body'],
+    ['Text/HTML; charset=UTF-8', '<p>private-marker</p>', 'document'],
+    ['application/xhtml+xml', '<html>private-marker</html>', 'document'],
+  ])('recognizes unreadable %s without returning its contents', async (type, body, section) => {
+    const response = new Response(body, { headers: { 'Content-Type': type } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const result = getActivities('7');
+    await expect(result).rejects.toMatchObject({ code: 'invalid_response', status: 200, section });
+    await expect(result).rejects.not.toThrow(/private-marker/);
+  });
+
+  it('accepts valid activity data regardless of a mislabeled media type', async () => {
+    const response = new Response(JSON.stringify(loanActivity()), {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7')).resolves.toMatchObject({ loan: { available: true } });
+  });
+
+  it('keeps the activity section when JSON is readable and leaves non-success statuses alone', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ ...loanActivity(), loan: null }))
+      .mockResolvedValueOnce(
+        new Response('private-marker', { status: 503, headers: { 'Content-Type': 'text/html' } }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(getActivities('7')).rejects.toMatchObject({
+      code: 'invalid_response',
+      status: 200,
+      section: 'loan',
+    });
+    await expect(getActivities('7')).rejects.toMatchObject({ status: 503 });
+  });
+});
 
 describe('economy mutation boundary', () => {
   it('uses the supplied id and original version for all three owner actions', async () => {

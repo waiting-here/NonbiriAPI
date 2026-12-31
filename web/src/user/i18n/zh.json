@@ -2514,12 +2514,14 @@
       "mutationConflictRefreshed": "活动刚刚有变动，请看最新的规则和金额。",
       "mutationRejected": "这次操作未完成，请核对当前条件后再试。",
       "readFailure": {
-        "response": "未能读取常驻活动",
+        "response": "常驻活动数据不完整或不一致",
+        "document": "未能读取常驻活动，返回格式标为网页",
+        "body": "未能读取常驻活动的返回内容",
         "master": "未能核对活动开放状态",
         "loan": "未能核对借款信息",
         "welfare": "未能核对低保信息",
         "thursday": "未能核对疯狂星期四信息",
-        "help": "重试无效时，请刷新页面。"
+        "help": "重试或刷新页面仍无效，请向站务说明这条提示、发生时间和浏览器名称。"
       },
       "checkAttempt": "核对上次结果",
       "mutationConflictStale": "活动已变动，最新数据未能加载。",

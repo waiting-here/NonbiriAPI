@@ -341,7 +341,7 @@ test('permanent activities identify an unreadable section and retry only the rea
   await mockPublicConfig(page, 'user');
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
   const snapshot = loanActivity();
-  let response: 'short' | 'unavailable' | 'loan' | 'ready' = 'short';
+  let response: 'short' | 'page' | 'missing' | 'unavailable' | 'loan' | 'ready' = 'short';
   let reads = 0,
     release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -357,6 +357,9 @@ test('permanent activities identify an unreadable section and retry only the rea
     reads++;
     if (response === 'short')
       return route.fulfill({ contentType: 'application/json', body: '{"master":' });
+    if (response === 'page')
+      return route.fulfill({ contentType: 'text/html', body: '<p>private-marker</p>' });
+    if (response === 'missing') return route.fulfill({ json: {} });
     if (response === 'unavailable')
       return route.fulfill({
         status: 503,
@@ -379,7 +382,16 @@ test('permanent activities identify an unreadable section and retry only the rea
   await page.goto(USER_ORIGIN + '/activities');
   const section = page.getByRole('region', { name: '常驻活动', exact: true });
   const retry = section.getByRole('button', { name: '重试' });
-  await expect(section.getByRole('alert')).toContainText('未能读取常驻活动');
+  await expect(section.getByRole('alert')).toContainText('未能读取常驻活动的返回内容');
+  response = 'page';
+  await retry.press('Enter');
+  await expect(section.getByRole('alert')).toContainText('网页');
+  await expect(section).not.toContainText('private-marker');
+  await expect(retry).toBeFocused();
+  response = 'missing';
+  await retry.press('Enter');
+  await expect(section.getByRole('alert')).toContainText('数据不完整或不一致');
+  await expect(retry).toBeFocused();
   response = 'unavailable';
   await retry.press('Enter');
   await expect(section.locator('.error-state')).toBeVisible();
