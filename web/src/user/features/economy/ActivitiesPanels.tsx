@@ -23,6 +23,29 @@ import { useClaimWelfare, useContributeThursday } from './queries';
 import type { ActivitiesSnapshot, ThursdayView, WelfareView } from './types';
 import type { ActivityRefresh } from './useActivityRefresh';
 
+function activityText(value: string) {
+  return withWordBreaks(value, [
+    '低保',
+    '今日',
+    '已领取',
+    '未领取',
+    '余额',
+    '目前',
+    '可领',
+    '领取',
+    '游戏',
+    '积分',
+    '资产',
+    '门槛',
+    '投入',
+    '次数',
+    '账号',
+    '结算',
+    '封禁',
+    '删除',
+  ]);
+}
+
 function actionText(value: string) {
   return withWordBreaks(value, [
     '通用积分',
@@ -364,10 +387,11 @@ export function WelfareCard({
           {stale ? t('user.activities.stale') : t(`user.activities.welfare.state.${welfare.state}`)}
         </StatusBadge>
       </div>
-      {!stale ? <p>{t(`user.activities.welfare.body.${welfare.state}`)}</p> : null}
+      {!stale ? <p>{activityText(t(`user.activities.welfare.body.${welfare.state}`))}</p> : null}
       {!stale && welfare.siteDay && (
         <p className="muted">
-          {t('user.activities.siteDay')} <time dateTime={welfare.siteDay}>{welfare.siteDay}</time>
+          {activityText(t('user.activities.siteDay'))}{' '}
+          <time dateTime={welfare.siteDay}>{welfare.siteDay}</time>
         </p>
       )}
       <div className="nb-stats economy-stat-grid">
@@ -376,11 +400,11 @@ export function WelfareCard({
           <strong>{stale ? '—' : <CreditAmount value={welfare.poolBalance} />}</strong>
         </section>
         <section>
-          <span>{t('user.activities.welfare.availableAmount')}</span>
+          <span>{activityText(t('user.activities.welfare.availableAmount'))}</span>
           <strong>{stale ? '—' : <CreditAmount value={award} />}</strong>
         </section>
         <section>
-          <span>{t('user.activities.welfare.threshold')}</span>
+          <span>{activityText(t('user.activities.welfare.threshold'))}</span>
           <strong>
             <CreditAmount value={welfare.threshold} />
           </strong>
@@ -388,11 +412,16 @@ export function WelfareCard({
       </div>
       {!stale && (
         <Fold plain title={t('user.activities.presentation.rules')}>
-          <p>{t('user.activities.welfare.funding')}</p>
+          <p>{activityText(t('user.activities.welfare.funding'))}</p>
           {welfare.siteDay && (
             <p>
-              {t('user.activities.welfare.claimedToday')} ·{' '}
-              {t(welfare.claimedToday ? 'common.yes' : 'common.no')}
+              {activityText(
+                t(
+                  welfare.claimedToday
+                    ? 'user.activities.welfare.claimedToday'
+                    : 'user.activities.welfare.unclaimedToday',
+                ),
+              )}
             </p>
           )}
         </Fold>
@@ -401,7 +430,7 @@ export function WelfareCard({
       !stale &&
       !(receipt?.awarded === '0' && receipt.siteDay === welfare.siteDay) ? (
         <p className="inline-notice economy-notice" role="note">
-          {t('user.activities.welfare.zeroAward')}
+          {activityText(t('user.activities.welfare.zeroAward'))}
         </p>
       ) : null}
       <ActivityActions
@@ -425,17 +454,17 @@ function ThursdayResult({ thursday }: { thursday: ThursdayView }) {
   if (!result || thursday.current !== null) return null;
   return (
     <section className="economy-thursday-result" aria-labelledby="thursday-result-title">
-      <p className="eyebrow">{t('user.activities.thursday.lastResultEyebrow')}</p>
+      <p className="eyebrow">{activityText(t('user.activities.thursday.lastResultEyebrow'))}</p>
       <h3 id="thursday-result-title">{t('user.activities.thursday.lastResultTitle')}</h3>
       <div className="nb-stats economy-stat-grid">
         <section>
-          <span>{t('user.activities.thursday.resultCount')}</span>
+          <span>{activityText(t('user.activities.thursday.resultCount'))}</span>
           <strong>
             <ExactCount value={result.myCount} />
           </strong>
         </section>
         <section>
-          <span>{t('user.activities.thursday.resultContributed')}</span>
+          <span>{activityText(t('user.activities.thursday.resultContributed'))}</span>
           <strong>
             <CreditAmount value={result.myContributed} />
           </strong>
@@ -449,7 +478,7 @@ function ThursdayResult({ thursday }: { thursday: ThursdayView }) {
       </div>
       {result.unpaidReason ? (
         <p className="inline-notice economy-notice--warning">
-          {t(`user.activities.thursday.unpaidReason.${result.unpaidReason}`)}
+          {activityText(t(`user.activities.thursday.unpaidReason.${result.unpaidReason}`))}
         </p>
       ) : null}
     </section>
@@ -477,19 +506,19 @@ function ThursdayPreview({
       ) : null}
       <div className="nb-stats economy-stat-grid">
         <section>
-          <span>{t('user.activities.thursday.nextPoolBalance')}</span>
+          <span>{activityText(t('user.activities.thursday.nextPoolBalance'))}</span>
           <strong>
             <CreditAmount value={next.poolBalance} />
           </strong>
         </section>
         <section>
-          <span>{t('user.activities.thursday.fixedEntry')}</span>
+          <span>{activityText(t('user.activities.thursday.fixedEntry'))}</span>
           <strong>
             <CreditAmount value={next.entry} />
           </strong>
         </section>
         <section>
-          <span>{t('user.activities.thursday.perUserLimit')}</span>
+          <span>{activityText(t('user.activities.thursday.perUserLimit'))}</span>
           <strong>
             <ExactCount value={String(next.perUserLimit)} />
           </strong>
@@ -592,7 +621,7 @@ export function ThursdayCard({
             : t(`user.activities.thursday.state.${thursday.state}`)}
         </StatusBadge>
       </div>
-      {!stale ? <p>{t(`user.activities.thursday.body.${thursday.state}`)}</p> : null}
+      {!stale ? <p>{activityText(t(`user.activities.thursday.body.${thursday.state}`))}</p> : null}
       {current ? <h3>{t('user.activities.thursday.currentPeriod')}</h3> : null}
       {current?.literature ? (
         <MarkdownText className="economy-literature">{current.literature}</MarkdownText>
@@ -601,17 +630,17 @@ export function ThursdayCard({
         <>
           <div className="nb-stats economy-stat-grid">
             <section>
-              <span>{t('user.activities.thursday.currentPoolBalance')}</span>
+              <span>{activityText(t('user.activities.thursday.currentPoolBalance'))}</span>
               <strong>{stale ? '—' : <CreditAmount value={current.poolBalance} />}</strong>
             </section>
             <section>
-              <span>{t('user.activities.thursday.fixedEntry')}</span>
+              <span>{activityText(t('user.activities.thursday.fixedEntry'))}</span>
               <strong>
                 <CreditAmount value={current.entry} />
               </strong>
             </section>
             <section>
-              <span>{t('user.activities.thursday.myCount')}</span>
+              <span>{activityText(t('user.activities.thursday.myCount'))}</span>
               <strong>
                 {stale ? '—' : <ExactCount value={current.myCount} />} /{' '}
                 <ExactCount value={String(current.perUserLimit)} />

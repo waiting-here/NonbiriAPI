@@ -2561,6 +2561,7 @@
         "availableAmount": "可领取游戏积分",
         "threshold": "游戏资产门槛",
         "claimedToday": "今日已领取",
+        "unclaimedToday": "今日未领取",
         "retry": "重试这次领取",
         "noClaimUsed": "{{day}} 这次发放 0 积分，未占用当天领取次数。",
         "zeroAward": "目前可领 0 积分。",

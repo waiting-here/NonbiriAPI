@@ -205,6 +205,28 @@ describe('activity cards', () => {
     },
   );
 
+  it.each([
+    ['zh', false, '今日未领取'],
+    ['zh', true, '今日已领取'],
+    ['en', false, 'Not claimed today'],
+    ['en', true, 'Claimed today'],
+  ] as const)(
+    'states the daily claim status directly in %s (claimed: %s)',
+    async (locale, claimedToday, message) => {
+      const view = await renderWithProviders(
+        <WelfareCard
+          account="7"
+          welfare={{ ...welfare, claimedToday, state: claimedToday ? 'claimed' : 'empty' }}
+          masterAvailable
+        />,
+        { station: 'user', role: 'user', locale },
+      );
+      await view.user.click(screen.getByText(locale === 'zh' ? '规则' : 'Rules'));
+      expect(screen.getByText(message, { selector: 'p' })).toBeVisible();
+      expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
+    },
+  );
+
   it('disables a zero welfare award without consuming an intent', async () => {
     await renderWithProviders(<WelfareCard account="7" welfare={welfare} masterAvailable />, {
       station: 'user',

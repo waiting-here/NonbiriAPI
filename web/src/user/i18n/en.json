@@ -2561,6 +2561,7 @@
         "availableAmount": "Available game credits",
         "threshold": "Game-credit threshold",
         "claimedToday": "Claimed today",
+        "unclaimedToday": "Not claimed today",
         "retry": "Retry this claim",
         "noClaimUsed": "This request awarded 0 credits on {{day}}. It did not use that day’s claim.",
         "zeroAward": "No credits available to claim yet.",
