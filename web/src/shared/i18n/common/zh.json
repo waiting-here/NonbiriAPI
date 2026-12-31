@@ -2295,6 +2295,7 @@
       "skipped": "已拥有，跳过",
       "redeem": "领取奖励",
       "redeeming": "领取中…",
+      "keyUnavailable": "本次领取未提交。浏览器无法生成安全编号，请更新浏览器后重试。",
       "userCodeHelp": "不区分大小写，每个账号限领一次。反复提交无效或已领过的码可能导致临时封禁。",
       "codePlaceholder": "输入兑换码",
       "received": "奖励已到账",

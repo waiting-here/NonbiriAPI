@@ -2295,6 +2295,7 @@
       "skipped": "Already owned, skipped",
       "redeem": "Claim rewards",
       "redeeming": "Claiming…",
+      "keyUnavailable": "Request not sent. This browser could not generate a secure ID. Update your browser and try again.",
       "userCodeHelp": "Codes are case-insensitive. Each account can claim a code once. Repeated attempts with invalid or already claimed codes may lead to a temporary ban.",
       "codePlaceholder": "Enter code",
       "received": "Rewards received",
