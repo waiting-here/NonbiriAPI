@@ -412,6 +412,48 @@ describe('activity cards', () => {
     expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it.each(['thursday', 'welfare'] as const)(
+    'keeps keyboard focus off the %s submit button after a read-only refresh',
+    async (slot) => {
+      const retry = vi.fn();
+      const card = (pending?: boolean) => {
+        const refresh = pending === undefined ? undefined : { pending, retry };
+        return slot === 'thursday' ? (
+          <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />
+        ) : (
+          <WelfareCard
+            account="7"
+            welfare={{ ...welfare, state: 'available', poolBalance: '50' }}
+            masterAvailable
+            refresh={refresh}
+          />
+        );
+      };
+      const view = await renderWithProviders(card(false), { station: 'user', role: 'user' });
+      const button = screen.getByRole('button', { name: activityCopy.refreshActivity });
+      button.focus();
+      await view.user.keyboard('{Enter}');
+      expect(retry).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers();
+      try {
+        view.rerender(card(true));
+        expect(button).toHaveFocus();
+        view.rerender(card());
+        // A second key press can arrive before scroll and focus feedback.
+        expect(button).not.toBeInTheDocument();
+        const name = slot === 'thursday' ? /50\.001/ : activityCopy.welfare.claim;
+        expect(screen.getByRole('button', { name })).toBeEnabled();
+        await act(() => vi.advanceTimersByTimeAsync(80));
+        expect(screen.getByRole('heading', { name: activityCopy[slot].title })).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+      await view.user.keyboard('{Enter}');
+      expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
+      expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+    },
+  );
+
   it('does not turn a held Enter key into a second Thursday entry', async () => {
     await renderWithProviders(<ThursdayCard account="7" thursday={thursday} masterAvailable />, {
       station: 'user',

@@ -57,6 +57,7 @@ function guardRepeatedEntry(event: ReactKeyboardEvent<HTMLButtonElement>) {
 }
 
 function ActivityActions({
+  heading,
   refresh,
   action,
   success,
@@ -67,6 +68,7 @@ function ActivityActions({
   retryLabel,
   same,
 }: {
+  heading: RefObject<HTMLHeadingElement | null>;
   refresh?: ActivityRefresh;
   action: ReturnType<typeof useClaimWelfare> | ReturnType<typeof useContributeThursday>;
   success: ReactNode;
@@ -80,10 +82,10 @@ function ActivityActions({
   const { t } = useTranslation();
   const group = useRef<HTMLDivElement>(null);
   const pending = action.isPending || action.isReconciling || Boolean(refresh?.pending);
-  const begin = useActionFeedback(pending, () => ({
-    group: group.current,
-    message: group.current?.querySelector<HTMLElement>('.economy-notice'),
-  }));
+  const begin = useActionFeedback(pending, () => {
+    const message = group.current?.querySelector<HTMLElement>('.economy-notice');
+    return message ? { group: group.current, message } : { message: heading.current, center: true };
+  });
   const perform = (start: () => unknown) => {
     if (pending) return;
     begin();
@@ -139,9 +141,12 @@ function ActivityActions({
       ) : null}
       {(update || label || pending) && (
         <FormActions>
+          {/* A read can turn into a paid action before the next paint.
+              Do not reuse its focused button, even for one frame. */}
           {update ? (
             <>
               <button
+                key="read"
                 type="button"
                 className="nb-btn nb-btn--secondary"
                 aria-busy={pending}
@@ -170,6 +175,7 @@ function ActivityActions({
             </>
           ) : (
             <button
+              key="submit"
               type="button"
               className="nb-btn nb-btn--primary"
               disabled={!pending && !canSubmit}
@@ -304,6 +310,7 @@ export function WelfareCard({
   refresh?: ActivityRefresh;
 }) {
   const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
   const mutation = useClaimWelfare(account);
   const stale = mutation.snapshotFailed || Boolean(refresh);
   const award = welfare.state === 'available' ? calculateWelfareAward(welfare) : '0';
@@ -337,7 +344,9 @@ export function WelfareCard({
     <Card className="economy-activity-card economy-welfare-card">
       <div className="card-title-row">
         <div>
-          <h2>{t('user.activities.welfare.title')}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {t('user.activities.welfare.title')}
+          </h2>
         </div>
         <StatusBadge
           tone={
@@ -396,6 +405,7 @@ export function WelfareCard({
         </p>
       ) : null}
       <ActivityActions
+        heading={heading}
         refresh={refresh}
         action={mutation}
         success={success}
@@ -517,6 +527,7 @@ export function ThursdayCard({
   refresh?: ActivityRefresh;
 }) {
   const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
   const mutation = useContributeThursday(account);
   const rejection =
     isApiError(mutation.error) && mutation.error.code === 'insufficient_credits'
@@ -559,7 +570,9 @@ export function ThursdayCard({
     <Card className="economy-activity-card economy-thursday-card">
       <div className="card-title-row">
         <div>
-          <h2>{t('user.activities.thursday.title')}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {t('user.activities.thursday.title')}
+          </h2>
         </div>
         <StatusBadge
           tone={
@@ -630,6 +643,7 @@ export function ThursdayCard({
         />
       )}
       <ActivityActions
+        heading={heading}
         refresh={refresh}
         action={mutation}
         success={success}
