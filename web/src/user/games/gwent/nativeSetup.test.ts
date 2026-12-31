@@ -108,6 +108,28 @@ it('keeps the complete label for native deck selections after filtering and rese
   expect(leader.closest('.deck-select')!.parentElement).not.toHaveClass('deck-select');
 });
 
+it('leaves an unsaved deck open when the player finishes reading its leader skill', () => {
+  const decks = new DeckStore(cards, localStorage);
+  const arena = { catalog: cards, decks, view: { modalOpen: false } };
+  const editor = new DeckEditor(arena, document.getElementById('player-faction'));
+  editor.open();
+  const field = document.getElementById('deck-name') as HTMLInputElement;
+  field.value = 'draft';
+  const help = document.querySelector<HTMLButtonElement>('#deck-leader .deck-help')!;
+  const picker = document.querySelector<HTMLSelectElement>('#deck-leader-select')!;
+  expect(picker.labels?.[0]).toHaveTextContent('领袖方案');
+  expect(help.closest('label')).toBeNull();
+  help.click();
+  const dialog = document.getElementById('arena-help')!;
+  expect(dialog).toHaveAttribute('open');
+  expect(dialog).toHaveTextContent('主动技能占用一次行动');
+  dialog.querySelector('button')!.click();
+  expect(dialog).not.toHaveAttribute('open');
+  expect(document.getElementById('deck-editor')).toHaveAttribute('open');
+  expect(field.value).toBe('draft');
+  editor.close();
+});
+
 it('uses the selected deck for player matching and free companion starts', () => {
   const decks = new DeckStore(cards, localStorage);
   const arena = { catalog: cards, decks, view: { modalOpen: false } };

@@ -4,7 +4,7 @@ import { validateDeck, validateStoredDeck, heroCount, MAX_HEROES } from '../game
 import { models } from '../ai/models.js';
 import { cardElement, cardDescription } from './card.js';
 import { sortCards, matchesCard, showSelection } from './catalog.js';
-import { setTooltip, showTooltip } from './tooltip.js';
+import { installHelp, setTooltip } from './tooltip.js';
 import { isBuiltInSelection, isRandomSelection } from '../cards/presets.js';
 import { leaderDefinitions } from '../cards/leaders.js';
 
@@ -20,16 +20,18 @@ export class DeckEditor {
     this.leaderPicker = document.createElement('select');
     this.leaderPicker.id = 'deck-leader-select';
     this.leaderPicker.setAttribute('aria-label', '选择领袖方案');
-    const leaderLabel = document.createElement('label');
-    leaderLabel.className = 'leader-picker';
-    leaderLabel.append('领袖方案', this.leaderPicker);
+    const group = document.createElement('span');
+    group.className = 'leader-picker';
+    const label = document.createElement('label');
+    label.htmlFor = this.leaderPicker.id;
+    label.textContent = '领袖方案';
     this.leaderHelp = document.createElement('button');
     this.leaderHelp.type = 'button';
     this.leaderHelp.className = 'deck-help';
     this.leaderHelp.textContent = 'ⓘ 技能说明';
-    this.leaderHelp.onclick = () => showTooltip(this.leaderHelp);
-    leaderLabel.append(this.leaderHelp);
-    document.getElementById('deck-leader').replaceChildren(leaderLabel);
+    installHelp(this.leaderHelp, '领袖技能');
+    group.append(label, this.leaderPicker, this.leaderHelp);
+    document.getElementById('deck-leader').replaceChildren(group);
     this.leaderPicker.onchange = () => {
       this.draft.leader = this.leaderPicker.value;
       this.drawLeader();
@@ -59,7 +61,7 @@ export class DeckEditor {
       help.type = 'button';
       help.className = 'deck-help';
       help.textContent = 'ⓘ 卡组说明';
-      help.onclick = () => showTooltip(help);
+      installHelp(help, '卡组说明');
       info.append(help, reroll);
       picker.closest('label').after(info);
     }

@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { cardDescription, definition } from './card.js';
 import { models } from '../ai/models.js';
-import { setTooltip, showTooltip } from './tooltip.js';
+import { installHelp, setTooltip } from './tooltip.js';
 
 // Keep inspection available even when the action itself is disabled.
 export function renderLeaderHelp(leader, available) {
@@ -18,7 +18,7 @@ export function renderLeaderHelp(leader, available) {
     help.className = 'secondary-button leader-help';
     help.textContent = 'ⓘ';
     help.setAttribute('aria-label', '查看领袖技能说明');
-    help.onclick = () => showTooltip(help);
+    installHelp(help, '领袖技能');
     control.append(help);
   }
   const data = definition(leader);

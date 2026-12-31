@@ -3,7 +3,7 @@ import { HistoryDialog } from './history.js';
 import { models } from './src/ai/models.js';
 import { cardElement, updateCardElement, cardDescription, abilityNames } from './src/ui/card.js';
 import { setFactionMark } from './src/ui/faction-mark.js';
-import { setTooltip } from './src/ui/tooltip.js';
+import { closeHelp, setTooltip } from './src/ui/tooltip.js';
 import { renderLeaderHelp } from './src/ui/leader-help.js';
 import { leaderDefinitions } from './src/cards/leaders.js';
 import { runtimeForms } from './src/cards/forms.js';
@@ -194,6 +194,7 @@ export class PlatformBattle {
   render(snapshot, override) {
     const current = snapshot.home?.current;
     const sameDecision = !this.replaying && this.snapshot && this.sameDecision(current);
+    if (!sameDecision && !this.replaying) closeHelp();
     const preserveCards = sameDecision && this.blocked === snapshot.blocked;
     if (this.snapshot?.home?.current?.id !== current?.id) {
       this.cache.clear();
@@ -524,6 +525,7 @@ export class PlatformBattle {
     if (!dialog.open) dialog.showModal();
   }
   showResult(result) {
+    closeHelp();
     this.history.cancel();
     this.infoOpen = false;
     document.getElementById('arena-dialog').close();
@@ -574,6 +576,7 @@ export class PlatformBattle {
     tone('win');
   }
   lobby() {
+    closeHelp();
     this.history.cancel();
     this.stopReplay();
     this.replaying = false;

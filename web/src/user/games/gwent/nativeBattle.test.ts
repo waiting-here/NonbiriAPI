@@ -281,6 +281,35 @@ describe('original battlefield with authoritative actions', () => {
       expect.objectContaining({ type: 'replay', id: 'second' }),
     );
   });
+  it('keeps leader help readable between ticks and yields to the next choice', () => {
+    const f = fixture();
+    const help = document.querySelector<HTMLButtonElement>('#arena-leader-help')!;
+    const dialog = document.getElementById('arena-help')!;
+    expect(help).toHaveAttribute('aria-haspopup', 'dialog');
+    help.click();
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveTextContent('领袖尚未使用');
+    dialog.scrollTop = 40;
+    f.renderer.render({ ...f.snapshot, remaining: 24 });
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog.scrollTop).toBe(40);
+    expect(f.send).not.toHaveBeenCalled();
+
+    const target = { ...f.view.hand[0], instance_id: 3 };
+    const view = {
+      ...f.view,
+      choice: { kind: 'medic', cards: [target], rows: [], remaining: 1, can_quit: false },
+      legal_actions: [{ kind: 'choose', card: 3 }],
+    };
+    const current = { ...f.snapshot.home.current, decisionID: 'next', view };
+    f.renderer.render({ ...f.snapshot, home: { current } });
+    expect(dialog).not.toHaveAttribute('open');
+    const choice = document.getElementById('arena-dialog')!;
+    expect(choice).toHaveAttribute('open');
+    expect(choice.dispatchEvent(new Event('cancel', { cancelable: true }))).toBe(false);
+    expect(choice).toHaveAttribute('open');
+    expect(f.send).not.toHaveBeenCalled();
+  });
   it('restores the current target choice immediately after history, rules and card information close', () => {
     const f = fixture();
     const target = { ...f.view.hand[0], instance_id: 3 };

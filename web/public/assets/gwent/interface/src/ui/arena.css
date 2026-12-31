@@ -1408,7 +1408,7 @@ button.arena-card:hover:not(:disabled) {
   inset: auto;
   z-index: 100;
   margin: 0;
-  width: min(360px, calc(100vw - 24px));
+  width: min(360px, calc(var(--frame-viewport-width, 100vw) - 24px));
   max-height: calc(100dvh - 24px);
   overflow: hidden;
   padding: 15px 18px;
