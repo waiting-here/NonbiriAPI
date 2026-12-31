@@ -34,6 +34,10 @@ function resize() {
 }
 function viewport(value) {
   const root = document.documentElement;
+  root.toggleAttribute(
+    'data-compact-viewport',
+    value.height < 360 || (value.width ?? window.innerWidth) < 220,
+  );
   root.style.setProperty('--frame-viewport-width', `${value.width ?? window.innerWidth}px`);
   root.style.setProperty('--frame-viewport-height', `${value.screenHeight ?? value.height}px`);
   root.style.setProperty('--visible-top', `${value.top}px`);

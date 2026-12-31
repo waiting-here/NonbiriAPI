@@ -241,6 +241,46 @@ describe('original battlefield with authoritative actions', () => {
       f.send.mock.calls.filter(([message]) => ['action', 'surrender'].includes(message.type)),
     ).toHaveLength(0);
   });
+  it('keeps the score, time and actions with each player result when changing pages', () => {
+    const { renderer, send } = fixture();
+    renderer.openHistory();
+    const first = { id: 'first', outcome: 'loss', you: 1, scores: [2, 0], terminalAt: 1799900000 };
+    const last = { ...first, id: 'last', outcome: 'system_cancelled', you: 0 };
+    const receive = (items: (typeof first)[], nextCursor: string | null) =>
+      renderer.history.receive({
+        type: 'history',
+        requestID: send.mock.calls.at(-1)![0].requestID,
+        page: { items, nextCursor },
+      });
+    receive([first, last], 'more');
+    const list = document.querySelector<HTMLElement>('.platform-ledger')!;
+    const firstRow = list.firstElementChild!;
+    expect(firstRow.textContent).toContain('失败');
+    expect(firstRow.textContent).toContain('0 : 2');
+    expect(firstRow.querySelector('time')?.dateTime).toBe(
+      new Date(first.terminalAt * 1000).toISOString(),
+    );
+    const lastRow = list.lastElementChild!;
+    expect(lastRow.textContent).toContain('系统取消');
+    lastRow.querySelectorAll('button')[1].click();
+    expect(send).toHaveBeenLastCalledWith({ type: 'proof', id: last.id, terminal: true });
+    list.scrollTop = 120;
+    const next = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('#dialog-actions button'),
+    ).find((button) => button.textContent === '下一页')!;
+    next.click();
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'history', cursor: 'more' }),
+    );
+    receive([{ ...first, id: 'second', outcome: 'draw', scores: [1, 1] }], null);
+    expect(list.scrollTop).toBe(0);
+    expect(list.children).toHaveLength(1);
+    expect(list.textContent).toContain('平局');
+    list.querySelector('button')!.click();
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'replay', id: 'second' }),
+    );
+  });
   it('restores the current target choice immediately after history, rules and card information close', () => {
     const f = fixture();
     const target = { ...f.view.hand[0], instance_id: 3 };

@@ -25,6 +25,7 @@ export class HistoryDialog {
     this.status.className = 'platform-history-status';
     this.status.setAttribute('role', 'status');
     this.close = this.battle.button('关闭', () => this.battle.closeInfo());
+    this.close.className = 'secondary-button';
     this.retry = this.button('重试', (button) => this.read({ type: 'history' }, button));
     this.retry.hidden = true;
     this.actions.replaceChildren(this.status, this.retry, this.close);
@@ -98,14 +99,31 @@ export class HistoryDialog {
       row.className = 'platform-history-row';
       row.tabIndex = -1;
       const text = document.createElement('span');
-      text.textContent = `${{ win: '胜利', loss: '失败', draw: '平局', system_cancelled: '系统取消' }[result.outcome]} · ${result.scores[result.you]} : ${result.scores[1 - result.you]} · ${new Date(result.terminalAt * 1000).toLocaleString()}`;
-      row.append(
-        text,
+      text.className = 'platform-history-summary';
+      const outcome = document.createElement('strong');
+      outcome.textContent = {
+        win: '胜利',
+        loss: '失败',
+        draw: '平局',
+        system_cancelled: '系统取消',
+      }[result.outcome];
+      const score = document.createElement('span');
+      score.textContent = `${result.scores[result.you]} : ${result.scores[1 - result.you]}`;
+      const date = new Date(result.terminalAt * 1000);
+      const time = document.createElement('time');
+      if (Number.isFinite(date.getTime())) time.dateTime = date.toISOString();
+      time.textContent = date.toLocaleString().replace(/\s+(am|pm)$/i, '\u00a0$1');
+      text.append(outcome, score, time);
+      const controls = document.createElement('div');
+      controls.className = 'platform-history-actions';
+      controls.append(
         this.button('回放', (button) => this.read({ type: 'replay', id: result.id }, button)),
         this.button('随机验证', () =>
           this.battle.host.send({ type: 'proof', id: result.id, terminal: true }),
         ),
       );
+      for (const action of controls.children) action.className = 'secondary-button';
+      row.append(text, controls);
       this.list.append(row);
     }
     if (!page.items.length) this.list.textContent = '暂无对局记录。';
@@ -113,8 +131,10 @@ export class HistoryDialog {
       if (this.currentID)
         this.battle.host.send({ type: 'proof', id: this.currentID, terminal: false });
     });
+    this.proof.className = 'secondary-button';
     this.proof.hidden = !this.currentID;
     this.actions.replaceChildren(this.status, this.proof);
+    this.list.scrollTop = 0;
     if (page.nextCursor)
       this.actions.append(
         this.button('下一页', (button) =>

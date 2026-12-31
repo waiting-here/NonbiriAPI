@@ -41,16 +41,116 @@ dialog[open] {
   opacity: 0.7;
   cursor: progress;
 }
+#arena-dialog:has(.platform-ledger) {
+  container-type: inline-size;
+  width: min(640px, calc(var(--frame-viewport-width, 100vw) - 12px));
+  padding: clamp(8px, calc(var(--frame-viewport-width, 100vw) / 24), 22px);
+  overflow-wrap: anywhere;
+}
+#arena-dialog:has(.platform-ledger) h2 {
+  font-size: clamp(16px, calc(var(--frame-viewport-width, 100vw) / 7), 22px);
+  text-wrap: balance;
+}
+#arena-dialog:has(.platform-ledger) .dialog-cards {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  margin: 14px 0;
+}
+#arena-dialog:has(.platform-ledger) .dialog-actions {
+  position: static;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  background: none;
+}
+#arena-dialog:has(.platform-ledger) button {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  text-wrap: balance;
+}
 .platform-ledger {
+  grid-column: 1 / -1;
+  min-width: 0;
   display: grid;
-  gap: 12px;
+  gap: 8px;
+  font-size: 14px;
 }
 .platform-history-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.platform-history-row:focus-visible,
+.platform-ledger:focus-visible {
+  outline: 2px solid var(--selected-color);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.platform-history-summary {
+  display: flex;
+  flex: 1 1 172px;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.platform-history-summary > span {
+  white-space: nowrap;
+}
+.platform-history-summary > time {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--soft);
+}
+.platform-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.platform-history-actions button:first-child {
+  color: var(--selected-color);
+}
+@container (max-width: 350px) {
+  .platform-history-actions {
+    flex: 1 0 100%;
+  }
+  .platform-history-actions button {
+    flex: 1 1 auto;
+  }
+}
+@container (max-width: 220px) {
+  .platform-history-row {
+    padding: 8px 4px;
+  }
+  #arena-dialog:has(.platform-ledger) button {
+    padding: 6px 4px;
+  }
+}
+:root:not([data-compact-viewport]) #arena-dialog[open]:has(.platform-ledger) {
+  display: flex;
+  flex-direction: column;
+}
+:root:not([data-compact-viewport]) #arena-dialog:has(.platform-ledger) .dialog-cards {
+  display: contents;
+}
+:root:not([data-compact-viewport]) .platform-ledger {
+  margin-block: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
 }
 .platform-replay-controls {
   display: flex;
@@ -70,9 +170,6 @@ dialog[open] {
   }
   .topbar {
     flex-wrap: wrap;
-  }
-  .platform-history-row {
-    align-items: flex-start;
   }
 }
 .arena-card.playable {
