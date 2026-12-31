@@ -157,7 +157,8 @@
   }
   .economy-activity-actions .nb-form-actions__buttons .nb-btn {
     min-height: min(2.75rem, 44px);
-    padding: min(0.5rem, 7px) 4%;
+    /* Include both insets in the button's intrinsic width. */
+    padding: min(0.5rem, 7px) min(4cqi, 0.55em);
     font-size: min(1rem, 18px);
   }
 }
@@ -178,7 +179,7 @@
   }
   .economy-activity-actions .nb-form-actions__buttons .nb-btn {
     min-height: min(2.75rem, 35px);
-    padding: 4px 2%;
+    padding: 4px 2cqi;
     font-size: min(1rem, 14px);
     line-height: 1.2;
   }
