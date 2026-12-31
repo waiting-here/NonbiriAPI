@@ -46,12 +46,28 @@
 .attendance-card__title-row h3 {
   margin: 0;
   font-size: var(--nb-font-size-xl);
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* Let date groups wrap independently of the numbers inside them. */
 .attendance-card__dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15em 0.75em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
   margin: 0;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+}
+.attendance-card__dates > span {
+  max-width: 100%;
+}
+.attendance-card__dates time,
+.attendance-card__dates > span > span {
+  display: inline-block;
+  max-width: 100%;
 }
 .attendance-card__description {
   color: var(--nb-color-text-muted);
@@ -66,6 +82,7 @@
 
 .attendance-card__main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   padding: var(--nb-space-4) var(--nb-space-5) var(--nb-space-5);
   min-width: 0;
@@ -98,6 +115,7 @@
 
 .attendance-progress {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   padding: var(--nb-space-3) var(--nb-space-4);
   border-radius: var(--nb-radius-md);
@@ -106,6 +124,7 @@
 }
 .attendance-progress__top {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -128,6 +147,7 @@
 }
 .attendance-progress__count {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--nb-space-1);
 }
@@ -161,11 +181,13 @@
 
 .attendance-tiers-block {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
   min-width: 0;
 }
 .attendance-tiers-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--nb-space-2);
@@ -215,6 +237,114 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--nb-space-2);
+}
+
+.attendance-card :is(.attendance-progress__top > .nb-btn, .attendance-tiers-toggle) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container attendance-section (width < 20rem) {
+  .attendance-card {
+    --attendance-body: min(1rem, 17px);
+    --attendance-small: min(var(--nb-font-size-sm), 16px);
+    --attendance-inset: min(0.75rem, 12px) 3%;
+    --attendance-gap: min(0.35rem, 6px);
+  }
+  .attendance-card :is(.attendance-card__intro, .attendance-card__main) {
+    padding: var(--attendance-inset);
+    gap: min(0.7rem, 12px);
+  }
+  .attendance-card .attendance-card__intro {
+    padding-bottom: 0;
+  }
+  .attendance-card__title-row h3 {
+    font-size: min(var(--nb-font-size-xl), 21px);
+  }
+  .attendance-card :is(.attendance-progress, .attendance-tier) {
+    padding: var(--attendance-inset);
+    gap: var(--attendance-gap);
+    border-radius: min(var(--nb-radius-md), 12px);
+  }
+  .attendance-card
+    :is(
+      .attendance-progress__top,
+      .attendance-milestone__heading,
+      .attendance-tier__head,
+      .attendance-card__title-row,
+      .attendance-tiers-head,
+      .attendance-tiers,
+      .reward-summary li
+    ) {
+    gap: var(--attendance-gap);
+  }
+  .attendance-card__dates {
+    font-size: var(--attendance-small);
+    letter-spacing: normal;
+  }
+  .attendance-card
+    :is(
+      .attendance-progress__meta,
+      .attendance-progress__goal,
+      .attendance-tiers-head,
+      .attendance-milestone__label
+    ) {
+    font-size: var(--attendance-small);
+  }
+  .attendance-card
+    :is(
+      .attendance-card__description,
+      .attendance-milestone__heading > strong,
+      .reward-summary,
+      .nb-note
+    ) {
+    font-size: var(--attendance-body);
+  }
+  .attendance-card .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 14px);
+    padding: 3px 6px;
+  }
+  .attendance-progress__count strong {
+    font-size: min(var(--nb-font-size-2xl), 24px);
+  }
+  .attendance-card .nb-note {
+    padding: min(0.5rem, 8px) 4%;
+    gap: 4px;
+  }
+  .attendance-card .reward-number {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .attendance-card :is(.attendance-progress__top > .nb-btn, .attendance-tiers-toggle) {
+    padding: min(0.5rem, 8px) 2%;
+    min-height: min(2.75rem, 44px);
+    width: 100%;
+    font-size: var(--attendance-body);
+    line-height: 1.35;
+  }
+}
+
+@container attendance-section (width < 200px) {
+  .attendance-card {
+    --attendance-body: min(1rem, 14px);
+    --attendance-small: min(var(--nb-font-size-sm), 14px);
+  }
+  .attendance-card__dates {
+    font-size: min(var(--nb-font-size-sm), 12px);
+  }
+  .attendance-progress__count strong,
+  .attendance-card__title-row h3 {
+    font-size: min(1rem, 16px);
+  }
+  .attendance-card .attendance-milestone__label {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .attendance-card .nb-note {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (width < 40rem) {

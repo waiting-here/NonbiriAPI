@@ -529,6 +529,15 @@ test('activity retries stay with the failed read and move to a heading on recove
   const title = attendance.locator('.nb-section-head h2');
   await expect(title).toBeFocused();
   await expect(attendance.getByText('Autumn days', { exact: true }).first()).toBeVisible();
+  const dates = attendance.locator('.attendance-card__dates');
+  const dateAndZone = '\\d{4}-\\d{2}-\\d{2}|UTC[+−-]\\d{2}:\\d{2}';
+  await expectWholeWords(dates, dateAndZone);
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectWholeWords(dates, dateAndZone);
+    await expectSingleLineActions(
+      attendance.getByRole('button', { name: '今日签到', exact: true }),
+    );
+  });
   await assets.press('Enter');
   await expect.poll(() => counts[1]).toBeGreaterThan(initial[1]);
   await expect(assets).toBeEnabled();

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type RefObject } from 'react';
 import { useActivityReadRetry } from '../../components/useActivityReadRetry';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SectionHead, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { Button, Note, OutcomeNote, Panel, StatusBadge } from '@shared/components/ui';
@@ -154,15 +154,22 @@ function AttendanceCard({
               </StatusBadge>
             </div>
             <p className="attendance-card__dates">
-              <time dateTime={period.start_date}>{period.start_date}</time>
-              <span aria-hidden="true"> — </span>
-              <time dateTime={period.end_date}>{period.end_date}</time>
-              <span aria-hidden="true"> · </span>
               <span>
-                {t('user.attendance.siteDate', {
-                  date: period.site_date,
-                  zone: formatOffset(period.timezone_offset_minutes * 60),
-                })}
+                <time dateTime={period.start_date}>{period.start_date}</time>{' '}
+                <span>
+                  <span aria-hidden="true">— </span>
+                  <time dateTime={period.end_date}>{period.end_date}</time>
+                </span>
+              </span>{' '}
+              <span>
+                <Trans
+                  i18nKey="user.attendance.siteDate"
+                  values={{
+                    date: period.site_date,
+                    zone: formatOffset(period.timezone_offset_minutes * 60),
+                  }}
+                  components={{ day: <time dateTime={period.site_date} />, offset: <span /> }}
+                />
               </span>
             </p>
             {period.description ? (

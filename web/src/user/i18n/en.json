@@ -4079,7 +4079,7 @@
       "days_other": "{{amount}} days",
       "best_one": "Best streak: {{amount}} day",
       "best_other": "Best streak: {{amount}} days",
-      "siteDate": "Site date: {{date}} (UTC{{zone}})",
+      "siteDate": "Site date: <day>{{date}}</day> <offset>(UTC{{zone}})</offset>",
       "actions": {
         "retry": "Retry this sign-in",
         "signed": "Signed in today",
