@@ -103,7 +103,7 @@ export class PlatformBattle {
     const enriched = this.enrich(card),
       key = `${scope}:${card.instance_id ?? card.id}`;
     let entry = this.cache.get(key);
-    if (!entry) {
+    if (!entry || entry.card.id !== card.id) {
       entry = { card: enriched };
       entry.element = cardElement(enriched, {
         small: scope === 'board',
@@ -185,11 +185,13 @@ export class PlatformBattle {
   }
   render(snapshot, override) {
     const current = snapshot.home?.current;
-    const preserveCards =
-      !this.replaying &&
-      this.snapshot &&
-      this.blocked === snapshot.blocked &&
-      this.sameDecision(current);
+    const sameDecision = !this.replaying && this.snapshot && this.sameDecision(current);
+    const preserveCards = sameDecision && this.blocked === snapshot.blocked;
+    if (this.snapshot?.home?.current?.id !== current?.id) {
+      this.cache.clear();
+      this.choiceKey = null;
+      this.view = null;
+    }
     this.snapshot = snapshot;
     this.blocked = snapshot.blocked;
     const previous = this.view;
@@ -197,7 +199,20 @@ export class PlatformBattle {
     if (!this.view) return;
     const view = this.view,
       you = current?.you ?? snapshot.home?.latestResult?.you ?? 0;
-    if (!view.hand.some((card) => card.instance_id === this.selected)) this.selected = null;
+    // Instance numbers are scoped to the game. A row click must never
+    // confirm a selection carried over from an earlier decision or form.
+    let selectedCard = view.hand.find((card) => card.instance_id === this.selected);
+    if (
+      !sameDecision ||
+      !selectedCard ||
+      !previous?.hand.some(
+        (card) => card.instance_id === this.selected && card.id === selectedCard.id,
+      ) ||
+      !view.legal_actions.some((action) => action.card === this.selected && action.row)
+    ) {
+      this.selected = null;
+      selectedCard = null;
+    }
     document.getElementById('lobby').hidden = true;
     document.getElementById('battle').hidden = false;
     document.getElementById('result-overlay').hidden = true;
@@ -206,8 +221,7 @@ export class PlatformBattle {
       .getElementById('battle')
       .classList.toggle('my-turn', view.legal_actions.length > 0 && !this.replaying);
     document.getElementById('battle').classList.toggle('has-selection', this.selected !== null);
-    const selectedCard = view.hand.find((card) => card.instance_id === this.selected),
-      targetSide = selectedCard?.abilities.includes('spy') ? 'enemy' : 'self';
+    const targetSide = selectedCard?.abilities.includes('spy') ? 'enemy' : 'self';
     for (const side of ['enemy', 'self']) {
       const player = view[side],
         label = side === 'self' ? 'me' : 'op',

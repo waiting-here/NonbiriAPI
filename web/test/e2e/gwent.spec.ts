@@ -237,6 +237,13 @@ for (const theme of ['light', 'dark']) {
     await expect(arena.locator('#action-title')).toContainText('Gemini 3.7 Flash');
     const pass = arena.locator('#arena-pass');
     await expect(pass).toBeEnabled();
+    // This decision has a hand card with the same instance number. It still
+    // needs a new selection before the next row click can submit a play.
+    await expect(arena.locator('#selection-info')).toBeHidden();
+    await expect(arena.locator('#arena-me-close')).not.toHaveClass(/target-row/);
+    await arena.locator('#arena-me-close .row-info').click();
+    expect(writes).toHaveLength(1);
+    await handCard.click();
     await expect(arena.locator('#selection-info')).toBeVisible();
     for (const size of [
       { width: 1440, height: 900 },
