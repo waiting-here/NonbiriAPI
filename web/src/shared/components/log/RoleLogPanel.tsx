@@ -1177,7 +1177,7 @@ function ScopedRoleLogPanel({
       align: 'num',
       render: (row) => (
         <span className="nb-amount">
-          <CreditNumber value={formatCredits(row.usage.charge)} />
+          <CreditNumber value={formatCredits(row.usage.charge)} wrapThousands />
         </span>
       ),
     },
@@ -1402,7 +1402,7 @@ function ScopedRoleLogPanel({
             label: t('common.operations.logs.charge'),
             value: (
               <span className="nb-amount">
-                <CreditNumber value={formatCredits(detailRequest.usage.charge)} />
+                <CreditNumber value={formatCredits(detailRequest.usage.charge)} wrapThousands />
               </span>
             ),
           },

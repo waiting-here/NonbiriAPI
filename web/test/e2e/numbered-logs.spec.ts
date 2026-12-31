@@ -936,6 +936,13 @@ for (const [role, locale] of [
       caller_error_code: 'upstream',
       caller_status: 502,
       attempt_count: '1',
+      usage: {
+        ...usage,
+        usage_unknown: true,
+        total_tokens: '0',
+        output_tokens: '0',
+        charge: '1234567.891',
+      },
     });
     const reportedError = {
       ...attempt(role, 1),
@@ -1039,6 +1046,24 @@ for (const [role, locale] of [
     const warning = reader.locator('.failure-diagnostics .nb-note');
     await expect(warning).toContainText(zh ? '随后在响应中报告错误' : 'then reported an error');
     await withEnlargedView(page, 250, 'both', async () => {
+      const facts = reader.locator('.log-detail-facts');
+      const charge = facts.locator('dd > .nb-amount');
+      await expect(charge).toHaveText('1,234,567.891');
+      await expectWholeWords(charge, '[0-9]+');
+      await expectWholeWords(facts.locator('.status-badge'));
+      if (!zh) await expectWholeWords(facts.getByText('Call processing', { exact: true }));
+      expect(
+        await facts
+          .locator('dd')
+          .evaluateAll((items) =>
+            items
+              .filter((item) => item.scrollWidth > item.clientWidth + 1)
+              .map((item) => item.textContent),
+          ),
+      ).toEqual([]);
+      expect(
+        await reader.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
       await expectWholeWords(
         warning.locator('strong,p'),
         zh ? '上游|随后|报告|错误|环节|响应|重试|HTTP|200' : undefined,

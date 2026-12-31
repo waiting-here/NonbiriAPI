@@ -823,6 +823,26 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.log-detail-facts dd > .nb-amount,
+.log-detail-content .status-badge {
+  white-space: normal;
+}
+.log-detail-content .status-badge {
+  text-align: center;
+  text-wrap: balance;
+}
+@container nb-facts (width < 9rem) {
+  .log-detail-facts dd:not(:has(> *)) {
+    font-size: min(1em, 20px);
+  }
+  .log-detail-facts dd:has(> .nb-amount) {
+    font-size: min(1em, 16px);
+  }
+  .log-detail-facts .status-badge {
+    font-size: min(var(--nb-font-size-xs), 16px);
+    padding-inline: min(5%, 8px);
+  }
+}
 .log-detail-facts .log-detail-row--wide {
   grid-column: 1 / -1;
 }
