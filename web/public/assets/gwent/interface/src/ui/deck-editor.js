@@ -242,12 +242,25 @@ export class DeckEditor {
   count(id) {
     return this.draft.cards.find((entry) => entry.id === id)?.count || 0;
   }
-  change(card, delta) {
+  change(card, delta, button) {
+    const focused = button === document.activeElement;
     const count = this.count(card.id) + delta;
     if (count < 0 || count > card.maxCopies) return;
     this.draft.cards = this.draft.cards.filter((entry) => entry.id !== card.id);
     if (count) this.draft.cards.push({ id: card.id, count });
     this.refresh();
+    if (!focused || !button.disabled) return;
+
+    // If a quantity reaches its limit, keep the result in focus without
+    // offering a different action to an Enter key that is still held down.
+    const index = this.controls.findIndex((entry) => entry.card === card);
+    const target =
+      this.controls.slice(index).find(({ item }) => !item.hidden) ??
+      this.controls
+        .slice(0, index)
+        .reverse()
+        .find(({ item }) => !item.hidden);
+    (target?.controls ?? document.getElementById('deck-query')).focus();
   }
   draw() {
     this.drawLeader();
@@ -264,6 +277,8 @@ export class DeckEditor {
           item.dataset.deckCard = card.id;
           const controls = document.createElement('div');
           controls.className = 'deck-count';
+          controls.tabIndex = -1;
+          controls.setAttribute('role', 'group');
           const minus = document.createElement('button');
           const plus = document.createElement('button');
           const label = document.createElement('span');
@@ -274,9 +289,11 @@ export class DeckEditor {
             button.type = 'button';
             button.textContent = text;
             button.setAttribute('aria-label', `${delta > 0 ? '增加' : '减少'} ${card.name}`);
-            button.onclick = () => this.change(card, delta);
+            button.onkeydown = (event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            };
+            button.onclick = () => this.change(card, delta, button);
           }
-          label.setAttribute('aria-label', `${card.name} 数量`);
           controls.append(minus, label, plus);
           const details = document.createElement('details'),
             summary = document.createElement('summary'),
@@ -285,7 +302,7 @@ export class DeckEditor {
           description.textContent = cardDescription(card);
           details.append(summary, description);
           item.append(cardElement(card), controls, details);
-          this.controls.push({ card, item, minus, plus, label });
+          this.controls.push({ card, item, minus, plus, label, controls });
           return item;
         }),
     );
@@ -309,9 +326,10 @@ export class DeckEditor {
     let units = 0,
       specials = 0,
       power = 0;
-    for (const { card, item, minus, plus, label } of this.controls) {
+    for (const { card, item, minus, plus, label, controls } of this.controls) {
       const count = this.count(card.id);
       label.textContent = `${count} / ${card.maxCopies}`;
+      controls.setAttribute('aria-label', `${card.name} 数量 ${label.textContent}`);
       minus.disabled = count === 0;
       plus.disabled = count === card.maxCopies || (card.type === 'hero' && heroes >= MAX_HEROES);
       item.classList.toggle('excluded', count === 0);

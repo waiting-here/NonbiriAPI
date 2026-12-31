@@ -26,6 +26,54 @@ it('only offers a working exit before the card interface starts', () => {
   ))
     expect(button).toBeDisabled();
 });
+it('keeps keyboard focus on a visible quantity when a deck control disappears', () => {
+  const decks = new DeckStore(cards, localStorage);
+  const arena = { catalog: cards, decks, view: { modalOpen: false } };
+  const editor = new DeckEditor(arena, document.getElementById('player-faction'));
+  const open = document.getElementById('edit-deck') as HTMLButtonElement;
+  open.disabled = false;
+  const original = structuredClone(decks.profile('openai').deck);
+  open.click();
+  const counts = Array.from(document.querySelectorAll<HTMLElement>('#deck-grid .deck-count'));
+  const first = counts.find((group) => group.querySelector('span')?.textContent === '1 / 1')!;
+  const [minus, plus] = first.querySelectorAll('button');
+  minus.focus();
+  minus.click();
+  expect(minus).toBeDisabled();
+  expect(first).toHaveFocus();
+  expect(first).toHaveAccessibleName(/数量.*0 \/ 1/);
+  plus.focus();
+  plus.click();
+  expect(first).toHaveFocus();
+  expect(first).toHaveAccessibleName(/数量.*1 \/ 1/);
+  const repeat = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true });
+  minus.dispatchEvent(repeat);
+  expect(repeat.defaultPrevented).toBe(true);
+
+  document.getElementById('deck-selected')!.click();
+  const visible = () => counts.filter((group) => !group.closest('[hidden]'));
+  const before = visible();
+  const index = before.indexOf(first);
+  minus.focus();
+  minus.click();
+  expect(visible()).toHaveLength(before.length - 1);
+  expect(before[index + 1] ?? before[index - 1]).toHaveFocus();
+
+  const only = visible().find((group) => group.querySelector('span')?.textContent === '1 / 1')!;
+  const query = document.getElementById('deck-query') as HTMLInputElement;
+  query.value = only.closest<HTMLElement>('[data-deck-card]')!.dataset.deckCard!;
+  query.dispatchEvent(new Event('input'));
+  expect(visible()).toEqual([only]);
+  const remove = only.querySelector('button')!;
+  remove.focus();
+  remove.click();
+  expect(visible()).toHaveLength(0);
+  expect(query).toHaveFocus();
+  document.getElementById('deck-cancel')!.click();
+  expect(open).toHaveFocus();
+  expect(editor.draft).toBeNull();
+  expect(decks.profile('openai').deck).toEqual(original);
+});
 it('uses the selected deck for player matching and free companion starts', () => {
   const decks = new DeckStore(cards, localStorage);
   const arena = { catalog: cards, decks, view: { modalOpen: false } };
