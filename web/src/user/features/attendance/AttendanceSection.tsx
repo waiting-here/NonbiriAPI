@@ -364,7 +364,7 @@ export function AttendanceSection({
   });
   const items = query.data?.items ?? [];
   const paused = query.data?.available === false;
-  if (query.data && query.data.available && query.data.total === 0) {
+  if (!query.error && query.data?.available && query.data.total === 0) {
     return null;
   }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
@@ -379,7 +379,7 @@ export function AttendanceSection({
         {listRead.feedback ?? (query.isPending ? <LoadingState /> : null)}
         {assetRead.feedback}
         {paused && items.length > 0 ? <Note tone="warn">{t('user.attendance.paused')}</Note> : null}
-        {query.data && items.length === 0 ? (
+        {query.data && !query.error && items.length === 0 ? (
           <EmptyState
             illustration={paused ? 'maintenance' : 'empty'}
             title={t('user.attendance.empty')}

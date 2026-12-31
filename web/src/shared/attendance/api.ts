@@ -1,5 +1,6 @@
 import { apiFetch } from '@shared/query/http';
-import { idempotentOptions, queryPath } from '@shared/operations/api';
+import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
+import { decodeAttendancePage } from './decode';
 import type { PageSize, PageMetadata } from '@shared/operations/pageNumbers';
 import type { Item, Result } from '@shared/rewards/api';
 
@@ -88,12 +89,13 @@ export const listAttendance = (
   signal?: AbortSignal,
   status?: AttendanceListStatus,
 ) =>
-  apiFetch<AttendancePage>(
+  decoded(
     queryPath((viewer === 'admin' ? '/admin' : '') + '/api/attendance', {
       page,
       page_size: size,
       ...(viewer === 'admin' && status ? { status } : {}),
     }),
+    decodeAttendancePage,
     { headers: viewer === 'admin' ? undefined : { 'X-Expected-User-ID': viewer.account }, signal },
   );
 export const signIn = (

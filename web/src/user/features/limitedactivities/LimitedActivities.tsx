@@ -76,7 +76,7 @@ export function LimitedActivitiesSection({
     <section className="limited-section" aria-label={text('common.limitedTimeActivities')}>
       <SectionHead title={text('common.limitedTimeActivities')} headingRef={heading} />
       {read.feedback ?? (query.isPending ? <LoadingState /> : null)}
-      {query.data?.length === 0 && !children ? (
+      {query.data?.length === 0 && !query.error && !children ? (
         <EmptyState title={text('common.noLimitedTimeActivitiesAreListed')} body="" />
       ) : null}
       {(query.data?.length ?? 0) > 0 ? (
