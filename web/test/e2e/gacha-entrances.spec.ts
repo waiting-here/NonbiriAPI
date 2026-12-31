@@ -738,6 +738,38 @@ test('a missing pool has no draw controls until a player picks a replacement', a
   expect(entries()).toBe(1);
 });
 
+test('a failed reload keeps the pending draw separate from the zoomed read button', async ({
+  page,
+}) => {
+  const entries = await ratedFixture(page, 'dark');
+  let draws = 0;
+  await page.route('**/api/gacha/actions', (route) => {
+    if (route.request().postDataJSON().action === 'enter') return route.fallback();
+    draws++;
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  await page.getByRole('button', { name: /Summon once/ }).click();
+  const retry = page.getByRole('button', { name: 'Retry original action' });
+  await expect(retry).toBeVisible();
+
+  await page.route('**/api/gacha/state', (route) => route.abort(), { times: 1 });
+  await page.reload();
+  const reload = page.getByRole('button', { name: 'Reload activity' });
+  await expect(reload).toBeVisible();
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectControlsInFrame(reload, '.gacha-loading');
+    await expectWholeWords(page.locator('.gacha-loading p, .gacha-loading button'));
+    await reload.scrollIntoViewIfNeeded();
+    await expect(reload).toBeInViewport({ ratio: 0.99 });
+    await reload.press('Enter');
+  });
+  await expect(retry).toBeVisible();
+  expect(entries()).toBe(1);
+  expect(draws).toBe(1);
+});
+
 test('the draw bar leads back to the pending action without sending a second draw', async ({
   page,
 }) => {

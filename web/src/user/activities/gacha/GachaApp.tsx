@@ -700,7 +700,19 @@ export function GachaApp({
     return (
       <div className="gacha-loading" role="status">
         <Icon name="spark" />
-        <p>{error || t('正在打开星光收藏册…', 'Opening your book of starlight…')}</p>
+        <p>
+          {withWordBreaks(error || t('正在打开星光收藏册…', 'Opening your book of starlight…'), [
+            '打开',
+            '星光',
+            '收藏册',
+            '浏览器',
+            '生成',
+            '安全',
+            '编号',
+            '更新',
+            '再试',
+          ])}
+        </p>
         {error && (
           <Button
             onClick={() => {
