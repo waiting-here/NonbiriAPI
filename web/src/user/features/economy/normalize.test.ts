@@ -337,6 +337,41 @@ describe('economy closed-wire normalizers', () => {
     );
   });
 
+  it('checks each activity section without disclosing server text', () => {
+    const { master, loan, welfare, thursday } = ACTIVITY_FIXTURE;
+    const invalid = {
+      master: { ...master, available: false },
+      loan: { ...loan, tiers: ['private-marker', '2', '3'] },
+      welfare: { ...welfare, claimed_today: true },
+      thursday: { ...thursday, current: { ...thursday.current, my_contributed: '49.999' } },
+    };
+    for (const [section, value] of Object.entries(invalid)) {
+      const read = () => normalizeActivitiesSnapshot({ ...ACTIVITY_FIXTURE, [section]: value });
+      expect(read).toThrow(expect.objectContaining({ code: 'invalid_response', section }));
+      expect(read).not.toThrow(/private-marker/);
+    }
+  });
+
+  it('accepts claimed welfare alongside every legal contribution total', () => {
+    const { welfare, thursday } = ACTIVITY_FIXTURE;
+    for (let count = 0; count <= 10; count++) {
+      const current = {
+        ...thursday.current,
+        entry: '73561.125',
+        per_user_limit: 10,
+        my_count: String(count),
+        my_contributed: String(73561.125 * count),
+      };
+      const snapshot = normalizeActivitiesSnapshot({
+        ...ACTIVITY_FIXTURE,
+        welfare: { ...welfare, state: 'claimed', claimed_today: true },
+        thursday: { ...thursday, current },
+      });
+      expect(snapshot.welfare.state).toBe('claimed');
+      expect(snapshot.thursday.current?.myCount).toBe(String(count));
+    }
+  });
+
   it('schedules the earliest live change without rejecting old snapshots or invalid optional hints', () => {
     const { server_now: now, current } = ACTIVITY_FIXTURE.thursday;
     const scheduled = (at: unknown) =>

@@ -332,3 +332,77 @@ test('activity stream interruptions stay quiet until authority is unavailable fo
     await expectWholeWords(heading);
   });
 });
+
+test('permanent activities identify an unreadable section and retry only the read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  const snapshot = loanActivity();
+  let response: 'short' | 'unavailable' | 'loan' | 'ready' = 'short';
+  let reads = 0,
+    release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const writes: string[] = [];
+  await page.route('**/api/activities**', async (route) => {
+    const req = route.request();
+    if (req.method() !== 'GET') {
+      writes.push(new URL(req.url()).pathname);
+      return route.fulfill({ status: 405, json: {} });
+    }
+    reads++;
+    if (response === 'short')
+      return route.fulfill({ contentType: 'application/json', body: '{"master":' });
+    if (response === 'unavailable')
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'private-marker' } },
+      });
+    if (response === 'loan')
+      return route.fulfill({
+        json: { ...snapshot, loan: { ...snapshot.loan, tiers: ['private-marker'] } },
+      });
+    await held;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.route('**/api/limited-activities', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+  );
+  await page.route('**/api/events', (route) =>
+    route.fulfill({ contentType: 'text/event-stream', body: ': ready\n\n' }),
+  );
+  await page.goto(USER_ORIGIN + '/activities');
+  const section = page.getByRole('region', { name: '常驻活动', exact: true });
+  const retry = section.getByRole('button', { name: '重试' });
+  await expect(section.getByRole('alert')).toContainText('未能读取常驻活动');
+  response = 'unavailable';
+  await retry.press('Enter');
+  await expect(section.locator('.error-state')).toBeVisible();
+  await expect(retry).toBeFocused();
+  response = 'loan';
+  await retry.press('Enter');
+  await expect(section.getByRole('alert')).toContainText('借款');
+  await expect(section).not.toContainText('private-marker');
+  await expect(retry).toBeFocused();
+  const before = reads;
+  response = 'ready';
+  try {
+    await page.keyboard.down('Enter');
+    await expect(retry).toHaveAttribute('aria-busy', 'true');
+    await expect(retry).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect.poll(() => reads).toBe(before + 1);
+  } finally {
+    release();
+    await page.keyboard.up('Enter');
+  }
+  await expect(retry).toHaveCount(0);
+  await expect(section.getByRole('heading', { name: '常驻活动' })).toBeFocused();
+  expect(writes).toEqual([]);
+});

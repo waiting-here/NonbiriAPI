@@ -1037,6 +1037,29 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
   };
 }
 
+type ActivitySection = 'master' | 'loan' | 'welfare' | 'thursday';
+
+// Only attach a locally chosen section. A malformed payload must never
+// supply display text or let part of a financial snapshot through.
+export class ActivitySectionError extends ApiError {
+  constructor(
+    readonly section: ActivitySection,
+    error: ApiError,
+  ) {
+    super('invalid_response', error.message, error.status);
+  }
+}
+
+function activitySection<T>(section: ActivitySection, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'invalid_response')
+      throw new ActivitySectionError(section, error);
+    throw error;
+  }
+}
+
 export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot {
   const item = record(
     value,
@@ -1044,10 +1067,10 @@ export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot 
     ['master', 'welfare', 'thursday', 'loan'],
     ['refresh_at'],
   );
-  const loan = normalizeLoanView(item.loan);
-  const master = normalizeMaster(item.master);
-  const welfare = normalizeWelfare(item.welfare);
-  const thursday = normalizeThursday(item.thursday);
+  const loan = activitySection('loan', () => normalizeLoanView(item.loan));
+  const master = activitySection('master', () => normalizeMaster(item.master));
+  const welfare = activitySection('welfare', () => normalizeWelfare(item.welfare));
+  const thursday = activitySection('thursday', () => normalizeThursday(item.thursday));
   if (master.reason === 'disabled') {
     if (welfare.state !== 'unavailable' || thursday.state !== 'unavailable') {
       invalid('activities disabled overlay');

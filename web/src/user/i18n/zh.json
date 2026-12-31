@@ -2513,6 +2513,14 @@
       "mutationResponseUnknown": "还没收到这次操作的结果。",
       "mutationConflictRefreshed": "活动刚刚有变动，请看最新的规则和金额。",
       "mutationRejected": "这次操作未完成，请核对当前条件后再试。",
+      "readFailure": {
+        "response": "未能读取常驻活动",
+        "master": "未能核对活动开放状态",
+        "loan": "未能核对借款信息",
+        "welfare": "未能核对低保信息",
+        "thursday": "未能核对疯狂星期四信息",
+        "help": "重试无效时，请刷新页面。"
+      },
       "checkAttempt": "核对上次结果",
       "mutationConflictStale": "活动已变动，最新数据未能加载。",
       "refreshActivity": "刷新活动",

@@ -1,8 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { isApiError } from '@shared/query/http';
+import { withWordBreaks } from '@shared/components/messageText';
+import { RetryButton } from '@shared/components/ui/Button';
+import { useActionFeedback } from '../components/useActionFeedback';
+import { ActivitySectionError } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
-import { StatusBadge } from '@shared/components/ui';
+import { Note, StatusBadge } from '@shared/components/ui';
 import { UserPageGate } from '../components/UserPageGate';
 import { Fold } from '@shared/components/ui/Fold';
 import { useUserSession } from '../data';
@@ -53,6 +58,85 @@ function ActivitySlot({
   );
 }
 
+function ActivityReadState({
+  query,
+  heading,
+}: {
+  query: ReturnType<typeof useActivities>;
+  heading: RefObject<HTMLHeadingElement | null>;
+}) {
+  const { t } = useTranslation();
+  // The first refetch clears query.error until the new read settles.
+  // Keep the retry control mounted without retaining any account data.
+  const [retryError, setRetryError] = useState<Error | null>(null);
+  const pending = query.isFetching || retryError !== null;
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const begin = useActionFeedback(pending, () => ({
+    message: query.data ? heading.current : retryRef.current,
+  }));
+  if (query.data) return null;
+  const error = query.error ?? retryError;
+  if (!error)
+    return (
+      <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
+        {['loan', 'welfare', 'thursday'].map((slot) => (
+          <Card
+            key={slot}
+            className={`activity-loading-card${slot === 'loan' ? ' loan-card' : ''}`}
+          >
+            <Skeleton />
+            <Skeleton />
+            <Skeleton />
+          </Card>
+        ))}
+      </div>
+    );
+  const retry = () => {
+    if (pending) return;
+    begin();
+    setRetryError(error);
+    void query.refetch({ cancelRefetch: false }).finally(() => setRetryError(null));
+  };
+  if (!isApiError(error) || error.code !== 'invalid_response' || error.status !== 200)
+    return <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />;
+  const section = error instanceof ActivitySectionError ? error.section : 'response';
+  const message = {
+    response: 'user.activities.readFailure.response',
+    master: 'user.activities.readFailure.master',
+    loan: 'user.activities.readFailure.loan',
+    welfare: 'user.activities.readFailure.welfare',
+    thursday: 'user.activities.readFailure.thursday',
+  } as const;
+  return (
+    <div className="economy-read-state">
+      <Note
+        tone="bad"
+        title={withWordBreaks(t(message[section]), [
+          '未能',
+          '读取',
+          '常驻',
+          '活动',
+          '核对',
+          '开放',
+          '状态',
+          '借款',
+          '信息',
+          '低保',
+          '疯狂',
+          '星期四',
+        ])}
+        action={
+          <RetryButton ref={retryRef} type="button" pending={pending} onClick={retry}>
+            {t('common.retry')}
+          </RetryButton>
+        }
+      >
+        {withWordBreaks(t('user.activities.readFailure.help'), ['重试', '无效', '刷新', '页面'])}
+      </Note>
+    </div>
+  );
+}
+
 function ActivitiesContent() {
   const { t } = useTranslation();
   const session = useUserSession();
@@ -86,23 +170,7 @@ function ActivitiesContent() {
       {accountID && <AttendanceSection key={accountID} account={accountID} />}
       <section className="economy-permanent-section" aria-label={t('common.activities.permanent')}>
         <SectionHead title={t('common.activities.permanent')} headingRef={permanentHeading} />
-        {activities.isPending && !activities.data && (
-          <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
-            {['loan', 'welfare', 'thursday'].map((slot) => (
-              <Card
-                key={slot}
-                className={`activity-loading-card${slot === 'loan' ? ' loan-card' : ''}`}
-              >
-                <Skeleton />
-                <Skeleton />
-                <Skeleton />
-              </Card>
-            ))}
-          </div>
-        )}
-        {activities.error && !activities.data ? (
-          <ErrorState error={activities.error} onRetry={() => void activities.refetch()} />
-        ) : null}
+        <ActivityReadState key={accountID} query={activities} heading={permanentHeading} />
         {activities.data ? (
           <>
             <ActivityConnectionNotice
