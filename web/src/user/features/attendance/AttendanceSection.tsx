@@ -290,6 +290,20 @@ function AttendanceCard({
                 </span>
               ) : null}
             </div>
+            {preview.length < milestones.length && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="attendance-tiers-toggle"
+                aria-controls={rewardsId}
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {t(expanded ? 'attendanceDisplay.collapse' : 'attendanceDisplay.showAll', {
+                  count: milestones.length,
+                })}
+              </Button>
+            )}
             <ol
               id={rewardsId}
               className="attendance-tiers"
@@ -322,20 +336,6 @@ function AttendanceCard({
                 );
               })}
             </ol>
-            {preview.length < milestones.length && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="attendance-tiers-toggle"
-                aria-controls={rewardsId}
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {t(expanded ? 'attendanceDisplay.collapse' : 'attendanceDisplay.showAll', {
-                  count: milestones.length,
-                })}
-              </Button>
-            )}
           </div>
         </div>
       </div>

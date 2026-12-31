@@ -1,12 +1,12 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { gachaSnapshot } from '../fixtures/gacha';
-import { attendanceAssets, attendancePage } from '../unit/attendance';
+import { attendanceAssets, attendancePage, attendancePeriod } from '../unit/attendance';
 import { loanActivity } from '../fixtures/loans';
 import { mockConnectionResources } from './connection-fixtures';
 
@@ -468,9 +468,7 @@ for (const language of ['en', 'zh'] as const) {
   });
 }
 
-test('activity retries stay with the failed read and move to a heading on recovery', async ({
-  page,
-}) => {
+async function mockActivityReader(page: Page) {
   await page.clock.setFixedTime(new Date('2026-11-03T10:00:00Z'));
   await page.setViewportSize({ width: 393, height: 741 });
   await mockPublicConfig(page, 'user');
@@ -483,6 +481,50 @@ test('activity retries stay with the failed read and move to a heading on recove
   await page.route('**/api/events', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: ': ready\n\n' }),
   );
+}
+
+test('expanding sign-in rewards keeps the focused control in view', async ({ page }) => {
+  await mockActivityReader(page);
+  const writes: string[] = [];
+  const tiers = Array.from({ length: 7 }, (_, i) => ({
+    days: i + 1,
+    awarded: i < 6,
+    featured: i === 6,
+    rewards: [{ asset: 'general', quantity: '100' }],
+  }));
+  const periods = attendancePage([
+    attendancePeriod({ tiers }),
+    attendancePeriod({ id: 'second', title: 'Another reward', tiers }),
+  ]);
+  await page.route('**/api/limited-activities**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/rewards/assets**', (route) => route.fulfill({ json: attendanceAssets }));
+  await page.route('**/api/attendance**', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: periods });
+    writes.push(route.request().method());
+    return route.fulfill({ status: 405, json: {} });
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const cards = page.locator('#attendance .attendance-card');
+  const toggle = cards.first().locator('button[aria-controls]');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.evaluate((button) =>
+    button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  );
+  await toggle.focus();
+  for (const count of [7, 1]) {
+    await page.keyboard.press('Enter');
+    await expect(cards.first().locator('.attendance-tier')).toHaveCount(count);
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await expect(cards.last().getByRole('button', { expanded: false })).toBeVisible();
+  }
+  expect(writes).toEqual([]);
+});
+
+test('activity retries stay with the failed read and move to a heading on recovery', async ({
+  page,
+}) => {
+  await mockActivityReader(page);
   const records = [
     { path: 'attendance', data: attendancePage() },
     { path: 'rewards/assets', data: attendanceAssets },
