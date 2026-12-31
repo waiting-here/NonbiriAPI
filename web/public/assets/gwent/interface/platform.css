@@ -7,9 +7,6 @@ body {
   /* Some zoomed frames report a layout width larger than their host. */
   max-width: var(--frame-viewport-width, 100%);
 }
-.shell {
-  padding-inline: clamp(4px, calc(var(--frame-viewport-width, 100vw) / 26), 32px);
-}
 dialog[open] {
   top: calc(var(--visible-top, 0px) + var(--visible-height, 100vh) / 2);
   left: calc(var(--frame-viewport-width, 100vw) / 2);
@@ -194,12 +191,9 @@ dialog[open] {
 #platform-back {
   white-space: nowrap;
 }
-@media (max-width: 700px) {
+@container arena (max-width: 700px) {
   #platform-back {
     font-size: 11px;
-  }
-  .topbar {
-    flex-wrap: wrap;
   }
 }
 .arena-card.playable {
@@ -212,20 +206,28 @@ dialog[open] {
   margin-bottom: 12px;
 }
 
-@media (max-width: 800px) {
+.topbar .brand {
+  padding: 5px;
+}
+@container arena (max-width: 850px) {
   .topbar {
+    flex-wrap: wrap;
     height: auto;
     min-height: 58px;
     padding: 10px 0;
     gap: 8px;
   }
   .topnav {
+    min-width: 0;
+    flex-wrap: wrap;
     flex-basis: 100%;
     justify-content: space-between;
     gap: 4px;
   }
   .topnav .nav-button {
-    flex: 1;
+    flex: 1 1 20%;
+    white-space: nowrap;
+    font-size: 12px;
     padding: 7px 4px;
   }
   .topbar > .version {
@@ -237,6 +239,37 @@ dialog[open] {
   .topbar > .nav-button {
     font-size: 12px;
     padding: 7px 8px;
+  }
+}
+@container arena (max-width: 243px) {
+  .topnav .nav-button {
+    flex-basis: 45%;
+  }
+  .topbar {
+    justify-content: center;
+  }
+  .topbar > .brand {
+    margin-left: 0;
+  }
+  .topbar > .nav-button {
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+  .brand-mark {
+    width: 17px;
+    height: 17px;
+  }
+  .topbar .brand {
+    gap: 7px;
+    padding: 4px;
+  }
+  .brand-text {
+    font-size: 11.5px;
+  }
+}
+@container arena (max-width:122px) {
+  .topnav .nav-button {
+    flex-basis: 100%;
   }
 }
 .result-back {

@@ -129,7 +129,8 @@ p {
 .shell {
   max-width: 1680px;
   margin: 0 auto;
-  padding: 0 32px;
+  padding-inline: clamp(4px, calc(var(--frame-viewport-width, 100vw) / 26), 32px);
+  container: arena / inline-size;
 }
 .topbar {
   height: 68px;
@@ -291,6 +292,20 @@ select option {
 }
 
 /* ───────── Lobby ───────── */
+.lobby,
+.footer {
+  overflow-wrap: anywhere;
+}
+.spotlight-info h2,
+.spotlight-info p,
+.lobby-intro h1,
+.lobby-lede,
+.setup-note,
+.setup button,
+.section-caption strong,
+.rule-strip .rule-offline {
+  text-wrap: balance;
+}
 .lobby {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
@@ -350,7 +365,7 @@ select option {
   isolation: isolate;
   overflow: hidden;
   min-height: 188px;
-  padding: 18px;
+  padding: 50px 18px 18px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -433,15 +448,15 @@ select option {
 .tile-trait {
   margin-top: 6px;
   font-size: 12px;
+  text-wrap: balance;
   color: var(--c);
 }
 .tile-hero {
   margin-top: 4px;
   font: 10px var(--font-mono);
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .setup {
@@ -500,7 +515,16 @@ select option {
   letter-spacing: 1px;
   color: var(--muted);
 }
+.setup button,
+.match-panel button {
+  min-width: 0;
+  max-width: 100%;
+}
+.setup .deck-help {
+  padding-block: 6px;
+}
 .setup-actions {
+  min-width: 0;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -552,7 +576,7 @@ select option {
   position: sticky;
   top: 20px;
   isolation: isolate;
-  overflow: hidden;
+  overflow: clip;
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--selected-color) 30%, var(--line));
   background: #0b0f18;
@@ -1900,6 +1924,8 @@ dialog > p {
   .total-power {
     font-size: 34px;
   }
+}
+@container arena (max-width: 1220px) {
   .lobby {
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 24px;
@@ -1918,10 +1944,7 @@ dialog > p {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 1080px) {
-  .shell {
-    padding: 0 20px;
-  }
+@container arena (max-width: 1032px) {
   .lobby {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1943,6 +1966,8 @@ dialog > p {
   .spotlight-info {
     padding: 22px 22px 22px 0;
   }
+}
+@media (max-width: 1080px) {
   .battle {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
@@ -2001,9 +2026,8 @@ dialog > p {
     --card-board: 46px;
     --card-w: 92px;
   }
-  .shell {
-    padding: 0 12px;
-  }
+}
+@container arena (max-width: 740px) {
   .topbar {
     height: 58px;
   }
@@ -2028,7 +2052,8 @@ dialog > p {
     gap: 18px;
   }
   .lobby-intro h1 {
-    font-size: 32px;
+    font-size: clamp(18px, 9.5cqi, 32px);
+    line-height: 1.2;
   }
   .lobby-lede {
     font-size: 13px;
@@ -2038,7 +2063,7 @@ dialog > p {
     border-radius: 14px;
   }
   .spotlight-stage {
-    padding: 14px;
+    padding: 12px;
   }
   .hero-preview .arena-card {
     --card-w: 104px;
@@ -2065,8 +2090,8 @@ dialog > p {
     gap: 10px;
   }
   .faction-tile {
-    min-height: 140px;
-    padding: 14px;
+    min-height: 144px;
+    padding: 46px 12px 14px;
   }
   .tile-name {
     font-size: 17px;
@@ -2088,12 +2113,12 @@ dialog > p {
   .setup-vs span {
     padding: 0 10px;
   }
-  .setup-side {
-    padding: 16px;
+  .setup-side,
+  .setup-actions {
+    padding: clamp(4px, 4cqi, 16px);
   }
   .setup-actions {
     grid-template-columns: minmax(0, 1fr);
-    padding: 16px;
   }
   .rule-strip {
     gap: 8px 16px;
@@ -2101,7 +2126,8 @@ dialog > p {
   .rule-strip .rule-offline {
     margin-left: 0;
   }
-
+}
+@media (max-width: 760px) {
   .battle {
     gap: 10px;
     padding-top: 10px;
@@ -2401,6 +2427,103 @@ html[data-motion='reduced'] *::after {
   right: 12px;
   font-size: 11px;
   padding: 3px 9px;
+}
+
+@container arena (max-width:740px) {
+  .hero-preview .card-label {
+    left: 6px;
+    right: 6px;
+    bottom: 26px;
+    font-size: 12px;
+    -webkit-line-clamp: 4;
+  }
+  .hero-preview .card-skill {
+    left: 6px;
+    right: 6px;
+    bottom: 9px;
+    font-size: 10px;
+  }
+  .hero-preview .card-power {
+    top: 5px;
+    left: 5px;
+    min-width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+  .hero-preview .card-tier {
+    top: 6px;
+    right: 5px;
+  }
+}
+@container arena (max-width: 302px) {
+  .spotlight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spotlight-stage {
+    padding: 8px 0 0;
+  }
+  .hero-preview .arena-card {
+    --card-w: min(148px, calc(100cqi - 12px));
+  }
+  .spotlight-info {
+    text-align: center;
+    padding: 10px clamp(5px, 4cqi, 14px) 14px;
+  }
+  .spotlight-info :is(.eyebrow, small),
+  .lobby-intro .eyebrow {
+    letter-spacing: 1px;
+    text-wrap: balance;
+  }
+  .setup button,
+  .match-panel button {
+    padding-inline: 4px;
+  }
+  .section-caption strong {
+    gap: 5px;
+  }
+  .tile-name {
+    font-size: 16px;
+  }
+  .faction-tile {
+    padding-inline: 8px;
+  }
+  .deck-select-value:not(:empty) {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .tile-symbol {
+    left: 9px;
+    top: 10px;
+  }
+  .faction-tile.chosen::after {
+    right: 6px;
+    top: 10px;
+  }
+}
+@container arena (max-width: 243px) {
+  .faction-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spotlight-info h2 {
+    font-size: 15px;
+  }
+  .setup button,
+  .match-panel button {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .setup .launch {
+    font-size: 14px;
+  }
+  .section-caption strong {
+    flex-wrap: wrap;
+  }
+  .rule-strip {
+    gap: 6px;
+  }
+  .rule-strip .rule-offline {
+    margin-left: 0;
+  }
 }
 
 /* Desktop: the whole match fits one screen; board cards scale with viewport height. */
