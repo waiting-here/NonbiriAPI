@@ -1611,21 +1611,29 @@ export function GachaApp({
               <CardTile card={card} english={english} showRating={false} />
               <h3>{t('等待与你相遇', 'Waiting to meet you')}</h3>
               <p>
-                {t('获得后解锁完整卡面欣赏。', 'Collect this card to view the full illustration.')}
+                {withWordBreaks(
+                  t('获得后可欣赏完整卡面。', 'Collect this card to view the full illustration.'),
+                  ['完整卡面'],
+                )}
               </p>
             </>
           )}
           <p>
-            {card.source === 'permanent'
-              ? t('常驻卡牌 · 可从全部奖池获得', 'Permanent · available in every pool')
-              : card.source === 'shop'
-                ? t('神秘商店专属 · 不参与抽取', 'Mystery shop exclusive · not in any pool')
-                : state.pools.some((p) => poolOpen(p, currentTime) && p.featured.includes(card.id))
-                  ? t(
-                      '限定奖池与期间神秘商店可得',
-                      'Available in an open limited pool and its shop',
-                    )
-                  : t('限定卡牌 · 当前暂无获取途径', 'Limited card · not currently available')}
+            {withWordBreaks(
+              card.source === 'permanent'
+                ? t('常驻卡牌 · 可从全部奖池获得', 'Permanent · available in every pool')
+                : card.source === 'shop'
+                  ? t('神秘商店专属 · 不参与抽取', 'Mystery shop exclusive · not in any pool')
+                  : state.pools.some(
+                        (p) => poolOpen(p, currentTime) && p.featured.includes(card.id),
+                      )
+                    ? t(
+                        '限定奖池与期间神秘商店可得',
+                        'Available in an open limited pool and its shop',
+                      )
+                    : t('限定卡牌 · 当前暂无获取途径', 'Limited card · not currently available'),
+              ['常驻', '卡牌', '奖池', '神秘商店', '专属', '抽取', '可得'],
+            )}
           </p>
           {state.owned[card.id] && (
             <p className="gacha-owned-voice">

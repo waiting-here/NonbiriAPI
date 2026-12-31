@@ -1372,6 +1372,14 @@
 .gacha-spotlight .gacha-dialog__inner > header h2 {
   font-size: var(--nb-font-size-sm);
 }
+.gacha-card-info :is(h3, p),
+.gacha-spotlight__caption h3,
+.gacha-spotlight .gacha-dialog__inner > p:not(.gacha-owned-voice) {
+  text-wrap: balance;
+}
+:is(.gacha-card-info, .gacha-spotlight) .gacha-dialog__inner > p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .gacha-spotlight__stage {
   position: relative;
   width: min(100%, calc(max(240px, 100dvh - 210px) * 2 / 3));
@@ -1649,6 +1657,16 @@
   }
 }
 @container gacha-dialog (width < 210px) {
+  .gacha-dialog:is(.gacha-card-info, .gacha-spotlight) :is(h2, h3, p, .nb-btn) {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    letter-spacing: normal;
+  }
+  .gacha-dialog:is(.gacha-card-info, .gacha-spotlight) .gacha-dialog__inner > header h2 {
+    flex-basis: 100%;
+  }
+  .gacha-spotlight__caption > span {
+    font-size: min(1rem, 20px);
+  }
   .gacha-dialog .nb-tabs-root > .nb-tabs {
     padding-inline: 2%;
     gap: 4px;

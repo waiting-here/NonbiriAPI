@@ -504,6 +504,23 @@ scrollbarTest(
 );
 
 scrollbarTest(
+  'card details keep titles and replay buttons readable at high zoom',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page);
+    await page.getByRole('tab', { name: /^Collection/ }).click();
+    const owned = page.getByRole('button', { name: /Origin echo · DeepSeek/ }).first();
+    await owned.press('Enter');
+    const detail = page.locator('.gacha-spotlight');
+    await expect(detail).toBeVisible();
+    await expectDialogFit(detail);
+    await expectWholeWords(detail.locator('h2, h3, .gacha-replay-actions button'));
+    await page.keyboard.press('Escape');
+    await expect(owned).toBeFocused();
+    expect(enters()).toBe(1);
+  },
+);
+
+scrollbarTest(
   'the chosen ticket type stays in sight when switching by keyboard at high zoom',
   async ({ page }) => {
     const enters = await prepareThemedTabs(page);
