@@ -1,5 +1,5 @@
 import { useLongPending } from './QueryFeedback';
-import { Button } from '@shared/components/ui/Button';
+import { RetryButton } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -264,15 +264,9 @@ export function ErrorState({
           </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
-          <Button
-            ref={retryRef}
-            type="button"
-            aria-busy={retryPending}
-            aria-disabled={retryPending}
-            onClick={retryPending ? undefined : onRetry}
-          >
+          <RetryButton ref={retryRef} type="button" pending={retryPending} onClick={onRetry}>
             {retryLabel ?? t('common.retry')}
-          </Button>
+          </RetryButton>
         ) : null}
       </div>
     </div>

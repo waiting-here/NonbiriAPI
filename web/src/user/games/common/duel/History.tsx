@@ -57,9 +57,10 @@ export function DuelRoundLog<V, F, P, S, L, A>({
         retryRef={retry}
         error={query.error}
         pending={query.isPending}
+        refreshing={query.isFetching}
         onRetry={() => {
           begin();
-          void query.refetch();
+          void query.refetch({ cancelRefetch: false });
         }}
       />
       {query.data?.items.map((round, index) => (
@@ -93,7 +94,7 @@ export function DuelRoundLog<V, F, P, S, L, A>({
           disabled={query.isFetching}
           onClick={() => {
             begin();
-            if (cursors.length === 1) void query.refetch();
+            if (cursors.length === 1) void query.refetch({ cancelRefetch: false });
             else setCursors([null]);
           }}
         >
@@ -147,8 +148,9 @@ function HistoryDetail<V, F, P, S, L, A>({
       <DuelFeedback
         error={query.error}
         pending={query.isPending}
+        refreshing={query.isFetching}
         onRetry={() => {
-          void query.refetch();
+          void query.refetch({ cancelRefetch: false });
         }}
       />
       {query.data && (
@@ -238,9 +240,10 @@ export function DuelHistory<V, F, P, S, L, A>({
             retryRef={retry}
             error={query.error}
             pending={query.isPending}
+            refreshing={query.isFetching}
             onRetry={() => {
               begin();
-              void query.refetch();
+              void query.refetch({ cancelRefetch: false });
             }}
           />
           <ul className="duel-history-list">

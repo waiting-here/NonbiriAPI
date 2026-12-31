@@ -1,6 +1,7 @@
 import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { Trans } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { RetryButton } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { GameToolbar } from '../common/GameToolbar';
 import { useRankingDestination } from '../common/rankingNavigation';
@@ -179,7 +180,11 @@ function History({ close }: { readonly close: () => void }) {
           {detail.isPending ? (
             <LoadingState />
           ) : detail.error ? (
-            <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+            <ErrorState
+              error={detail.error}
+              retryPending={detail.isFetching}
+              onRetry={() => void detail.refetch({ cancelRefetch: false })}
+            />
           ) : (
             <div className="blackjack-game">
               <RandomnessProof game="blackjack" id={detail.data.table.id} terminal />
@@ -203,9 +208,10 @@ function History({ close }: { readonly close: () => void }) {
             <ErrorState
               error={page.error}
               retryRef={retry}
+              retryPending={page.isFetching}
               onRetry={() => {
                 begin();
-                void page.refetch();
+                void page.refetch({ cancelRefetch: false });
               }}
             />
           ) : (
@@ -291,14 +297,9 @@ function TableEmotes({ id, disabled }: { readonly id: string; readonly disabled:
       ))}
       {!!write.error && <ErrorState error={write.error} />}
       {write.uncertain && (
-        <button
-          type="button"
-          className="nb-btn nb-btn--secondary"
-          disabled={disabled || write.pending}
-          onClick={write.retry}
-        >
+        <RetryButton disabled={disabled || write.pending} onClick={write.retry}>
           {text('blackjack.confirmEmote')}
-        </button>
+        </RetryButton>
       )}
     </div>
   );
@@ -583,7 +584,11 @@ export function BlackjackGame() {
         {game.query.isPending ? (
           <LoadingState />
         ) : game.query.error ? (
-          <ErrorState error={game.query.error} onRetry={game.refresh} />
+          <ErrorState
+            error={game.query.error}
+            retryPending={game.query.isFetching}
+            onRetry={() => void game.query.refetch({ cancelRefetch: false })}
+          />
         ) : null}
         {home && (
           <>
@@ -691,7 +696,11 @@ export function BlackjackGame() {
                 <>
                   <h2>{text('blackjack.yourNextHandIsYourChoice')}</h2>
                   {snapshot.error ? (
-                    <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
+                    <ErrorState
+                      error={snapshot.error}
+                      retryPending={snapshot.isFetching}
+                      onRetry={() => void snapshot.refetch({ cancelRefetch: false })}
+                    />
                   ) : snapshot.isPending ? (
                     <LoadingState />
                   ) : null}
@@ -730,9 +739,9 @@ export function BlackjackGame() {
         )}
         {!!game.error && <ErrorState error={game.error} />}
         {game.uncertain && (
-          <button className="nb-btn nb-btn--primary" disabled={game.pending} onClick={game.retry}>
+          <RetryButton variant="primary" disabled={game.pending} onClick={game.retry}>
             {text('blackjack.confirmPreviousAction')}
-          </button>
+          </RetryButton>
         )}
         {panel === 'rules' && <Rules close={close} />}
         {panel === 'history' && <History close={close} />}

@@ -347,6 +347,14 @@
   border-color: color-mix(in srgb, var(--nb-color-text-subtle) 55%, var(--nb-color-border-strong));
   color: var(--nb-color-text);
 }
+.nb-btn.nb-btn--retry[aria-busy='true'] {
+  transform: none;
+  cursor: progress;
+  background-color: var(--nb-color-surface-muted);
+  color: var(--nb-color-text-subtle);
+  border-style: dashed;
+  border-color: currentColor;
+}
 .nb-btn--ghost,
 .nb-btn--quiet {
   background: transparent;

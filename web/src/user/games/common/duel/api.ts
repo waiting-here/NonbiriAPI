@@ -187,6 +187,11 @@ export function useDuel<V, F, P, S, L, A>(
   return {
     query,
     refresh,
+    retryRead: () => {
+      // Two activations can arrive before React renders the busy state.
+      // Deadline and post-write reads still supersede older snapshots.
+      if (client.getQueryState(duelKeys.state(codec.game))?.fetchStatus !== 'fetching') refresh();
+    },
     pending,
     error,
     uncertain,

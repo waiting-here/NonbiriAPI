@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { RetryButton } from '@shared/components/ui/Button';
 import { ApiError } from '@shared/query/http';
 import type { Profile } from './types';
 import { useDuelText } from './copy';
@@ -7,6 +8,7 @@ export function DuelFeedback({
   error,
   uncertain = false,
   pending = false,
+  refreshing = false,
   onRetry,
   retryRef,
   queueAttempt = false,
@@ -15,6 +17,7 @@ export function DuelFeedback({
   readonly error: unknown;
   readonly uncertain?: boolean;
   readonly pending?: boolean;
+  readonly refreshing?: boolean;
   readonly onRetry: () => void;
   readonly retryRef?: Ref<HTMLButtonElement>;
   readonly queueAttempt?: boolean;
@@ -44,9 +47,9 @@ export function DuelFeedback({
     <div className="duel-feedback" role="status">
       <span>{pending ? text('common.confirming') : message}</span>
       {!pending && (
-        <button ref={retryRef} type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
+        <RetryButton ref={retryRef} pending={refreshing && !uncertain} onClick={onRetry}>
           {uncertain ? text('common.retrySameRequest') : text('common.refreshState')}
-        </button>
+        </RetryButton>
       )}
     </div>
   );
