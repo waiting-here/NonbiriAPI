@@ -848,8 +848,14 @@
   text-wrap: balance;
 }
 @container nb-facts (width < 9rem) {
-  .log-detail-facts dd:not(:has(> *)) {
+  .log-detail-facts dd:not(:has(> *)),
+  .log-detail-row--wide .request-source-fields dd:has(> wbr) {
     font-size: min(1em, 18px);
+  }
+  .log-detail-row--wide :is(dd, .request-diagnostics) > p {
+    margin-block: 0;
+    font-size: min(1em, 18px);
+    text-wrap: balance;
   }
   .log-detail-facts dd:has(> .nb-amount) {
     font-size: min(1em, 16px);
@@ -861,6 +867,12 @@
 }
 .log-detail-facts .log-detail-row--wide {
   grid-column: 1 / -1;
+}
+.log-detail-row--wide :is(dd, .request-diagnostics) > p:has(wbr):lang(zh),
+.log-detail-row--wide .request-source-fields dd:has(> wbr):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .log-storage--warn .nb-fold__title > span {
   color: var(--nb-color-warning);

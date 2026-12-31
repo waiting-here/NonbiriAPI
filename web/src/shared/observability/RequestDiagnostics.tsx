@@ -1,6 +1,7 @@
 import { LogReadError, logAccessLost } from './logReadAccess';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Fold } from '@shared/components/ui/Fold';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import {
@@ -17,6 +18,20 @@ import type { FormattedError } from './formatError';
 import { sourceFlagLabel, sourceQualityLabel } from './sourceLabels';
 import { fieldLabel } from '@shared/riskAudit/copy';
 import './observability.css';
+
+const sourceTerms = [
+  '来源',
+  '详情',
+  '暂不可用',
+  '记录',
+  '请求头',
+  '客户端',
+  '自报',
+  '线索',
+  '可信',
+  '代理',
+  '地址',
+] as const;
 
 export function RequestSource(props: { role: DiagnosticRole; requestID: string }) {
   return <ScopedRequestSource key={props.role + ':' + props.requestID} {...props} />;
@@ -40,14 +55,20 @@ function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; reques
       });
     return () => controller.abort();
   }, [role, requestID, report]);
-  if (error) return <p role="status">{t('common.diagnostics.sourceDetailsAreUnavailable')}</p>;
+  if (error)
+    return (
+      <p role="status">
+        {withWordBreaks(t('common.diagnostics.sourceDetailsAreUnavailable'), sourceTerms)}
+      </p>
+    );
   if (source === undefined)
     return (
       <p role="status" aria-busy="true">
         {t('common.loading')}
       </p>
     );
-  if (source === null) return <p>{t('common.diagnostics.noSourceDetailsRecorded')}</p>;
+  if (source === null)
+    return <p>{withWordBreaks(t('common.diagnostics.noSourceDetailsRecorded'), sourceTerms)}</p>;
   return <RequestSourceDetails source={source} />;
 }
 
@@ -82,7 +103,9 @@ export function RequestSourceDetails({ source }: { source: SourceFacts }) {
   }
   return (
     <section className="request-diagnostics" aria-label={t('common.diagnostics.requestSource')}>
-      <p>{t('common.diagnostics.clientHeadersAreSelfreportedClues')}</p>
+      <p>
+        {withWordBreaks(t('common.diagnostics.clientHeadersAreSelfreportedClues'), sourceTerms)}
+      </p>
       <dl className="nb-facts nb-facts--inline request-source-fields">
         {fields.map(([key, value]) => {
           const flags = Object.entries(source.quality?.[key] ?? {})
@@ -94,7 +117,7 @@ export function RequestSourceDetails({ source }: { source: SourceFacts }) {
               <dt>{key === 'ip_quality' ? labels.quality : fieldLabel(key, labels)}</dt>
               <dd>
                 {key === 'ip_quality' ? (
-                  sourceQualityLabel(String(value), t)
+                  withWordBreaks(sourceQualityLabel(String(value), t), sourceTerms)
                 ) : key === 'origin' || key === 'referer' || key === 'http_referer' ? (
                   <SourceAddress value={String(value)} />
                 ) : (

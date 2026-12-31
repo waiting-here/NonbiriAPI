@@ -962,6 +962,8 @@ for (const [role, locale] of [
         return route.fulfill({
           json: { data: rows, next_cursor: null, pagination: windowFor(2, 1, 20) },
         });
+      if (url.pathname === path + '/' + rows[1].id + '/source')
+        return route.fulfill({ contentType: 'application/json', body: 'null' });
       const selected = rows.find((entry) => path + '/' + entry.id === url.pathname);
       if (selected)
         return route.fulfill({
@@ -1055,6 +1057,11 @@ for (const [role, locale] of [
         zh ? '失败|发送|回复|状态码|本站|最终|核对|调用费|积分|服务商|用量|付费' : undefined,
       );
       const facts = reader.locator('.log-detail-facts');
+      const source = facts.getByText(
+        zh ? '没有已记录的来源详情。' : 'No source details recorded.',
+        { exact: true },
+      );
+      await expectWholeWords(source, zh ? '记录|来源|详情' : undefined);
       const charge = facts.locator('dd > .nb-amount');
       await expect(charge).toHaveText('1,234,567.891');
       await expectWholeWords(charge, '[0-9]+');
