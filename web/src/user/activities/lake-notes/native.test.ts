@@ -267,6 +267,89 @@ test('the pause dialog keeps reads and exit reachable without transferring contr
   game.dispose();
 });
 
+test('holding Enter cannot repeat a cast, a progress read or the next overlay action', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  const press = (node: Element, repeat: boolean) =>
+    node.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }),
+    );
+  const start = root.querySelector('#startButton')!;
+  expect(press(start, false)).toBe(true);
+  expect(press(start, true)).toBe(false);
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'conflict', result, error: null });
+  game.refresh();
+  const main = root.querySelector<HTMLButtonElement>('#overlayButton')!;
+  expect(main).toHaveTextContent('checkSaved');
+  expect(press(main, false)).toBe(true);
+  main.click();
+  expect(bridge.resume).toHaveBeenCalledOnce();
+  bridge.snapshot = () => ({ status: 'readonly', result, error: null });
+  game.refresh();
+  expect(main).toHaveTextContent('takeOver');
+  expect(press(main, true)).toBe(false);
+  expect(press(root.querySelector('#overlayCheck')!, true)).toBe(false);
+  expect(press(main, false)).toBe(true);
+  main.click();
+  expect(bridge.resume).toHaveBeenCalledTimes(2);
+  game.dispose();
+});
+
+test.each(['pointer', 'space'])('a %s press on check cannot turn into a resume', (kind) => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'conflict', result, error: null });
+  game.refresh();
+  const main = root.querySelector<HTMLButtonElement>('#overlayButton')!;
+  expect(main).toHaveTextContent('checkSaved');
+  const pointer = kind === 'pointer';
+  main.dispatchEvent(
+    pointer
+      ? new PointerEvent('pointerdown', { bubbles: true })
+      : new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }),
+  );
+  bridge.snapshot = () => ({ status: 'paused', result, error: null });
+  game.refresh();
+  expect(main).toHaveTextContent('resume');
+  main.dispatchEvent(new MouseEvent('click', { detail: pointer ? 1 : 0, bubbles: true }));
+  expect(bridge.resume).not.toHaveBeenCalled();
+  main.click();
+  expect(bridge.resume).toHaveBeenCalledOnce();
+  game.dispose();
+});
+
+test('checking saved progress leaves focus on the pause heading, not the next action', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'conflict', result, error: null });
+  const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  try {
+    game.refresh();
+    const main = root.querySelector<HTMLButtonElement>('#overlayButton')!;
+    main.focus();
+    const card = root.querySelector('.overlay-card')!;
+    card.scrollTop = 125;
+    bridge.busy = () => true;
+    bridge.snapshot = () => ({ status: 'checking', result, error: null });
+    game.refresh();
+    expect(main).toBeDisabled();
+    expect(root.querySelector('#overlayTitle')).toHaveFocus();
+    expect(card.scrollTop).toBe(0);
+    bridge.busy = () => false;
+    bridge.snapshot = () => ({ status: 'paused', result, error: null });
+    game.refresh();
+    expect(main).toBeEnabled();
+    expect(root.querySelector('#overlayTitle')).toHaveFocus();
+    expect(bridge.resume).not.toHaveBeenCalled();
+  } finally {
+    focused.mockRestore();
+    game.dispose();
+  }
+});
+
 test('only the track and reel own Space, and moving focus releases the keyboard independently', () => {
   const { root, profile, bridge, game } = fixture();
   const { prediction, result } = castFixture(profile, 'fish');

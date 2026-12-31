@@ -385,12 +385,21 @@ test('two tabs check a changed cast before resuming and preserve moves on pause'
     await overlay.click();
     await expect(note).toContainText(u.readFailed);
     await expect(note).not.toContainText(u.saved);
-    await overlay.click();
+    await first.bringToFront();
+    await overlay.focus();
+    await first.keyboard.down('Enter');
     await expect(overlay).toHaveText(u.resume);
     await expect(note).toContainText(u.saved);
+    // WebKit can keep focus across a quick response. Repeated keydowns
+    // are part of the read, even if they reach the newly enabled button.
+    await overlay.focus();
+    await first.keyboard.down('Enter');
+    await first.keyboard.up('Enter');
+    expect((await profile(ctx)).cast).toEqual(saved);
+    await expect(overlay).toBeEnabled();
     expect(writes).toEqual(['checkpoint']);
     const resume = first.waitForResponse('**/casts/*/resume');
-    await overlay.click();
+    await overlay.press('Enter');
     const response = await resume;
     expect(response.status()).toBe(200);
     expect(response.request().postDataJSON()).toMatchObject({
