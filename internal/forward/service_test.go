@@ -215,6 +215,13 @@ func TestUndispatchedReleaseFailureLeavesRequestForRecovery(t *testing.T) {
 }
 
 func TestRetryPerformanceExcludesSkippedCandidatesAndLastResult(t *testing.T) {
+	checkRetriedChatStatus(t, 502, 0, 0)
+	checkRetriedChatStatus(t, 429, 1, 0)
+	checkRetriedChatStatus(t, 503, 0, 1)
+}
+
+func checkRetriedChatStatus(t *testing.T, last int, limited, unavailable int64) {
+	t.Helper()
 	f := newServiceFixture(t, nil)
 	f.personal.preflight.SilentRetry = true
 	f.personal.snapshot.SilentRetry = true
@@ -229,7 +236,7 @@ func TestRetryPerformanceExcludesSkippedCandidatesAndLastResult(t *testing.T) {
 			f.addDispatch(candidate)
 		}
 	}
-	for _, status := range []int{429, 0, 503, 502} {
+	for _, status := range []int{429, 0, 503, last} {
 		f.openAI.results = append(f.openAI.results, connectorcontract.AttemptResult{
 			Failure: connectorcontract.FailureUpstream, UpstreamStatus: status,
 		})
@@ -244,9 +251,10 @@ func TestRetryPerformanceExcludesSkippedCandidatesAndLastResult(t *testing.T) {
 	})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
 	got := p.Drain()[0].Chat
 	want := map[string]int64{"status_429": 1, "no_status": 1, "status_503": 1}
-	if len(f.claims.claims) != 7 || f.openAI.calls != 4 || rec.Code != 502 || got == nil ||
+	if len(f.claims.claims) != 7 || f.openAI.calls != 4 || rec.Code != last || got == nil ||
 		got.Attempts != 4 || got.AttemptedRequests != 1 || !maps.Equal(got.RetryPreviousStatus, want) ||
-		got.Retries == nil || got.Retries.Total != 1 || got.Retries.FourOrMore != 1 || got.Retries.Upstream503 != 0 {
+		got.Retries == nil || got.Retries.Total != 1 || got.Retries.FourOrMore != 1 ||
+		got.Retries.Upstream429 != limited || got.Retries.Upstream503 != unavailable {
 		t.Fatalf("claims=%d calls=%d status=%d counts=%+v", len(f.claims.claims), f.openAI.calls, rec.Code, got)
 	}
 }

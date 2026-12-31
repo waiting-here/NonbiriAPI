@@ -285,12 +285,15 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   count requests with at least three and at least four entries, respectively.
   The first HTTP status sent to the caller partitions `total` into
   `status_200`, `status_4xx`, `status_5xx`, `other_status` and `no_status`.
-  `retries.upstream_503` counts retried requests whose first non-informational
-  HTTP status was a 503 attributed to the upstream. Both `status_5xx` and
-  `responses.503.upstream_after_attempt` include these requests. Subtract
-  `retries.upstream_503` from the latter to count upstream 503 responses
-  after a single connector entry. A missing counter means zero in v1.6.3.
-  The number is unknown in older versions.
+  `retries.upstream_429` and `retries.upstream_503` count retried requests
+  whose first non-informational HTTP status was a 429 or 503 attributed to
+  the upstream. Each is included in the corresponding `status_4xx` or
+  `status_5xx` and `responses.<status>.upstream_after_attempt` totals.
+  Subtract the retry count from that upstream total to get responses
+  after a single connector entry. A request retried after two upstream
+  429s that then succeeds contributes two to `retry_previous_status.status_429`
+  and zero to `retries.upstream_429`. A missing retry counter means zero
+  in v1.6.3. The number is unknown in older versions.
   `recorded_after_200` counts retried requests with a tracked failure
   confirmed after an initial 200. `canceled` counts retried requests whose
   outer context had ended at handler exit. These flags can overlap.

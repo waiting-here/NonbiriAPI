@@ -115,26 +115,40 @@ func TestInferenceRetriesDoNotAppearBeforeCompletionOrInLaterWindows(t *testing.
 }
 
 func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
+	checkRetriedUpstreamStatus(t, 503, 502, "status_5xx", "upstream_503")
+}
+
+func TestRetriedUpstream429FollowsOneRequestAcrossAttempts(t *testing.T) {
+	checkRetriedUpstreamStatus(t, 429, 401, "status_4xx", "upstream_429")
+}
+
+func checkRetriedUpstreamStatus(t *testing.T, target, other int, group, key string) {
+	t.Helper()
 	for path, field := range map[string]string{
 		chatPath: "chat", embeddingsPath: "embeddings", imageGenerationsPath: "image_generations",
 	} {
 		t.Run(field, func(t *testing.T) {
 			p := NewPerformance()
 			// Swap the two upstream responses. The status and retry totals
-			// alone are identical, though only one retried request returned 503.
-			for _, pair := range [][2]int{{503, 502}, {502, 503}} {
+			// alone cannot identify which request received the chosen status.
+			for _, pair := range [][2]int{{target, other}, {other, target}} {
 				send := func(attempts, status int, mode string) {
 					h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						MarkInferenceIdentity(r.Context())
 						for range attempts {
-							MarkInferenceAttempt(r.Context(), 0)
+							// Identical preceding statuses in both runs.
+							MarkInferenceAttempt(r.Context(), target)
 						}
 						switch mode {
-						case "rewritten":
+						case "platform":
+							if status == 429 {
+								httperr.WriteError(w, httperr.New(httperr.CodeRateLimited, "stub"))
+								return
+							}
 							w = refusedRejectionWriter{w}
 						case "late":
 							w.WriteHeader(200)
-							MarkInferenceFailure(r.Context(), 503)
+							MarkInferenceFailure(r.Context(), status)
 						case "unclassified":
 							w.WriteHeader(status)
 							return
@@ -145,9 +159,9 @@ func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
 				}
 				send(3, pair[0], "")
 				send(1, pair[1], "")
-				send(2, 503, "rewritten")
-				send(2, 503, "late")
-				send(2, 503, "unclassified")
+				send(2, target, "platform")
+				send(2, target, "late")
+				send(2, target, "unclassified")
 
 				rows := p.Drain()
 				if len(rows) != 1 || rows[0].Completed != 5 {
@@ -169,13 +183,13 @@ func TestRetriedUpstream503FollowsOneRequestAcrossAttempts(t *testing.T) {
 					t.Fatal(err)
 				}
 				want := map[string]int{
-					"total": 4, "three_or_more": 1, "status_200": 1, "status_5xx": 3, "recorded_after_200": 1,
+					"total": 4, "three_or_more": 1, "status_200": 1, group: 3, "recorded_after_200": 1,
 				}
-				if pair[0] == 503 {
-					want["upstream_503"] = 1
+				if pair[0] == target {
+					want[key] = 1
 				}
 				sources := InferenceResponses{Total: 3, Upstream: 1, AfterAttempt: 1, Unclassified: 1}
-				if got.Responses[503] != sources || !maps.Equal(got.Retries, want) {
+				if got.Responses[target] != sources || !maps.Equal(got.Retries, want) {
 					t.Fatalf("retried response %d: %+v, want %v", pair[0], got, want)
 				}
 			}
@@ -207,7 +221,8 @@ func TestRetryEntriesGroupOnlyPriorUpstreamStatuses(t *testing.T) {
 		"other_4xx": 2, "other_5xx": 2, "other_status": 3,
 	}
 	if got.Attempts != 22 || got.AttemptedRequests != 3 || !maps.Equal(got.RetryPreviousStatus, want) ||
-		got.Retries == nil || got.Retries.FourOrMore != 2 || got.Retries.Status200 != 2 || got.Retries.Upstream503 != 0 {
+		got.Retries == nil || got.Retries.FourOrMore != 2 || got.Retries.Status200 != 2 ||
+		got.Retries.Upstream429 != 0 || got.Retries.Upstream503 != 0 {
 		t.Fatalf("unexpected results: %+v, retries: %+v", got, got.Retries)
 	}
 }

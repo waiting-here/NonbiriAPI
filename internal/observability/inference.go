@@ -88,6 +88,7 @@ type InferenceRetries struct {
 	ThreeOrMore int64 `json:"three_or_more,omitempty"`
 	FourOrMore  int64 `json:"four_or_more,omitempty"`
 	InferenceStatuses
+	Upstream429     int64 `json:"upstream_429,omitempty"`
 	Upstream503     int64 `json:"upstream_503,omitempty"`
 	RecordedAfterOK int64 `json:"recorded_after_200,omitempty"`
 	Canceled        int64 `json:"canceled,omitempty"`
@@ -394,8 +395,13 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 		counts.Unclassified++
 	case origin.upstream && attempts > 0:
 		counts.Upstream++
-		if attempts > 1 && result.status == http.StatusServiceUnavailable {
-			window.Retries.Upstream503++
+		if attempts > 1 {
+			switch result.status {
+			case http.StatusTooManyRequests:
+				window.Retries.Upstream429++
+			case http.StatusServiceUnavailable:
+				window.Retries.Upstream503++
+			}
 		}
 	case origin.upstream || !authenticated && attempts > 0:
 		counts.Unclassified++
