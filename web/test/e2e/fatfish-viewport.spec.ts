@@ -2,7 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { contentHash, seedCommitForVersion } from '../../src/shared/fatfish/engine/canonical';
 import type { Level } from '../../src/shared/fatfish/engine/types';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { ADMIN_ORIGIN } from './ports';
 import { mockJson, mockPublicConfig, mockRoleSession } from './support';
 import copy from '../../src/admin/i18n/en.json' with { type: 'json' };
@@ -18,9 +19,7 @@ const sizes = [
   { width: 390, height: 844, name: 'mobile' },
 ];
 
-test('fatfish editor and playtest fit the whole field without internal scrolling', async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'admin');
@@ -126,6 +125,24 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
   );
   await page.goto(ADMIN_ORIGIN + '/limited-activities/fat-fish');
   await expect(page.getByLabel(text.canvas_label)).toBeVisible();
+});
+
+async function startPlaytest(page: Page, includeTools = false) {
+  await page.getByLabel(text.title, { exact: true }).fill('Viewport level');
+  await page.getByLabel(text.duration_seconds, { exact: true }).fill('300');
+  await page.getByLabel(text.speed_pixels_second, { exact: true }).fill('16');
+  if (includeTools) {
+    const palette = page.locator('.fatfish-tool-palette .ff-palette-piece');
+    await expect(palette.first()).toBeVisible();
+    for (const tool of await palette.all()) await tool.click();
+  }
+  await page.getByRole('button', { name: text.playtest_this_level, exact: true }).click();
+  await page.getByRole('button', { name: text.start_playtest, exact: true }).click();
+}
+
+test('fatfish editor and playtest fit the whole field without internal scrolling', async ({
+  page,
+}) => {
   const directory = process.env.NONBIRI_VISUAL_DIR;
   if (directory) await mkdir(directory, { recursive: true });
   const measurements: unknown[] = [];
@@ -232,11 +249,7 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
   expect(await editorViewport.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(
     true,
   );
-  await page.getByLabel(text.title, { exact: true }).fill('Viewport level');
-  await page.getByLabel(text.duration_seconds, { exact: true }).fill('300');
-  await page.getByLabel(text.speed_pixels_second, { exact: true }).fill('16');
-  await page.getByRole('button', { name: text.playtest_this_level, exact: true }).click();
-  await page.getByRole('button', { name: text.start_playtest, exact: true }).click();
+  await startPlaytest(page);
   const board = player.locator('.fatfish-player__board');
   await expect(board).toBeVisible();
   await measure('playtest');
@@ -252,4 +265,49 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
       join(directory, 'after-bounds.json'),
       JSON.stringify(measurements, null, 2) + '\n',
     );
+});
+
+test('enlarged playtest tools keep labels, icons and numbers inside each button', async ({
+  page,
+}) => {
+  await startPlaytest(page, true);
+  const player = page.locator('.ff-window .fatfish-player');
+  const tools = player.locator('.ff-kit-piece');
+  await expect(tools.first()).toBeVisible();
+  await withEnlargedView(page, 912, 'both', async () => {
+    expect(await tools.count()).toBeGreaterThan(1);
+    await expectControlsInFrame(tools, '.ff-kit');
+    await expectWholeWords(tools.locator('span'));
+    for (const button of await tools.all()) {
+      await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const inside = await button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const icon = el.querySelector('img')!.getBoundingClientRect();
+        const number = el.querySelector('small')!.getBoundingClientRect();
+        return (
+          [...el.children].every((child) => {
+            const r = child.getBoundingClientRect();
+            return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+          }) &&
+          (number.right <= icon.left ||
+            icon.right <= number.left ||
+            number.bottom <= icon.top ||
+            icon.bottom <= number.top)
+        );
+      });
+      expect(inside).toBe(true);
+      await button.press('Enter');
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await button.press('Space');
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+  await withEnlargedView(page, 280, 'both', async () => {
+    const select = player.locator('.fatfish-player__selection select');
+    const option = select.getByRole('option', { name: /Inference card/ });
+    await select.selectOption({ label: await option.innerText() });
+    const caption = player.locator('.nb-wrapping-select__label');
+    await expect(caption).toHaveText(/Inference card/);
+    await expectWholeWords(caption);
+  });
 });
