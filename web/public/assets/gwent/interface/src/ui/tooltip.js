@@ -23,10 +23,12 @@ function show(target) {
     document.getElementById('arena-help')?.open
   )
     return;
-  const hasHelp = target.matches('[aria-haspopup="dialog"]');
+  // Keep both the control and the adjacent explanation button visible.
+  const helpArea =
+    target.closest('.leader-picker, .leader-control') || target.closest('[aria-haspopup="dialog"]');
   // A dialog with a transform changes the containing block of a fallback
   // fixed hint. The help button can always open its own native dialog.
-  if (hasHelp && !layer.showPopover && target.closest('dialog[open]')) return;
+  if (helpArea && !layer.showPopover && target.closest('dialog[open]')) return;
   active = target;
   layer.textContent = target.dataset.tooltip;
   layer.style.setProperty(
@@ -36,7 +38,7 @@ function show(target) {
   layer.hidden = false;
   if (layer.showPopover) layer.showPopover();
   else (target.closest('dialog[open]') || document.body).append(layer);
-  const rect = target.getBoundingClientRect();
+  const rect = (helpArea || target).getBoundingClientRect();
   const width = layer.offsetWidth,
     height = layer.offsetHeight;
   // The frame is as tall as the entire page, including offscreen rows.
@@ -48,12 +50,12 @@ function show(target) {
   if (left + width > right - 12) left = rect.left - width - 12;
   left = Math.max(12, Math.min(left, right - width - 12));
   let top = rect.width > width * 1.5 ? rect.bottom + 10 : rect.top;
-  if (hasHelp && left < rect.right && left + width > rect.left) {
+  if (helpArea && left < rect.right && left + width > rect.left) {
     top = rect.bottom + 10;
     if (top + height > end - 12) top = rect.top - height - 10;
     if (top < start + 12) return hide();
   }
-  if (hasHelp && (height + 24 > end - start || layer.scrollHeight > layer.clientHeight))
+  if (helpArea && (height + 24 > end - start || layer.scrollHeight > layer.clientHeight))
     return hide();
   top = Math.max(start + 12, Math.min(top, end - height - 12));
   layer.style.left = `${left}px`;
@@ -104,7 +106,11 @@ function initialize() {
   });
   document.addEventListener('pointerdown', hide);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hide();
+    if (event.key !== 'Escape') return;
+    // Let Escape dismiss a visible preview before cancelling a native dialog.
+    if (active?.isConnected || event.repeat) event.preventDefault();
+    focusTarget = null;
+    hide();
   });
   const hideAfterLayout = () => {
     // Auto-scrolling a hovered hand into view must not cancel its pending hint.

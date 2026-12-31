@@ -462,3 +462,65 @@ test('a failed card download waits for an explicit reload', async ({ page }) => 
   expect(attempts).toBe(2);
   errors.assertResourceErrors([503]);
 });
+
+test('dismissing a leader preview preserves the unsaved deck', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') return route.fulfill({ json: snapshot });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path.endsWith('/state'))
+      return route.fulfill({
+        json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+      });
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const arena = page.frameLocator('iframe.gwent-original-frame');
+  const edit = arena.locator('#edit-deck');
+  await arena.locator('#player-faction').selectOption('deepseek');
+  await edit.click();
+  const picker = arena.locator('#deck-leader-select');
+  const field = arena.locator('#deck-name');
+  const editor = arena.locator('#deck-editor');
+  const tip = arena.locator('#arena-tooltip');
+  await field.fill('draft');
+  const [choice] = await picker.selectOption({ index: 1 });
+  await picker.hover();
+  await expect(tip).toContainText('检查点调度');
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(editor).toBeVisible();
+  await expect(field).toHaveValue('draft');
+  await expect(picker).toHaveValue(choice);
+  await page.setViewportSize({ width: 280, height: 610 });
+  await page.mouse.move(4, 4);
+  const help = arena.locator('#deck-leader .deck-help');
+  await help.press('Shift+Tab');
+  await expect(picker).toBeFocused();
+  await expect(tip).toBeHidden();
+  await help.press('Enter');
+  await expect(arena.locator('#arena-help')).toContainText('检查点调度');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
+  await expect(field).toHaveValue('draft');
+  await expect(picker).toHaveValue(choice);
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(edit).toBeFocused();
+  errors.assertNone();
+});
