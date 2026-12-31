@@ -1,7 +1,7 @@
 import { useLongPending } from './QueryFeedback';
 import { RetryButton } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import type { ReactElement, ReactNode, Ref } from 'react';
+import { useId, type ReactElement, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   isApiError,
@@ -212,6 +212,7 @@ interface ErrorDetail {
 
 export function ErrorState({
   error,
+  title,
   onRetry,
   retryRef,
   retryPending,
@@ -220,6 +221,7 @@ export function ErrorState({
   detail,
 }: {
   error: unknown;
+  title?: string;
   onRetry?: () => void;
   retryRef?: Ref<HTMLButtonElement>;
   retryPending?: boolean;
@@ -229,6 +231,7 @@ export function ErrorState({
   detail?: ErrorDetail;
 }) {
   const { t } = useTranslation();
+  const titleID = useId();
   const unauthorized = isUnauthorized(error);
   const networkTerms =
     onRetry && isApiError(error) && error.code === 'network_error'
@@ -243,10 +246,10 @@ export function ErrorState({
         <Icon name="error" />
       </span>
       <div>
-        <h2>
+        <h2 id={title ? titleID : undefined}>
           {unauthorized
             ? withWordBreaks(t('common.authRequiredTitle'), ['需要', '登录'])
-            : t('common.error')}
+            : (title ?? t('common.error'))}
         </h2>
         <p>
           <RequestErrorText
@@ -270,7 +273,13 @@ export function ErrorState({
           </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
-          <RetryButton ref={retryRef} type="button" pending={retryPending} onClick={onRetry}>
+          <RetryButton
+            ref={retryRef}
+            type="button"
+            pending={retryPending}
+            onClick={onRetry}
+            aria-describedby={title ? titleID : undefined}
+          >
             {retryLabel ?? t('common.retry')}
           </RetryButton>
         ) : null}

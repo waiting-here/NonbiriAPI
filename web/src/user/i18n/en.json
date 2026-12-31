@@ -4061,6 +4061,8 @@
       "discoverModels": "Fetch the provider's model list"
     },
     "attendance": {
+      "listLabel": "Sign-in events",
+      "assetLabel": "Reward names",
       "title": "Sign-in activities",
       "intro": "Check in once per event each day. You can join several. Reach a milestone and its rewards arrive automatically.",
       "status": {

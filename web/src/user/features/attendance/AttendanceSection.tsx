@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
+import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SectionHead, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -335,13 +336,31 @@ function AttendanceCard({
   );
 }
 
-export function AttendanceSection({ account }: { account: string }) {
+export function AttendanceSection({
+  account,
+  headingRef,
+  nextHeading,
+}: {
+  account: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  nextHeading?: () => HTMLHeadingElement | null;
+}) {
   const { t } = useTranslation();
   const { query, pager } = useAttendancePage(false, account);
   const assets = useQuery({
     queryKey: [...rewardKeys.user(account), 'assets'],
     queryFn: ({ signal }) => getAssets({ account }, signal),
     enabled: !!account,
+  });
+  const localHeading = useRef<HTMLHeadingElement>(null);
+  const heading = headingRef ?? localHeading;
+  const listRead = useActivityReadRetry(query, heading, {
+    label: t('user.attendance.listLabel'),
+    nextHeading,
+  });
+  const assetRead = useActivityReadRetry(assets, heading, {
+    label: t('user.attendance.assetLabel'),
+    nextHeading,
   });
   const items = query.data?.items ?? [];
   const paused = query.data?.available === false;
@@ -351,14 +370,14 @@ export function AttendanceSection({ account }: { account: string }) {
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
   return (
     <section id="attendance" className="attendance-section" aria-label={t('user.attendance.title')}>
-      <SectionHead title={t('user.attendance.title')} description={t('user.attendance.intro')} />
+      <SectionHead
+        title={t('user.attendance.title')}
+        headingRef={heading}
+        description={t('user.attendance.intro')}
+      />
       <div {...pager.results(t('user.attendance.title'))} className="nb-stack">
-        {query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : null}
-        {assets.error && <ErrorState error={assets.error} onRetry={() => void assets.refetch()} />}
+        {listRead.feedback ?? (query.isPending ? <LoadingState /> : null)}
+        {assetRead.feedback}
         {paused && items.length > 0 ? <Note tone="warn">{t('user.attendance.paused')}</Note> : null}
         {query.data && items.length === 0 ? (
           <EmptyState

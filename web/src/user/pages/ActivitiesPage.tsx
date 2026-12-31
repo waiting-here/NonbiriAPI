@@ -1,11 +1,11 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
-import { useActionFeedback } from '../components/useActionFeedback';
+import { useActivityReadRetry } from '../components/useActivityReadRetry';
 import { ActivityReadError, isInvalidActivityResponse } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
+import { Card, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
 import { Note, StatusBadge } from '@shared/components/ui';
 import { UserPageGate } from '../components/UserPageGate';
 import { Fold } from '@shared/components/ui/Fold';
@@ -65,33 +65,12 @@ function ActivityReadState({
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation();
-  // The first refetch clears query.error until the new read settles.
-  // Keep the retry control mounted without retaining any account data.
-  const [retryError, setRetryError] = useState<Error | null>(null);
-  const pending = query.isFetching || query.isPaused || retryError !== null;
-  const retryRef = useRef<HTMLButtonElement>(null);
-  const begin = useActionFeedback(pending, () => ({
-    message: query.data ? heading.current : retryRef.current,
-  }));
-  if (query.data) return null;
-  const error = query.error ?? retryError;
-  const paused = query.isPaused
-    ? withWordBreaks(t('user.activities.readFailure.paused'), [
-        '读取',
-        '暂停',
-        '联网',
-        '回到',
-        '本页',
-        '自动',
-        '继续',
-      ])
-    : null;
-  const notice = paused && (
-    <div className="economy-read-state">
-      <Note>{paused}</Note>
-    </div>
+  const { error, feedback, paused, pending, retry, retryRef } = useActivityReadRetry(
+    query,
+    heading,
   );
-  if (!error && notice) return notice;
+  if (query.data) return null;
+  if (!error && feedback) return feedback;
   if (!error)
     return (
       <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
@@ -107,19 +86,7 @@ function ActivityReadState({
         ))}
       </div>
     );
-  const retry = () => {
-    if (pending) return;
-    begin();
-    setRetryError(error);
-    void query.refetch({ cancelRefetch: false }).finally(() => setRetryError(null));
-  };
-  if (!isInvalidActivityResponse(error))
-    return (
-      <>
-        <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />
-        {notice}
-      </>
-    );
+  if (!isInvalidActivityResponse(error)) return feedback;
   const section = error instanceof ActivityReadError ? error.section : 'response';
   const message = {
     response: 'user.activities.readFailure.response',
@@ -181,6 +148,7 @@ function ActivityReadState({
 function ActivitiesContent() {
   const { t } = useTranslation();
   const session = useUserSession();
+  const attendanceHeading = useRef<HTMLHeadingElement>(null);
   const permanentHeading = useRef<HTMLHeadingElement>(null);
   const activities = useActivities();
   const refresh = useActivityRefresh(activities);
@@ -203,12 +171,23 @@ function ActivitiesContent() {
           </Link>
         }
       />
-      <LimitedActivitiesSection hideEmpty>
+      <LimitedActivitiesSection
+        key={accountID}
+        hideEmpty
+        nextHeading={() => attendanceHeading.current ?? permanentHeading.current}
+      >
         {gacha.data?.enabled && gacha.data.pools.length > 0 ? (
           <GachaPoolEntries pools={gacha.data.pools} />
         ) : null}
       </LimitedActivitiesSection>
-      {accountID && <AttendanceSection key={accountID} account={accountID} />}
+      {accountID && (
+        <AttendanceSection
+          key={accountID}
+          account={accountID}
+          headingRef={attendanceHeading}
+          nextHeading={() => permanentHeading.current}
+        />
+      )}
       <section className="economy-permanent-section" aria-label={t('common.activities.permanent')}>
         <SectionHead title={t('common.activities.permanent')} headingRef={permanentHeading} />
         <ActivityReadState key={accountID} query={activities} heading={permanentHeading} />

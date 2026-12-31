@@ -6,7 +6,8 @@ import {
   StatusBadge,
   WrappingSelect,
 } from '@shared/components/ui';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
@@ -53,7 +54,12 @@ const nextStep = {
 export function LimitedActivitiesSection({
   hideEmpty = false,
   children,
-}: { hideEmpty?: boolean; children?: ReactNode } = {}) {
+  nextHeading,
+}: {
+  hideEmpty?: boolean;
+  children?: ReactNode;
+  nextHeading?: () => HTMLHeadingElement | null;
+} = {}) {
   const text = useActivityText(),
     session = useUserSession(),
     client = useQueryClient(),
@@ -63,15 +69,13 @@ export function LimitedActivitiesSection({
     queryFn: () => economySessionRequest(client, getDirectory, account),
     enabled: !!account && !session.error && !session.isFetching,
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const read = useActivityReadRetry(query, heading, { nextHeading });
   if (hideEmpty && query.data?.length === 0 && !query.error && !children) return null;
   return (
     <section className="limited-section" aria-label={text('common.limitedTimeActivities')}>
-      <SectionHead title={text('common.limitedTimeActivities')} />
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : null}
+      <SectionHead title={text('common.limitedTimeActivities')} headingRef={heading} />
+      {read.feedback ?? (query.isPending ? <LoadingState /> : null)}
       {query.data?.length === 0 && !children ? (
         <EmptyState title={text('common.noLimitedTimeActivitiesAreListed')} body="" />
       ) : null}

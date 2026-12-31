@@ -4061,6 +4061,8 @@
       "discoverModels": "从服务商获取模型列表"
     },
     "attendance": {
+      "listLabel": "签到列表",
+      "assetLabel": "奖励名称",
       "title": "签到活动",
       "intro": "同一天可以参加多期，每期都要单独签到。满指定天数，奖励自动到账。",
       "status": {

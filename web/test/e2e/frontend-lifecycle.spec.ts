@@ -6,6 +6,7 @@ import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { gachaSnapshot } from '../fixtures/gacha';
+import { attendanceAssets, attendancePage } from '../unit/attendance';
 import { loanActivity } from '../fixtures/loans';
 import { mockConnectionResources } from './connection-fixtures';
 
@@ -466,3 +467,91 @@ for (const language of ['en', 'zh'] as const) {
     });
   });
 }
+
+test('activity retries stay with the failed read and move to a heading on recovery', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-03T10:00:00Z'));
+  await page.setViewportSize({ width: 393, height: 741 });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await page.route('**/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+  );
+  await page.route('**/api/activities', (route) => route.fulfill({ json: loanActivity() }));
+  await page.route('**/api/events', (route) =>
+    route.fulfill({ contentType: 'text/event-stream', body: ': ready\n\n' }),
+  );
+  const records = [
+    { path: 'attendance', data: attendancePage() },
+    { path: 'rewards/assets', data: attendanceAssets },
+    { path: 'limited-activities', data: [] },
+  ];
+  const counts = [0, 0, 0];
+  const repaired = new Set<string>();
+  const writes: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const [index, { path, data }] of records.entries()) {
+    await page.route('**/api/' + path + '**', async (route) => {
+      if (route.request().method() !== 'GET') {
+        writes.push(path);
+        return route.fulfill({ status: 405, json: {} });
+      }
+      counts[index]++;
+      if (!repaired.has(path)) return route.abort('failed');
+      if (index === 0) await held;
+      return route.fulfill({ json: data });
+    });
+  }
+  await page.goto(USER_ORIGIN + '/activities');
+  const attendance = page.locator('#attendance');
+  const list = attendance.getByRole('alert').filter({ hasText: '签到列表' }).getByRole('button');
+  const assets = attendance.getByRole('alert').filter({ hasText: '奖励名称' }).getByRole('button');
+  const limited = page.locator('.limited-section').getByRole('button', { name: '重试' });
+  await expect(attendance.getByRole('alert')).toHaveCount(2);
+  await expect(limited).toBeVisible();
+  const initial = [...counts];
+  repaired.add('attendance');
+  try {
+    await list.press('Enter');
+    await expect(list).toBeFocused();
+    await expect(list).toBeDisabled();
+    await expect(assets).toBeEnabled();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => counts).toEqual([initial[0] + 1, initial[1], initial[2]]);
+  } finally {
+    release();
+  }
+  const title = attendance.locator('.nb-section-head h2');
+  await expect(title).toBeFocused();
+  await expect(attendance.getByText('Autumn days', { exact: true }).first()).toBeVisible();
+  await assets.press('Enter');
+  await expect.poll(() => counts[1]).toBeGreaterThan(initial[1]);
+  await expect(assets).toBeEnabled();
+  await expect(assets).toBeFocused();
+  repaired.add('rewards/assets');
+  await page.keyboard.press('Enter');
+  await expect(assets).toHaveCount(0);
+  await expect(title).toBeFocused();
+  repaired.add('limited-activities');
+  await limited.focus();
+  try {
+    await page.context().setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.keyboard.press('Enter');
+    await expect(limited).toBeFocused();
+    await expect(limited).toBeDisabled();
+    await expect(page.locator('.limited-section')).toContainText('读取已暂停');
+    expect(counts[2]).toBe(initial[2]);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(limited).toHaveCount(0);
+  await expect(title).toBeFocused();
+  expect(counts[2]).toBe(initial[2] + 1);
+  expect(writes).toEqual([]);
+});
