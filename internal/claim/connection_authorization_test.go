@@ -119,6 +119,10 @@ func TestLastClaimReleaseRetiresDeletedCredential(t *testing.T) {
  deleted_at=?,updated_at=?,revision=revision+1 WHERE id=?`, f.clock.Load(), f.clock.Load(), input.Candidate.Authorization.CredentialID); err != nil {
 		t.Fatal(err)
 	}
+	// Without a current credential the active claim is still a live reference.
+	if pending, err := hasOrphanSecretWork(ctx, f.store.ReadDB(), f.clock.Load()); err != nil || pending {
+		t.Fatalf("active claim reported as orphan work: pending=%t err=%v", pending, err)
+	}
 	for range 2 {
 		if _, err := f.service.ReleaseUndispatched(ctx, handle); err != nil {
 			t.Fatal(err)
@@ -129,6 +133,9 @@ func TestLastClaimReleaseRetiresDeletedCredential(t *testing.T) {
  s.orphaned_at IS NOT NULL FROM credential_versions v JOIN endpoint_key_secrets s ON s.id=? WHERE v.id=?`, secretID, versionID).
 		Scan(&retired, &orphaned); err != nil || !retired || !orphaned {
 		t.Fatalf("release left the last reference live: retired=%t orphaned=%t err=%v", retired, orphaned, err)
+	}
+	if pending, err := hasOrphanSecretWork(ctx, f.store.ReadDB(), f.clock.Load()); err != nil || !pending {
+		t.Fatalf("released claim not detected at cutoff: pending=%t err=%v", pending, err)
 	}
 }
 
