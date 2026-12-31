@@ -1,4 +1,5 @@
 /* global document, window, requestAnimationFrame, cancelAnimationFrame, Node */
+import { messageBreaks } from '@shared/components/messageBreaks';
 import { castProgress } from './progress';
 
 export function mountLake(root, bridge) {
@@ -3661,6 +3662,26 @@ export function mountLake(root, bridge) {
     }
   }
   on(window, 'focus', focusOverlay);
+  function progressMessage(element, message) {
+    if (bridge.language === 'en') {
+      // Keep the native copy translator and its cached text node.
+      element.textContent = message;
+      return;
+    }
+    if (element.textContent === message) return;
+    const breaks = messageBreaks(message, ['接续', '重试', '进行中', '页面']);
+    if (!breaks?.length) {
+      element.textContent = message;
+      return;
+    }
+    const children = [];
+    let start = 0;
+    for (const end of breaks) {
+      children.push(message.slice(start, end), document.createElement('wbr'));
+      start = end;
+    }
+    element.replaceChildren(...children, message.slice(start));
+  }
   function syncCast() {
     const wasHidden = ui.overlay.hidden;
     const focused = wasHidden ? null : document.activeElement;
@@ -3670,9 +3691,9 @@ export function mountLake(root, bridge) {
     const recovery = notice?.recovery;
     const status = bridge.snapshot().status;
     const paused = game.paused && status !== 'saving' && status !== 'running';
-    if (notice && paused) ui.overlayText.textContent = notice.message;
+    if (notice && paused) progressMessage(ui.overlayText, notice.message);
     ui.overlayNotice.toggleAttribute('hidden', !notice || paused);
-    if (notice && !paused) ui.overlayNotice.textContent = notice.message;
+    if (notice && !paused) progressMessage(ui.overlayNotice, notice.message);
     ui.overlayButton.toggleAttribute('hidden', Boolean(recovery));
     ui.overlayRecovery.toggleAttribute('hidden', !recovery);
     if (recovery) ui.overlayRecovery.textContent = recovery.label;
@@ -3823,7 +3844,7 @@ export function mountLake(root, bridge) {
         ui.catchArt.toggleAttribute('hidden', true);
         ui.overlayTitle.textContent = '先歇一会儿';
         const progress = castProgress(current.status, bridge.readonly());
-        ui.overlayText.textContent = bridge.text(progress.hint);
+        if (!bridge.notice) progressMessage(ui.overlayText, bridge.text(progress.hint));
         ui.overlayButton.textContent = progress.action ? bridge.text(progress.action) : '';
         ui.overlaySecondary.toggleAttribute('hidden', true);
         ui.overlayBasket.toggleAttribute('hidden', true);

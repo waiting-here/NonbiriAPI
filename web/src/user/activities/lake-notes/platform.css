@@ -128,6 +128,15 @@
   white-space: normal;
   text-wrap: balance;
 }
+.lake-original #gameRoot :is(#overlayText, #overlayNotice) {
+  text-wrap: balance;
+}
+.lake-original #gameRoot :is(#overlayText, #overlayNotice):lang(en) {
+  font-family: var(--nb-font-sans);
+}
+.lake-original #gameRoot :is(#overlayText, #overlayNotice):has(wbr) {
+  word-break: keep-all;
+}
 .lake-original #gameRoot #overlayNotice {
   font-weight: var(--nb-font-weight-semibold);
   color: var(--lakeink);

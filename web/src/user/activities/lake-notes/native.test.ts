@@ -238,6 +238,38 @@ test.each([true, false])(
   },
 );
 
+test('the cast notice wraps between words without changing the saved progress message', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  result.cast.paused = true;
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'paused', result, error: null });
+  const message = '已暂停，进度已保存。';
+  bridge.text = (key) => (key === 'pausedSaved' ? message : String(key));
+  const body = root.querySelector('#overlayText')!;
+  game.refresh();
+  expect(body.textContent).toBe(message);
+  expect(body.querySelector('wbr')).not.toBeNull();
+  const saved = body.firstChild;
+  game.refresh();
+  expect(body.firstChild).toBe(saved);
+  bridge.notice = { message: '请查看最新进度，再接续。' };
+  game.refresh();
+  expect(body.textContent).toBe(bridge.notice.message);
+  expect(body.querySelector('wbr')).not.toBeNull();
+  expect(body.innerHTML).not.toContain('接<wbr>续');
+  bridge.notice = { message: '这根竿正在进行中，本页只能查看。在这里接续后，其他页面将停止操控。' };
+  game.refresh();
+  expect(body.textContent).toBe(bridge.notice.message);
+  expect(body.innerHTML).toContain('进行中');
+  expect(body.innerHTML).toContain('页面');
+  bridge.notice = null;
+  game.refresh();
+  expect(body.textContent).toBe(message);
+  expect(bridge.resume).not.toHaveBeenCalled();
+  game.dispose();
+});
+
 test('the pause dialog keeps reads and exit reachable without transferring control', () => {
   const { root, profile, bridge, game } = fixture();
   const { prediction, result } = castFixture(profile, 'fish');
