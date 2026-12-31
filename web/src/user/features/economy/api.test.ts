@@ -77,6 +77,19 @@ describe('permanent activity read failures', () => {
     await expect(result).rejects.not.toThrow(/private-marker/);
   });
 
+  it('keeps the response status when a partial activity reply cannot be read', async () => {
+    const response = new Response('{"master":', {
+      status: 206,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7')).rejects.toMatchObject({
+      code: 'invalid_response',
+      status: 206,
+      section: 'body',
+    });
+  });
+
   it('accepts valid activity data regardless of a mislabeled media type', async () => {
     const response = new Response(JSON.stringify(loanActivity()), {
       headers: { 'Content-Type': 'text/html' },

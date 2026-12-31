@@ -1037,6 +1037,15 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
   };
 }
 
+export function isInvalidActivityResponse(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.code === 'invalid_response' &&
+    error.status >= 200 &&
+    error.status < 300
+  );
+}
+
 type ActivitySection = 'master' | 'loan' | 'welfare' | 'thursday';
 
 // Only attach a locally chosen section. A malformed payload must never
@@ -1058,8 +1067,7 @@ function activitySection<T>(section: ActivitySection, read: () => T): T {
   try {
     return read();
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'invalid_response')
-      throw new ActivityReadError(section, error);
+    if (isInvalidActivityResponse(error)) throw new ActivityReadError(section, error);
     throw error;
   }
 }

@@ -5,6 +5,7 @@ import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   ActivityReadError,
+  isInvalidActivityResponse,
   normalizeActivitiesSnapshot,
   normalizeWelfareReceipt,
   normalizeContributionReceipt,
@@ -254,8 +255,7 @@ export async function getActivities(
       },
     });
   } catch (error) {
-    if (!isApiError(error) || error.code !== 'invalid_response' || error.status !== 200)
-      throw error;
+    if (!isInvalidActivityResponse(error)) throw error;
     throw new ActivityReadError('body', error);
   }
   // Proxies can mislabel valid JSON. Only consult the media type if reading failed.

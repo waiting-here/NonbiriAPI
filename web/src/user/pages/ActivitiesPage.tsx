@@ -1,9 +1,8 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { isApiError } from '@shared/query/http';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActionFeedback } from '../components/useActionFeedback';
-import { ActivityReadError } from '../features/economy/normalize';
+import { ActivityReadError, isInvalidActivityResponse } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
@@ -97,7 +96,7 @@ function ActivityReadState({
     setRetryError(error);
     void query.refetch({ cancelRefetch: false }).finally(() => setRetryError(null));
   };
-  if (!isApiError(error) || error.code !== 'invalid_response' || error.status !== 200)
+  if (!isInvalidActivityResponse(error))
     return <ErrorState error={error} onRetry={retry} retryPending={pending} retryRef={retryRef} />;
   const section = error instanceof ActivityReadError ? error.section : 'response';
   const message = {
