@@ -461,6 +461,60 @@
   overflow-wrap: anywhere;
   padding-inline: min(1rem, 6%);
 }
+.error-state.nb-state:has(> div > .nb-btn--retry) > div > p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+/* When the card stacks, keep the failure and its retry together. */
+@container (width < 16rem) {
+  .error-state.nb-state:has(> div > .nb-btn--retry) {
+    padding: min(0.75rem, 12px) 4%;
+    gap: min(0.5rem, 8px);
+    min-height: 0;
+    border-radius: min(var(--nb-radius-card), 16px);
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > .nb-state__icon {
+    display: none;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > h2 {
+    font-size: min(var(--nb-font-size-lg), 20px);
+    line-height: 1.25;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > p {
+    font-size: min(1rem, 17px);
+    line-height: 1.4;
+    margin-bottom: min(0.6rem, 10px);
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > :is(h2, p):lang(zh) {
+    text-wrap: balance;
+  }
+  .error-state.nb-state > div > .nb-btn--retry {
+    min-height: min(2.75rem, 44px);
+    font-size: min(1rem, 18px);
+    padding: min(0.5rem, 8px) 5%;
+    line-height: 1.25;
+  }
+}
+@container (width < 200px) {
+  .error-state.nb-state:has(> div > .nb-btn--retry) {
+    padding: 6px 3%;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > h2 {
+    font-size: min(1rem, 16px);
+    margin-bottom: 3px;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > p {
+    font-size: min(1rem, 14px);
+    margin-bottom: 6px;
+    line-height: 1.25;
+  }
+  .error-state.nb-state > div > .nb-btn--retry {
+    min-height: min(2.75rem, 36px);
+    font-size: min(1rem, 16px);
+    padding: 4px 4%;
+    gap: 4px;
+  }
+}
 
 /* The first read may fail before a station shell or account is available. */
 .nb-station-read {

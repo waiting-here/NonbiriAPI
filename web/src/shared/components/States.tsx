@@ -230,6 +230,10 @@ export function ErrorState({
 }) {
   const { t } = useTranslation();
   const unauthorized = isUnauthorized(error);
+  const networkTerms =
+    onRetry && isApiError(error) && error.code === 'network_error'
+      ? ['网络', '请求', '失败', '检查', '连接', '重试']
+      : undefined;
   return (
     <div
       className={`state-panel error-state nb-state nb-state--error${unauthorized ? ' nb-state--guest' : ''}`}
@@ -247,7 +251,9 @@ export function ErrorState({
         <p>
           <RequestErrorText
             error={error}
-            keepTogether={unauthorized ? ['当前', '会话', '登录', '继续'] : keepTogether}
+            keepTogether={
+              unauthorized ? ['当前', '会话', '登录', '继续'] : (keepTogether ?? networkTerms)
+            }
           />
         </p>
         {unauthorized && (

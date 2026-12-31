@@ -436,3 +436,33 @@ test('permanent activities identify an unreadable section and retry only the rea
   await expect(section.getByRole('heading', { name: '常驻活动' })).toBeFocused();
   expect(writes).toEqual([]);
 });
+
+for (const language of ['en', 'zh'] as const) {
+  test(`activity read errors keep their words and retry controls together in ${language}`, async ({
+    page,
+  }) => {
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), language);
+    await page.route('**/api/gacha/entry', (route) =>
+      route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+    );
+    for (const path of ['activities', 'attendance', 'rewards/assets', 'limited-activities']) {
+      await page.route('**/api/' + path + '**', (route) => route.abort('failed'));
+    }
+    await page.goto(USER_ORIGIN + '/activities');
+    const alerts = page.locator('main [role="alert"]');
+    const retry = alerts.getByRole('button', {
+      name: language === 'zh' ? '重试' : 'Retry',
+      exact: true,
+    });
+    await expect(retry).toHaveCount(4);
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectSingleLineActions(retry, 4);
+      await expectWholeWords(
+        alerts.locator('h2, p'),
+        '问题|网络|请求|失败|检查|连接|重试|[A-Za-z]{3,}',
+      );
+    });
+  });
+}
