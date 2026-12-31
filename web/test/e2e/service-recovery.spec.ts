@@ -37,7 +37,9 @@ for (const width of [1440, 390]) {
       for (const animation of button.closest('.nb-sheet')!.getAnimations()) animation.finish();
       return initial && hit();
     });
-    await hold.evaluate((element) => element.remove());
+    await hold.evaluate((node) => {
+      node.parentNode?.removeChild(node);
+    });
     expect(staysClickable).toBe(true);
     await sheet
       .getByLabel(services.serviceAddress, { exact: true })
