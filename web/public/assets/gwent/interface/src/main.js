@@ -140,7 +140,7 @@ export async function boot(storage, host) {
   updateSound();
   document.getElementById('view-rules').onclick = () => showRulesGuide(arena);
   document.getElementById('loading-label').hidden = true;
-  document.getElementById('launch-play').disabled = false;
+  document.getElementById('view-rules').disabled = false;
   const setup = new PlatformSetup(arena, deckEditor, host);
   return { arena, setup, catalog };
 }

@@ -48,6 +48,7 @@ export function GwentGame({
   const account = useUserSession(false);
   const duel = useDuel(gwentCodec, refreshWallets, !companion);
   const frame = useRef<HTMLIFrameElement>(null);
+  const reload = useRef<HTMLButtonElement>(null);
   const activeRead = useRef<AbortController | null>(null);
   const lastIntent = useRef<Extract<DuelIntent, { kind: 'queue' }> | null>(null);
   const [frameVersion, setFrameVersion] = useState(0);
@@ -159,8 +160,11 @@ export function GwentGame({
       return;
     }
     if (message.type === 'ready' || message.type === 'mounted') {
-      if (message.type === 'mounted')
+      if (message.type === 'mounted') {
+        if (reload.current && reload.current === document.activeElement)
+          frame.current?.focus({ preventScroll: true });
         setFrameStatus({ accountID: snapshot.accountID, status: 'mounted' });
+      }
       publish();
       return;
     }
@@ -354,6 +358,7 @@ export function GwentGame({
               : t('正在加载卡牌界面…', 'Loading the card interface…')}
           </p>
           <button
+            ref={reload}
             type="button"
             className="nb-btn nb-btn--secondary"
             onClick={() => {

@@ -386,3 +386,48 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
     await page.keyboard.up('Enter');
   }
 });
+
+test('a failed card download waits for an explicit reload', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') return route.fulfill({ json: snapshot });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path.endsWith('/state'))
+      return route.fulfill({
+        json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+      });
+    return route.fallback();
+  });
+  let attempts = 0;
+  await page.route('**/interface/src/cards/cards.json', (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 503, body: 'Unavailable' });
+    return route.continue();
+  });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const fallback = page.locator('.gwent-frame-fallback');
+  const frame = page.locator('iframe.gwent-original-frame');
+  const arena = frame.contentFrame();
+  await expect(fallback.getByRole('status')).toContainText(/Could not load|未能加载/);
+  await expect(arena.locator('#platform-history')).toBeDisabled();
+  await expect(arena.locator('#platform-back')).toBeVisible();
+  expect(attempts).toBe(1);
+  await fallback.getByRole('button').press('Enter');
+  await expect(fallback).toHaveCount(0);
+  await expect(frame).toBeFocused();
+  await expect(arena.locator('#platform-history')).toBeEnabled();
+  expect(attempts).toBe(2);
+  errors.assertResourceErrors([503]);
+});

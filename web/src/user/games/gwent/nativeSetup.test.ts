@@ -18,6 +18,14 @@ beforeEach(() => {
     select.value = id === 'player-faction' ? 'openai' : 'deepseek';
   }
 });
+it('only offers a working exit before the card interface starts', () => {
+  expect(document.getElementById('platform-back')).toHaveAttribute('href', '/games');
+  expect(document.querySelector('.setup-op')).not.toBeVisible();
+  for (const button of document.querySelectorAll(
+    '.topnav button, .setup-me button, .setup-me select, .setup-actions button',
+  ))
+    expect(button).toBeDisabled();
+});
 it('uses the selected deck for player matching and free companion starts', () => {
   const decks = new DeckStore(cards, localStorage);
   const arena = { catalog: cards, decks, view: { modalOpen: false } };
@@ -43,6 +51,9 @@ it('uses the selected deck for player matching and free companion starts', () =>
     home: { current: null, queue: null },
   };
   setup.update(snapshot);
+  const render = vi.spyOn(setup, 'render');
+  editor.updateSummary();
+  expect(render).toHaveBeenCalledOnce();
   document.getElementById('launch-play')!.click();
   expect(host.send).toHaveBeenLastCalledWith({
     type: 'queue',
@@ -102,7 +113,9 @@ it('boots and changes faction and sound when the storage getter is blocked', asy
       vi.fn(async () => Response.json(cards)),
     );
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn() }));
-    await boot(deckStorage('blocked'), { send: vi.fn() });
+    const { setup } = await boot(deckStorage('blocked'), { send: vi.fn() });
+    expect(document.getElementById('launch-play')).toBeDisabled();
+    setup.update({ companion: true, config: { modes: {} }, home: { current: null, queue: null } });
     const faction = document.getElementById('player-faction') as HTMLSelectElement;
     faction.value = 'deepseek';
     faction.dispatchEvent(new Event('change'));

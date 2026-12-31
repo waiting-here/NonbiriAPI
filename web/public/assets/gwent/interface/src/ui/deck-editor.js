@@ -210,7 +210,7 @@ export class DeckEditor {
       setTooltip(help, lines.filter(Boolean).join('\n'));
       document.getElementById(`${side}-deck-reroll`).hidden = !isRandomSelection(picker.value);
     }
-    document.dispatchEvent(new CustomEvent('arena-deck-change'));
+    this.onDeckChange?.();
   }
   open() {
     if (!document.getElementById('lobby').hidden && !this.arena.view.modalOpen) {

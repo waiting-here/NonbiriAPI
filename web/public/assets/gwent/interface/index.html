@@ -25,10 +25,10 @@
           <span class="brand-text">AI GWENT<small>ARENA · 算力竞技场</small></span>
         </a>
         <nav class="topnav">
-          <button id="view-cards" class="nav-button">卡牌图鉴</button>
-          <button id="view-rules" class="nav-button">竞技规则</button>
-          <button id="platform-history" class="nav-button">对局记录</button>
-          <button id="platform-rankings" class="nav-button">胜场榜</button>
+          <button id="view-cards" disabled class="nav-button">卡牌图鉴</button>
+          <button id="view-rules" disabled class="nav-button">竞技规则</button>
+          <button id="platform-history" disabled class="nav-button">对局记录</button>
+          <button id="platform-rankings" disabled class="nav-button">胜场榜</button>
         </nav>
         <span class="version"><i class="status-dot"></i>GWENT ARENA</span>
       </header>
@@ -54,16 +54,18 @@
           <section class="setup" aria-label="对局配置">
             <div class="setup-side setup-me">
               <span class="setup-role">你 · PLAYER</span>
-              <label>阵营<select id="player-faction" aria-label="你的阵营"></select></label>
-              <label>卡组<select id="player-deck" aria-label="你的卡组"></select></label>
-              <button id="edit-deck" class="ghost-button">✎ 配置卡组</button>
+              <label
+                >阵营<select id="player-faction" disabled aria-label="你的阵营"></select
+              ></label>
+              <label>卡组<select id="player-deck" disabled aria-label="你的卡组"></select></label>
+              <button id="edit-deck" disabled class="ghost-button">✎ 配置卡组</button>
             </div>
-            <div class="setup-vs" aria-hidden="true"><span>VS</span></div>
-            <div class="setup-side setup-op">
+            <div class="setup-vs" aria-hidden="true" hidden><span>VS</span></div>
+            <div class="setup-side setup-op" hidden>
               <span class="setup-role">对手</span>
               <label>阵营<select id="opponent-faction" aria-label="对手阵营"></select></label>
               <label>卡组<select id="opponent-deck" aria-label="对手卡组"></select></label>
-              <button id="view-all-cards" class="ghost-button">▤ 全部卡牌 · 216 种</button>
+              <button id="view-all-cards" disabled class="ghost-button">▤ 全部卡牌 · 216 种</button>
             </div>
             <div class="setup-actions">
               <button id="launch-play" class="primary-button launch" disabled>

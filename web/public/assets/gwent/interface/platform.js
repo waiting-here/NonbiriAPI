@@ -8,7 +8,7 @@ const channel = 'nonbiri.gwent',
   origin = window.location.origin;
 let runtime = null,
   latest = null,
-  booting = false,
+  started = false,
   platformActive = false,
   lastCurrent = null,
   lastResult = null,
@@ -41,8 +41,10 @@ function viewport(value) {
   document.documentElement.style.setProperty('--visible-height', `${value.height}px`);
 }
 async function initialize(snapshot) {
-  if (booting || runtime) return;
-  booting = true;
+  // A new snapshot can arrive every second, including after a failure.
+  // Only the host's Reload action creates a fresh frame for another attempt.
+  if (started) return;
+  started = true;
   try {
     const result = await boot(deckStorage(snapshot.accountID), host);
     const battle = new PlatformBattle(result.arena, result.catalog, host);
@@ -83,15 +85,17 @@ async function initialize(snapshot) {
     observer.observe(document.body);
     runtime.observer = observer;
     apply(latest ?? snapshot);
+    for (const id of ['platform-history', 'platform-rankings', 'view-cards', 'view-all-cards'])
+      document.getElementById(id).disabled = false;
     send({ type: 'mounted' });
     resize();
   } catch {
+    runtime?.observer?.disconnect();
+    runtime = null;
     document.getElementById('loading-label').hidden = false;
     document.getElementById('loading-label').textContent = '卡牌界面未能加载，请刷新重试。';
     send({ type: 'failed' });
     resize();
-  } finally {
-    booting = false;
   }
 }
 function apply(snapshot) {

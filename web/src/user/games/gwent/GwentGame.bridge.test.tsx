@@ -192,8 +192,12 @@ describe('original arena platform bridge', () => {
       '/games',
     );
     dispatch(frame, { type: 'failed' });
-    expect(result.container.querySelector('.gwent-frame-fallback button')).not.toBeNull();
+    const retry = result.container.querySelector<HTMLButtonElement>(
+      '.gwent-frame-fallback button',
+    )!;
+    retry.focus();
     dispatch(frame, { type: 'mounted' });
+    expect(document.activeElement).toBe(frame);
     expect(result.container.querySelector('.gwent-frame-fallback')).toBeNull();
   });
   it('requires the terms displayed in the iframe instead of rebinding a stale ticket', async () => {
