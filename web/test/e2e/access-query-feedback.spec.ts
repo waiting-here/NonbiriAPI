@@ -396,7 +396,10 @@ test('a delayed legal section opens at its link and the mobile directory stays w
 
 test('returning to the same legal section keeps separate reading positions', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'en');
+    Reflect.deleteProperty(Crypto.prototype, 'randomUUID');
+  });
   await mockRoleSession(page, 'user', 'anonymous');
   await mockPublicConfig(page, 'user', {
     legal_terms_override_en: ['Accounts', 'Requests', 'Retention']

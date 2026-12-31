@@ -182,6 +182,10 @@ export function LegalLayout({
     // Some browsers navigate back to the fragment even after the reader
     // scrolled past it. Keep offsets only for this mounted document.
     const positions = new Map<string, { hash: string; top: number; size: string }>();
+    // Namespace this in-memory map across remounts. These local history
+    // labels never identify a request or leave the page.
+    const scope = Math.random().toString(36);
+    let nextEntry = 0;
     const measure = () => `${article.clientWidth}x${article.clientHeight}`;
     let enteredAt = measure();
     const remember = (event: MouseEvent) => {
@@ -206,7 +210,7 @@ export function LegalLayout({
         return;
       try {
         // Repeated visits to the same section need distinct history entries.
-        const key = crypto.randomUUID();
+        const key = `${scope}-${++nextEntry}`;
         window.history.replaceState({ ...state, nbLegalEntry: key }, '');
         positions.set(key, {
           hash,
