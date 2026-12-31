@@ -289,20 +289,28 @@ describe('original battlefield with authoritative actions', () => {
     expect(document.getElementById('round-summary-rows')!.children).toHaveLength(0);
     expect(document.getElementById('round-summary-lives')!.textContent).toContain('未保存生命变动');
   });
-  it('keeps results, refund amounts and the return link reachable', () => {
-    const f = fixture();
-    f.renderer.showResult({
-      outcome: 'win',
-      prize: '12',
-      refund: { balance: '0', gameBalance: '0' },
-      view: f.view,
-      you: 0,
-      ai: { first_clear: true, reward: '3' },
-    });
-    expect(document.getElementById('result-overlay')!.hidden).toBe(false);
-    expect(document.getElementById('result-subtitle')!.textContent).toContain('首次胜利奖励 3');
-    expect(document.querySelector('#result-overlay a[href="/games"]')).not.toBeNull();
-    document.getElementById('return-lobby')!.click();
-    expect(document.getElementById('lobby')!.hidden).toBe(false);
-  });
+  it.each([false, true])(
+    'keeps the result reachable without arming a rematch (focused: %s)',
+    (focused) => {
+      const f = fixture();
+      const frame = vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+      f.renderer.showResult({
+        outcome: 'win',
+        prize: '12',
+        refund: { balance: '0', gameBalance: '0' },
+        view: f.view,
+        you: 0,
+        ai: { first_clear: true, reward: '3' },
+      });
+      frame.mockRestore();
+      expect(document.activeElement).toBe(
+        focused ? document.getElementById('result-title') : document.body,
+      );
+      expect(document.getElementById('result-overlay')!.hidden).toBe(false);
+      expect(document.getElementById('result-subtitle')!.textContent).toContain('首次胜利奖励 3');
+      expect(document.querySelector('#result-overlay a[href="/games"]')).not.toBeNull();
+      document.getElementById('return-lobby')!.click();
+      expect(document.getElementById('lobby')!.hidden).toBe(false);
+    },
+  );
 });

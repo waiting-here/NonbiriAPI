@@ -565,7 +565,9 @@ export class PlatformBattle {
     document.getElementById('rematch').textContent = this.snapshot?.canRematch
       ? '再战一局'
       : '返回大厅选择新局';
-    document.getElementById('rematch').focus();
+    // A restored result must not draw focus into the frame. In an active
+    // match a held Enter key must not start the next paid round.
+    if (document.hasFocus()) document.getElementById('result-title').focus();
     tone('win');
   }
   lobby() {

@@ -11,10 +11,13 @@ let runtime = null,
   booting = false,
   platformActive = false,
   lastCurrent = null,
-  lastResult = null;
+  lastResult = null,
+  dialogTrigger = null;
 // Keep the sending frame on the stack. In WebKit a tail call from a
 // button handler can give the parent as the source of this message.
 const send = (message) => {
+  if ((message.type === 'proof' || message.type === 'rankings') && !latest?.hostDialog)
+    dialogTrigger = document.activeElement?.closest('button') ?? null;
   window.parent.postMessage({ channel, ...message }, origin);
 };
 const host = {
@@ -92,6 +95,26 @@ async function initialize(snapshot) {
   }
 }
 function apply(snapshot) {
+  if (latest?.hostDialog && !snapshot.hostDialog) {
+    // The parent restores focus to the frame. Restore the keyboard target
+    // inside it only if the same button is still available.
+    const trigger = dialogTrigger;
+    dialogTrigger = null;
+    if (trigger && latest.accountID === snapshot.accountID)
+      window.requestAnimationFrame(() => {
+        if (latest?.hostDialog || !document.hasFocus() || document.activeElement !== document.body)
+          return;
+        if (
+          trigger.isConnected &&
+          trigger.getClientRects().length &&
+          !trigger.closest('[inert], [hidden], :disabled')
+        )
+          trigger.focus({ preventScroll: true });
+        else if (!document.getElementById('result-overlay').hidden)
+          // The match ended while the player was checking its proof.
+          document.getElementById('result-title').focus();
+      });
+  }
   latest = snapshot;
   if (snapshot.viewport) viewport(snapshot.viewport);
   if (!runtime) {

@@ -315,6 +315,8 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
         json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
       });
     if (path.endsWith('/history')) return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path.endsWith('/leaderboard'))
+      return route.fulfill({ json: { window: '7d', rows: [], me: null } });
     if (path !== '/api/games/gwent/state') return route.fallback();
     const n = ++reads;
     if (n === 3) await hold;
@@ -358,6 +360,12 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
     await page.keyboard.press('Escape');
     await expect(arena.locator('#arena-dialog')).toBeHidden();
     await expect(history).toBeFocused();
+    const rankings = arena.locator('#platform-rankings');
+    await rankings.press('Enter');
+    await expect(page.locator('.gwent-host-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.gwent-host-dialog')).toBeHidden();
+    await expect(rankings).toBeFocused();
     errors.assertResourceErrors([503, 503]);
   } finally {
     release();

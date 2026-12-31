@@ -118,6 +118,7 @@ export function GwentGame({
     blocked: companion?.busy ?? duel.blocked,
     retryPending: companion?.busy ?? (duel.pending || (!duel.uncertain && duel.retryingRead)),
     uncertain: duel.uncertain,
+    hostDialog: rankings || (!!proof && proof.accountID === (account.data?.user.id ?? null)),
     canRematch: rematchFor?.accountID === (account.data?.user.id ?? null),
     remaining,
     error: feedback ?? bridgeError,
