@@ -23,6 +23,20 @@ dialog[open] {
 .setup-note strong {
   color: var(--text);
 }
+.platform-history-status {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--text);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.platform-history-status:empty {
+  display: none;
+}
+#arena-dialog button[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
 .platform-ledger {
   display: grid;
   gap: 12px;

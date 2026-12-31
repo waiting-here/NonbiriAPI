@@ -298,7 +298,8 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
   snapshot.gwent.enabled = true;
   snapshot.gwent.modes.standard.enabled = true;
   let reads = 0,
-    wallets = 0;
+    wallets = 0,
+    historyReads = 0;
   let release!: () => void;
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -314,7 +315,14 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
       return route.fulfill({
         json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
       });
-    if (path.endsWith('/history')) return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path.endsWith('/history')) {
+      if (++historyReads === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: 'service_unavailable', message: 'Try again' } },
+        });
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
     if (path.endsWith('/leaderboard'))
       return route.fulfill({ json: { window: '7d', rows: [], me: null } });
     if (path !== '/api/games/gwent/state') return route.fallback();
@@ -353,7 +361,13 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
     // This player has no current match or previous result to initialize a battle.
     const history = arena.locator('#platform-history');
     await history.click();
+    const dialog = arena.locator('#arena-dialog');
+    await expect(dialog.getByRole('status')).toContainText(
+      /对局记录未能加载|Could not load match history/,
+    );
+    await dialog.getByRole('button', { name: '重试', exact: true }).press('Enter');
     await expect(arena.locator('.platform-ledger')).toHaveText('暂无对局记录。');
+    expect(historyReads).toBe(2);
     const actions = arena.locator('#dialog-actions');
     await expect(actions.getByRole('button')).toHaveCount(1);
     await expect(actions.getByRole('button', { name: '关闭' })).toBeVisible();
@@ -366,7 +380,7 @@ test('a card table retry does not repeat the state and wallet reads', async ({ p
     await page.keyboard.press('Escape');
     await expect(page.locator('.gwent-host-dialog')).toBeHidden();
     await expect(rankings).toBeFocused();
-    errors.assertResourceErrors([503, 503]);
+    errors.assertResourceErrors([503, 503, 503]);
   } finally {
     release();
     await page.keyboard.up('Enter');

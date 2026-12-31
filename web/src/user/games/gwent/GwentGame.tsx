@@ -48,7 +48,7 @@ export function GwentGame({
   const account = useUserSession(false);
   const duel = useDuel(gwentCodec, refreshWallets, !companion);
   const frame = useRef<HTMLIFrameElement>(null);
-  const readSequence = useRef(0);
+  const activeRead = useRef<AbortController | null>(null);
   const lastIntent = useRef<Extract<DuelIntent, { kind: 'queue' }> | null>(null);
   const [frameVersion, setFrameVersion] = useState(0);
   const [frameStatus, setFrameStatus] = useState<{
@@ -146,7 +146,7 @@ export function GwentGame({
   useEffect(() => {
     publish();
   });
-  const onMessage = useEffectEvent((event: MessageEvent, controller: AbortController) => {
+  const onMessage = useEffectEvent((event: MessageEvent) => {
     if (
       event.origin !== location.origin ||
       event.source !== frame.current?.contentWindow ||
@@ -174,7 +174,8 @@ export function GwentGame({
       return;
     }
     if (message.type === 'cancel-read') {
-      readSequence.current++;
+      activeRead.current?.abort();
+      activeRead.current = null;
       return;
     }
     if (message.type === 'proof') {
@@ -270,63 +271,62 @@ export function GwentGame({
       duel.run({ kind: 'surrender', id: current.id, phaseSeq: current.phaseSeq });
       return;
     }
-    if (message.type === 'history') {
-      const readID = ++readSequence.current;
-      void readHistory(gwentCodec, message.cursor ?? null, controller.signal)
-        .then((page) => {
-          if (!controller.signal.aborted && readID === readSequence.current)
-            send({ type: 'history', page });
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && readID === readSequence.current)
-            send({
-              type: 'read-error',
-              message: t('对局记录未能加载，请重试。', 'Could not load match history. Try again.'),
-            });
+    if (message.type !== 'history' && message.type !== 'replay') return;
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const { signal } = controller;
+    const requestID: number = message.requestID;
+    void (async () => {
+      try {
+        if (message.type === 'history') {
+          const page = await readHistory(gwentCodec, message.cursor ?? null, signal);
+          if (!signal.aborted) send({ type: 'history', requestID, page });
+          return;
+        }
+        const detail = await readDetail(gwentCodec, message.id, signal);
+        if (signal.aborted) return;
+        const rounds: DuelRound<View, Round, never>[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Page<DuelRound<View, Round, never>> = await readRounds(
+            gwentCodec,
+            message.id,
+            false,
+            cursor,
+            signal,
+          );
+          if (signal.aborted) return;
+          rounds.push(...page.items);
+          cursor = page.nextCursor;
+        } while (cursor);
+        send({
+          type: 'replay',
+          requestID,
+          replay: { result: detail.result, initial: detail.initial, rounds },
         });
-    }
-    if (message.type === 'replay') {
-      const readID = ++readSequence.current;
-      void (async () => {
-        try {
-          const detail = await readDetail(gwentCodec, message.id, controller.signal);
-          if (controller.signal.aborted || readID !== readSequence.current) return;
-          const rounds: DuelRound<View, Round, never>[] = [];
-          let cursor: string | null = null;
-          do {
-            const page: Page<DuelRound<View, Round, never>> = await readRounds(
-              gwentCodec,
-              message.id,
-              false,
-              cursor,
-              controller.signal,
-            );
-            if (controller.signal.aborted || readID !== readSequence.current) return;
-            rounds.push(...page.items);
-            cursor = page.nextCursor;
-          } while (cursor);
-          if (controller.signal.aborted || readID !== readSequence.current) return;
-          send({
-            type: 'replay',
-            replay: { result: detail.result, initial: detail.initial, rounds },
-          });
-        } catch {
-          if (controller.signal.aborted || readID !== readSequence.current) return;
+      } catch {
+        if (!signal.aborted)
           send({
             type: 'read-error',
-            message: t('回放未能加载，请重试。', 'Could not load the replay. Try again.'),
+            requestID,
+            message:
+              message.type === 'history'
+                ? t('对局记录未能加载，请重试。', 'Could not load match history. Try again.')
+                : t('回放未能加载，请重试。', 'Could not load the replay. Try again.'),
           });
-        }
-      })();
-    }
+      } finally {
+        if (activeRead.current === controller) activeRead.current = null;
+      }
+    })();
   });
   useEffect(() => {
     lastIntent.current = null;
-    const controller = new AbortController();
-    const listener = (event: MessageEvent) => onMessage(event, controller);
+    const listener = (event: MessageEvent) => onMessage(event);
     window.addEventListener('message', listener);
     return () => {
-      controller.abort();
+      activeRead.current?.abort();
+      activeRead.current = null;
       window.removeEventListener('message', listener);
     };
   }, [snapshot.accountID]);

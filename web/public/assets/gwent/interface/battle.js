@@ -1,4 +1,5 @@
 /* global document, setInterval, clearInterval */
+import { HistoryDialog } from './history.js';
 import { models } from './src/ai/models.js';
 import { cardElement, updateCardElement, cardDescription, abilityNames } from './src/ui/card.js';
 import { setFactionMark } from './src/ui/faction-mark.js';
@@ -37,6 +38,7 @@ export class PlatformBattle {
   constructor(arena, catalog, host) {
     this.arena = arena;
     this.host = host;
+    this.history = new HistoryDialog(this);
     this.catalog = new Map(
       [...catalog, ...leaderDefinitions(catalog), ...runtimeForms(catalog)].map((c) => [c.id, c]),
     );
@@ -457,13 +459,13 @@ export class PlatformBattle {
     return button;
   }
   openInfo() {
-    this.host.send({ type: 'cancel-read' });
+    this.history.cancel();
     this.infoOpen = true;
     this.decision = null;
     this.choiceKey = null;
   }
   closeInfo() {
-    this.host.send({ type: 'cancel-read' });
+    this.history.cancel();
     this.infoOpen = false;
     this.choiceKey = null;
     this.arena.view.modalOpen = false;
@@ -522,6 +524,7 @@ export class PlatformBattle {
     if (!dialog.open) dialog.showModal();
   }
   showResult(result) {
+    this.history.cancel();
     this.infoOpen = false;
     document.getElementById('arena-dialog').close();
     this.decision = null;
@@ -571,6 +574,7 @@ export class PlatformBattle {
     tone('win');
   }
   lobby() {
+    this.history.cancel();
     this.stopReplay();
     this.replaying = false;
     this.view = null;
@@ -587,49 +591,9 @@ export class PlatformBattle {
     document.querySelector('.shell').inert = false;
     this.host.returnLobby();
   }
-  history(page, currentID) {
+  openHistory() {
     this.openInfo();
-    const dialog = document.getElementById('arena-dialog');
-    this.decision = null;
-    document.getElementById('dialog-title').textContent = '对局记录';
-    document.getElementById('dialog-description').textContent = '查看对局结果及当时可见的回放。';
-    document.getElementById('decision-dialog-timer').hidden = true;
-    const list = document.createElement('div');
-    list.className = 'platform-ledger';
-    for (const result of page.items) {
-      const row = document.createElement('section');
-      row.className = 'platform-history-row';
-      const text = document.createElement('span');
-      text.textContent = `${{ win: '胜利', loss: '失败', draw: '平局', system_cancelled: '系统取消' }[result.outcome]} · ${result.scores[result.you]} : ${result.scores[1 - result.you]} · ${new Date(result.terminalAt * 1000).toLocaleString()}`;
-      row.append(
-        text,
-        this.button('回放', () => this.host.send({ type: 'replay', id: result.id })),
-        this.button('随机验证', () =>
-          this.host.send({ type: 'proof', id: result.id, terminal: true }),
-        ),
-      );
-      list.append(row);
-    }
-    if (!page.items.length) list.textContent = '暂无对局记录。';
-    document.getElementById('dialog-cards').replaceChildren(list);
-    document.getElementById('dialog-actions').replaceChildren(
-      ...(currentID
-        ? [
-            this.button('验证当前对局随机性', () =>
-              this.host.send({ type: 'proof', id: currentID, terminal: false }),
-            ),
-          ]
-        : []),
-      ...(page.nextCursor
-        ? [
-            this.button('下一页', () =>
-              this.host.send({ type: 'history', cursor: page.nextCursor }),
-            ),
-          ]
-        : []),
-      this.button('关闭', () => this.closeInfo()),
-    );
-    if (!dialog.open) dialog.showModal();
+    this.history.open();
   }
   replay(replay) {
     this.stopReplay();

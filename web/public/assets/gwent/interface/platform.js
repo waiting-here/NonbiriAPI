@@ -52,7 +52,7 @@ async function initialize(snapshot) {
       if (platformActive && latest?.home?.current) battle.render(latest);
     };
     arena.label = (player) => (player.platformSide === 'self' ? '己方' : '对手');
-    document.getElementById('platform-history').onclick = () => send({ type: 'history' });
+    document.getElementById('platform-history').onclick = () => battle.openHistory();
     document.getElementById('platform-rankings').onclick = () => send({ type: 'rankings' });
     document.getElementById('platform-back').onclick = (event) => {
       if (window.parent !== window) {
@@ -122,6 +122,7 @@ function apply(snapshot) {
     return;
   }
   runtime.setup.update(snapshot);
+  runtime.battle.history.setCurrent(snapshot.home?.current?.id);
   runtime.refresh.setAttribute('aria-busy', String(!!snapshot.retryPending));
   runtime.refresh.setAttribute('aria-disabled', String(!!snapshot.retryPending));
   const current = snapshot.home?.current,
@@ -157,13 +158,12 @@ window.addEventListener('message', (event) => {
       runtime?.battle.stopReplayTimer();
       suspendSound();
     }
-  } else if (message.type === 'history')
-    runtime?.battle.history(message.page, latest?.home?.current?.id);
-  else if (message.type === 'replay') runtime?.battle.replay(message.replay);
-  else if (message.type === 'read-error') {
-    document.getElementById('loading-label').hidden = false;
-    document.getElementById('loading-label').textContent = message.message;
-  }
+  } else if (
+    message.type === 'history' ||
+    message.type === 'replay' ||
+    message.type === 'read-error'
+  )
+    runtime?.battle.history.receive(message);
 });
 window.addEventListener('pagehide', () => {
   closeSound();

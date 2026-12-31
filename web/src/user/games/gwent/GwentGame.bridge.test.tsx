@@ -167,15 +167,20 @@ describe('original arena platform bridge', () => {
             closed = resolve;
           }),
       );
-    dispatch(frame, { type: 'history', cursor: 'old' });
-    dispatch(frame, { type: 'history', cursor: 'new' });
+    dispatch(frame, { type: 'history', cursor: 'old', requestID: 1 });
+    const oldSignal = mocks.historyRead.mock.calls.at(-1)![2] as AbortSignal;
+    dispatch(frame, { type: 'history', cursor: 'new', requestID: 2 });
+    expect(oldSignal.aborted).toBe(true);
     await act(async () => newer({ items: [], nextCursor: 'new-page' }));
     await act(async () => older({ items: [], nextCursor: 'old-page' }));
     let histories = send.mock.calls.filter(([message]) => message.type === 'history');
     expect(histories).toHaveLength(1);
     expect(histories[0]![0].page.nextCursor).toBe('new-page');
-    dispatch(frame, { type: 'history' });
+    expect(histories[0]![0].requestID).toBe(2);
+    dispatch(frame, { type: 'history', requestID: 3 });
+    const closeSignal = mocks.historyRead.mock.calls.at(-1)![2] as AbortSignal;
     dispatch(frame, { type: 'cancel-read' });
+    expect(closeSignal.aborted).toBe(true);
     await act(async () => closed({ items: [], nextCursor: 'closed-page' }));
     histories = send.mock.calls.filter(([message]) => message.type === 'history');
     expect(histories).toHaveLength(1);

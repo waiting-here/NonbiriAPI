@@ -254,7 +254,13 @@ describe('original battlefield with authoritative actions', () => {
     const dismiss = () => dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     expect(dismiss()).toBe(false);
     expect(dialog.hasAttribute('open')).toBe(true);
-    f.renderer.history({ items: [], nextCursor: null }, f.snapshot.home.current.id);
+    f.renderer.openHistory();
+    const requestID = f.send.mock.calls.at(-1)![0].requestID;
+    f.renderer.history.receive({
+      type: 'history',
+      requestID,
+      page: { items: [], nextCursor: null },
+    });
     expect(document.getElementById('dialog-title')!.textContent).toBe('对局记录');
     expect(dismiss()).toBe(false);
     expect(document.getElementById('dialog-title')!.textContent).toContain('检查点恢复');
