@@ -12,7 +12,11 @@ let runtime = null,
   platformActive = false,
   lastCurrent = null,
   lastResult = null;
-const send = (message) => window.parent.postMessage({ channel, ...message }, origin);
+// Keep the sending frame on the stack. In WebKit a tail call from a
+// button handler can give the parent as the source of this message.
+const send = (message) => {
+  window.parent.postMessage({ channel, ...message }, origin);
+};
 const host = {
   send,
   returnLobby() {
@@ -64,7 +68,13 @@ async function initialize(snapshot) {
     refresh.type = 'button';
     refresh.className = 'ghost-button';
     refresh.textContent = '刷新／重试';
-    refresh.onclick = () => send({ type: 'retry' });
+    refresh.onkeydown = (event) => {
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    };
+    refresh.onclick = () => {
+      if (!latest?.retryPending) send({ type: 'retry', uncertain: !!latest?.uncertain });
+    };
+    runtime.refresh = refresh;
     result.setup.panel.append(refresh);
     const observer = new ResizeObserver(resize);
     observer.observe(document.body);
@@ -89,6 +99,8 @@ function apply(snapshot) {
     return;
   }
   runtime.setup.update(snapshot);
+  runtime.refresh.setAttribute('aria-busy', String(!!snapshot.retryPending));
+  runtime.refresh.setAttribute('aria-disabled', String(!!snapshot.retryPending));
   const current = snapshot.home?.current,
     result = snapshot.home?.latestResult;
   if (current) {

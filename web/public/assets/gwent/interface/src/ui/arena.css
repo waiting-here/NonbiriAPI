@@ -257,7 +257,13 @@ p {
   font-size: 12px;
   padding: 9px 12px;
 }
-.ghost-button:hover:not(:disabled) {
+.ghost-button[aria-busy='true'] {
+  cursor: progress;
+  border-style: dotted;
+  color: var(--text);
+  opacity: 0.75;
+}
+.ghost-button:hover:not(:disabled, [aria-disabled='true']) {
   color: var(--text);
   border-color: var(--selected-color);
 }

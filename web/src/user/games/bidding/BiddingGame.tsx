@@ -150,7 +150,7 @@ export function BiddingGame({
         entryProblem={unavailable}
         error={duel.error ?? duel.query.error}
         pending={duel.pending || duel.query.isPending}
-        refreshing={duel.query.isFetching}
+        refreshing={duel.retryingRead}
         uncertain={duel.uncertain}
         onRetry={duel.uncertain ? duel.retry : duel.retryRead}
       />

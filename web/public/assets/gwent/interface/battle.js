@@ -21,6 +21,18 @@ const choices = {
   retrieve: '上下文回收 · 选择敌方普通单位',
   copy: '选择复制目标',
 };
+// Removing even the same elements cancels a click between pointerdown and
+// pointerup and drops keyboard focus. A new decision gets a fresh target.
+function placeCards(container, cards, sameDecision) {
+  if (
+    sameDecision &&
+    cards.length === container.children.length &&
+    cards.every((card, index) => card === container.children[index])
+  )
+    return;
+  container.replaceChildren(...cards);
+}
+
 export class PlatformBattle {
   constructor(arena, catalog, host) {
     this.arena = arena;
@@ -172,9 +184,14 @@ export class PlatformBattle {
     }
   }
   render(snapshot, override) {
+    const current = snapshot.home?.current;
+    const preserveCards =
+      !this.replaying &&
+      this.snapshot &&
+      this.blocked === snapshot.blocked &&
+      this.sameDecision(current);
     this.snapshot = snapshot;
     this.blocked = snapshot.blocked;
-    const current = snapshot.home?.current;
     const previous = this.view;
     this.view = override ?? current?.view;
     if (!this.view) return;
@@ -239,13 +256,13 @@ export class PlatformBattle {
             view.legal_actions.some((a) => a.card === this.selected && a.row === row.row),
         );
         this.arena.view.score(element.querySelector('.row-number'), row.total);
-        element
-          .querySelector('.row-units')
-          .replaceChildren(
-            ...[...row.cards, ...(row.special ? [row.special] : [])].map((card) =>
-              this.tile(card, 'board', side),
-            ),
-          );
+        placeCards(
+          element.querySelector('.row-units'),
+          [...row.cards, ...(row.special ? [row.special] : [])].map((card) =>
+            this.tile(card, 'board', side),
+          ),
+          preserveCards,
+        );
         const morale = row.cards.filter((card) => card.abilities.includes('morale')).length,
           horn =
             row.special?.abilities.includes('horn') ||
@@ -260,9 +277,11 @@ export class PlatformBattle {
         setTooltip(element, `${rowNames[row.row]}：分数为本战线卡牌当前战力之和。`);
       }
     }
-    document
-      .getElementById('arena-hand')
-      .replaceChildren(...view.hand.map((card) => this.tile(card, 'hand', 'self')));
+    placeCards(
+      document.getElementById('arena-hand'),
+      view.hand.map((card) => this.tile(card, 'hand', 'self')),
+      preserveCards,
+    );
     document.getElementById('hand-label').textContent = `你的手牌 · ${view.hand.length}`;
     document.getElementById('round-label').textContent =
       `ROUND ${String(view.round).padStart(2, '0')}`;

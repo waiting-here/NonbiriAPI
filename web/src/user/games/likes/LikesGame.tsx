@@ -444,7 +444,7 @@ export function LikesGame(context: DuelLobbyContext) {
         entryProblem={entryProblem(context, mode)}
         error={duel.error ?? duel.query.error ?? catalogQuery.error}
         uncertain={duel.uncertain}
-        refreshing={duel.query.isFetching || catalogQuery.isFetching}
+        refreshing={duel.retryingRead || catalogQuery.isFetching}
         pending={duel.pending || duel.query.isPending || catalogQuery.isPending}
         onRetry={
           duel.uncertain

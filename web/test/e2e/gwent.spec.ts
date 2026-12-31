@@ -161,6 +161,22 @@ for (const theme of ['light', 'dark']) {
     const arena = page.frameLocator('iframe.gwent-original-frame');
     await expect(arena.locator('#arena-stats-op')).toContainText('Card player');
     await expect(arena.locator('.arena-row')).toHaveCount(6);
+    const handCard = arena.locator('#arena-hand button').first();
+    await handCard.focus();
+    state.current.profiles[1]!.display_name = 'Updated player';
+    await expect(arena.locator('#arena-stats-op')).toContainText('Updated player');
+    await expect(handCard).toBeFocused();
+    await handCard.hover();
+    await page.mouse.down();
+    try {
+      state.current.profiles[1]!.display_name = 'Card player';
+      await expect(arena.locator('#arena-stats-op')).toContainText('Card player');
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(arena.locator('#arena-me-close')).toHaveClass(/target-row/);
+    await handCard.click();
+    await expect(arena.locator('#arena-me-close')).not.toHaveClass(/target-row/);
     for (const size of [
       { width: 1440, height: 900 },
       { width: 1280, height: 720 },
@@ -263,3 +279,70 @@ for (const theme of ['light', 'dark']) {
     errors.assertNone();
   });
 }
+
+test('a card table retry does not repeat the state and wallet reads', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  let reads = 0,
+    wallets = 0;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') {
+      wallets++;
+      return route.fulfill({ json: snapshot });
+    }
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path !== '/api/games/gwent/state') return route.fallback();
+    const n = ++reads;
+    if (n === 3) await hold;
+    if (n === 2 || n === 3)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Try again' } },
+      });
+    return route.fulfill({
+      json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const arena = page.frameLocator('iframe.gwent-original-frame');
+  const retry = arena.getByRole('button', { name: '刷新／重试', exact: true });
+  await expect(retry).toBeVisible({ timeout: 10000 });
+  await arena.locator('.match-panel [role=status]').click();
+  await retry.focus();
+  try {
+    await page.keyboard.down('Enter');
+    await expect(retry).toHaveAttribute('aria-busy', 'true');
+    await expect(retry).toBeDisabled();
+    await expect(retry).toBeFocused();
+    await page.keyboard.down('Enter');
+    release();
+    await expect(retry).toBeEnabled();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(retry).toBeFocused();
+    await retry.click();
+    await expect(retry).toBeHidden();
+    expect(reads).toBe(4);
+    expect(wallets).toBe(3);
+    errors.assertResourceErrors([503, 503]);
+  } finally {
+    release();
+    await page.keyboard.up('Enter');
+  }
+});

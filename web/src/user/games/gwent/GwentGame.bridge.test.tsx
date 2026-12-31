@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   historyRead: vi.fn(),
   retry: vi.fn(),
+  retryRead: vi.fn(),
+  pending: false,
+  reading: false,
+  uncertain: false,
   current: null as null | { id: string; phaseSeq: string; decisionID?: string; deadline: number },
 }));
 vi.mock('../../data', () => ({
@@ -18,12 +22,17 @@ vi.mock('../common/duel/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../common/duel/api')>()),
   readHistory: mocks.historyRead,
   useDuel: () => ({
-    query: { data: { serverNow: 0, current: mocks.current, queue: null, latestResult: null } },
+    query: {
+      data: { serverNow: 0, current: mocks.current, queue: null, latestResult: null },
+    },
     run: mocks.run,
     refresh: mocks.refresh,
     retry: mocks.retry,
+    retryRead: mocks.retryRead,
+    retryingRead: mocks.reading,
     blocked: false,
-    uncertain: false,
+    pending: mocks.pending,
+    uncertain: mocks.uncertain,
   }),
 }));
 const deck = {
@@ -73,6 +82,49 @@ async function mount() {
   return { result, frame, send };
 }
 describe('original arena platform bridge', () => {
+  it('keeps a refresh separate from confirming the original move', async () => {
+    mocks.current = null;
+    const { frame, result, send } = await mount();
+    const redraw = () => result.rerender(<GwentGame {...context} />);
+    try {
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+      mocks.reading = true;
+      redraw();
+      expect(send.mock.calls.at(-1)?.[0].snapshot.retryPending).toBe(true);
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+      mocks.uncertain = true;
+      redraw();
+      expect(send.mock.calls.at(-1)?.[0].snapshot.retryPending).toBe(false);
+      dispatch(frame, { type: 'retry', uncertain: false });
+      dispatch(frame, { type: 'retry' });
+      expect(mocks.retry).not.toHaveBeenCalled();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retry).toHaveBeenCalledTimes(1);
+      mocks.pending = true;
+      redraw();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retry).toHaveBeenCalledTimes(1);
+      mocks.uncertain = mocks.pending = mocks.reading = false;
+      redraw();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+    } finally {
+      mocks.uncertain = mocks.pending = mocks.reading = false;
+    }
+  });
+  it('only forwards a companion refresh to the companion when available', async () => {
+    const onRefresh = vi.fn();
+    const { frame, result } = await mount();
+    for (const busy of [false, true]) {
+      result.rerender(
+        <GwentGame {...context} companion={{ busy, onRefresh, opponent: 'Guest' }} />,
+      );
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    }
+  });
   it('uses the displayed player match terms and retains the queued deck on rematch', async () => {
     mocks.current = null;
     const { frame } = await mount();

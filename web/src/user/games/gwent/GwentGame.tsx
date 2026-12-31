@@ -116,14 +116,17 @@ export function GwentGame({
     readOnly: companion?.readOnly,
     accepting,
     blocked: companion?.busy ?? duel.blocked,
+    retryPending: companion?.busy ?? (duel.pending || (!duel.uncertain && duel.retryingRead)),
     uncertain: duel.uncertain,
     canRematch: rematchFor?.accountID === (account.data?.user.id ?? null),
     remaining,
     error: feedback ?? bridgeError,
     availableCredits: formatCredits(spendableGameCredits(wallets).total),
   };
-  const send = (message: Record<string, unknown>) =>
+  // Avoid tail calls to postMessage in both directions (see platform.js).
+  const send = (message: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage({ channel, ...message }, location.origin);
+  };
   const viewport = () => {
     const rect = frame.current?.getBoundingClientRect();
     const headerBottom =
@@ -186,7 +189,7 @@ export function GwentGame({
       return;
     }
     if (companion) {
-      if (message.type === 'retry') companion.onRefresh?.();
+      if (message.type === 'retry' && !companion.busy) companion.onRefresh?.();
       if (!companion.busy && !companion.readOnly) {
         if (message.type === 'companion-start') companion.onStart?.(message.deck);
         if (companion.match && message.id === companion.match.id) {
@@ -202,8 +205,10 @@ export function GwentGame({
       return;
     }
     if (message.type === 'retry') {
+      // A delayed refresh must never retry an operation submitted after the click.
+      if (snapshot.retryPending || (message.uncertain ?? false) !== duel.uncertain) return;
       if (duel.uncertain) duel.retry();
-      else duel.refresh();
+      else duel.retryRead();
       return;
     }
     if (message.type === 'queue') {
