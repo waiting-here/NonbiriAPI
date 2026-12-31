@@ -185,6 +185,35 @@ describe('original arena platform bridge', () => {
     histories = send.mock.calls.filter(([message]) => message.type === 'history');
     expect(histories).toHaveLength(1);
   });
+  it('positions the card dialog below the site header in the scaled frame', async () => {
+    mocks.current = null;
+    const { frame, send } = await mount();
+    const header = document.createElement('header');
+    header.className = 'nb-user-header';
+    document.body.prepend(header);
+    try {
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 60));
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, -200, 360, 4000));
+      Object.defineProperties(frame, {
+        offsetHeight: { value: 2000 },
+        clientWidth: { value: 180 },
+      });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(send.mock.calls.at(-1)?.[0]).toMatchObject({
+        type: 'viewport',
+        viewport: {
+          top: 130,
+          width: 180,
+          height: (innerHeight - 60) / 2,
+          screenHeight: innerHeight / 2,
+        },
+      });
+    } finally {
+      header.remove();
+    }
+  });
   it('keeps a loading return and reload control until the original frame mounts', async () => {
     mocks.current = null;
     const { result, frame } = await mount();

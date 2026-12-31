@@ -33,12 +33,11 @@ function resize() {
   send({ type: 'height', height });
 }
 function viewport(value) {
-  document.documentElement.style.setProperty(
-    '--frame-viewport-height',
-    `${value.screenHeight ?? value.height}px`,
-  );
-  document.documentElement.style.setProperty('--visible-top', `${value.top}px`);
-  document.documentElement.style.setProperty('--visible-height', `${value.height}px`);
+  const root = document.documentElement;
+  root.style.setProperty('--frame-viewport-width', `${value.width ?? window.innerWidth}px`);
+  root.style.setProperty('--frame-viewport-height', `${value.screenHeight ?? value.height}px`);
+  root.style.setProperty('--visible-top', `${value.top}px`);
+  root.style.setProperty('--visible-height', `${value.height}px`);
 }
 async function initialize(snapshot) {
   // A new snapshot can arrive every second, including after a failure.

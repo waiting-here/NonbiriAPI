@@ -7,9 +7,13 @@ body {
 }
 dialog[open] {
   top: calc(var(--visible-top, 0px) + var(--visible-height, 100vh) / 2);
-  margin: 0 auto;
-  transform: translateY(-50%);
-  max-height: max(0px, calc(var(--visible-height, 100vh) - 32px));
+  left: calc(var(--frame-viewport-width, 100vw) / 2);
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  max-width: calc(var(--frame-viewport-width, 100vw) - 8px);
+  max-height: calc(var(--visible-height, 100vh) - min(32px, var(--visible-height, 100vh) / 12));
 }
 .result-overlay {
   position: absolute;

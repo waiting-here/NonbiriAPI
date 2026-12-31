@@ -130,15 +130,20 @@ export function GwentGame({
     frame.current?.contentWindow?.postMessage({ channel, ...message }, location.origin);
   };
   const viewport = () => {
-    const rect = frame.current?.getBoundingClientRect();
+    const node = frame.current;
+    const rect = node?.getBoundingClientRect();
+    // Client rects include the outer page's scaling. The child positions
+    // dialogs in its own CSS pixels, even after the parent scrolls.
+    const scale = (rect && node?.offsetHeight && rect.height / node.offsetHeight) || 1;
     const headerBottom =
       document.querySelector('.nb-user-header')?.getBoundingClientRect().bottom ?? 0;
     const visibleTop = Math.max(0, headerBottom, rect?.top ?? 0);
     const visibleBottom = Math.min(innerHeight, rect?.bottom ?? innerHeight);
     return {
-      top: Math.max(0, visibleTop - (rect?.top ?? 0)),
-      height: Math.max(1, visibleBottom - visibleTop),
-      screenHeight: innerHeight,
+      top: Math.max(0, (visibleTop - (rect?.top ?? 0)) / scale),
+      height: Math.max(1, (visibleBottom - visibleTop) / scale),
+      screenHeight: innerHeight / scale,
+      width: node?.clientWidth || innerWidth / scale,
     };
   };
   const publish = useEffectEvent(() =>
