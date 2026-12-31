@@ -25,6 +25,15 @@
   min-width: 0;
 }
 
+.loan-promo :is(p, li):has(wbr) {
+  word-break: keep-all;
+}
+.loan-promo__eyebrow,
+.loan-promo__perks li,
+.loan-promo__ticket-heading p,
+.loan-promo__offer > p {
+  text-wrap: balance;
+}
 .loan-promo__eyebrow {
   margin: 0 0 var(--nb-space-2);
   color: var(--nb-color-accent);
@@ -62,6 +71,7 @@
 
 .loan-promo__pitch {
   margin: 0;
+  text-wrap: pretty;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   line-height: var(--nb-line-relaxed);
@@ -174,9 +184,56 @@
     padding-inline: min(2%, var(--nb-space-3));
   }
 
+  .loan-promo__offer .nb-field :is(select, .nb-wrapping-select__label) {
+    font-size: min(var(--nb-font-size-md), 18px);
+  }
+
   .loan-promo__offer .nb-wrapping-select__label {
     gap: 1%;
-    padding-inline: 2%;
+    padding: min(0.4rem, 8px) 2%;
+  }
+}
+
+@container loan-promo (width < 10rem) {
+  .loan-promo__eyebrow {
+    font-size: min(var(--nb-font-size-xs), 15px);
+    letter-spacing: 0.04em;
+  }
+
+  .loan-promo__slogan {
+    font-size: min(var(--nb-font-size-lg), 20px);
+  }
+
+  .loan-promo__pitch,
+  .loan-promo__perks,
+  .loan-promo__ticket-heading,
+  .loan-promo__offer > p {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+
+  .loan-promo__ticket-heading > span {
+    font-size: 1em;
+  }
+}
+
+@container loan-promo (width < 158px) {
+  .loan-promo__offer .nb-field :is(select, .nb-wrapping-select__label) {
+    font-size: min(var(--nb-font-size-md), 16px);
+  }
+
+  .loan-promo__pitch,
+  .loan-promo__perks,
+  .loan-promo__ticket-heading,
+  .loan-promo__offer > p {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+
+  .loan-promo__ticket-heading > span {
+    display: none;
+  }
+
+  .loan-promo__perks li::before {
+    margin-right: 0.15em;
   }
 }
 

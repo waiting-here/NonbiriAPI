@@ -5,6 +5,7 @@ import { Field, FormActions, StatusBadge, WrappingSelect } from '@shared/compone
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LoanFacts, LoanHistory } from '@shared/components/LoanDetails';
 import { loanReasons, useLoanText } from '@shared/components/loanCopy';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Card, ErrorState } from '@shared/components/States';
 import {
   acceptLoan,
@@ -56,6 +57,25 @@ export function LoanCard({
   const { t } = useTranslation();
   const text = useLoanText(),
     client = useQueryClient();
+  function promo(zh: string, en: string) {
+    return withWordBreaks(text(zh, en), [
+      '游戏',
+      '积分',
+      '快乐',
+      '先行',
+      '升舱',
+      '通行证',
+      '门票',
+      '甩竿',
+      '到账',
+      '出牌',
+      '第一步',
+      '第二步',
+      '还欠',
+      '余额',
+      '借款',
+    ]);
+  }
   const [tier, setTier] = useState<'1' | '2' | '3'>('1');
   const [quote, setQuote] = useState<{ value: LoanQuote; deadline: number } | null>(null);
   const [receipt, setReceipt] = useState<LoanReceipt | null>(null);
@@ -141,7 +161,7 @@ export function LoanCard({
       <div className="loan-promo">
         <div className="loan-promo__copy">
           <p className="loan-promo__eyebrow">
-            {text('游戏积分 · 快乐先行', 'GAME CREDITS · PLAY FIRST')}
+            {promo('游戏积分 · 快乐先行', 'GAME CREDITS · PLAY FIRST')}
           </p>
           <div className="card-title-row">
             <h2>{text('赛博网贷', 'Cyber loan')}</h2>
@@ -152,35 +172,35 @@ export function LoanCard({
             </StatusBadge>
           </div>
           <p className="loan-promo__slogan">
-            {text('升！升舱的钱我来出！', 'Upgrade! I’ll cover your ticket!')}
+            {promo('升！升舱的钱我来出！', 'Upgrade! I’ll cover your ticket!')}
           </p>
           <div className="loan-promo__rules">
             <p className="loan-promo__pitch">
-              {text(
+              {promo(
                 'AI 算了整整一夜，终于找到了暴富的第一步。它说，先得有张门票。',
                 'Our AI spent all night on a plan to get rich. Step one? Get a ticket.',
               )}
             </p>
             <ul className="loan-promo__perks">
-              <li>{text('游戏积分即刻到账', 'Game credits in an instant')}</li>
-              <li>{text('上桌出牌，去池塘甩竿', 'Play a hand or cast a line')}</li>
-              <li>{text('第二步还在思考中……', 'Still thinking about step two…')}</li>
+              <li>{promo('游戏积分即刻到账', 'Game credits in an instant')}</li>
+              <li>{promo('上桌出牌，去池塘甩竿', 'Play a hand or cast a line')}</li>
+              <li>{promo('第二步还在思考中……', 'Still thinking about step two…')}</li>
             </ul>
           </div>
         </div>
         <div className="loan-promo__offer">
           <div className="loan-promo__ticket-heading">
-            <p>{text('你的游戏升舱通行证', 'Your ticket to more play')}</p>
+            <p>{promo('你的游戏升舱通行证', 'Your ticket to more play')}</p>
             <span aria-hidden="true">↗</span>
           </div>
           {!available ? (
             <p>
               {loan.reason === 'negative_balance'
-                ? text(
+                ? promo(
                     '通用积分还欠着。等余额回到 0 或以上，就能再借。',
                     'You can borrow again once your general balance reaches zero.',
                   )
-                : text('当前无法借款。', 'Borrowing is currently unavailable.')}
+                : promo('当前无法借款。', 'Borrowing is currently unavailable.')}
             </p>
           ) : null}
           {available ? (
