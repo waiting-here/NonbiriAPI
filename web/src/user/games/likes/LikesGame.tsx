@@ -4,6 +4,7 @@ import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { useTranslation } from 'react-i18next';
 import { Note } from '@shared/components/ui/Note';
+import { withWordBreaks } from '@shared/components/messageText';
 import { GameActionBar } from '../common/GameActionBar';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -418,10 +419,17 @@ export function LikesGame(context: DuelLobbyContext) {
       )}
       {!tutorialSeen && canTeach && (
         <div className="likes-tutorial-invite">
-          <Note tone="info" title={text('likes.newHereTryAGuidedMatch')}>
+          <Note
+            tone="info"
+            title={withWordBreaks(text('likes.newHereTryAGuidedMatch'), [
+              '第一次来',
+              '一起',
+              '练习一局',
+            ])}
+          >
             <div className="duel-actions">
               <button type="button" className="likes-primary" onClick={() => setTutorial(true)}>
-                {text('likes.startTutorial')}
+                {withWordBreaks(text('likes.startTutorial'), ['开始', '新手引导'])}
               </button>
               <button type="button" onClick={() => exitTutorial('skipped')}>
                 {text('likes.skipForNow')}

@@ -1,6 +1,12 @@
 import { testDuelText } from '../../src/user/games/common/duel/copy.test-support';
 import { duelCopyKeys } from '../../src/user/games/common/duel/copy';
 import { expect, test, type Page } from './test';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -144,6 +150,28 @@ for (const [device, width, height] of [
     await expect(page.locator('.likes-skill-option input:checked')).toHaveCount(5);
     expect(writes).toEqual([]);
     errors.assertNone();
+  });
+
+for (const lang of ['zh', 'en'] as const)
+  test(`first practice invitation keeps actions readable at high zoom in ${lang}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('nb.lang', value), lang);
+    const { writes } = await setup(page);
+    const invite = page.locator('.likes-tutorial-invite');
+    const buttons = invite.getByRole('button');
+    await expect(buttons).toHaveCount(2);
+    for (const width of [280, 393]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectControlsInFrame(buttons, '.nb-note');
+        await expectWholeWords(
+          invite.locator('strong,button'),
+          '[A-Za-z]{3,}|第一次|一起|练习|一局|开始|新手|引导|暂时|跳过',
+        );
+        if (lang === 'zh') await expectSingleLineActions(buttons, 2);
+      });
+    }
+    expect(writes).toEqual([]);
   });
 
 test('skipping persists, replay and refresh restart, unavailable storage remains usable', async ({

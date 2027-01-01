@@ -132,6 +132,25 @@
   min-height: 2.5rem;
   font-size: var(--nb-font-size-xs);
 }
+.likes-tutorial-invite .nb-note strong {
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container likes-lobby (width < 7rem) {
+  .likes-tutorial-invite .nb-note strong {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .likes-tutorial-invite .duel-actions button {
+    font-size: min(var(--nb-font-size-xs), 18px);
+    min-height: max(44px, 2.5em);
+    padding-inline: 3%;
+  }
+}
+@container likes-lobby (width < 4.75rem) {
+  .likes-tutorial-invite .duel-actions button:lang(zh) {
+    font-size: min(var(--nb-font-size-xs), 16px);
+  }
+}
 .likes-tutorial {
   width: min(1500px, 98vw);
   --duel-dialog-height: 96dvh;
