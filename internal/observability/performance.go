@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
 )
 
@@ -287,6 +288,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 		if key.method == http.MethodPost && (key.route == chatPath || key.route == embeddingsPath || key.route == imageGenerationsPath) {
 			writer.inference = &inferenceSample{}
 			ctx = context.WithValue(ctx, inferenceKey{}, writer.inference)
+			ctx = egress.WithGateWaitRecorder(ctx, &writer.inference.gateWaits)
 		}
 		if key.method == http.MethodGet && key.route == "/api/auth/discord/callback" {
 			writer.discord = &discordCallbackSample{}

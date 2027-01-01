@@ -308,6 +308,23 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   had no HTTP status. Skipped candidates and waits that end without
   another connector entry contribute nothing. These counts cannot establish
   the cause of a retry, the provider's identity or the final outcome.
+- Starting in v1.6.3, the `chat`, `embeddings` and `image_generations`
+  sections include `egress_wait` when a request had to wait for outbound
+  capacity. Counts belong to the window in which the request completed.
+  `requests` counts each affected request once. `waits` counts blocked
+  acquisitions across all attempts. Each contributes one to `global_only`,
+  `endpoint_only` or `both` according to the limits reached on its first
+  check. Further wakeups during that wait do not add counts. `interrupted`
+  counts waits that ended on cancellation or timeout. A timed-out attempt
+  may still be followed by a successful retry.
+  Timing starts on the first block and stops at permit acquisition or
+  interruption. Sum the waits for each request before truncating to
+  milliseconds. `total_ms` sums those values and `max_request_ms` is the
+  largest. `requests_ge_20s` counts requests with at least 20 seconds of
+  cumulative waiting. A sub-millisecond wait can contribute zero milliseconds.
+  Other work includes authorization, dispatch checks, networking, provider
+  processing and settlement. Subtracting these waits from total latency
+  cannot isolate provider processing time.
 - For chat only, `chat.elapsed_ge_20m` appears in v1.6.3 when at least one
   completed POST took 20 minutes or longer from HTTP handler entry to exit.
   Each request contributes once to `total` in its completion window. The
@@ -334,8 +351,10 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   counts requests where the site first issued a final HTTP status at least
   20 seconds after handler entry, including local responses. These flags can
   overlap with `canceled` and `server_errors`. Use `canceled_server_errors`
-  for the intersection of those last two counts. A slow response alone
-  cannot identify the source of the delay.
+  for the intersection of those last two counts. In v1.6.3 each range also
+  reports `egress_wait_requests` and `egress_wait_ms` when nonzero, using
+  the same request and millisecond units as `egress_wait`. Use the range's
+  `total` as the denominator for the fraction that waited for capacity.
 - On POST `/api/gacha/actions`, `gacha_draws` counts draw requests reaching the
   service with a valid action shape and idempotency key. Each contributes one
   `single.*` or `ten.*` count in the HTTP completion window. `committed` means a

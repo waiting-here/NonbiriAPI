@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 const (
@@ -135,7 +136,15 @@ func (g *Gate) acquireAliases(ctx context.Context, baseURL, aliasURL string) (*P
 	return g.acquire(ctx, canonical, alias)
 }
 
-func (g *Gate) acquire(ctx context.Context, canonical, alias string) (*Permit, error) {
+func (g *Gate) acquire(ctx context.Context, canonical, alias string) (permit *Permit, err error) {
+	var recorder *GateWaitRecorder
+	var start time.Time
+	var blocked, global, endpoint bool
+	defer func() {
+		if recorder != nil {
+			recorder.add(global, endpoint, err != nil, time.Since(start))
+		}
+	}()
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -146,8 +155,10 @@ func (g *Gate) acquire(ctx context.Context, canonical, alias string) (*Permit, e
 			g.mu.Unlock()
 			return nil, ctxErr
 		}
-		if g.globalActive < g.limits.Global && g.perActive[canonical] < g.limits.PerEndpoint &&
-			(alias == "" || g.perActive[alias] < g.limits.PerEndpoint) {
+		globalFull := g.globalActive >= g.limits.Global
+		endpointFull := g.perActive[canonical] >= g.limits.PerEndpoint ||
+			(alias != "" && g.perActive[alias] >= g.limits.PerEndpoint)
+		if !globalFull && !endpointFull {
 			g.globalActive++
 			g.globalPeak = max(g.globalPeak, g.globalActive)
 			g.perActive[canonical]++
@@ -160,6 +171,15 @@ func (g *Gate) acquire(ctx context.Context, canonical, alias string) (*Permit, e
 		notify := g.notify
 		g.mu.Unlock()
 
+		// One wait spans all wakeups. Do no timing or reporting under the gate lock.
+		if !blocked {
+			blocked = true
+			recorder, _ = ctx.Value(gateWaitKey{}).(*GateWaitRecorder)
+			if recorder != nil {
+				global, endpoint = globalFull, endpointFull
+				start = time.Now()
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

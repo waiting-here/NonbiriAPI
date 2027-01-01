@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
@@ -17,6 +18,7 @@ import (
 type InferencePerformance struct {
 	Attempts            int64                             `json:"connector_attempts"`
 	AttemptedRequests   int64                             `json:"attempted_requests"`
+	EgressWait          *InferenceEgressWait              `json:"egress_wait,omitempty"`
 	LongChats           *LongChatCounts                   `json:"elapsed_ge_20m,omitempty"`
 	Retries             *InferenceRetries                 `json:"retries,omitempty"`
 	RetryPreviousStatus map[string]int64                  `json:"retry_previous_status,omitempty"`
@@ -152,6 +154,43 @@ func (window *InferencePerformance) addLongChat(result performanceResult, record
 	}
 }
 
+// InferenceEgressWait counts only requests blocked by an outbound concurrency
+// limit. A request may have several waits, including during retries.
+type InferenceEgressWait struct {
+	Requests     int64 `json:"requests"`
+	Waits        int64 `json:"waits"`
+	GlobalOnly   int64 `json:"global_only"`
+	EndpointOnly int64 `json:"endpoint_only"`
+	Both         int64 `json:"both"`
+	Interrupted  int64 `json:"interrupted"`
+	TotalMS      int64 `json:"total_ms"`
+	MaxRequestMS int64 `json:"max_request_ms"`
+	AtLeast20s   int64 `json:"requests_ge_20s"`
+}
+
+func (window *InferencePerformance) addEgressWait(waits egress.GateWaits) {
+	n := waits.Count()
+	if n == 0 {
+		return
+	}
+	if window.EgressWait == nil {
+		window.EgressWait = &InferenceEgressWait{}
+	}
+	counts := window.EgressWait
+	counts.Requests++
+	counts.Waits += n
+	counts.GlobalOnly += waits.GlobalOnly
+	counts.EndpointOnly += waits.EndpointOnly
+	counts.Both += waits.Both
+	counts.Interrupted += waits.Interrupted
+	ms := waits.Elapsed.Milliseconds()
+	counts.TotalMS += ms
+	counts.MaxRequestMS = max(counts.MaxRequestMS, ms)
+	if waits.Elapsed >= 20*time.Second {
+		counts.AtLeast20s++
+	}
+}
+
 // SlowEmbeddingCounts describes completed POSTs in one elapsed-time range.
 // Each request belongs to one range, but its individual flags can overlap.
 // FirstResponseAtLeast20s uses the site's first final status, including
@@ -162,13 +201,15 @@ type SlowEmbeddingCounts struct {
 	Retried  int64 `json:"retried_requests,omitempty"`
 	InferenceStatuses
 	BeforeAttempt           int64 `json:"before_attempt,omitempty"`
+	EgressWaitRequests      int64 `json:"egress_wait_requests,omitempty"`
+	EgressWaitMS            int64 `json:"egress_wait_ms,omitempty"`
 	FirstResponseAtLeast20s int64 `json:"first_response_ge_20s,omitempty"`
 	ServerErrors            int64 `json:"server_errors,omitempty"`
 	Canceled                int64 `json:"canceled,omitempty"`
 	CanceledServerErrors    int64 `json:"canceled_server_errors"`
 }
 
-func (window *InferencePerformance) addSlowEmbedding(result performanceResult, elapsed, first time.Duration, attempts int64) {
+func (window *InferencePerformance) addSlowEmbedding(result performanceResult, elapsed, first time.Duration, attempts int64, waits egress.GateWaits) {
 	// Inclusive lower bounds. Keep even extremely long requests in the last bucket.
 	var bucket string
 	switch {
@@ -188,6 +229,10 @@ func (window *InferencePerformance) addSlowEmbedding(result performanceResult, e
 	}
 	counts := window.SlowByElapsed[bucket]
 	counts.Total++
+	if waits.Count() > 0 {
+		counts.EgressWaitRequests++
+		counts.EgressWaitMS += waits.Elapsed.Milliseconds()
+	}
 	counts.Attempts += attempts
 	if attempts == 0 {
 		counts.BeforeAttempt++
@@ -233,6 +278,7 @@ type InferenceFailureDelivery struct {
 
 type inferenceKey struct{}
 type inferenceSample struct {
+	gateWaits       egress.GateWaitRecorder
 	authenticated   atomic.Bool
 	succeeded       atomic.Bool
 	attemptDeadline atomic.Bool
@@ -362,8 +408,10 @@ func (s *performanceSeries) addInference(key performanceKey, result performanceR
 	window := s.inference
 	attempts := window.addAttempts(result.inference)
 	window.Attempts += attempts
+	waits := result.inference.gateWaits.Snapshot()
+	window.addEgressWait(waits)
 	if key.route == embeddingsPath && key.method == http.MethodPost {
-		window.addSlowEmbedding(result, elapsed, first, attempts)
+		window.addSlowEmbedding(result, elapsed, first, attempts, waits)
 	}
 	if result.canceled {
 		window.addCancellation(elapsed, attempts > 0)
