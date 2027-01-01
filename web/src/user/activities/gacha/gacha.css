@@ -1,6 +1,6 @@
 .gacha-app {
   --g-ink: #203c37;
-  --g-muted: #66736b;
+  --g-muted: #536159;
   --g-paper: #f7f3e8;
   --g-raised: #fffcf4;
   --g-line: #d7c9aa;
@@ -1719,13 +1719,22 @@
   font-weight: 700;
 }
 .gacha-rarity--SSR {
-  color: #ae7e25;
+  color: #80570e;
 }
 .gacha-rarity--SR {
-  color: #9a68b3;
+  color: #7b4c92;
 }
 .gacha-rarity--R {
-  color: #3e88a0;
+  color: #27667d;
+}
+[data-theme='dark'] .gacha-rarity--SSR {
+  color: var(--g-r-SSR);
+}
+[data-theme='dark'] .gacha-rarity--SR {
+  color: var(--g-r-SR);
+}
+[data-theme='dark'] .gacha-rarity--R {
+  color: var(--g-r-R);
 }
 .gacha-reveal {
   width: min(1160px, calc(100vw - 24px));

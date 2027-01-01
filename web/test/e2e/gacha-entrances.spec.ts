@@ -1551,6 +1551,44 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
   await expect(actions).toBeInViewport();
 });
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`draw history keeps small labels readable in ${theme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 800 });
+    const cards = ['g-deepseek', 'f-gemini', 'c-glm', 'a-claude', 'l-chatgpt'];
+    const snapshot = gachaSnapshot();
+    snapshot.visible_themes.push('f', 'c', 'a', 'l');
+    for (const id of cards) snapshot.owned[id] = { at: now, source: 'draw' };
+    await ratedFixture(page, theme, false, snapshot);
+    await page.route('**/api/gacha/history**', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'recent',
+              pool_id: 'permanent',
+              pool_name: 'Collection',
+              created_at: now,
+              items: cards.map((card_id, i) => ({ card_id, duplicate: i > 1, guarantee: 'none' })),
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(USER_ORIGIN + '/activities/gacha');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Draw history' });
+    await expect(dialog.locator('.gacha-rarity')).toHaveText(['SSR', 'SR', 'R', 'N', 'SP']);
+    await expect(dialog.locator('article button').last()).toBeInViewport({ ratio: 1 });
+    const time = await dialog.locator('article time').innerText();
+    const samples = (await pixelContrastSamples(page)).filter(
+      (sample) =>
+        sample.selector.includes('gacha-rarity') || [time, 'NEW', '+1 shard'].includes(sample.text),
+    );
+    expect(samples).toHaveLength(11);
+    expect(samples.filter((sample) => sample.ratio < 4.5)).toEqual([]);
+  });
+}
+
 test('a zoomed history retry keeps the current page, new cards and focus inside the dialog', async ({
   page,
 }) => {
