@@ -348,11 +348,13 @@ export function AttendanceSection({
   headingRef,
   nextHeading,
   showEmpty = false,
+  deferAnchor = false,
 }: {
   account: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   nextHeading?: () => HTMLHeadingElement | null;
   showEmpty?: boolean;
+  deferAnchor?: boolean;
 }) {
   const { t } = useTranslation();
   const { query, pager } = useAttendancePage(false, account);
@@ -378,7 +380,11 @@ export function AttendanceSection({
   }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
   return (
-    <section id="attendance" className="attendance-section" aria-label={t('user.attendance.title')}>
+    <section
+      id={deferAnchor ? undefined : 'attendance'}
+      className="attendance-section"
+      aria-label={t('user.attendance.title')}
+    >
       <SectionHead
         title={t('user.attendance.title')}
         headingRef={heading}

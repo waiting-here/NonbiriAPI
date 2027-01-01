@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { gachaSnapshot } from '../fixtures/gacha';
 import { limitedActivity } from '../fixtures/limitedActivities';
 import { loanActivity } from '../fixtures/loans';
 import { attendancePage } from '../unit/attendance';
@@ -272,8 +273,16 @@ test('the home reminder lands on sign-in after late cards unless the reader move
     route.fulfill({ json: loanActivity() }),
   );
   await page.route(USER_ORIGIN + '/api/gacha/entry', (route) =>
-    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+    route.fulfill({ json: { enabled: true, entered: true, pools: [] } }),
   );
+  let enters = 0;
+  const snapshot = gachaSnapshot();
+  await page.route(USER_ORIGIN + '/api/gacha/actions', (route) => {
+    expect(route.request().postDataJSON().action).toBe('enter');
+    enters++;
+    return route.fulfill({ json: { snapshot } });
+  });
+  await page.route(USER_ORIGIN + '/api/gacha/state', (route) => route.fulfill({ json: snapshot }));
   await page.route(USER_ORIGIN + '/api/attendance?*', (route) =>
     route.fulfill({ json: attendancePage() }),
   );
@@ -322,9 +331,20 @@ test('the home reminder lands on sign-in after late cards unless the reader move
       release();
     }
     await expect(page.locator('a[href="/activities/picture-book"]')).toBeVisible();
-    if (interrupt) await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
-    else await visibleHeading();
+    if (interrupt) {
+      await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
+    } else {
+      await visibleHeading();
+      const collection = page.getByRole('link', { name: 'Open the collection', exact: true });
+      await collection.click();
+      await expect(page.locator('#gacha-pool-title')).toBeInViewport();
+      await page.goBack();
+      await expect(page).toHaveURL(USER_ORIGIN + '/activities#attendance');
+      await expect(collection).toBeInViewport({ ratio: 1 });
+      await expect(heading).not.toBeInViewport();
+    }
   }
+  expect(enters).toBe(1);
   expect(writes).toEqual([]);
 });
 

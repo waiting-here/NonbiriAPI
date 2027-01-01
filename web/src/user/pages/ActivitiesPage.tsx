@@ -3,7 +3,7 @@ import { supportsAccountStream } from '@shared/query/accountStream';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActivityReadRetry } from '../components/useActivityReadRetry';
-import { useAttendanceDestination } from '../components/activityNavigation';
+import { useActivityRestoration, useAttendanceDestination } from '../components/activityNavigation';
 import { ActivityReadError, isInvalidActivityResponse } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -212,6 +212,7 @@ function ActivitiesContent() {
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const attendance = useAttendanceDestination(attendanceHeading, gacha.isPending);
+  const restoring = useActivityRestoration();
   const accountID = session.data?.user.id;
   const live = supportsAccountStream();
   const recoverFirst =
@@ -224,7 +225,10 @@ function ActivitiesContent() {
   );
 
   return (
-    <div className="page economy-page economy-activities-page">
+    <div
+      className="page economy-page economy-activities-page"
+      data-restoring={restoring || undefined}
+    >
       <PageHeader
         title={t('user.activities.title')}
         description={t('user.activities.description')}
@@ -251,6 +255,7 @@ function ActivitiesContent() {
           account={accountID}
           headingRef={attendanceHeading}
           showEmpty={attendance.requested}
+          deferAnchor={restoring && attendance.requested}
           nextHeading={() => permanentHeading.current}
         />
       )}

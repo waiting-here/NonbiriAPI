@@ -68,3 +68,16 @@ export function useAttendanceDestination(
   }, [heading, visit, poolsPending, directoryReady]);
   return { requested: !!visit, onDirectoryReady: visit ? setDirectoryReady : undefined };
 }
+
+// Let the browser restore the saved position before anchoring the remounted
+// list or following an old sign-in fragment a second time.
+export function useActivityRestoration() {
+  const navigation = useNavigationType();
+  const [restoring, setRestoring] = useState(navigation === 'POP');
+  useLayoutEffect(() => {
+    if (!restoring) return;
+    const frame = requestAnimationFrame(() => setRestoring(false));
+    return () => cancelAnimationFrame(frame);
+  }, [restoring]);
+  return restoring;
+}

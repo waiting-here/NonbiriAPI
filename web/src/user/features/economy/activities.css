@@ -1,3 +1,7 @@
+/* The list can replace a shorter activity page at its saved scroll offset. */
+main:has(.economy-activities-page[data-restoring]) {
+  overflow-anchor: none;
+}
 .economy-permanent-section {
   container: permanent-activities / inline-size;
   display: grid;
