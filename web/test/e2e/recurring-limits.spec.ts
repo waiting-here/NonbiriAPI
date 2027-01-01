@@ -782,6 +782,24 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(usage).not.toContainText('browser-local');
     await expect(usage).not.toContainText('UTC UTC');
     await expect(usage).toContainText('first successful charity call');
+    const zone = page.getByRole('combobox', { name: 'Time zone', exact: true });
+    const timeParts = String.raw`UTC[+−-]\d{1,2}(?::\d{2}){0,2}|\d{1,2}:\d{2}(?::\d{2})?\s+(?:AM|PM)`;
+    for (const [city, offset] of [
+      ['America/New_York', 'UTC-5'],
+      ['Asia/Kolkata', 'UTC+5:30'],
+    ] as const) {
+      await zone.fill(city);
+      await zone.press('Tab');
+      const hint = page.locator('.nb-field__help').filter({ hasText: city });
+      await expect(hint).toContainText(offset);
+      await expect(hint).toContainText(/\d{1,2}:\d{2}:\d{2}\s+(?:AM|PM)/);
+      for (const width of [320, 393, 620]) {
+        await page.setViewportSize({ width, height: 740 });
+        await expectWholeWords(hint, timeParts);
+        await expectWholeWords(usage, timeParts);
+      }
+    }
+    expect(flow.state.writes).toHaveLength(0);
   });
 
   test('one key keeps the exact reset field and its help inside the rule', async ({

@@ -311,6 +311,23 @@ function timeValue(
     : copy.transitionValue(business, displayed);
 }
 
+// Formatters choose the punctuation and spacing. Leave their text intact for
+// selection, but let a complete clock or offset move together to the next line.
+function QuotaTimeText({ value }: { value: string }) {
+  const parts = value.split(
+    /(UTC[+−-]\d{1,2}(?::\d{2}){0,2}|\d{4}-\d{2}-\d{2}|\d{1,4}\/\d{1,2}\/\d{1,4}|\d{1,2}:\d{2}(?::\d{2})?(?:\s+(?:AM|PM))?)/u,
+  );
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={index} className="recurring-limits__clock">
+        {part}
+      </span>
+    ) : (
+      <BreakablePathText key={index} value={part} />
+    ),
+  );
+}
+
 function stateClass(state: string | undefined): string {
   if (state === 'limited') return 'recurring-limits__state--limited';
   if (state === 'waiting_first_success') return 'recurring-limits__state--waiting';
@@ -380,7 +397,8 @@ function RuleUsage({
     <div className="recurring-limits__usage" aria-label={copy.usage}>
       {view.effective_at !== undefined ? (
         <p>
-          {locale === 'zh' ? '统计起点' : 'Tracking started'}: {formatDateTime(view.effective_at)}
+          {locale === 'zh' ? '统计起点' : 'Tracking started'}:{' '}
+          <QuotaTimeText value={formatDateTime(view.effective_at)} />
         </p>
       ) : null}
       <dl className="recurring-limits__metrics">
@@ -417,7 +435,7 @@ function RuleUsage({
       {view.mode === 'reset' && view.period_start !== null && view.period_end !== null ? (
         <>
           <p className="recurring-limits__time">
-            <strong>{copy.period}:</strong> {period}
+            <strong>{copy.period}:</strong> <QuotaTimeText value={period} />
           </p>
           <p className="recurring-limits__time">
             {view.alignment === 'exact_time'
@@ -429,7 +447,7 @@ function RuleUsage({
         </>
       ) : null}
       <p className="recurring-limits__time">
-        <strong>{copy.nextTransition}:</strong> {next}
+        <strong>{copy.nextTransition}:</strong> <QuotaTimeText value={next} />
       </p>
     </div>
   );
@@ -565,7 +583,7 @@ function RuleCard({
         <div className="recurring-limits__rule-body">
           <RuleUsage copy={copy} view={view} draft={draft} locale={locale} />
           {exact ? (
-            <div>
+            <div className="recurring-limits__preview">
               <p>
                 <strong>{t('recurringLimits.exact.preview')}</strong>
               </p>
@@ -577,9 +595,9 @@ function RuleCard({
                 <ol>
                   {preview.data.map((transition) => (
                     <li key={transition.instant}>
-                      {transition.local.replace('T', ' ')} (
-                      {transition.time_zone === 'UTC' ? '' : `${transition.time_zone} `}UTC
-                      {formatOffset(transition.offset_seconds)})
+                      <QuotaTimeText
+                        value={`${transition.local.replace('T', ' ')} (${transition.time_zone === 'UTC' ? '' : `${transition.time_zone} `}UTC${formatOffset(transition.offset_seconds)})`}
+                      />
                       {transition.adjustment !== 'none'
                         ? ` · ${transition.adjustment === 'gap_shifted' ? t('recurringLimits.exact.gap_shifted') : t('recurringLimits.exact.fold_later')}`
                         : ''}
@@ -731,7 +749,7 @@ function RuleCard({
                 label={copy.timeZone}
                 help={
                   validTimeZone(draft.time_zone, zones) ? (
-                    <BreakablePathText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
+                    <QuotaTimeText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
                   ) : (
                     withWordBreaks(copy.zonePrompt)
                   )

@@ -365,7 +365,8 @@ describe('RecurringLimits', () => {
     });
     const { user, queryClient } = await renderAdmin();
     const previews = () => requests.filter(({ path }) => path.includes('/time/recurrence?'));
-    const first = '2027-01-31 03:00:01 (UTC+00:00)';
+    const first = (_: string, element: Element | null) =>
+      element?.tagName === 'LI' && element.textContent === '2027-01-31 03:00:01 (UTC+00:00)';
     await screen.findByText(first);
     expect(previews()).toHaveLength(1);
     const toggle = screen.getByRole('button', { name: /^Collapse.*Rule 1/i });
@@ -489,7 +490,9 @@ describe('RecurringLimits', () => {
     });
     await renderAdmin();
     await screen.findByText('Next three resets');
-    await screen.findByText('2027-01-31 03:00:01 (UTC+00:00)');
+    const preview = (await screen.findByText('2027-01-31')).closest('li')!;
+    expect(preview).toBeVisible();
+    expect(preview.textContent).toBe('2027-01-31 03:00:01 (UTC+00:00)');
     await waitFor(() =>
       expect(requests.some(({ path }) => path.includes('/admin/api/time/recurrence?'))).toBe(true),
     );
@@ -1058,9 +1061,11 @@ describe('RecurringLimits', () => {
     expect(
       screen.queryByText(/This period starts at the first successful charity call/),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Mars\/Phobos offset unavailable/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/2027-01-15 08:00:00 UTC/)).toBeVisible();
-    expect(screen.queryByText(/1800000000s/)).not.toBeInTheDocument();
+    const period = screen.getByText('Current period:').closest('p')!;
+    expect(period).toBeVisible();
+    expect(period).toHaveTextContent('Mars/Phobos offset unavailable');
+    expect(period).toHaveTextContent('2027-01-15 08:00:00 UTC');
+    expect(period).not.toHaveTextContent('1800000000s');
   });
 
   it('reads and saves a one-hour reset rule in the exact English wire shape', async () => {

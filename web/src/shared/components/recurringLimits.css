@@ -273,6 +273,14 @@
   overflow-wrap: anywhere;
 }
 
+.recurring-limits__clock {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
 .recurring-limits__changes,
 .recurring-limits__conflict,
 .recurring-limits__unknown {
@@ -446,9 +454,14 @@
   }
 
   .recurring-limits__changes ul,
-  .recurring-limits__comparison ul {
+  .recurring-limits__comparison ul,
+  .recurring-limits__preview ol {
     list-style-position: inside;
     padding-inline-start: 0;
+  }
+
+  .recurring-limits__preview li + li {
+    margin-block-start: 0.5em;
   }
 
   .recurring-limits__form :is(h4, strong, p, li, .nb-btn, .recurring-limits__hint) {
@@ -489,6 +502,8 @@
   .recurring-limits__summary-text,
   .recurring-limits__state,
   .recurring-limits__metrics :is(dt, dd),
+  .recurring-limits__usage > p,
+  .recurring-limits__preview,
   .recurring-limits__time,
   .recurring-limits__help,
   .recurring-limits__rule-body
@@ -519,6 +534,8 @@
   .recurring-limits__form,
   .recurring-limits__form :is(h4, p, .nb-btn, .recurring-limits__hint),
   .recurring-limits__metrics dt,
+  .recurring-limits__usage > p,
+  .recurring-limits__preview,
   .recurring-limits__header p,
   .recurring-limits__rule-body :is(.nb-wrapping-select__label, .nb-field__help) {
     font-size: min(1rem, 14px);
