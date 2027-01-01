@@ -1134,7 +1134,7 @@ p.game-privacy-control > a {
       .bid-lobby,
       .likes-entry-bar,
       .bidding-game,
-      .likes-game
+      .likes-game:where(:not(dialog))
     ) {
     padding-inline: min(0.5rem, 2%);
   }
@@ -1151,7 +1151,13 @@ p.game-privacy-control > a {
 }
 @container user-shell (width < 10rem) {
   .game-page:has(.game-actionbar)
-    :is(.fishing-layout, .rps-lobby, .linklink-lobby, .bidding-game, .likes-game) {
+    :is(
+      .fishing-layout,
+      .rps-lobby,
+      .linklink-lobby,
+      .bidding-game,
+      .likes-game:where(:not(dialog))
+    ) {
     width: auto;
     margin-inline: calc(3px - var(--nb-page-gutter));
   }

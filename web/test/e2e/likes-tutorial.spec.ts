@@ -15,7 +15,15 @@ import { tutorialData } from '../../src/user/games/likes/tutorial/data';
 import { tutorialSteps } from '../../src/user/games/likes/tutorial/steps';
 import { tutorialStorageKey } from '../../src/user/games/likes/tutorial/storage';
 
-async function setup(page: Page) {
+async function setup(page: Page, { open = false, mismatch = false } = {}) {
+  const snapshot = gamesSnapshotWire();
+  const hash = mismatch ? 'a'.repeat(64) : tutorialData.contentHash;
+  if (open) {
+    snapshot.likes.enabled = true;
+    snapshot.likes.modes.quick.enabled = true;
+    snapshot.likes.modes.quick.content_hash = hash;
+    snapshot.likes.modes.standard.enabled = true;
+  }
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
   let queued = false;
@@ -24,10 +32,10 @@ async function setup(page: Page) {
     const request = route.request(),
       path = new URL(request.url()).pathname;
     if (request.method() !== 'GET') writes.push(path);
-    if (path === '/api/games') return route.fulfill({ json: gamesSnapshotWire() });
+    if (path === '/api/games') return route.fulfill({ json: snapshot });
     if (path.endsWith('/catalog'))
       return route.fulfill({
-        json: catalogWire({ quick: tutorialData.contentHash, standard: 'b'.repeat(64) }),
+        json: catalogWire({ quick: hash, standard: 'b'.repeat(64) }),
       });
     if (path.endsWith('/state'))
       return route.fulfill({
@@ -174,6 +182,72 @@ for (const lang of ['zh', 'en'] as const)
     expect(writes).toEqual([]);
   });
 
+test('practice stays on screen and returns to the mode step after the invitation disappears', async ({
+  page,
+}) => {
+  const { writes } = await setup(page, { open: true });
+  await withEnlargedView(page, 280, 'both', async () => {
+    await page.getByRole('button', { name: 'Start tutorial', exact: true }).click();
+    const dialog = page.locator('.likes-tutorial');
+    const next = dialog.locator('[data-tutorial-next]');
+    await expect(next).toBeVisible();
+    await expect(dialog).toBeInViewport({ ratio: 0.99 });
+    await expectWholeWords(
+      dialog.locator(
+        'header h2, header button, .likes-tutorial-toolbar button, .likes-tutorial-tip small, [data-tutorial-next]',
+      ),
+    );
+    await next.click();
+    await expect(dialog.locator('.likes-tutorial-tip h3')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Show action' }).click();
+    await expect(dialog.locator('[data-guide-active]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    const mode = page.locator('.likes-loadout-step > summary').first();
+    await expect(mode).toBeFocused();
+    await expect(mode).toBeInViewport();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.likes-modes button[aria-pressed="true"]')).toBeFocused();
+  });
+  expect(writes).toEqual([]);
+});
+
+test('the practice version warning fits a zoomed desktop and returns to the chosen mode', async ({
+  page,
+}) => {
+  const { writes } = await setup(page, { open: true, mismatch: true });
+  await withEnlargedView(page, 1280, 'both', async () => {
+    const standard = page.locator('.likes-modes button').filter({ hasText: 'Standard' });
+    await standard.click();
+    await page.getByRole('button', { name: 'Start tutorial', exact: true }).click();
+    const dialog = page.locator('.likes-tutorial');
+    await expect(dialog.getByRole('alert')).toContainText('does not match');
+    await expect(dialog).toBeInViewport({ ratio: 0.99 });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(standard).toBeFocused();
+    await expect(standard).toBeInViewport();
+    await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  });
+  expect(writes).toEqual([]);
+});
+
+test('skipping the invitation keeps the other tab on its current control', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  const here = await setup(page, { open: true });
+  const there = await setup(other, { open: true });
+  const more = other.getByRole('button', { name: 'More', exact: true });
+  await expect(other.locator('.likes-tutorial-invite')).toBeVisible();
+  await more.focus();
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await expect(page.locator('.likes-modes button[aria-pressed="true"]')).toBeFocused();
+  await expect(other.locator('.likes-tutorial-invite')).toHaveCount(0);
+  await expect(more).toBeFocused();
+  expect([...here.writes, ...there.writes]).toEqual([]);
+  await other.close();
+});
+
 test('skipping persists, replay and refresh restart, unavailable storage remains usable', async ({
   page,
 }) => {
@@ -201,6 +275,7 @@ test('skipping persists, replay and refresh restart, unavailable storage remains
   });
   await page.getByRole('button', { name: 'Skip tutorial', exact: true }).click();
   await expect(page.locator('.likes-tutorial')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   expect(writes).toEqual([]);
 });
 

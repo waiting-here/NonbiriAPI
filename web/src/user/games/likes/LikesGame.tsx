@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Note } from '@shared/components/ui/Note';
 import { withWordBreaks } from '@shared/components/messageText';
 import { GameActionBar } from '../common/GameActionBar';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { GameWallets } from '../common/GameWallets';
@@ -242,7 +242,8 @@ export function LikesGame(context: DuelLobbyContext) {
     staleTime: Infinity,
   });
   const [mode, setMode] = useState<'quick' | 'standard'>('quick');
-  const [tutorial, setTutorial] = useState(false);
+  const [tutorial, setTutorial] = useState<'invite' | 'menu' | null>(null);
+  const returnToMode = useRef(false);
   const [tutorialSeen, setTutorialSeen] = useState(() => !!tutorialStatus());
   const [tutorialScene, setTutorialScene] = useState<MusicScene>('lobby');
   const [drafts, setDrafts] = useState<Partial<Record<'quick' | 'standard', Selection>>>({});
@@ -317,28 +318,55 @@ export function LikesGame(context: DuelLobbyContext) {
     !current && !queue && result?.resolution && now < result.resolution.endsAt && result.view;
   const canTeach =
     !!catalogQuery.data && !duel.blocked && !current && !queue && !terminalPresentation;
-  if (tutorial && (current || queue || duel.uncertain)) setTutorial(false);
+  if (tutorial && (current || queue || duel.uncertain)) setTutorial(null);
+  const actionKey = current ? `${current.id}:${current.phaseSeq}` : undefined;
+  const board = useBattleBars(
+    c && compatible ? (terminalPresentation ? 'final' : actionKey) : undefined,
+  );
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === tutorialStorageKey) setTutorialSeen(!!tutorialStatus());
+      if (event.key !== tutorialStorageKey) return;
+      const seen = !!tutorialStatus();
+      if (seen && board.current?.querySelector('.likes-tutorial-invite:focus-within')) {
+        returnToMode.current = true;
+      }
+      setTutorialSeen(seen);
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, []);
+  }, [board]);
+  useEffect(() => {
+    if (!returnToMode.current) return;
+    returnToMode.current = false;
+    // The invitation disappears after use. A replay from More still has its own trigger.
+    const root = board.current;
+    if (!root || tutorial || !canTeach) return;
+    const doc = root.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== root.closest('main')) return;
+    const modes = root.querySelector('.likes-modes');
+    const step = modes?.closest('details')?.querySelector('summary');
+    const target = step?.getClientRects().length
+      ? step
+      : (modes?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
+        modes?.querySelector<HTMLButtonElement>('button:enabled') ??
+        root.querySelector<HTMLButtonElement>('.likes-role-option[aria-pressed="true"]:enabled'));
+    if (!target || !target.getClientRects().length) return;
+    target.focus({ preventScroll: true });
+    if (doc.activeElement === target)
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  }, [board, canTeach, tutorial, tutorialSeen]);
   const exitTutorial = (status: 'completed' | 'skipped', selection?: Selection) => {
+    returnToMode.current = tutorial !== 'menu';
     saveTutorialStatus(status);
     setTutorialSeen(true);
-    setTutorial(false);
+    setTutorial(null);
     if (selection && !current && !queue && !duel.blocked) {
       setMode('quick');
       setDrafts((previous) => ({ ...previous, quick: selection }));
       setLobbyForResult(result?.id ?? null);
     }
   };
-  const actionKey = current ? `${current.id}:${current.phaseSeq}` : undefined;
-  const board = useBattleBars(
-    c && compatible ? (terminalPresentation ? 'final' : actionKey) : undefined,
-  );
   const logSession = current?.id ?? result?.id,
     logSeat = current?.you ?? result?.you ?? 0;
   return (
@@ -391,7 +419,7 @@ export function LikesGame(context: DuelLobbyContext) {
                 label: text('likes.tutorial'),
                 icon: 'play',
                 disabled: !canTeach,
-                onClick: () => setTutorial(true),
+                onClick: () => setTutorial('menu'),
               },
               {
                 id: 'credit-history',
@@ -428,7 +456,7 @@ export function LikesGame(context: DuelLobbyContext) {
             ])}
           >
             <div className="duel-actions">
-              <button type="button" className="likes-primary" onClick={() => setTutorial(true)}>
+              <button type="button" className="likes-primary" onClick={() => setTutorial('invite')}>
                 {withWordBreaks(text('likes.startTutorial'), ['开始', '新手引导'])}
               </button>
               <button type="button" onClick={() => exitTutorial('skipped')}>

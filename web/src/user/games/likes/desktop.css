@@ -1,5 +1,5 @@
 @media (width >= 64rem) {
-  .likes-game {
+  .likes-game:where(:not(dialog)) {
     width: 100%;
     max-width: none;
   }

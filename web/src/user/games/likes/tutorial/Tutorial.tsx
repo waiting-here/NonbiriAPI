@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
 import { DuelDialog } from '../../common/duel/Dialog';
 import type { DuelState } from '../../common/duel/types';
 import { useDuelText } from '../../common/duel/copy';
@@ -49,7 +50,7 @@ function stateFor(
     roundStart: null,
   };
 }
-export function sameTeachingPlan(actual: Plan, expected: Plan) {
+function sameTeachingPlan(actual: Plan, expected: Plan) {
   const canonical = (p: Plan) => ({
     purchases: p.purchases,
     main: p.main && {
@@ -261,14 +262,30 @@ export default function Tutorial({
       className="likes-tutorial likes-game"
     >
       <div className="likes-tutorial-toolbar">
-        <span>{text('likes.noSiteCreditsSpentOrEarned')}</span>
+        <span>
+          {withWordBreaks(text('likes.noSiteCreditsSpentOrEarned'), [
+            '不会',
+            '扣除',
+            '获得',
+            '站点积分',
+          ])}
+        </span>
         <ArcadeAudioControls sound={sound} music={music} unavailable={unavailable} />
         <button type="button" onClick={close}>
           {text('likes.skipTutorial')}
         </button>
       </div>
       {catalog.contentHash !== tutorialData.contentHash ? (
-        <p role="alert">{text('likes.thisTutorialDoesNotMatchTheCurrent')}</p>
+        <p role="alert">
+          {withWordBreaks(text('likes.thisTutorialDoesNotMatchTheCurrent'), [
+            '教学',
+            '当前',
+            '规则',
+            '不一致',
+            '刷新',
+            '重试',
+          ])}
+        </p>
       ) : (
         <>
           <section className="likes-tutorial-tip" ref={tip}>

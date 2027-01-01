@@ -191,6 +191,11 @@
   flex: 1 1 15rem;
   font-size: 0.8rem;
 }
+.likes-tutorial-toolbar > span:has(wbr),
+.likes-tutorial > .duel-dialog__body > p[role='alert']:has(wbr) {
+  word-break: keep-all;
+  text-wrap: balance;
+}
 .likes-tutorial-tip {
   position: sticky;
   top: 0;
@@ -297,6 +302,54 @@
   }
   .likes-tutorial-surface [data-guide-active] {
     scroll-margin-block: 0.5rem;
+  }
+}
+@container duel-dialog (width < 16rem) {
+  .likes-tutorial > header h2 {
+    font-size: min(1.05rem, 21px);
+    word-break: keep-all;
+  }
+  .likes-tutorial > header button,
+  .likes-tutorial-toolbar > button,
+  .likes-tutorial .likes-tutorial-tip button {
+    min-width: min(100%, 44px);
+    max-width: 100%;
+    padding-inline: min(3%, 0.75rem);
+    white-space: normal;
+    text-wrap: balance;
+    word-break: keep-all;
+    font-size: min(1rem, 20px);
+  }
+  .likes-tutorial .likes-tutorial-tip h3 {
+    font-size: min(1.05rem, 20px);
+  }
+  .likes-tutorial .likes-tutorial-tip p,
+  .likes-tutorial-toolbar > span,
+  .likes-tutorial > .duel-dialog__body > p[role='alert'] {
+    font-size: min(0.9rem, 18px);
+  }
+  .likes-tutorial .likes-tutorial-welcome {
+    gap: min(3%, 1rem);
+  }
+}
+@container duel-dialog (width < 6rem) {
+  .likes-tutorial > header button:focus-visible {
+    outline-offset: 0;
+  }
+  .likes-tutorial .likes-tutorial-tip small {
+    display: block;
+    letter-spacing: normal;
+    font-size: min(0.72rem, 14px);
+    word-break: keep-all;
+  }
+  .likes-tutorial > header h2,
+  .likes-tutorial > header button:lang(en),
+  .likes-tutorial-toolbar > button:lang(en),
+  .likes-tutorial .likes-tutorial-tip :is(button, h3) {
+    font-size: min(1rem, 16px);
+  }
+  .likes-tutorial .likes-tutorial-tip p {
+    font-size: min(0.9rem, 14px);
   }
 }
 .likes-meter--shortage {
