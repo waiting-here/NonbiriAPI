@@ -262,6 +262,8 @@ it('holds every first rare encounter across skip, close, escape, card and surfac
   advance(2600);
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   expect(phase()).toBe('closeup');
+  const dialog = screen.getByRole('dialog');
+  dialog.scrollTop = 160;
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   advance(10000);
   expect(screen.getByRole('button', { name: 'Skip · view all' })).toBeDisabled();
@@ -270,6 +272,7 @@ it('holds every first rare encounter across skip, close, escape, card and surfac
   advance(10000);
   background(false);
   advance(2199);
+  expect(dialog.scrollTop).toBe(160);
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
   advance(1);
   fireEvent.click(screen.getByRole('button', { name: 'Skip · view all' }));
@@ -287,8 +290,12 @@ it('reduced motion keeps first encounters and every line without audiovisual eff
   advance(1800);
   expect(document.querySelector('.gacha-voice-after')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  const dialog = screen.getByRole('dialog');
+  dialog.scrollTop = 360;
   advance(4800);
+  expect(dialog.scrollTop).toBe(360);
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(dialog.scrollTop).toBe(0);
   expect(document.querySelector('.gacha-cinema__encounter')).toHaveAttribute(
     'data-card-id',
     'g-chatgpt',

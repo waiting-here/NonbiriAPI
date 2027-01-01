@@ -33,20 +33,31 @@
   --cinema-color: #fff0ba;
   --cinema-secondary: #97efe0;
 }
+.gacha-dialog.gacha-cinema:not(.gacha-cinema--results) {
+  container: gacha-viewport / size;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .gacha-cinema > .gacha-dialog__inner {
   padding: 0;
-  height: 100%;
-  min-height: 0;
+  min-height: 100%;
   position: relative;
   isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
 }
 .gacha-cinema > .gacha-dialog__inner > header {
-  position: absolute;
-  inset: 0 0 auto;
+  position: relative;
+  flex: none;
   z-index: 12;
   margin: 0;
-  padding: var(--nb-space-4) var(--nb-space-6);
+  padding: var(--nb-space-4) min(4%, var(--nb-space-6));
   pointer-events: none;
+  background: linear-gradient(#071421a6, transparent);
+  text-shadow:
+    0 1px 4px #071421,
+    0 1px 6px #071421;
 }
 .gacha-cinema > .gacha-dialog__inner > header h2 {
   font-size: var(--nb-font-size-sm);
@@ -128,27 +139,30 @@
   filter: blur(40px);
 }
 .gacha-cinema__summon {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(8px, 2cqb, 24px);
+  padding: min(4%, 32px);
 }
-.gacha-cinema__summon > p {
-  position: absolute;
-  bottom: 22%;
+.gacha-cinema .gacha-cinema__summon > p {
+  position: relative;
   margin: 0;
+  max-width: 100%;
+  text-align: center;
+  text-wrap: balance;
   color: #f8eddb;
+  font-size: clamp(14px, 2cqi, 24px);
+  line-height: 1.5;
   letter-spacing: 0.2em;
   animation: cinema-whisper 2.2s both;
 }
 .gacha-cinema__portal {
-  width: min(42vw, 48vh);
+  position: relative;
+  width: min(65cqi, 40cqb);
   aspect-ratio: 1;
-  position: absolute;
-  left: 50%;
-  top: 40%;
-  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(
     circle,
@@ -187,13 +201,17 @@
   color: #fffce7;
   filter: drop-shadow(0 0 16px #fff5c5);
 }
+/* Only artwork and effects span the scene. The caption and controls share the normal flow. */
 .gacha-cinema__encounter {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
+  flex: 1 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 6;
 }
 .gacha-cinema__scenery {
   position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -272,10 +290,11 @@
   position: absolute;
   right: 10%;
   top: 50%;
-  height: 84dvh;
+  width: min(45%, 56cqb);
   aspect-ratio: 2/3;
+  contain: size;
   z-index: 2;
-  transform: translateY(-50%);
+  translate: 0 -50%;
   mask-image:
     linear-gradient(0deg, transparent, black 10%, black 93%, transparent),
     linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
@@ -285,15 +304,14 @@
 .gacha-cinema__art .gacha-art {
   height: 100%;
 }
-.gacha-cinema__art img {
+.gacha-cinema__art .gacha-art :is(img, canvas) {
   object-fit: contain;
 }
 .gacha-cinema__caption {
-  position: absolute;
-  left: 9%;
-  top: 50%;
+  position: relative;
   width: 36%;
-  transform: translateY(-43%);
+  margin-block: auto;
+  margin-inline: 9% auto;
   z-index: 3;
   animation: cinema-caption 0.65s 0.12s both;
 }
@@ -333,6 +351,7 @@
   margin: var(--nb-space-6) 0;
   color: #eee2cd;
   font-size: var(--nb-font-size-md);
+  text-wrap: pretty;
 }
 .gacha-cinema__status,
 .gacha-cinema__unlock {
@@ -388,26 +407,35 @@
   font-size: clamp(5rem, 11vw, 11rem);
 }
 .gacha-cinema__encounter.is-special .gacha-cinema__art {
-  height: 92dvh;
+  width: min(48%, 61cqb);
   right: 7%;
   animation-duration: 1.2s;
 }
-.gacha-cinema__controls {
-  position: absolute;
-  inset: auto 0 0;
-  margin: 0 !important;
+.gacha-cinema .gacha-cinema__controls {
+  position: relative;
+  flex: none;
+  margin: 0;
   z-index: 10;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--nb-space-4) var(--nb-space-6) max(var(--nb-space-4), env(safe-area-inset-bottom));
+  gap: min(8px, 2cqi);
+  padding: var(--nb-space-4) min(4%, var(--nb-space-6))
+    max(var(--nb-space-4), env(safe-area-inset-bottom));
   background: linear-gradient(0deg, #06121eef, transparent);
   color: #dedcd3;
   font-size: var(--nb-font-size-sm);
 }
+.gacha-cinema__controls > span,
+.gacha-cinema__controls > div {
+  min-width: 0;
+  max-width: 100%;
+}
 .gacha-cinema__controls > div {
   display: flex;
-  gap: var(--nb-space-3);
+  flex-wrap: wrap;
+  gap: min(8px, 2cqi);
+}
+.gacha-cinema .gacha-cinema__controls .nb-btn {
+  flex: none;
+  min-height: 44px;
 }
 .gacha-appearance-reward {
   display: flex;
@@ -475,23 +503,23 @@
 @keyframes cinema-art {
   from {
     opacity: 0;
-    transform: translate(8%, -50%) scale(1.08);
+    transform: translateX(8%) scale(1.08);
     filter: brightness(0.15);
   }
   to {
     opacity: 1;
-    transform: translate(0, -50%) scale(1);
+    transform: none;
     filter: brightness(1);
   }
 }
 @keyframes cinema-caption {
   from {
     opacity: 0;
-    transform: translate(-20px, -43%);
+    transform: translateX(-20px);
   }
   to {
     opacity: 1;
-    transform: translate(0, -43%);
+    transform: none;
   }
 }
 @keyframes cinema-glint {
@@ -507,41 +535,34 @@
     opacity: 0;
   }
 }
-@media (width < 48rem) {
+@container gacha-dialog (width < 48rem) {
   .gacha-cinema > .gacha-dialog__inner > header {
-    padding: var(--nb-space-3);
+    padding-block: var(--nb-space-3);
   }
   .gacha-cinema > .gacha-dialog__inner > header h2 {
-    font-size: var(--nb-font-size-xs);
+    font-size: min(var(--nb-font-size-xs), 16px);
     letter-spacing: 0;
   }
-  .gacha-cinema__portal {
-    width: 80vw;
-    top: 42%;
+  .gacha-cinema__encounter {
+    padding-block-start: min(40cqi, 19cqb);
   }
   .gacha-cinema__art,
   .gacha-cinema__encounter.is-special .gacha-cinema__art {
-    top: 38%;
-    right: -7%;
-    width: 100%;
-    height: auto;
-    max-height: 82dvh;
-    aspect-ratio: 2/3;
+    top: min(38%, 80cqi);
+    right: max(-7%, 43% - 27.5cqb);
+    width: min(100%, 55cqb);
   }
   .gacha-cinema__caption {
-    left: 6%;
-    top: auto;
-    bottom: 100px;
-    transform: none;
     width: 88%;
+    margin: auto auto 8px;
     animation-name: cinema-mobile-caption;
   }
   .gacha-cinema__caption::before {
     content: '';
     position: absolute;
     z-index: -1;
-    inset: -28px -20px -24px;
-    background: linear-gradient(0deg, #091a28f5 30%, #091a28ba 75%, transparent);
+    inset: -48px -7% -100cqb;
+    background: linear-gradient(#07142100, #071421af 50px, #071421f0 180px, #071421 370px);
   }
   .gacha-cinema__eyebrow {
     font-size: var(--nb-font-size-xs);
@@ -549,65 +570,59 @@
     letter-spacing: 0.07em;
   }
   .gacha-cinema__rarity {
-    font-size: clamp(3.5rem, 16vw, 5rem);
+    font-size: clamp(3.5rem, 16cqi, 5rem);
   }
   .gacha-cinema__encounter.is-special .gacha-cinema__rarity {
-    font-size: clamp(4rem, 21vw, 6rem);
+    font-size: clamp(4rem, 21cqi, 6rem);
   }
   .gacha-cinema__caption h3 {
-    font-size: var(--nb-font-size-2xl);
+    font-size: min(var(--nb-font-size-2xl), 26px);
     margin: var(--nb-space-1) 0;
   }
   .gacha-cinema .gacha-cinema__character {
-    font-size: var(--nb-font-size-lg);
+    font-size: min(var(--nb-font-size-lg), 18px);
+    letter-spacing: normal;
   }
   .gacha-cinema .gacha-cinema__quote {
-    margin: var(--nb-space-3) 0;
-    font-size: var(--nb-font-size-sm);
+    margin: min(var(--nb-space-3), 14px) 0;
+    font-size: 14px;
+    line-height: 1.65;
   }
   .gacha-cinema__halo {
     top: 38%;
-    width: 125vw;
+    width: 125cqi;
     right: -35%;
   }
   .gacha-cinema__silhouette {
     bottom: 35%;
-    font-size: 40vw;
+    font-size: 40cqi;
   }
-  .gacha-cinema__controls {
-    padding: var(--nb-space-3);
-    gap: var(--nb-space-2);
-    flex-wrap: wrap;
+  .gacha-cinema .gacha-cinema__controls {
+    padding-block: 12px max(12px, env(safe-area-inset-bottom));
   }
   .gacha-cinema__controls > span {
     width: 100%;
-    font-size: var(--nb-font-size-xs);
+    font-size: min(var(--nb-font-size-xs), 14px);
     text-align: center;
   }
   .gacha-cinema__controls > div {
     width: 100%;
     justify-content: center;
   }
+  .gacha-cinema__controls .nb-btn {
+    padding-inline: min(3cqi, 10px);
+    font-size: 12px;
+  }
 }
 @keyframes cinema-mobile-caption {
   from {
     opacity: 0;
-    transform: translateY(15px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: none;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .gacha-cinema * {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-.gacha-cinema.gacha-static * {
-  animation: none !important;
-  transition: none !important;
 }
 
 .gacha-cinema .nb-btn--primary:hover:not(:disabled) {
@@ -616,21 +631,48 @@
 }
 
 .gacha-draw-board {
-  position: absolute;
-  inset: 0;
-  display: none;
+  display: grid;
   place-content: center;
   grid-template-columns: repeat(5, var(--card-w));
   gap: clamp(10px, 1.6vw, 24px);
-  padding: 72px 24px 120px;
   perspective: 1400px;
 }
-.gacha-draw-board.is-single {
-  grid-template-columns: var(--card-w-single, min(44vw, 34dvh));
+.gacha-draw-stage:not([data-phase='done']) .gacha-draw-board {
+  --card-w: min(15.5cqi, max(76px, 18cqb));
+  --board-gap: clamp(8px, 1.4cqi, 20px);
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--board-gap);
+  margin: auto;
+  width: 100%;
+  max-width: calc(5 * var(--card-w) + 6 * var(--board-gap) + 1px);
+  /* Reserve the extra height of the raised card, including its upward shift. */
+  padding: calc(0.2 * var(--card-w)) var(--board-gap) calc(0.08 * var(--card-w));
 }
-.gacha-draw-stage[data-phase='closeup'] .gacha-draw-board {
-  display: grid;
+.gacha-draw-stage:not([data-phase='done']) .gacha-draw-board.is-single {
+  --card-w: min(62cqi, clamp(100px, 56cqb - 166px, 34cqb), 388px);
+  --focus-transform: scale(1.14) translateY(-4%);
+}
+/* In a spread the enlarged card must also clear the names in the row above. */
+.gacha-draw-stage:not([data-phase='done']) .gacha-draw-board:not(.is-single) {
+  row-gap: max(var(--board-gap), 0.1 * var(--card-w));
+  column-gap: max(var(--board-gap), 0.07 * var(--card-w));
+  padding-block: calc(0.1 * var(--card-w));
+}
+.gacha-draw-stage:not([data-phase='done']) .gacha-draw-slot {
+  width: var(--card-w);
+  /* Some WebKit versions count page zoom twice in container lengths. */
+  max-width: 80%;
+  flex: none;
+}
+.gacha-draw-stage .gacha-draw-board[aria-hidden='true'] {
+  position: absolute;
+  inset: 0;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.25s;
 }
 
@@ -890,18 +932,18 @@
   filter: brightness(0.55) saturate(0.8);
   transition: filter 0.3s;
 }
-.gacha-draw-sr-caption {
-  position: absolute;
+.gacha-cinema .gacha-draw-sr-caption {
+  position: relative;
   z-index: 7;
-  left: 50%;
-  bottom: 84px;
-  translate: -50% 0;
-  width: min(92vw, 640px);
-  margin: 0;
+  width: min(92%, 640px);
+  margin: auto auto 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   text-align: center;
-  padding: 12px 18px;
+  text-wrap: balance;
+  font-size: min(1em, 16px);
+  padding: 12px min(4%, 18px);
   border-radius: 14px;
   background: #0d1929e0;
   border: 1px solid #e3c9ff66;
@@ -914,7 +956,7 @@
   letter-spacing: 0.08em;
 }
 .gacha-draw-sr-caption span {
-  line-height: 1.7;
+  line-height: 1.5;
 }
 
 /* ── 总结与控件 ── */
@@ -1042,7 +1084,7 @@
 }
 @keyframes gacha-draw-focus {
   to {
-    transform: scale(1.14) translateY(-4%);
+    transform: var(--focus-transform, scale(1.12));
   }
 }
 @keyframes gacha-draw-pop {
@@ -1102,13 +1144,13 @@
 @keyframes gacha-draw-prelude {
   0% {
     opacity: 0;
-    letter-spacing: 0.6em;
+    letter-spacing: calc(2.4 * var(--prelude-spacing));
     filter: blur(6px);
   }
   35%,
   75% {
     opacity: 1;
-    letter-spacing: 0.25em;
+    letter-spacing: var(--prelude-spacing);
     filter: none;
   }
   100% {
@@ -1117,22 +1159,10 @@
 }
 
 .gacha-draw-stage {
-  overflow: hidden;
-  position: absolute;
-  inset: 0;
-  --card-w: min(15.5vw, 21dvh);
-}
-.gacha-draw-board {
-  display: grid;
-  padding-bottom: 170px;
-}
-.gacha-draw-stage[data-phase='prelude'] .gacha-draw-board,
-.gacha-draw-stage[data-phase='closeup'] .gacha-draw-board {
-  opacity: 0;
-  pointer-events: none;
-}
-.gacha-draw-board.is-single {
-  --card-w: min(44vw, 34dvh);
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 .gacha-draw-slot.is-open .gacha-draw-back {
   pointer-events: none;
@@ -1190,23 +1220,22 @@
   animation: gacha-draw-mote 1.6s cubic-bezier(0.5, 0, 0.8, 0.4) var(--d) both;
   translate: var(--x) var(--y);
 }
-.gacha-cinema__summon > p {
-  max-width: 90%;
-  text-align: center;
-}
 .gacha-draw-prelude {
-  position: absolute;
-  inset: 0;
+  flex: 1 0 auto;
   z-index: 5;
   display: grid;
   place-items: center;
-  padding: 32px;
+  padding: min(4%, 32px);
   background: radial-gradient(circle at 50% 50%, #1a2a48, #050b17 70%);
 }
-.gacha-draw-prelude p {
-  font-size: clamp(18px, 2.4vw, 30px);
+.gacha-cinema .gacha-draw-prelude p {
+  --prelude-spacing: 0.25em;
+  position: relative;
+  font-size: clamp(14px, 2.4cqi, 30px);
   line-height: 1.8;
+  margin: 0;
   text-align: center;
+  text-wrap: balance;
   color: #fff6dc;
   text-shadow: 0 0 24px #97efe0;
   animation: gacha-draw-prelude 1.8s both;
@@ -1226,10 +1255,6 @@
     260px 230px;
   animation: gacha-draw-drift 18s linear infinite;
   opacity: 0.55;
-}
-.gacha-cinema__encounter {
-  z-index: 6;
-  background: #071421;
 }
 .gacha-cinema__encounter.is-special .gacha-cinema__rarity {
   background-size: 200% 100%;
@@ -1277,26 +1302,6 @@
   }
 }
 @media (width < 48rem) {
-  .gacha-draw-stage {
-    --card-w: 21vw;
-  }
-  .gacha-draw-board:not(.is-single) {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-content: center;
-    gap: 10px 8px;
-    padding: 72px 12px 170px;
-  }
-  .gacha-draw-board:not(.is-single) .gacha-draw-slot {
-    width: 21vw;
-    flex: 0 0 21vw;
-  }
-  .gacha-draw-board.is-single {
-    --card-w: min(62vw, 46dvh);
-    grid-template-columns: var(--card-w);
-    padding: 64px 10px 170px;
-  }
   .gacha-draw-name {
     font-size: 10px;
     bottom: 4px;
@@ -1324,11 +1329,6 @@
   .gacha-draw-shard::before {
     display: none;
   }
-  .gacha-draw-sr-caption {
-    bottom: 110px;
-    font-size: 14px;
-    padding: 10px 12px;
-  }
   .gacha-draw-summary {
     gap: 8px;
   }
@@ -1339,19 +1339,219 @@
   .gacha-draw-summary p {
     font-size: 12px;
   }
-  .gacha-cinema__caption {
-    bottom: 112px;
+}
+
+@container gacha-viewport (width < 768px) and (height > 550px) {
+  .gacha-draw-stage .gacha-draw-board:not(.is-single) {
+    --card-w: min(20.5cqi, 11cqb);
+  }
+}
+@container gacha-viewport (width < 512px) or (height <= 550px) {
+  .gacha-draw-stage .gacha-draw-board:not(.is-single) {
+    --board-gap: min(2cqi, 8px);
+    --card-w: min(40cqi, max(58px, min(20.5cqi, 15cqb - 30px)));
+  }
+  .gacha-draw-slot .gacha-draw-rarity {
+    font-size: clamp(9px, var(--card-w) * 0.16, 15px);
+    top: 3px;
+    left: 2px;
+  }
+  .gacha-draw-slot .gacha-draw-new {
+    font-size: clamp(7px, var(--card-w) * 0.12, 10px);
+    padding: 0 2px;
+    right: 2px;
+    top: 4px;
+  }
+  .gacha-draw-slot .gacha-draw-name {
+    font-size: clamp(9px, var(--card-w) * 0.14, 12px);
+    bottom: 4px;
+  }
+  .gacha-draw-slot .gacha-draw-name small {
+    display: none;
+  }
+  .gacha-cinema .gacha-draw-sr-caption {
+    font-size: 14px;
+    padding-block: 6px;
+  }
+}
+@container gacha-viewport (width < 25rem) {
+  .gacha-cinema__encounter .gacha-cinema__caption .gacha-cinema__rarity {
+    font-size: min(23cqi, 64px);
+  }
+  .gacha-cinema__eyebrow,
+  .gacha-cinema__status,
+  .gacha-cinema__unlock {
+    font-size: min(1em, 14px);
+    letter-spacing: normal;
+  }
+}
+@container gacha-viewport (width < 315px) {
+  .gacha-cinema__controls > div {
+    gap: 5px;
+  }
+}
+@container gacha-viewport (width < 350px) {
+  .gacha-cinema .gacha-draw-prelude p {
+    --prelude-spacing: 0em;
+    line-height: 1.5;
+  }
+  .gacha-cinema .gacha-cinema__summon > p {
+    letter-spacing: normal;
+  }
+  .gacha-cinema .gacha-cinema__controls .nb-btn {
+    padding-inline: min(2cqi, 6px);
+    gap: 4px;
+  }
+}
+@container gacha-viewport (width < 512px) and (height < 660px) {
+  .gacha-cinema > .gacha-dialog__inner > header {
+    padding-block: 6px;
+  }
+  .gacha-cinema .gacha-cinema__controls {
+    padding-block: 6px max(6px, env(safe-area-inset-bottom));
   }
   .gacha-cinema .gacha-cinema__quote {
-    font-size: 14px;
-    line-height: 1.65;
+    margin-block: 8px;
+    line-height: 1.5;
   }
-  .gacha-cinema__controls > div {
+  .gacha-cinema__caption h3 {
+    font-size: clamp(20px, 6.5cqi, 24px);
+  }
+  .gacha-cinema__unlock {
+    margin-top: 4px;
+  }
+  .gacha-cinema__encounter .gacha-cinema__caption .gacha-cinema__rarity {
+    font-size: min(18cqi, 54px);
+  }
+  .gacha-cinema__encounter {
+    padding-block-start: min(36cqi, 18cqb);
+  }
+}
+@container gacha-viewport (width < 250px) {
+  .gacha-cinema > .gacha-dialog__inner > header h2 {
+    font-size: 14px;
+    flex-basis: 100%;
+  }
+  .gacha-cinema > .gacha-dialog__inner > header .nb-btn,
+  .gacha-cinema__controls .nb-btn {
+    padding-block: 4px;
+  }
+  .gacha-cinema .gacha-cinema__controls .nb-btn {
+    width: 100%;
+    font-size: 14px;
+  }
+  .gacha-cinema__controls .nb-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .gacha-cinema__caption h3 {
+    font-size: 18px;
+  }
+  .gacha-cinema .gacha-cinema__character {
+    font-size: 16px;
+  }
+  .gacha-cinema__encounter .gacha-cinema__caption .gacha-cinema__rarity {
+    font-size: 26cqi;
+  }
+}
+
+/* Short, zoomed scenes scroll. Anchor the portrait to the start of the
+   encounter so a long quote cannot move the face underneath the caption. */
+@container gacha-viewport (width < 250px) or ((width < 512px) and (height <= 500px)) {
+  .gacha-cinema__encounter {
+    padding-block-start: 0;
+  }
+  .gacha-cinema__art,
+  .gacha-cinema__encounter.is-special .gacha-cinema__art {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: min(100%, 248px);
+    margin: -24px auto max(-66%, -164px);
+    translate: none;
+  }
+}
+
+/* A short landscape viewport fits the card and its lines side by side. */
+@container gacha-viewport (width >= 512px) and (height <= 550px) {
+  .gacha-cinema > .gacha-dialog__inner > header,
+  .gacha-cinema .gacha-cinema__controls {
+    padding: 4px 3%;
     gap: 8px;
   }
-  .gacha-cinema__controls .nb-btn {
-    padding-inline: 10px;
+  .gacha-cinema .gacha-cinema__controls {
+    padding-block-end: max(4px, env(safe-area-inset-bottom));
+    grid-column: 1 / -1;
+  }
+  .gacha-cinema__controls > div {
+    width: auto;
+  }
+  .gacha-cinema__controls > span {
+    width: auto;
+    flex: 1 1 10rem;
+  }
+  .gacha-cinema__encounter {
+    padding: 0;
+  }
+  .gacha-cinema__art,
+  .gacha-cinema__encounter.is-special .gacha-cinema__art {
+    top: 50%;
+    right: 2%;
+    width: min(39%, 60cqb);
+  }
+  .gacha-cinema__caption {
+    margin: auto auto auto 4%;
+    width: 54%;
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    animation-name: cinema-caption;
+  }
+  .gacha-cinema__caption::before {
+    display: none;
+  }
+  .gacha-cinema__eyebrow {
+    margin-bottom: 0;
+    grid-column: 2;
     font-size: 12px;
+    letter-spacing: 0.07em;
+  }
+  .gacha-cinema__encounter .gacha-cinema__caption .gacha-cinema__rarity {
+    grid-area: 1 / 1 / 4 / 2;
+    font-size: clamp(32px, 7cqi, 56px);
+  }
+  .gacha-cinema__caption h3 {
+    font-size: clamp(18px, 3.15cqi, 20px);
+    margin: 0;
+  }
+  .gacha-cinema .gacha-cinema__character {
+    font-size: min(var(--nb-font-size-lg), 18px);
+    line-height: 1.25;
+  }
+  .gacha-cinema .gacha-cinema__quote,
+  .gacha-cinema__status,
+  .gacha-cinema__unlock {
+    grid-column: 1 / -1;
+    margin-block: 2px;
+    line-height: 1.4;
+    font-size: 14px;
+  }
+  .gacha-cinema .gacha-voice-after {
+    margin-top: 4px;
+  }
+  .gacha-draw-stage:has(.gacha-draw-sr-caption) {
+    display: grid;
+    grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+    grid-template-rows: 1fr auto;
+    align-items: center;
+  }
+  .gacha-cinema .gacha-draw-sr-caption {
+    margin: auto;
+  }
+  .gacha-draw-stage .gacha-draw-board:not(.is-single) {
+    --card-w: min(9.35cqi, max(52px, 18.6cqb));
+    --board-gap: min(1.15cqi, 8px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1371,12 +1571,13 @@
 
 /* The result can outgrow a phone. Keep the cards and both actions in one scroll area. */
 .gacha-cinema--results > .gacha-dialog__inner {
+  height: 100%;
+  min-height: 0;
   container-type: size;
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 .gacha-cinema--results > .gacha-dialog__inner > header {
-  position: relative;
   flex-wrap: nowrap;
   padding-block: min(12px, 2dvh);
   padding-inline: min(4%, 24px);
@@ -1385,8 +1586,6 @@
   position: relative;
   overflow: auto;
   overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: clamp(14px, 3dvh, 32px);
   padding-block: 12px max(20px, env(safe-area-inset-bottom));

@@ -1,7 +1,7 @@
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
 import { cardById, isRare, themeById, tierOf } from './catalog';
@@ -69,7 +69,22 @@ export function DrawReveal({
   const [inspect, setInspect] = useState<number | null>(null);
   const [inspectMotion, setInspectMotion] = useState(true);
   const cues = useRef(new Set<string>());
+  const stage = useRef<HTMLDivElement>(null);
   const { phase, index } = scene;
+  useLayoutEffect(() => {
+    // A player may have scrolled to Continue. Start the next encounter at its
+    // first line, but keep their place through pauses and timed unlocks.
+    const dialog = stage.current?.closest('dialog');
+    if (!dialog) return;
+    if (phase === 'prelude' || phase === 'closeup') dialog.scrollTop = 0;
+    if (phase === 'flip') {
+      stage.current?.querySelector('.is-focus')?.scrollIntoView?.({
+        block: 'center',
+        inline: 'nearest',
+        behavior: 'instant',
+      });
+    }
+  }, [index, phase]);
   const current = receipt.items[index],
     card = cardById[current.card_id];
   const highest = receipt.items.reduce<Rarity>(
@@ -221,7 +236,12 @@ export function DrawReveal({
         <div className="gacha-cinema__stars" />
         <div className="gacha-cinema__horizon" />
       </div>
-      <div className="gacha-draw-stage" data-phase={phase} data-instant={instant || undefined}>
+      <div
+        ref={stage}
+        className="gacha-draw-stage"
+        data-phase={phase}
+        data-instant={instant || undefined}
+      >
         {readingFirst && (
           <SceneClock
             key={'read-' + index}

@@ -1608,7 +1608,8 @@
   }
 }
 @container gacha-dialog (width < 12rem) {
-  .gacha-dialog :is(h2, h3, p, .nb-btn, .nb-field, .gacha-buy-summary),
+  .gacha-dialog:where(:not(.gacha-cinema), .gacha-cinema--results)
+    :is(h2, h3, p, .nb-btn, .nb-field, .gacha-buy-summary),
   .gacha-dialog .nb-tabs [role='tab'] {
     font-size: clamp(var(--nb-font-size-xs), 10cqi, var(--nb-font-size-sm));
     letter-spacing: normal;
@@ -1641,7 +1642,8 @@
   .gacha-dialog .nb-fold__title strong,
   .gacha-dialog .nb-toggle__text :is(strong, span),
   .gacha-dialog .gacha-pool-list p,
-  .gacha-dialog :is(h2, h3, p, button, .nb-field, .gacha-buy-summary),
+  .gacha-dialog:where(:not(.gacha-cinema), .gacha-cinema--results)
+    :is(h2, h3, p, button, .nb-field, .gacha-buy-summary),
   .gacha-dialog .nb-tabs [role='tab'] {
     font-size: var(--nb-font-size-xs);
   }

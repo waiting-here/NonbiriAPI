@@ -1348,7 +1348,34 @@ test('a keyboard user returns to the card after replaying a memory', async ({ pa
   const card = page.getByRole('button', { name: /Across the Mirror Sea · Gemini/ });
   await card.press('Enter');
   await page.getByRole('button', { name: 'Replay reunion' }).press('Enter');
-  await page.getByRole('button', { name: 'Close replay' }).press('Enter');
+  const replay = page.locator('.gacha-cinema');
+  const check = async () => {
+    const caption = replay.locator('.gacha-cinema__caption');
+    await expect(caption).toBeVisible();
+    await expectWholeWords(replay.locator('header h2, footer button, .gacha-cinema__quote'));
+    const top = await replay.locator('header').evaluate((el) => el.getBoundingClientRect().bottom);
+    const bottom = await replay.locator('footer').evaluate((el) => el.getBoundingClientRect().top);
+    const bounds = await caption.evaluate((el) => el.getBoundingClientRect().toJSON());
+    expect(bounds.top).toBeGreaterThanOrEqual(top - 1);
+    expect(bounds.bottom).toBeLessThanOrEqual(bottom + 1);
+    await expectControlsInFrame(replay.locator('footer button'), 'footer');
+  };
+  await page.setViewportSize({ width: 720, height: 320 });
+  await check();
+  await withEnlargedView(page, 280, 'both', async () => {
+    await check();
+    await page.setViewportSize({ width: 741, height: 393 });
+    const art = replay.locator('.gacha-cinema__art img');
+    const portrait = (await art.boundingBox())!;
+    expect(portrait.height / portrait.width).toBeCloseTo(1.5, 1);
+    const caption = (await replay.locator('.gacha-cinema__caption').boundingBox())!;
+    expect(portrait.y + portrait.height / 3).toBeLessThan(caption.y);
+    await page.setViewportSize({ width: 280, height: 840 });
+    await replay.getByRole('button', { name: 'Pause', exact: true }).press('Enter');
+    await expectWholeWords(replay.locator('footer button'));
+    await replay.getByRole('button', { name: 'Resume', exact: true }).press('Enter');
+    await replay.getByRole('button', { name: 'Close replay' }).click();
+  });
   await expect(card).toBeFocused();
   await expect(card).toBeInViewport();
   expect(enters()).toBe(1);
