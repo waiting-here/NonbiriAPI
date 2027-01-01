@@ -2113,7 +2113,10 @@ for (const locale of ['zh', 'en'] as const) {
         status: pending ? 'pending' : 'approved',
         reviewer: pending ? null : row.reviewer,
         review_result: pending ? null : row.review_result,
-        state_counts: pending ? { ...stateCounts(), available: '0', pending: '1' } : stateCounts(),
+        key_count: pending ? '1' : '100',
+        state_counts: pending
+          ? { ...stateCounts(), available: '0', pending: '1' }
+          : { ...stateCounts(), available: '100' },
         use_summary: {
           total: '1',
           pending: pending ? '1' : '0',
@@ -2181,6 +2184,7 @@ for (const locale of ['zh', 'en'] as const) {
     const list = page.locator('.charity-donations__list');
     const approval = list.locator('td[data-column="status"] .nb-badge');
     const handling = list.locator('td[data-column="handling"] .nb-badge');
+    const available = list.locator('.charity-available-count');
     const actions = list.locator('td[data-cell="action"] button');
     const owners = list.locator('td[data-column="owner"]');
     await expect(approval).toHaveText(
@@ -2194,8 +2198,23 @@ for (const locale of ['zh', 'en'] as const) {
     await expect(owners).toHaveCount(2);
     await expect(actions).toHaveCount(2);
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [906, 1440, 1637, 2048]) {
+    await expect(available).toHaveText(
+      locale === 'zh'
+        ? ['有可用服务: 0', '有可用服务: 100']
+        : ['Has available services: 0', 'Has available services: 100'],
+    );
+    for (const width of [900, 906, 924, 1056, 1120, 1440, 1637, 2048]) {
       await page.setViewportSize({ width, height: 900 });
+      await expectControlsInFrame(actions, '.nb-table-wrap');
+      await expectWholeWords(available);
+      const captionLines = await available.evaluateAll((items) =>
+        items.map((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+        }),
+      );
+      expect(Math.max(...captionLines), 'availability at ' + width).toBeLessThanOrEqual(2);
       for (const [cells, limit] of [
         [approval, locale === 'zh' ? 1 : 2],
         [handling, 1],

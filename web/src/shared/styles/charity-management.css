@@ -212,6 +212,19 @@
     word-break: keep-all;
   }
 }
+/* The availability caption shares a numeric cell. Let the English phrase use two lines
+   before the queue is wide enough for the full label beside the review action. */
+@container donations-list (52rem <= width < 66rem) {
+  .charity-donations__list .nb-table:lang(en) :is(th, td) {
+    padding-inline: var(--nb-space-2);
+  }
+  .charity-available-count:lang(en) {
+    min-inline-size: 6rem;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: normal;
+  }
+}
 @container donations-list (width >= 62rem) {
   .charity-donations__list td[data-column='status'] .nb-badge {
     white-space: nowrap;
