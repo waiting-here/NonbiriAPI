@@ -918,6 +918,17 @@
     color: var(--nb-color-text-muted);
     font-size: var(--nb-font-size-sm);
   }
+  .backpack-selection__count {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .backpack-selection__stock > span,
+  .backpack-purchase__quantity label,
+  #whale-feed-range {
+    text-wrap: balance;
+  }
+  #whale-feed-range span,
   .backpack-purchase__quantity small {
     white-space: nowrap;
   }
@@ -1417,6 +1428,14 @@
     }
   }
   @container whale-deck (width < 11rem) {
+    .backpack-wallets {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      text-wrap: balance;
+    }
+    .backpack-wallets__separator {
+      display: none;
+    }
     .backpack-slot {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-areas: 'art stock' 'item item' 'price price';

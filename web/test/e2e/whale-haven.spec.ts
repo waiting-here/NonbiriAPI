@@ -396,7 +396,7 @@ test('enlarged Haven balances and identity fit beside their own controls', async
   expect(rows.at(-1)).toMatch(/890\.123$/);
   for (const row of rows.slice(0, -1)) expect(row).toMatch(/,$/);
   await menu.getByRole('button', { name: 'Open inventory and buy feed' }).click();
-  await expect(page.getByRole('spinbutton', { name: /Servings to buy/ })).toBeVisible();
+  await expect(page.getByRole('spinbutton', { name: /How many to buy/ })).toBeVisible();
   guard.assertNone();
 });
 
@@ -2127,7 +2127,9 @@ for (const width of [1440, 390]) {
         await expect(item).toContainText('库存 2 份');
         expect(fills()).toHaveLength(1);
         await page.getByRole('button', { name: '收起菜单面板' }).click();
-        await page.getByTitle(/点击一键添饭/).click();
+        const bowl = page.getByRole('button', { name: /200g.*添饭/ });
+        await expect(bowl).toHaveAccessibleDescription(/一键添饭/);
+        await bowl.click();
         await expect(spill).toContainText('这份口粮有 200 克');
         await spill.getByRole('button', { name: '仍然添饭' }).click();
         await expect(page.getByLabel('余粮', { exact: true })).toHaveText('360g');
@@ -2704,6 +2706,7 @@ test('phone checkout keeps each price and its unit together in the bag and revie
   await mockPublicConfig(page, 'user');
   const profile = initial();
   profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.inventory.chazuke = 1_234_567;
   await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) =>
     route.fulfill({ json: profile }),
   );
@@ -2742,6 +2745,21 @@ test('phone checkout keeps each price and its unit together in the bag and revie
     await review.getByRole('button', { name: '取消', exact: true }).click();
     await expect(item.getByRole('spinbutton')).toHaveValue('6');
   }
+  const wallet = item.locator('.backpack-wallets');
+  await expect(wallet).toContainText('·', { useInnerText: true });
+  await page.setViewportSize({ width: 280, height: 744 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+    document.documentElement.style.zoom = '2';
+  });
+  await expect(wallet).not.toContainText('·', { useInnerText: true });
+  await expect(wallet.locator('.nb-amount')).toHaveText(['100 游戏积分', '1 通用积分']);
+  await expect(item).toContainText('库存 1,234,567 份');
+  const servings = item.getByRole('spinbutton', { name: /购买份数/ });
+  await servings.fill('0');
+  await expect(servings).toHaveAccessibleDescription('请输入 1–99 的整数。');
+  await expect(item.getByRole('button', { name: '购买口粮' })).toBeDisabled();
+  expect(await item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('English mobile checkout keeps the split, quantity and localized shortage after a lost response', async ({

@@ -7,6 +7,7 @@ import {
 } from '../copy';
 import { useState } from 'react';
 import { Amount, formatAmount } from '@shared/components/Amount';
+import { CreditNumber } from '@shared/components/CreditNumber';
 import { FoodPayment } from './FoodPayment';
 import { Sparkles } from './Icons';
 import {
@@ -152,11 +153,19 @@ export function Backpack({
         </div>
         <div className="backpack-selection__stock">
           <span>
-            {selected.kind === 'feed'
-              ? t(`库存 ${selected.count} 份`, `In stock: ${selected.count}`)
-              : equipped
-                ? t('已布置', 'Placed')
-                : t('已拥有', 'Owned')}
+            {selected.kind === 'feed' ? (
+              <>
+                {t('库存', 'In stock:')}{' '}
+                <span className="backpack-selection__count">
+                  <CreditNumber value={selected.count.toLocaleString('en-US')} wrapThousands />
+                  {t('\u00a0份', '')}
+                </span>
+              </>
+            ) : equipped ? (
+              t('已布置', 'Placed')
+            ) : (
+              t('已拥有', 'Owned')
+            )}
           </span>
           {selected.kind === 'feed' ? (
             <button
@@ -190,7 +199,7 @@ export function Backpack({
           >
             <div className="backpack-purchase__quantity">
               <label htmlFor="whale-feed-quantity">
-                {t('购买份数', 'Servings to buy')} <small>1–99</small>
+                {t('购买份数', 'How many to buy')} <small>1–99</small>
               </label>
               <input
                 id="whale-feed-quantity"
@@ -209,18 +218,20 @@ export function Backpack({
             </div>
             {!validQuantity && (
               <p id="whale-feed-range">
-                {t('请输入 1–99 的整数。', 'Enter a whole number from 1 to 99.')}
+                {t('请输入 ', 'Enter a whole number from ')}
+                <span>{t('1–99', '1 to 99')}</span>
+                {t(' 的整数。', '.')}
               </p>
             )}
             <p className="backpack-wallets">
-              {t('钱包余额', 'Wallet balances')}
-              {' · '}
+              {t('钱包余额', 'Wallet')}
+              <span className="backpack-wallets__separator"> · </span>
               <Amount
                 value={String(snapshot.wallet.gameMilli)}
                 wrapThousands
                 unit={t('游戏积分', 'game credits')}
               />
-              {' · '}
+              <span className="backpack-wallets__separator"> · </span>
               <Amount
                 value={String(snapshot.wallet.generalMilli)}
                 wrapThousands

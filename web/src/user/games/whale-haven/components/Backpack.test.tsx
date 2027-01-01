@@ -282,7 +282,7 @@ describe('Whale Haven bowl precision, status split, and meals paid with availabl
 
     await view.user.click(screen.getByRole('button', { name: 'Bag' }));
     await view.user.click(screen.getByRole('button', { name: /Ochazuke/ }));
-    const qtyInput = screen.getByRole('spinbutton', { name: /Servings to buy/ });
+    const qtyInput = screen.getByRole('spinbutton', { name: /How many to buy/ });
     await view.user.clear(qtyInput);
     await view.user.type(qtyInput, '2');
     await view.user.click(screen.getByRole('button', { name: 'Buy feed' }));
