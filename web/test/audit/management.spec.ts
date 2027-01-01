@@ -1098,6 +1098,9 @@ test('verified denial grants show current-language automatic labels and preserve
       const page = await context.newPage();
       await page.goto(state.user_url + '/access-denied#restrictions=untrusted');
       await expect(
+        page.getByRole('heading', { level: 1, name: 'Access not allowed', exact: true }),
+      ).toBeVisible();
+      await expect(
         page.getByRole('heading', { name: 'Current access restriction reasons' }),
       ).toBeVisible();
       await expect(page).toHaveURL(state.user_url + '/access-denied');

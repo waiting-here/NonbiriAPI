@@ -142,7 +142,7 @@ test('owner pages size the workspace to the task and center their state illustra
       for (const [path, title] of [
         ['/missing-preview-page', copy.common.notFoundTitle],
         ['/maintenance', copy.common.maintenanceTitle],
-        ['/access-denied', copy.common.forbiddenTitle],
+        ['/access-denied', copy.common.reasons.signInStatus],
       ] as const) {
         await page.goto(state.user_url + path);
         if (path === '/missing-preview-page') {
@@ -152,6 +152,13 @@ test('owner pages size the workspace to the task and center their state illustra
         const panel = page.locator('.nb-state').filter({
           has: page.getByRole('heading', { level: 1, name: title, exact: true }),
         });
+        if (path === '/access-denied') {
+          // A direct visit has no sign-in denial grant. Wait for the final status before measuring.
+          await expect(panel.getByRole('status')).toHaveText(copy.common.reasons.recheckLogin);
+          await expect(
+            page.getByRole('heading', { level: 1, name: copy.common.forbiddenTitle, exact: true }),
+          ).toHaveCount(0);
+        }
         const art = panel.locator('.nb-state__art svg');
         await expect(art, path + ' at ' + width).toBeVisible();
         const geometry = await art.evaluate((svg) => {
