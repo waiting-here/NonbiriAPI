@@ -234,7 +234,11 @@ export function Collection({
                   <button
                     className="gacha-theme__image"
                     disabled={!complete}
-                    onClick={() => viewGroup(theme)}
+                    onClick={(event) => {
+                      // Give the native dialog a return target even when a tap skips focus.
+                      event.currentTarget.focus({ preventScroll: true });
+                      viewGroup(theme);
+                    }}
                     aria-label={t('欣赏 ' + theme.name, 'View ' + theme.name_en)}
                   >
                     <ArtworkImage

@@ -594,6 +594,25 @@ scrollbarTest(
   },
 );
 
+test('closing a theme memory returns to the illustration even when a click skips focus', async ({
+  page,
+}) => {
+  const entries = await prepareThemedTabs(page);
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+  await page.locator('#gacha-tab-collection').click();
+  await page.getByRole('tab', { name: 'Theme memories' }).click();
+  const view = page.getByRole('button', { name: 'View Beyond the clouds' });
+  await view.scrollIntoViewIfNeeded();
+  // WebKit can activate a button without moving focus to it.
+  await view.evaluate((el: HTMLButtonElement) => el.click());
+  const dialog = page.locator('.gacha-group-view[open]');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(view).toBeFocused();
+  expect(entries()).toBe(1);
+});
+
 scrollbarTest(
   'the collection reward count fits its badge at large text sizes and follows claims',
   async ({ page }) => {
