@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { supportsAccountStream } from '@shared/query/accountStream';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActivityReadRetry } from '../components/useActivityReadRetry';
@@ -69,6 +70,12 @@ function ActivityReadState({
     query,
     heading,
   );
+  const retryFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (query.data && retryFocused.current && document.activeElement === document.body)
+      heading.current?.focus();
+    if (query.data) retryFocused.current = false;
+  }, [heading, query.data]);
   if (query.data) return null;
   if (!error && feedback) return feedback;
   if (!error)
@@ -123,7 +130,18 @@ function ActivityReadState({
           '星期四',
         ])}
         action={
-          <RetryButton ref={retryRef} type="button" pending={pending} onClick={retry}>
+          <RetryButton
+            ref={retryRef}
+            type="button"
+            pending={pending}
+            onClick={retry}
+            onFocus={() => {
+              retryFocused.current = true;
+            }}
+            onBlur={() => {
+              retryFocused.current = false;
+            }}
+          >
             {t('common.retry')}
           </RetryButton>
         }
@@ -154,8 +172,13 @@ function ActivitiesContent() {
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const accountID = session.data?.user.id;
+  const recoverFirst =
+    !activities.data &&
+    activities.fetchStatus === 'idle' &&
+    isInvalidActivityResponse(activities.error) &&
+    supportsAccountStream();
   const stream = useActivityAccountEvents(
-    Boolean(activities.data && accountID),
+    Boolean(accountID && (activities.data || recoverFirst)),
     `${accountID ?? ''}:${session.data?.user.effective_level ?? ''}:${session.data?.mfaSession ?? ''}`,
   );
 

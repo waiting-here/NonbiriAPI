@@ -334,6 +334,70 @@ test('activity stream interruptions stay quiet until authority is unavailable fo
   });
 });
 
+test('a live snapshot can open activities after both initial reads fail validation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  const snapshot = loanActivity();
+  const owner = userSession('user').user.id;
+  const requests: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/limited-activities', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+  );
+  await page.route('**/api/activities**', (route) => {
+    const request = route.request();
+    requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    expect(request.headers()['x-expected-user-id']).toBe(owner);
+    return route.fulfill({ contentType: 'application/json', body: '{"master":' });
+  });
+  await page.route('**/api/events', async (route) => {
+    const request = route.request();
+    requests.push(`${request.method()} /api/events`);
+    expect(request.headers()['x-expected-user-id']).toBe(owner);
+    expect(request.headers()['last-event-id']).toBeUndefined();
+    await pending;
+    const frame = {
+      version: 1,
+      channel: 'activities',
+      type: 'snapshot',
+      revision: '1',
+      identity_epoch: null,
+      occurred_at: snapshot.thursday.server_now,
+      data: snapshot,
+    };
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body:
+        'id: sse_AAAAAAAAAAAAAAAAAAAAAA\nevent: snapshot\ndata: ' + JSON.stringify(frame) + '\n\n',
+    });
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const section = page.locator('.economy-permanent-section');
+  const retry = section.getByRole('button', { name: '重试' });
+  try {
+    await expect(retry).toBeEnabled();
+    await retry.focus();
+    await expect(section.locator('.loan-card')).toHaveCount(0);
+    await expect
+      .poll(() => requests)
+      .toEqual(['GET /api/activities', 'GET /api/activities', 'GET /api/events']);
+  } finally {
+    release();
+  }
+  await expect(section.locator('.loan-card')).toBeVisible();
+  await expect(section.locator('h2').first()).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  expect(requests).toHaveLength(3);
+});
+
 test('permanent activities identify an unreadable section and retry only the read', async ({
   page,
 }) => {

@@ -13,6 +13,7 @@ export type ActivityAccountEventResult =
   | { kind: 'ignore' };
 
 interface ConnectOptions extends AccountStreamOptions {
+  requireInitialSnapshot?: boolean;
   onReplace: (snapshot: ActivitiesSnapshot, revision: string) => void;
 }
 
@@ -110,6 +111,7 @@ export function parseActivityAccountEvent(
 
 export function connectActivityAccountEvents(options: ConnectOptions): () => void {
   let latestActivitiesRevision: bigint | null = null;
+  let waitingForSnapshot = options.requireInitialSnapshot;
   return connectAccountStream(
     {
       ...options,
@@ -126,6 +128,8 @@ export function connectActivityAccountEvents(options: ConnectOptions): () => voi
         return result.reason;
       }
       if (result.kind === 'replace') {
+        if (waitingForSnapshot && record.eventName !== 'snapshot') return 'malformed';
+        waitingForSnapshot = false;
         const revision = BigInt(result.revision);
         if (latestActivitiesRevision === null || revision > latestActivitiesRevision) {
           latestActivitiesRevision = revision;

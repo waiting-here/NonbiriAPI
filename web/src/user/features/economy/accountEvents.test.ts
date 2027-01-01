@@ -84,6 +84,32 @@ afterEach(() => {
 });
 
 describe('activities account events', () => {
+  it('accepts only a full activity snapshot to recover a failed first read', async () => {
+    vi.useFakeTimers();
+    const onReplace = vi.fn();
+    const onResync = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      requireInitialSnapshot: true,
+      onReplace,
+      onResync,
+      fetchStream: async () =>
+        streamResponse(
+          sseRecord('snapshot', EVENT_ID, frame('snapshot', 'rps')) +
+            sseRecord('delta', EVENT_ID_2, frame('delta', 'activities', '99')) +
+            sseRecord('snapshot', EVENT_ID_3) +
+            sseRecord('delta', EVENT_ID_4, frame('delta', 'activities', '9')),
+        ),
+    });
+    try {
+      await flushAsyncWork();
+      expect(onResync).toHaveBeenCalledWith('malformed');
+      expect(onReplace.mock.calls.map(([, revision]) => revision)).toEqual(['8', '9']);
+    } finally {
+      stop();
+    }
+  });
+
   it('stops the stream on an account change without retrying a stale cursor', async () => {
     vi.useFakeTimers();
     const notify = vi.fn(),
