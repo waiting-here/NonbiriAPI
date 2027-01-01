@@ -292,6 +292,54 @@ func TestDebugStreamDoesNotSetOtherReadLatency(t *testing.T) {
 	}
 }
 
+func TestActivityAndForegroundPerformanceKeepIndependentCounters(t *testing.T) {
+	p := NewPerformance()
+	h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	send := func(ctx context.Context, method, path string) {
+		req := httptest.NewRequestWithContext(ctx, method, path+"?user=private", nil)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	send(canceled, "GET", "/api/activities")
+	send(t.Context(), "GET", "/api/attendance")
+	send(t.Context(), "HEAD", "/api/me/foreground-language")
+	send(t.Context(), "PUT", "/api/me/foreground-language")
+	for _, path := range []string{"/api/activities/private", "/api/attendance-extra", "/api/me/foreground-language/private"} {
+		send(t.Context(), "GET", path)
+	}
+	want := map[string]int64{
+		"GET /api/activities":              1,
+		"GET /api/attendance":              1,
+		"HEAD /api/me/foreground-language": 1,
+		"PUT /api/me/foreground-language":  1,
+		"GET /api/other":                   3,
+	}
+	for _, row := range p.Drain() {
+		key := row.Method + " " + row.Route
+		if row.Completed != want[key] {
+			t.Fatalf("unexpected performance group: %+v", row)
+		}
+		if key == "GET /api/activities" {
+			if row.Canceled != 1 || row.ServerErrors != 1 || row.CanceledServerErrors == nil || *row.CanceledServerErrors != 1 {
+				t.Fatalf("missing canceled activity error: %+v", row)
+			}
+		} else if row.Canceled != 0 || row.ServerErrors != 0 || row.CanceledServerErrors != nil {
+			t.Fatalf("activity error counted on another route: %+v", row)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing groups: %v", want)
+	}
+}
+
 func TestPerformanceSeparatesEventStreamsAndLeaderboards(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/events":                         "/api/events",
