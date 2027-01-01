@@ -260,11 +260,16 @@ export function GachaApp({
       let height = 0;
       if (getComputedStyle(bar).position === 'fixed') {
         const rect = bar.getBoundingClientRect();
-        const top =
-          bar.ownerDocument.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+        const top = Math.max(
+          0,
+          bar.ownerDocument.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0,
+        );
+        // Leave room for the tilted preview and its focus ring between the two bars.
+        const preview = bar.closest('.gacha-app')?.querySelector('.gacha-hero-card');
+        const needed = (preview?.getBoundingClientRect().height ?? 0) + 16;
         if (!spansViewportBottom(bar, rect)) {
           bar.dataset.inline = '';
-        } else if (rect.top - top < root.clientHeight / 4) {
+        } else if (rect.top - top < Math.max(root.clientHeight / 4, needed)) {
           bar.dataset.inline = 'short';
         } else {
           height = bar.offsetHeight;

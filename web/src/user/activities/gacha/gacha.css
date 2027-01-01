@@ -509,6 +509,15 @@
 .gacha-hero-card:hover {
   transform: rotate(1deg) translateY(-4px);
 }
+@media (orientation: landscape) {
+  .gacha-hero-card {
+    /* The tilted 2:3 card needs about 1.57 times its width in height. */
+    max-width: min(
+      89%,
+      max(150px, calc((100dvh - var(--nb-header-height, 3.85rem) - 20px) / 1.57))
+    );
+  }
+}
 .gacha-hero-card::after {
   content: '';
   position: absolute;

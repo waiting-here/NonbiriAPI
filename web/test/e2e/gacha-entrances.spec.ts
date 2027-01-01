@@ -236,6 +236,49 @@ test('summoning stays in the draw panel when a container captures fixed controls
   expect(entries()).toBe(1);
 });
 
+test('the focused pool preview stays between the header and the summon controls in landscape', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 741, height: 393 });
+  const entries = await ratedFixture(page, 'dark');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const history = page.getByRole('button', { name: 'History', exact: true });
+  const preview = page.locator('.gacha-hero-card');
+  const actions = page.locator('.gacha-draw-actions');
+  for (const [width, height] of [
+    [741, 393],
+    [768, 393],
+    [568, 320],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await history.focus();
+    await page.evaluate(() => document.fonts.ready);
+    for (let i = 0; i < 14 && !(await preview.evaluate((el) => el.matches(':focus'))); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(preview).toBeFocused();
+    await expect
+      .poll(() =>
+        preview.evaluate((el) => {
+          const card = el.getBoundingClientRect();
+          const header = document.querySelector('.site-header')!.getBoundingClientRect();
+          const controls = document.querySelector('.gacha-draw-actions')!;
+          const bottom =
+            getComputedStyle(controls).position === 'fixed'
+              ? controls.getBoundingClientRect().top
+              : innerHeight;
+          return Math.min(card.top - Math.max(0, header.bottom), bottom - card.bottom);
+        }),
+      )
+      .toBeGreaterThanOrEqual(3);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.gacha-character-picker button').first()).toBeFocused();
+  }
+  await page.setViewportSize({ width: 393, height: 741 });
+  await expect(actions).toHaveCSS('position', 'fixed');
+  expect(entries()).toBe(1);
+});
+
 test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const entries = await ratedFixture(page, 'dark');
