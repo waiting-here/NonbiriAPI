@@ -1,6 +1,6 @@
 # NonbiriAPI HTTP API Contract
 
-This document describes the **v1.6.2 source tree**. Confirm which build the
+This document describes the **v1.6.3 source tree**. Confirm which build the
 site runs before using new routes or settings. For a first connection,
 [configure a client](../README.md#connect-a-client). For a version change,
 start with the [changelog](../CHANGELOG.md).
@@ -229,7 +229,7 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 66. The release marker is `v1.6.2`.
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 66. The v1.6.3 service retains the `v1.6.2` database marker. An exact v1.6.2 database needs no conversion.
 Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.2 offline tool converts the released database layouts from v1.3.10 through v1.6.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
 `maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.2"`, `schema_version=66`, `minimum_schema_version=66`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.2/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.

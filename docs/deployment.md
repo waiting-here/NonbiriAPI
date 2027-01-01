@@ -588,8 +588,10 @@ own status in the details and do not acquire the site's login/session semantics.
 
 **[Upgrades from schema 64 or earlier reset Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
 
-A fresh installation creates v1.6.2 schema 66 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.6.2
+A fresh v1.6.3 installation creates schema 66 with the `v1.6.2` database marker.
+Stop an existing service and preserve the matching recovery set. When moving
+from v1.6.2, compare the schema, marker, manifest and DDL hash. An exact
+match needs only a change of build. For older sources, explicitly run the v1.6.2
 [standalone upgrader](../scripts/migrations/v1.6.2/README.md) on the matching released database from v1.3.10 through v1.6.1. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 44. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.

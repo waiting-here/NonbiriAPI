@@ -2,15 +2,18 @@
 
 ## Supported databases
 
-v1.6.2 uses schema 66 and requires the release marker `v1.6.2`. Stop the existing instance and preserve its
-complete recovery set before running the explicit offline conversion.
+v1.6.3 keeps schema 66 and the database marker `v1.6.2`. Stop the existing
+instance and preserve its complete recovery set before switching builds.
+Check both [compiled descriptors](#recovery-after-an-interruption) and the
+source database. Skip conversion only when the release marker, schema,
+manifest and DDL hash match the target exactly.
 
 **Upgrades from schema 64 and earlier reset Fat Fish.** [Review the data loss and export your designs first](#fat-fish-data-loss-in-schema-65).
 
-| Starting state | How to use v1.6.2 |
+| Starting state | How to use v1.6.3 |
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 66 directly. |
-| v1.6.2, exact schema 66 | Start the service with its matching configuration and master key. |
+| v1.6.2 or v1.6.3, exact schema 66 | Start the service with its matching configuration and master key. No offline conversion is needed. |
 | Exact v1.6.1 schema 65 | Run the offline upgrader to add model settings and request log indexes. Existing Fat Fish levels, challenges and payments are preserved. |
 | Exact v1.6.0 schema 64 | The offline upgrader also performs the Fat Fish reset. Existing wallet indexes, Blue Whale saves and other games skip the older conversions. |
 | Exact v1.5.1 schema 63 | Run the offline upgrader to settle outstanding Blue Whale voyages, add A11–A20, and prepare the account language and active-user records. |
@@ -136,6 +139,10 @@ A lost partial transfer will need a fresh upload.
 
 ## One-time conversion
 
+Skip this section when updating an exact v1.6.2 database to v1.6.3.
+Follow the [deployment procedure](deployment.md#manual-deployment-procedure)
+for backup, startup checks and reopening.
+
 [Rehearse against an isolated, consistent backup](deployment.md#manual-deployment-procedure).
 Use the target revision's [migration tool](../scripts/migrations/v1.6.2/README.md),
 the source's protected environment and the original master key. Measure
@@ -192,7 +199,7 @@ snapshot would lose work. Check its recorded state before attempting recovery.
   doubt, keep both sets intact until the deployment state is clear.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.6.2` and exact schema 66.
+configuration or opening storage. The v1.6.3 service declares database release `v1.6.2` and exact schema 66.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh

@@ -4,6 +4,32 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.6.3
+
+### Before you upgrade
+
+- **From v1.6.2**, stop the service and verify a complete recovery set. An exact schema 66 database with the `v1.6.2` marker opens directly. Check the manifest and DDL hash before switching. Account export stays at format 44. **Earlier versions** still require an [explicit offline upgrade](docs/database-upgrades.md). [Schema 64 and earlier reset Fat Fish](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65).
+- Reload both sites after updating. A login cookie issued before the update may require an earlier sign-in. New login cookies expire at the absolute session deadline. The server still enforces idle expiry and revocation, so the browser may send an unusable value until it expires. Signing out clears the login cookie. Review custom privacy notices separately.
+- If you collect [minute aggregates](docs/deployment.md#reading-the-minute-aggregates), account for the new route groups and optional fields when comparing versions. Long-lived Debug event connections now have a separate group.
+
+### Accounts and activity
+
+- Switching accounts in another tab no longer lets a delayed session renewal switch you back. The user site checks the displayed account before sensitive reads and actions, including log exports, donation reviews, games and payments. A mismatch asks you to reload. Authenticator forms also check the login that opened them. [Browser audit associations](docs/api-contract.md#11-stations-and-authentication) retain their own lifetime.
+- An interrupted activity read can recover from a complete snapshot for the same account. Stalled reads and silent live connections now release resources and offer a way to recover. Manual refresh works in browsers without live updates. Thursday entries explain when general credits are insufficient.
+- On phones where the draw bar moves outside the usable viewport, draw actions move into the pool page. Replays, collection details, game controls and confirmation panels are easier to reach using touch, a keyboard or enlarged text. Rock Paper Scissors stops redundant polling after a verified reconnect and checks the order of replayed updates.
+
+### Provider keys and site management
+
+- Check access without generating a reply, and see updated model choices after refreshing a provider's list. Distinguish a rejected operation from one whose result still needs confirmation. Saved call combinations offer the APIs you currently have permission to use.
+- Per-model quota controls, donation queues, review actions and settings fit narrower panels. Short button labels stay together. Large tables keep the final actions reachable. Administrative task counts follow the corresponding lists.
+- Rapid changes to request log filters retain the selected conditions. Filter the final result by success, failure or cancellation and carry it into exports. Log errors keep the HTTP status readable even without a usable response body. Keyboard users can retry without losing the reason behind the site header.
+- Debug mode changes, stops and replacements check which session the page displayed. A stale confirmation cannot modify a newly started session with the same revision.
+
+### Performance and diagnostics
+
+- [Request log counts](docs/performance-validation.md#retained-request-counts-in-v163) use existing indexes for more combinations of account, operation, retention and result. Risk scans and ledger cleanup group related writes. Catalog, activity and game reads reuse matching work within a snapshot.
+- Inference retry delays follow actual failures when a route skips candidates. New counters separate caller outcomes, connector attempts, outbound waits and where a limit was reached. Operators can compare embeddings and image traffic separately from chat, and inspect cleanup, risk scans and writer occupancy alongside request times.
+
 ## 1.6.2
 
 ### Before you upgrade

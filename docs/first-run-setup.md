@@ -199,7 +199,8 @@ material.
 ## 6. Prepare a Generation 2 database path
 
 For a fresh start, the configured database and its `-wal`, `-shm` and `-journal` paths
-must all be absent. Fresh storage uses v1.6.2 schema 66. For an existing instance, the
+must all be absent. Fresh v1.6.3 storage uses schema 66 and the `v1.6.2` marker.
+An exact v1.6.2 database opens directly. For older sources, the
 v1.6.2 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
 the released database layouts from v1.3.10 through v1.6.1. Older supported
 releases first use the v1.3.12 tool.
@@ -208,8 +209,8 @@ releases first use the v1.3.12 tool.
 Export level designs before stopping the old site. Review the
 [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65) for ticket refunds and reopening.
 
-Stop writes, stop the old service, verify a complete matching recovery set
-and invoke the upgrader explicitly before starting the target. The service,
+Stop writes, stop the old service and verify a complete matching recovery set.
+If conversion is required, invoke the upgrader explicitly before starting the target. The service,
 startup scripts and deployment helpers must not apply upgrades implicitly.
 Empty placeholder files and unsupported earlier structures are rejected.
 Check the [restart and upgrade behavior](deployment.md#database-compatibility-and-version-changes)
