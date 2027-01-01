@@ -4,8 +4,9 @@ import { useSourceDenialHandler } from './charity/donationActionAccess';
 import { DonationQuotaNotice, DonationQuotaValues } from './DonationQuota';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { ServiceHealth } from './ResourceHealth';
-import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
+import { HealthLabel, ServiceHealth } from './ResourceHealth';
+import { withWordBreaks } from './messageText';
+import { keyHealthDeadlines, serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
 import { Field, RepeatedFilterError, TextFilterBar, StatusBadge, WrappingSelect } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -342,6 +343,7 @@ function KeySummary({
   const { t } = useTranslation();
   const quotas = managedDonationQuotas(keyValue);
   const reason = keyReason(keyValue, t);
+  const notice = serviceCoverageNotice(keyValue.charity_state, keyValue.service_statuses);
   return (
     <article className="charity-source-browser__key">
       <header className="charity-source-browser__key-heading">
@@ -357,8 +359,8 @@ function KeySummary({
             {sourceLabel(keyValue.safe_source, t)}
           </p>
         </div>
-        <StatusBadge tone={keySummaryTone(keyValue)}>
-          {t(keyStateLabel[keyValue.charity_state])}
+        <StatusBadge tone={notice?.tone ?? keySummaryTone(keyValue)}>
+          <HealthLabel>{t(notice?.label ?? keyStateLabel[keyValue.charity_state])}</HealthLabel>
         </StatusBadge>
       </header>
       <DonationQuotaNotice state={keyValue.charity_state} rows={quotas} />
@@ -434,9 +436,14 @@ function KeySummary({
             disabled={disabled}
             onClick={() => onOpenDonation(keyValue.donation_id)}
           >
-            {t('common.operations.charity.sourceBrowser.manageDonation', {
-              id: keyValue.donation_id,
-            })}
+            <span>
+              {withWordBreaks(
+                t('common.operations.charity.sourceBrowser.manageDonation', {
+                  id: keyValue.donation_id,
+                }),
+                ['管理', '捐赠'],
+              )}
+            </span>
           </Button>
         )}
         <Button
@@ -445,7 +452,12 @@ function KeySummary({
           disabled={disabled}
           onClick={() => onOpenDonation(keyValue.donation_id, keyValue.key_id)}
         >
-          {t('common.operations.charity.sourceBrowser.manageKey', { id: keyValue.key_id })}
+          <span>
+            {withWordBreaks(
+              t('common.operations.charity.sourceBrowser.manageKey', { id: keyValue.key_id }),
+              ['管理', '捐赠', '密钥'],
+            )}
+          </span>
         </Button>
       </div>
       {detail}

@@ -1,4 +1,4 @@
-import { clickDisclosure } from '../controls';
+import { clickDisclosure, expectWholeWords, withEnlargedView } from '../controls';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -57,6 +57,9 @@ test('current service failures are visible to owner and managers and recover thr
       );
       const health = page.getByRole('region', { name: 'Service health' }).first();
       await expect(
+        page.getByText('Some services available', { exact: true }).first(),
+      ).toBeVisible();
+      await expect(
         health.getByText('Paused after consecutive failures', { exact: true }),
       ).toBeVisible();
       await expect(health.getByText('Consecutive failures (10)', { exact: true })).toBeVisible();
@@ -84,12 +87,33 @@ test('current service failures are visible to owner and managers and recover thr
         }
       }
       if (role === 'admin') {
+        await page.goto(`${origin}/charity?charity_section=sources&source_q=Browser+service`);
+        await page
+          .locator('.charity-source-browser__source-button')
+          .filter({ hasText: /: Browser service/ })
+          .click();
+        const keys = page.locator('.charity-source-browser__keys');
+        const search = keys.getByRole('searchbox', { name: 'Search keys' });
+        await search.fill('Service health example');
+        await search.press('Enter');
+        const key = keys.locator('.charity-source-browser__key').filter({
+          has: page.getByRole('button', {
+            name: `Manage donated key #${ids.key_id}`,
+            exact: true,
+          }),
+        });
+        await expect(key.getByText('Some services available', { exact: true })).toBeVisible();
+        await withEnlargedView(page, 280, 'both', async () => {
+          await expectWholeWords(key.locator('.charity-source-browser__key-heading .nb-badge'));
+          await expectWholeWords(key.locator('.charity-source-browser__actions button'));
+        });
         await page.goto(`${origin}/charity?charity_section=models&charity_model=${ids.model_id}`);
         await expect(page.getByText('health-upstream', { exact: true })).toBeVisible();
         const binding = page
           .locator('.charity-binding-main')
           .filter({ hasText: 'health-upstream' })
           .first();
+        await expect(binding.getByText('All services auto-paused', { exact: true })).toBeVisible();
         await binding.locator('summary').filter({ hasText: 'Details' }).click();
         const bindingHealth = binding.getByRole('region', { name: 'Service health' }).first();
         await expect(bindingHealth).toContainText('Paused after consecutive failures');

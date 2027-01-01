@@ -13,12 +13,8 @@ import { ModelRevisionReview } from './ModelRevisionReview';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { ModelBindingCoverage, BindingRouteGuide } from './BindingRouteGuide';
 import { CharityTargets } from './CharityTargets';
-import { ServiceHealth } from '../ResourceHealth';
-import {
-  serviceHealthDeadlines,
-  serviceStateLabel,
-  type BindingAvailability,
-} from '@shared/operations/resourceHealth';
+import { BindingStatusBadge, ServiceHealth } from '../ResourceHealth';
+import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { CopyValue } from '@shared/components/CopyValue';
 import { StewardPermissionNotice } from '../StewardPermissionNotice';
@@ -889,23 +885,6 @@ function ModelForm({
   );
 }
 
-function bindingHealthTone(value: BindingAvailability) {
-  if (
-    value.state === 'failure_disabled' ||
-    value.state === 'suspended' ||
-    value.state === 'exhausted'
-  )
-    return 'bad' as const;
-  if (value.state === 'available') return 'ok' as const;
-  if (
-    value.state === 'rate_limited' ||
-    value.state === 'pending' ||
-    value.state === 'review_required'
-  )
-    return 'warn' as const;
-  return 'neutral' as const;
-}
-
 type BindingsPanelProps = {
   role: CharityRole;
   accountId: string;
@@ -1218,13 +1197,7 @@ function VisibleBindings({
                                   })}
                                 </span>
                                 {target.availability ? (
-                                  <StatusBadge tone={bindingHealthTone(target.availability)}>
-                                    {t(
-                                      target.availability.state === 'available'
-                                        ? 'common.resourceHealth.bindingAvailable'
-                                        : serviceStateLabel(target.availability.state),
-                                    )}
-                                  </StatusBadge>
+                                  <BindingStatusBadge value={target.availability} />
                                 ) : null}
                               </div>
                               {target.binding_guide ? (

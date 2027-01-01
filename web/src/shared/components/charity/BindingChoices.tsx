@@ -12,7 +12,8 @@ import { ConnectionUnavailable } from '../ConnectionUnavailable';
 import { DonationKeyNotes } from '../DonationControlFacts';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { KeyRateLimitTime } from '../KeyRateLimitTime';
-import { ServiceHealth } from '../ResourceHealth';
+import { HealthLabel, ServiceHealth } from '../ResourceHealth';
+import { serviceCoverageNotice } from '@shared/operations/resourceHealth';
 
 export function BindingSourceChoice({
   source,
@@ -78,6 +79,7 @@ export function BindingKeyChoice({
 }) {
   const { t } = useTranslation();
   const fingerprint = `${item.display_head}…${item.display_tail}`;
+  const notice = serviceCoverageNotice(item.charity_state, item.service_statuses);
   return (
     <>
       <button
@@ -102,7 +104,11 @@ export function BindingKeyChoice({
           {terminal && <small>{t('common.operations.charity.keyUnavailable')}</small>}
         </span>
         <span className="binding-source-counts">
-          <strong>{t(`common.operations.charity.charityState.${item.charity_state}`)}</strong>
+          <strong>
+            <HealthLabel>
+              {t(notice?.label ?? `common.operations.charity.charityState.${item.charity_state}`)}
+            </HealthLabel>
+          </strong>
           <span>
             {item.idle
               ? t('common.donationHandling.idle')

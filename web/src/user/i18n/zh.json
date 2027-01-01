@@ -2397,7 +2397,7 @@
         "exhausted": "已达额度上限",
         "expired": "已过期",
         "ended": "已结束",
-        "available": "可用"
+        "available": "有可用服务"
       },
       "customSource": "自填地址",
       "physicalEnabled": "服务密钥已启用",
@@ -2475,7 +2475,7 @@
         "descriptionHelp": "说明会公开显示，请勿填写密钥。若无法获取模型列表，可以在这里附上模型名。",
         "selectedCount": "已选 {{count}} 把密钥",
         "donationCredit": "捐赠回馈积分",
-        "keyFacts": "{{total}} 把密钥 · {{available}} 可用",
+        "keyFacts": "{{total}} 把密钥中，{{available}} 把有可用服务",
         "sourceDetails": "来源与密钥状态"
       },
       "ownerHistory": {

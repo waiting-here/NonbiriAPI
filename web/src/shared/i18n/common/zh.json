@@ -960,7 +960,7 @@
         "charityState": {
           "rate_limited": "限流中",
           "pending": "待审核",
-          "available": "可用",
+          "available": "有可用服务",
           "disabled": "已暂停或未启用",
           "suspended": "已暂停",
           "exhausted": "已达额度上限",
@@ -3683,6 +3683,9 @@
       "summary": "{{ready}} / {{total}} 项服务正常",
       "healthy": "{{count}} 项服务正常",
       "bindingAvailable": "此连接可用",
+      "partial": "部分服务可用",
+      "noneReady": "暂无可用服务",
+      "allPaused": "服务均已自动暂停",
       "states": {
         "available": "服务正常",
         "failure_disabled": "连续失败，已自动暂停",

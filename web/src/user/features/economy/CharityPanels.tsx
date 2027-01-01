@@ -6,7 +6,8 @@ import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { donationDecisionKey } from '@shared/components/donationHandlingCopy';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
-import { ServiceHealth } from '@shared/components/ResourceHealth';
+import { HealthLabel, ServiceHealth } from '@shared/components/ResourceHealth';
+import { serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { OwnerUseAddition } from './OwnerUseAddition';
 import { DonationShareFields } from './DonationShareFields';
 import { useEndpointCreateOptions } from '../core/queries';
@@ -889,6 +890,7 @@ export function DonationKeyPanel({
   const quotas = ownerDonationQuotas(donationKey);
   const ended = keySharingEnded(donationKey.charityState, donationKey.endedReason, donationStatus);
   const reason = keyEndReasonLabel(donationKey.charityState, donationKey.endedReason);
+  const notice = serviceCoverageNotice(donationKey.charityState, donationKey.serviceStatuses);
   const headings = {
     price: t('user.charity.priceQuota'),
     calls: t('user.charity.callQuota'),
@@ -939,12 +941,16 @@ export function DonationKeyPanel({
         </div>
         <div className="economy-status-stack">
           <StatusBadge tone={donationKey.physicalEnabled ? 'neutral' : 'bad'}>
-            {donationKey.physicalEnabled
-              ? t('user.charity.physicalEnabled')
-              : t('user.charity.physicalDisabled')}
+            <HealthLabel>
+              {donationKey.physicalEnabled
+                ? t('user.charity.physicalEnabled')
+                : t('user.charity.physicalDisabled')}
+            </HealthLabel>
           </StatusBadge>
-          <StatusBadge tone={keyStateTones[donationKey.charityState]}>
-            {t(`user.charity.keyState.${donationKey.charityState}`)}
+          <StatusBadge tone={notice?.tone ?? keyStateTones[donationKey.charityState]}>
+            <HealthLabel>
+              {notice ? t(notice.label) : t(`user.charity.keyState.${donationKey.charityState}`)}
+            </HealthLabel>
           </StatusBadge>
           {donationKey.streak.failureDisabled &&
           !['ended', 'expired', 'pending'].includes(donationKey.charityState) ? (

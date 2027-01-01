@@ -37,6 +37,18 @@ export interface BindingAvailability {
   service_statuses: ServiceStatus[];
 }
 
+// A key can serve one interface while another is paused. A binding only
+// reports its own relevant services and may have an independent blocker.
+export function serviceCoverageNotice(state: string, services?: readonly ServiceStatus[]) {
+  if (!services?.length) return null;
+  if (state === 'unavailable' && services.every((s) => s.state === 'failure_disabled'))
+    return { label: 'common.resourceHealth.allPaused', tone: 'bad' } as const;
+  if (state !== 'available' || services.every((s) => s.state === 'available')) return null;
+  return services.some((s) => s.state === 'available')
+    ? ({ label: 'common.resourceHealth.partial', tone: 'warn' } as const)
+    : ({ label: 'common.resourceHealth.noneReady', tone: 'warn' } as const);
+}
+
 export function serviceHealthDeadlines(statuses: ServiceStatus[] = []): (number | null)[] {
   return statuses.flatMap((status) => [
     status.retry_after_until,

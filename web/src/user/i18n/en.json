@@ -2397,7 +2397,7 @@
         "exhausted": "Quota reached",
         "expired": "Expired",
         "ended": "Ended",
-        "available": "Available"
+        "available": "Has available services"
       },
       "customSource": "Custom service",
       "physicalEnabled": "Service key enabled",
@@ -2475,7 +2475,7 @@
         "descriptionHelp": "This description is public. Keep keys out of it. If the model list is unavailable, you can list the model names here.",
         "selectedCount": "Selected keys ({{count}})",
         "donationCredit": "Donation credits",
-        "keyFacts": "Keys ({{total}}) · {{available}} available",
+        "keyFacts": "Keys with available services ({{available}} of {{total}})",
         "sourceDetails": "Sources and key status"
       },
       "ownerHistory": {

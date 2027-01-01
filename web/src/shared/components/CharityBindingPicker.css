@@ -274,6 +274,14 @@
   }
 }
 @container (max-width: 10rem) {
+  .binding-browser .nb-choice-list__items {
+    padding-inline: min(var(--nb-space-1), 4px);
+  }
+  .binding-choice-identity,
+  .binding-choice-identity :is(span, code),
+  .binding-source-counts {
+    font-size: min(var(--nb-font-size-sm), 13px);
+  }
   .charity-binding-selection {
     padding-inline: 2%;
   }

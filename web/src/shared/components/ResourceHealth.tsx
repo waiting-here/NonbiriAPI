@@ -2,13 +2,33 @@ import { useTranslation } from 'react-i18next';
 import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
 import { failureReasonKey } from '@shared/observability/failure';
 import {
+  serviceCoverageNotice,
   serviceStateLabel,
   type BindingAvailability,
   type ServiceStatus,
 } from '@shared/operations/resourceHealth';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { withWordBreaks } from './messageText';
 import { StatusBadge } from './ui';
 import './ResourceHealth.css';
+
+const healthTerms = [
+  '服务',
+  '密钥',
+  '可用',
+  '部分',
+  '暂无',
+  '启用',
+  '暂停',
+  '自动',
+  '连续',
+  '失败',
+  '正常',
+];
+
+export function HealthLabel({ children }: { children: string }) {
+  return <span className="resource-health__label">{withWordBreaks(children, healthTerms)}</span>;
+}
 
 function healthTone(state: string, manualRecovery = false) {
   if (
@@ -43,12 +63,14 @@ export function ServiceHealth({
       <p className="resource-health__summary">
         <strong>{t('common.resourceHealth.title')}</strong>
         <span className="nb-muted">
-          {attention.length
-            ? t('common.resourceHealth.summary', {
-                ready: statuses.filter((status) => status.state === 'available').length,
-                total: statuses.length,
-              })
-            : t('common.resourceHealth.healthy', { count: statuses.length })}
+          <HealthLabel>
+            {attention.length
+              ? t('common.resourceHealth.summary', {
+                  ready: statuses.filter((status) => status.state === 'available').length,
+                  total: statuses.length,
+                })
+              : t('common.resourceHealth.healthy', { count: statuses.length })}
+          </HealthLabel>
         </span>
       </p>
       {attention.length ? (
@@ -77,7 +99,7 @@ function ServiceHealthRow({ status }: { status: ServiceStatus }) {
       <div className="resource-health__heading">
         <strong>{t(NATIVE_SERVICE_LABEL_KEYS[status.native_service])}</strong>
         <StatusBadge tone={healthTone(status.state, manualRecovery)}>
-          {t(serviceStateLabel(status.state))}
+          <HealthLabel>{t(serviceStateLabel(status.state))}</HealthLabel>
         </StatusBadge>
       </div>
       {status.failure_streak !== '0' ? (
@@ -119,18 +141,29 @@ function ServiceHealthRow({ status }: { status: ServiceStatus }) {
   );
 }
 
+export function BindingStatusBadge({ value }: { value: BindingAvailability }) {
+  const { t } = useTranslation();
+  const notice = serviceCoverageNotice(value.state, value.service_statuses);
+  return (
+    <StatusBadge tone={notice?.tone ?? healthTone(value.state)}>
+      <HealthLabel>
+        {t(
+          notice?.label ??
+            (value.state === 'available'
+              ? 'common.resourceHealth.bindingAvailable'
+              : serviceStateLabel(value.state)),
+        )}
+      </HealthLabel>
+    </StatusBadge>
+  );
+}
+
 export function BindingHealth({ value }: { value?: BindingAvailability }) {
   const { t } = useTranslation();
   if (!value) return null;
   return (
     <div className="resource-health__binding">
-      <StatusBadge tone={healthTone(value.state)}>
-        {t(
-          value.state === 'available'
-            ? 'common.resourceHealth.bindingAvailable'
-            : serviceStateLabel(value.state),
-        )}
-      </StatusBadge>
+      <BindingStatusBadge value={value} />
       <ServiceHealth statuses={value.service_statuses} />
       {value.state === 'unavailable' &&
       (!value.service_statuses.length ||

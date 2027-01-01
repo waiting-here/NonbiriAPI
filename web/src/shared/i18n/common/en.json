@@ -960,7 +960,7 @@
         "charityState": {
           "rate_limited": "Rate limited",
           "pending": "Pending",
-          "available": "Available",
+          "available": "Has available services",
           "disabled": "Paused or not enabled",
           "suspended": "Suspended",
           "exhausted": "Quota reached",
@@ -3683,6 +3683,9 @@
       "summary": "Healthy services ({{ready}} of {{total}})",
       "healthy": "Healthy services ({{count}})",
       "bindingAvailable": "Connection available",
+      "partial": "Some services available",
+      "noneReady": "No services available",
+      "allPaused": "All services auto-paused",
       "states": {
         "available": "Service healthy",
         "failure_disabled": "Paused after consecutive failures",

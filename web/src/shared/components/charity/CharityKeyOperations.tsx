@@ -2,7 +2,7 @@ import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
 import { DonationQuotaNotice, DonationQuotaValues } from '../DonationQuota';
 import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
-import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
+import { keyHealthDeadlines, serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { NullableValue } from './NullableValue';
 import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
@@ -57,7 +57,7 @@ import { DonationKeyModels } from '../DonationKeyModels';
 import { DonationKeyUseControls } from '../DonationKeyUseControls';
 import { DonationSourceContext } from '../DonationSourceContext';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { ServiceHealth } from '../ResourceHealth';
+import { HealthLabel, ServiceHealth } from '../ResourceHealth';
 import { stationSessionWrite } from '@shared/charityManagement';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
 import { FailurePolicyControl } from '../FailurePolicyControl';
@@ -240,6 +240,7 @@ export function KeyQuotaFields({
 function ManagedKeyStatus({ item }: { item: ManagedDonationKey }) {
   const { t } = useTranslation();
   const endReason = keyEndReasonLabel(item.charity_state, item.ended_reason);
+  const notice = serviceCoverageNotice(item.charity_state, item.service_statuses);
   return (
     <>
       <div className="nb-toolbar">
@@ -250,13 +251,15 @@ function ManagedKeyStatus({ item }: { item: ManagedDonationKey }) {
             item.charity_state === 'exhausted'
               ? 'bad'
               : item.charity_state === 'available'
-                ? 'ok'
+                ? (notice?.tone ?? 'ok')
                 : item.charity_state === 'pending' || item.charity_state === 'rate_limited'
                   ? 'warn'
                   : 'neutral'
           }
         >
-          {t(charityStateKey(item.charity_state))}
+          <HealthLabel>
+            {notice ? t(notice.label) : t(charityStateKey(item.charity_state))}
+          </HealthLabel>
         </StatusBadge>
         <span>
           {t('common.operations.charity.physicalState', {
