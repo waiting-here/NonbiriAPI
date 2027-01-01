@@ -359,6 +359,9 @@ html:has(.gacha-admin-dialog[open]) {
   }
   .gacha-admin-changes dd > [aria-hidden] {
     justify-self: start;
+    /* A narrow arrow otherwise rotates past the left edge of its row. */
+    min-width: 1em;
+    text-align: center;
     line-height: 1;
     transform: rotate(90deg);
   }
