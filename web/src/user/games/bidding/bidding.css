@@ -1439,15 +1439,21 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding-inline: 3%;
   }
+  .bid-reward-deck > summary {
+    max-width: 100%;
+  }
   .bid-rewards {
     grid-row: 2;
     grid-column: 1 / -1;
     justify-self: center;
     max-width: 100%;
-    gap: 0.35rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 1rem;
   }
   .bid-table .bid-reward {
-    min-width: 0;
+    flex-shrink: 0;
+    max-width: 100%;
     min-height: 5.65rem;
   }
   .bid-table .bid-reward strong {
@@ -1480,5 +1486,40 @@
   }
   .bid-modes button[aria-pressed='true'] {
     padding-inline: max(0px, calc(2% - 1px));
+  }
+}
+
+/* Once the cards stack, keep the rank, suit and points together in view. */
+@container bidding (width < 10rem) {
+  .bid-table .bid-reward {
+    aspect-ratio: auto;
+    min-height: 0;
+    row-gap: 0.1rem;
+  }
+  .bid-table .bid-reward__corner {
+    align-self: center;
+    padding-inline: 0;
+  }
+  .bid-table .bid-reward__suit {
+    display: none;
+  }
+}
+
+@container bidding (width < 8rem) {
+  .bid-pool > span {
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+  .bid-pool > strong {
+    font-size: 1.6rem;
+    white-space: nowrap;
+  }
+  .bid-carry {
+    padding-inline: 2%;
+    text-wrap: balance;
+  }
+  .bid-carry:lang(en),
+  .bid-reward-deck__dialog:lang(en) {
+    font-size: min(var(--nb-font-size-xs), 18px);
   }
 }

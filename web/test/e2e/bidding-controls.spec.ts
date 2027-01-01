@@ -10,7 +10,7 @@ import {
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 
-async function openTable(page: Page, phase: 'bid' | 'joker' | 'lobby') {
+async function openTable(page: Page, phase: 'bid' | 'joker' | 'lobby' | 'doubled') {
   const guard = collectConsoleViolations(page);
   const writes: string[] = [];
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -32,7 +32,34 @@ async function openTable(page: Page, phase: 'bid' | 'joker' | 'lobby') {
       return route.fulfill({ json: snapshot });
     }
     if (path === '/api/games/bidding/state') {
-      const state = biddingHomeWire(phase);
+      const state = biddingHomeWire(phase === 'doubled' ? 'bid' : phase);
+      if (phase === 'doubled') {
+        // Four ties carry both sides’ rewards into a fifth round with a doubled King.
+        const { view } = state.current;
+        state.current.you = 1;
+        state.current.round = 5;
+        state.current.phase_seq = '10';
+        state.current.revision = '10';
+        view.played = [
+          [1, 2, 3, 4],
+          [1, 2, 3, 4],
+        ];
+        view.hand_remaining = view.hand_remaining.map((cards) => cards.slice(4));
+        const decks = [
+          [9, 12, 11, 10, 13],
+          [9, 13, 12, 11, 10],
+        ];
+        view.rewards = decks[0].flatMap((_, i) =>
+          decks.map((deck, side) => ({
+            ...view.rewards[side],
+            round: i + 1,
+            rank: deck[i],
+            multiplier: deck[i] === 13 ? 2 : 1,
+          })),
+        );
+        view.joker_available = [false, false];
+        view.pool_points = 136;
+      }
       return route.fulfill({ json: phase === 'lobby' ? { ...state, current: null } : state });
     }
     return route.fallback();
@@ -88,6 +115,52 @@ test('both remaining decks fit alongside the Joker choices at high zoom', async 
       page.locator('.bid-reward-deck > summary, .bid-table .bid-reward'),
       '.bid-table',
     );
+  });
+  check();
+});
+
+test('a doubled King, a ten and both decks stay inside a narrow table', async ({ page }) => {
+  const check = await openTable(page, 'doubled');
+  const table = page.locator('.bid-table');
+  const decks = table.locator('summary');
+  const rewards = table.locator('.bid-reward');
+  await expect(rewards).toHaveCount(2);
+  await expect(rewards.first()).toContainText('10');
+  await expect(rewards.last().locator('.bid-double')).toHaveText('×2 Joker');
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectControlsInFrame(decks, '.bid-table');
+    const [left, right] = await decks.evaluateAll((nodes) =>
+      nodes.map((el) => el.getBoundingClientRect()),
+    );
+    expect(left.right).toBeLessThanOrEqual(right.left);
+    await expectControlsInFrame(rewards, '.bid-table');
+    await expectControlsInFrame(rewards.locator('strong, .bid-double'), '.bid-reward');
+    await expectWholeWords(rewards, '10|26|[A-Za-z]{3,}');
+    await expect(table.locator('.bid-pool > strong')).toHaveText('136');
+    await expectWholeWords(table.locator('.bid-pool'), '136|CURRENT|POOL|Includes|rewards|carried');
+    await expect(table.locator('.bid-double')).toBeVisible();
+    await table
+      .locator('.bid-rewards')
+      .evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(rewards.first()).toBeInViewport({ ratio: 1 });
+    await expect(table.locator('.bid-double')).toBeInViewport({ ratio: 1 });
+    const input = page.locator('.bid-range');
+    for (const [key, index] of [
+      ['End', 12],
+      ['Home', 4],
+    ] as const) {
+      await input.press(key);
+      await expect(page.locator('.bid-decision button.bid-card').nth(index)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(input).toBeFocused();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(1);
+    }
   });
   check();
 });
