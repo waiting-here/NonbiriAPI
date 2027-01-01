@@ -4,7 +4,7 @@ import { normalizeRPSHome, rpsStateEpoch, rpsStateRevision } from './normalize';
 import type { RPSHomeState } from './types';
 
 export type RPSStreamResult =
-  | { readonly kind: 'replace'; readonly home: RPSHomeState }
+  | { readonly kind: 'replace'; readonly home: RPSHomeState; readonly occurredAt: number }
   | { readonly kind: 'resync'; readonly reason: 'gap' | 'malformed' }
   | { readonly kind: 'ignore' };
 const GAP_REASONS = ['process_restart', 'ring_expired', 'ring_evicted', 'slow_consumer'] as const;
@@ -33,7 +33,7 @@ export function parseRPSStreamEvent(
       (frame.channel !== 'activities' && frame.channel !== 'rps')
     )
       return { kind: 'resync', reason: 'malformed' };
-    unixTime(frame.occurred_at, 'account event time');
+    const occurredAt = unixTime(frame.occurred_at, 'account event time');
     if (frame.channel === 'activities') return { kind: 'ignore' };
     if (eventName === 'gap') {
       if (frame.revision !== null || frame.identity_epoch !== null)
@@ -58,7 +58,7 @@ export function parseRPSStreamEvent(
         : decimalValue(frame.identity_epoch, { bits: 128, positive: true }, 'RPS stream epoch');
     if (revision !== rpsStateRevision(home) || epoch !== rpsStateEpoch(home))
       return { kind: 'resync', reason: 'malformed' };
-    return { kind: 'replace', home };
+    return { kind: 'replace', home, occurredAt };
   } catch {
     return { kind: 'resync', reason: 'malformed' };
   }
@@ -66,7 +66,7 @@ export function parseRPSStreamEvent(
 
 export function connectRPSStream(options: {
   readonly account: string;
-  readonly onReplace: (home: RPSHomeState, isDelta: boolean) => void;
+  readonly onReplace: (home: RPSHomeState, isDelta: boolean, occurredAt: number) => void;
   readonly onResync: (reason: 'gap' | 'malformed' | 'disconnect') => void;
   readonly onConnection: (state: 'connecting' | 'connected' | 'disconnected') => void;
 }): () => void {
@@ -78,7 +78,8 @@ export function connectRPSStream(options: {
     },
     ({ eventName, data, id }) => {
       const result = parseRPSStreamEvent(eventName, data, id);
-      if (result.kind === 'replace') options.onReplace(result.home, eventName === 'delta');
+      if (result.kind === 'replace')
+        options.onReplace(result.home, eventName === 'delta', result.occurredAt);
       return result.kind === 'resync' ? result.reason : result.kind;
     },
   );

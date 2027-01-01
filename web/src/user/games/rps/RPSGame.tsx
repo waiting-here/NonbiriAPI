@@ -1072,6 +1072,7 @@ export function RPSGame() {
   >(canStream && account ? 'connecting' : 'polling');
   const [phaseEmphasis, setPhaseEmphasis] = useState<string | null>(null);
   const streamPhase = useRef<'opening' | 'live' | 'gap'>('opening');
+  const transport = useRef({ healthy: false });
   const [ackStatus, setAckStatus] = useState<{
     readonly sessionID: string;
     readonly value: 'sending' | 'failed';
@@ -1157,23 +1158,28 @@ export function RPSGame() {
     (home?.kind === 'queue' && !maintenance),
   );
   useEffect(() => {
+    transport.current = { healthy: false };
     if (!streamEnabled || !canStream || !account) return undefined;
     return connectRPSStream({
       account,
       onConnection: (state) => {
-        // A newly opened transport has not delivered its first snapshot yet.
+        // A valid replay or stable heartbeat proves transport health only.
+        // Later heartbeats on this connection must not invalidate a slow read.
+        if (state === 'connected' && transport.current.healthy) return;
+        transport.current = { healthy: state === 'connected' };
         if (state !== 'connected') {
           if (streamPhase.current !== 'gap') streamPhase.current = 'opening';
           setStream(state);
         }
       },
       onResync: (reason) => {
+        transport.current = { healthy: false };
         if (reason !== 'disconnect') streamPhase.current = 'gap';
         setPhaseEmphasis(null);
         setStream(reason === 'gap' || reason === 'malformed' ? 'gap' : 'disconnected');
         reconcile();
       },
-      onReplace: (next, isDelta) => {
+      onReplace: (next, isDelta, occurredAt) => {
         if (next.kind === 'queue' && next.queue.id === cancelledQueue.current) return;
         if (
           acked.current &&
@@ -1184,12 +1190,21 @@ export function RPSGame() {
         // A normal Last-Event-ID replay can start with a complete projection
         // in a delta. A declared gap needs a fresh full state before replay.
         if (isDelta && streamPhase.current === 'gap') return;
+        // An older idle snapshot must not remove the current queue's
+        // revision and clock guard before its earlier entries replay.
+        if (next.kind === 'idle') {
+          const current = queryClient.getQueryData<RPSHomeState>(rpsKeys.state);
+          if (current?.kind === 'queue' && occurredAt < current.queue.serverNow) {
+            setStream((state) => (state === 'connected' ? 'polling' : state));
+            return;
+          }
+        }
         if (!replaceHome(next, isDelta && streamPhase.current === 'live')) return;
         if (!isDelta) streamPhase.current = 'live';
         setStream('connected');
       },
     });
-  }, [account, login?.mfaSession, canStream, replaceHome, reconcile, streamEnabled]);
+  }, [account, login?.mfaSession, canStream, queryClient, replaceHome, reconcile, streamEnabled]);
   useEffect(() => {
     if (
       !streamEnabled ||
@@ -1199,14 +1214,17 @@ export function RPSGame() {
       return;
     let stopped = false;
     const poll = async () => {
-      const previous = queryClient.getQueryData<RPSHomeState>(rpsKeys.state);
+      const previous = queryClient.getQueryState<RPSHomeState>(rpsKeys.state);
+      if (previous && previous.fetchStatus !== 'idle') return;
+      const started = transport.current;
       const refreshed = await refetchHome({ cancelRefetch: false });
-      if (stopped) return;
-      // A stale response keeps the previous object. Only a fresh full state can clear a gap.
+      if (stopped || started !== transport.current) return;
+      // Replayed data can predate the disconnect read. Only a new full state
+      // from this connection's lifetime can end polling without a replacement.
       if (refreshed.isError) setStream('disconnected');
-      else if (refreshed.data !== previous) {
+      else if (refreshed.data && refreshed.data !== previous?.data) {
         streamPhase.current = 'opening';
-        setStream('polling');
+        setStream(started.healthy ? 'connected' : 'polling');
       }
     };
     const timer = window.setInterval(() => void poll(), 1_250);

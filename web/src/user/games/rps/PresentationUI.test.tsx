@@ -69,7 +69,10 @@ function pending(known: boolean) {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('RPS presentation in the real game page', () => {
   it.each([true, false])(
@@ -112,6 +115,155 @@ describe('RPS presentation in the real game page', () => {
       expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/pending-result/ack'))).toBe(
         false,
       );
+    },
+  );
+
+  it.each(['heartbeat', 'older replay', 'older idle', 'gap', 'failed read', 'slow read'] as const)(
+    'ends fallback reads only after a fresh state confirms a resumed queue with %s',
+    async (source) => {
+      const queue = {
+        id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
+        mode: 'standard',
+        state: 'waiting',
+        revision: '2',
+        deadline: 1_800_000_120,
+        server_now: 1_800_000_010,
+      };
+      const home = { kind: 'queue', queue };
+      const older = { kind: 'queue', queue: { ...queue, server_now: queue.server_now - 5 } };
+      const mock = install(home);
+      const fixtures = mock.getMockImplementation()!;
+      let writer: ReadableStreamDefaultController<Uint8Array> | undefined;
+      let fresh = true;
+      let hold = false;
+      let release: (() => void) | undefined;
+      const idle = { kind: 'idle', tutorial_seen: true, modes: gamesSnapshotWire().rps.modes };
+      let reads = 0;
+      mock.mockImplementation(async (input, init) => {
+        if (String(input) === '/api/games/rps/state') {
+          reads++;
+          if (hold)
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          if (!fresh && source === 'failed read') return Response.json({}, { status: 503 });
+          return Response.json(fresh ? home : older);
+        }
+        if (String(input) !== '/api/events') return fixtures(input, init);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            writer = controller;
+          },
+        });
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+      });
+      const view = await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps' });
+      await screen.findByText('Waiting for the other seats to fill…');
+      vi.useFakeTimers();
+      const advance = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      };
+      act(() => {
+        view.queryClient.setQueryData(['user', 'session'], { user: { id: '71' } });
+      });
+      await advance(10);
+      expect(writer).toBeDefined();
+      const emit = async (line: string) => {
+        await act(async () => {
+          writer!.enqueue(new TextEncoder().encode(line + '\n\n'));
+        });
+      };
+      const event = (
+        type: string,
+        data: unknown,
+        revision: string | null,
+        when = queue.server_now,
+      ) =>
+        emit(
+          'id: sse_AAAAAAAAAAAAAAAAAAAAAA\nevent: ' +
+            type +
+            '\ndata: ' +
+            JSON.stringify({
+              version: 1,
+              channel: 'rps',
+              type,
+              revision,
+              identity_epoch: null,
+              occurred_at: when,
+              data,
+            }),
+        );
+      await event('snapshot', home, queue.revision);
+      expect(screen.getByText('Connected')).toBeInTheDocument();
+      const initial = reads;
+      const initialWriter = writer;
+      await act(async () => {
+        writer!.close();
+      });
+      await advance(1_100);
+      expect(writer).not.toBe(initialWriter);
+      await advance(1_300);
+      expect(reads).toBeGreaterThan(initial);
+      fresh = false;
+      if (source === 'gap') {
+        await event('gap', { reason: 'ring_evicted', last_event_id: null }, null);
+        await advance(10);
+        await event('delta', home, queue.revision);
+      } else if (source === 'older idle') {
+        await event('snapshot', idle, null, queue.server_now - 6);
+        await event('delta', older, queue.revision, queue.server_now - 5);
+        await advance(10);
+        expect(view.container.querySelector('.rps-queue-time strong')).not.toHaveTextContent(
+          '115s',
+        );
+      } else if (source === 'older replay') {
+        await event('snapshot', older, queue.revision);
+      } else {
+        await advance(15_000);
+        await emit(': heartbeat');
+      }
+      const before = reads;
+      await advance(2_700);
+      expect(reads).toBeGreaterThan(before);
+      expect(screen.queryByText('Connected')).toBeNull();
+      fresh = true;
+      hold = source === 'slow read';
+      await advance(1_300);
+      if (hold) {
+        expect(release).toBeDefined();
+        const held = reads;
+        await advance(15_000);
+        await emit(': heartbeat');
+        expect(reads).toBe(held);
+        hold = false;
+        await act(async () => {
+          release!();
+        });
+        await advance(10);
+      }
+      expect(screen.getByText('Connected')).toBeInTheDocument();
+      const done = reads;
+      await advance(4_000);
+      expect(reads).toBe(done);
+      if (source === 'older idle') {
+        await event('delta', idle, null, queue.server_now);
+        await advance(10);
+        expect(screen.queryByText('Waiting for the other seats to fill…')).toBeNull();
+        view.unmount();
+        return;
+      }
+      await act(async () => {
+        writer!.close();
+      });
+      await advance(2_500);
+      expect(reads).toBeGreaterThan(done);
+      expect(screen.queryByText('Connected')).toBeNull();
+      view.unmount();
+      const closed = reads;
+      await advance(4_000);
+      expect(reads).toBe(closed);
     },
   );
 
