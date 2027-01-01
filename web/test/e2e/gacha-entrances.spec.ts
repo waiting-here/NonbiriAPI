@@ -7,6 +7,7 @@ import {
   userSession,
 } from './support';
 import { USER_ORIGIN } from './ports';
+import { pixelContrastSamples } from './appearance-contrast';
 import { loanActivity } from '../fixtures/loans';
 import { gachaSnapshot } from '../fixtures/gacha';
 import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
@@ -858,6 +859,11 @@ test('a recovered ten-pull names the original pool and price before a fresh draw
   const again = results.getByRole('button', { name: 'Draw ten more' });
   await expect(again).toHaveAccessibleDescription('Sweet Hide-and-Seek · 10 limited tickets');
   await expect(results.getByText('Sweet Hide-and-Seek', { exact: true })).toBeVisible();
+  await again.hover();
+  const label = (await pixelContrastSamples(page)).find(
+    (sample) => sample.text === 'Draw ten more',
+  );
+  expect(label?.ratio).toBeGreaterThanOrEqual(4.5);
   const slots = results.getByRole('region', { name: 'All draw results' }).getByRole('button');
   await expect(slots).toHaveCount(10);
   await withEnlargedView(page, 320, 'text', async () => {
