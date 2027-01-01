@@ -129,6 +129,8 @@ async function expectGameAmounts(fees: Locator, expected: string) {
 for (const width of [1440, 768, 390])
   for (const locale of ['en', 'zh'] as const) {
     test(`game page controls ${locale} ${width}`, async ({ page }) => {
+      // The phone run also reloads both multiplayer games for the fee and outage checks.
+      if (width === 390) test.setTimeout(60_000);
       const guard = collectConsoleViolations(page);
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
