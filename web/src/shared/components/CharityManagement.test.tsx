@@ -938,6 +938,12 @@ async function modelSettingsEditor() {
   return within(screen.getByRole('tabpanel', { name: /Model settings & pricing|模型设置与定价/ }));
 }
 
+function expandedSettings(title: HTMLElement) {
+  const section = title.closest('details');
+  expect(section).toHaveAttribute('open');
+  return within(section!);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((next) => {
@@ -2138,28 +2144,36 @@ describe('CharityManagement corrective controls', () => {
       target: { value: '86400' },
     });
 
-    await view.user.click(
-      editor.getByText('Long context and excess-context penalty', { exact: true }),
-    );
-    await view.user.click(editor.getByRole('switch', { name: 'Enable long-context prices' }));
-    fireEvent.change(editor.getByLabelText('Long-context threshold (input tokens)'), {
+    const contextTitle = editor.getByText('Long context and excess-context penalty', {
+      exact: true,
+    });
+    await view.user.click(contextTitle);
+    const context = expandedSettings(contextTitle);
+    await view.user.click(context.getByRole('switch', { name: 'Enable long-context prices' }));
+    fireEvent.change(context.getByLabelText('Long-context threshold (input tokens)'), {
       target: { value: '100000' },
     });
-    fireEvent.change(editor.getByLabelText('Long-context price per request (credits)'), {
+    fireEvent.change(context.getByLabelText('Long-context price per request (credits)'), {
       target: { value: '8' },
     });
-    await view.user.click(editor.getByRole('switch', { name: 'Enable excess-context penalty' }));
-    fireEvent.change(editor.getByLabelText('Penalty threshold (input tokens)'), {
+    await view.user.click(context.getByRole('switch', { name: 'Enable excess-context penalty' }));
+    fireEvent.change(context.getByLabelText('Penalty threshold (input tokens)'), {
       target: { value: '200000' },
     });
-    fireEvent.change(editor.getByLabelText('One-time fine (credits)'), { target: { value: '50' } });
+    fireEvent.change(context.getByLabelText('One-time fine (credits)'), {
+      target: { value: '50' },
+    });
     await view.user.click(editor.getByText('Advanced request settings', { exact: true }));
-    await view.user.click(editor.getByText('Managed session headers', { exact: true }));
-    await view.user.click(editor.getByRole('button', { name: 'Add managed header' }));
+    const headersTitle = editor.getByText('Managed session headers', { exact: true });
+    await view.user.click(headersTitle);
+    const headers = expandedSettings(headersTitle);
+    await view.user.click(headers.getByRole('button', { name: 'Add managed header' }));
     expect(patchBodies).toHaveLength(0);
-    fireEvent.change(editor.getByLabelText('Header 1 name'), { target: { value: 'X-Session-ID' } });
-    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
-    await view.user.selectOptions(editor.getByLabelText('Random value format'), 'hex_32');
+    fireEvent.change(headers.getByLabelText('Header 1 name'), {
+      target: { value: 'X-Session-ID' },
+    });
+    expect(headers.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
+    await view.user.selectOptions(headers.getByLabelText('Random value format'), 'hex_32');
 
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));
 
@@ -2306,17 +2320,21 @@ describe('CharityManagement corrective controls', () => {
       if (fixture.frame === 'steward') {
         expect(editor.getByLabelText('关联有效时长（秒）')).toBeInTheDocument();
       }
-      await view.user.click(
-        editor.getByText(fixture.locale === 'zh' ? '额度与预留' : 'Quota and reserve', {
+      const quotaTitle = editor.getByText(
+        fixture.locale === 'zh' ? '额度与预留' : 'Quota and reserve',
+        {
           selector: 'strong',
-        }),
+        },
       );
-      const reserve = editor.getByLabelText(fixture.reserveLabel);
+      await view.user.click(quotaTitle);
+      const quota = expandedSettings(quotaTitle);
+      const reserve = quota.getByLabelText(fixture.reserveLabel);
       expect(reserve).toHaveValue('1.234');
-      expect(editor.getByText(fixture.reserveHelp)).toBeVisible();
+      expect(quota.getByText(fixture.reserveHelp)).toBeVisible();
+      const save = editor.getByRole('button', { name: /Save model|保存模型/ });
 
       fireEvent.change(reserve, { target: { value: '0' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(save).toBeDisabled();
       await view.user.selectOptions(
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_request',
@@ -2330,11 +2348,11 @@ describe('CharityManagement corrective controls', () => {
         'per_request',
       );
       expect(patchBodies).toHaveLength(0);
-      expect(editor.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(quota.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
+      expect(save).toBeDisabled();
       fireEvent.change(reserve, { target: { value: '2.345' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeEnabled();
-      await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
+      expect(save).toBeEnabled();
+      await view.user.click(save);
       await waitFor(() => expect(patchBodies).toHaveLength(1));
       expect(patchBodies[0]).toHaveProperty('token_reserve_credits', '2.345');
       if (fixture.frame === 'steward') {
@@ -2346,15 +2364,17 @@ describe('CharityManagement corrective controls', () => {
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_token',
       );
-      const reserveAgain = editor.getByLabelText(fixture.reserveLabel);
+      const reserveAgain = expandedSettings(quotaTitle).getByLabelText(fixture.reserveLabel);
+      const saveAgain = editor.getByRole('button', { name: /Save model|保存模型/ });
       expect(reserveAgain).toHaveValue('2.345');
       fireEvent.change(reserveAgain, { target: { value: '0' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(saveAgain).toBeDisabled();
       expect(editor.getByText(fixture.validation)).toBeVisible();
       fireEvent.change(reserveAgain, { target: { value: '9000000000000.001' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(saveAgain).toBeDisabled();
       fireEvent.change(reserveAgain, { target: { value: '0.001' } });
-      await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
+      expect(saveAgain).toBeEnabled();
+      await view.user.click(saveAgain);
       await waitFor(() => expect(patchBodies).toHaveLength(2));
       expect(patchBodies[1]).toHaveProperty('token_reserve_credits', '0.001');
       expect(patchBodies[1]).toMatchObject({
