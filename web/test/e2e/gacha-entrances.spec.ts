@@ -349,6 +349,35 @@ async function expectPosterLabels(hero: Locator) {
   expect(problems).toEqual([]);
 }
 
+test('keyboard focus stays visible on the selected pool, artwork and summon actions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 800 });
+  const state = gachaSnapshot();
+  state.tickets.permanent = 10;
+  const entries = await ratedFixture(page, 'dark', false, state);
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const pool = page.locator('.gacha-pool-nav [role=tab][aria-selected=true]');
+  await pool.press('Home');
+  const focused = async (target: Locator) => {
+    await expect(target).toBeFocused();
+    await expect(target).toHaveCSS('outline-style', 'solid');
+  };
+  await focused(pool);
+  const poster = page.locator('.gacha-hero-card');
+  await poster.focus();
+  await focused(poster);
+  const choices = page.locator('.gacha-character-picker button');
+  await expect(choices).toHaveCount(5);
+  const summon = page.locator('.gacha-draw-actions button');
+  await expect(summon).toHaveCount(2);
+  for (const button of [...(await choices.all()), ...(await summon.all())]) {
+    await page.keyboard.press('Tab');
+    await focused(button);
+  }
+  expect(entries()).toBe(1);
+});
+
 test('featured characters and rates stay readable and clickable with enlarged text', async ({
   page,
 }) => {
@@ -529,12 +558,14 @@ scrollbarTest(
     await expectWholeWords(page.locator('.gacha-pool-nav [role=tab]'));
     await tabs.first().press('ArrowRight');
     await expect(tabs.nth(1)).toBeFocused();
+    await expect(tabs.nth(1)).toHaveCSS('outline-style', 'solid');
     await expect(tabs.nth(1)).toBeInViewport({ ratio: 1 });
     const groups = page.locator('.gacha-collection > .nb-tabs-root [role=tab]');
     await expectWholeWords(groups);
     await groups.nth(1).click();
     await groups.nth(1).press('End');
     await expect(groups.last()).toBeFocused();
+    await expect(groups.last()).toHaveCSS('outline-style', 'solid');
     await expect(groups.last()).toBeInViewport({ ratio: 1 });
     await tabs.last().click();
     await expectWholeWords(page.locator('.gacha-shop [role=tab]'));
@@ -555,6 +586,7 @@ scrollbarTest(
     await expectWholeWords(detail.locator('h2, h3, .gacha-replay-actions button'));
     await page.keyboard.press('Escape');
     await expect(owned).toBeFocused();
+    await expect(owned).toHaveCSS('outline-style', 'solid');
     expect(enters()).toBe(1);
   },
 );
