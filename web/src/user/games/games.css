@@ -55,8 +55,7 @@
   text-decoration: none;
   transition:
     border-color var(--nb-motion-standard) var(--nb-motion-ease),
-    box-shadow var(--nb-motion-standard) var(--nb-motion-ease),
-    transform var(--nb-motion-standard) var(--nb-motion-ease);
+    box-shadow var(--nb-motion-standard) var(--nb-motion-ease);
 }
 
 .game-center-card:hover {
@@ -65,10 +64,6 @@
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .game-center-card:hover {
-    transform: translateY(-4px);
-  }
-
   .game-center-card:hover .game-hero {
     transform: scale(1.035);
   }

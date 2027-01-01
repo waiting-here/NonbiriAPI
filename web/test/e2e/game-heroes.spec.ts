@@ -1,4 +1,5 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
+import { clickLowerEdge } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
@@ -8,6 +9,25 @@ const cases = [
   { name: 'Chinese dark 820px boundary', language: 'zh', theme: 'dark', width: 820 },
   { name: 'English dark narrow mobile', language: 'en', theme: 'dark', width: 390 },
 ] as const;
+
+test('a game opens from the lower edge of the card with motion enabled', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/games',
+    body: gamesSnapshotWire(),
+  });
+  await page.goto(USER_ORIGIN + '/games');
+  const target = page.locator('a.game-center-card--rps');
+  await expect(target).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await clickLowerEdge(target);
+  await expect(page).toHaveURL(USER_ORIGIN + '/games/rps');
+});
 
 for (const fixture of cases) {
   test(`game artwork is local, complete, and undistorted in ${fixture.name}`, async ({ page }) => {

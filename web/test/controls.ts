@@ -201,6 +201,36 @@ export async function clickDisclosure(label: Locator) {
   await label.locator('xpath=ancestor-or-self::summary[1]').click();
 }
 
+// A pointer that stays at a control's lower edge must still click it after hover.
+export async function clickLowerEdge(control: Locator) {
+  const page = control.page();
+  await page.mouse.move(0, 0);
+  await control.scrollIntoViewIfNeeded();
+  await expect(control).toBeInViewport({ ratio: 1 });
+  const point = await control.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const x = Math.floor(box.left + box.width / 2);
+    // Tilted cards can end several pixels above the bounding box at the centre.
+    for (let y = Math.ceil(box.bottom) - 1; y >= box.bottom - box.height / 10; y--) {
+      if (el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    throw new Error('The lower edge is not visible');
+  });
+  await control.hover();
+  await control.evaluate(async (el) => {
+    await Promise.allSettled(
+      el
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => a.finished),
+    );
+  });
+  expect(
+    await control.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+  ).toBe(true);
+  await page.mouse.click(point.x, point.y);
+}
+
 export async function expectStableDisclosure(summary: Locator) {
   const body = summary.locator('..').locator(':scope > .nb-fold__body');
   await expect(summary).toBeVisible();
