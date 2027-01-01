@@ -1131,7 +1131,7 @@
           "waitingForYouNoCountdown": "等待你的操作，无倒计时",
           "roundResolved": "本轮结算完成",
           "completeTheHighlightedStepsForThisTeaching": "请按高亮步骤完成本轮教学方案。",
-          "targetRounds": "目标 {{likes}} 赞 · {{rounds}} 轮"
+          "targetRounds": "目标 {{likes}}\u00a0赞 · {{rounds}}\u00a0轮"
         },
         "ranking": {
           "stayAnonymousOnTheTrueCharityLeaderboard": "在真·慈善榜中匿名",

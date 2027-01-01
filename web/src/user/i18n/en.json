@@ -1131,7 +1131,7 @@
           "waitingForYouNoCountdown": "Waiting for you · no countdown",
           "roundResolved": "Round resolved",
           "completeTheHighlightedStepsForThisTeaching": "Complete the highlighted steps for this teaching plan.",
-          "targetRounds": "Target {{likes}} likes · {{rounds}} rounds"
+          "targetRounds": "Target {{likes}}\u00a0likes · {{rounds}}\u00a0rounds"
         },
         "ranking": {
           "stayAnonymousOnTheTrueCharityLeaderboard": "Stay anonymous on the True Charity leaderboard",

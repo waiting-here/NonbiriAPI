@@ -148,6 +148,21 @@ for (const locale of ['en', 'zh'] as const) {
             '[a-zA-Z]{3,}|[\\u4e00-\\u9fff]{2,}',
           );
         });
+        await page.locator('.likes-role-option').filter({ hasText: 'DeepSeek' }).click();
+        await page
+          .locator('.likes-harness-option button[aria-pressed]')
+          .filter({ hasText: 'Antigravity' })
+          .click();
+        await expect(summary).toContainText('DeepSeek');
+        await expect(summary).toContainText('Antigravity');
+        await withEnlargedView(page, 280, 'both', async () => {
+          const headings = page.locator('.likes-loadout-step > summary');
+          await expectControlsInFrame(headings, '.likes-loadout-step');
+          const words = String.raw`\d+\s(?:赞|轮|likes|rounds)|(?:技能|Skills)\s\d+/\d+|[a-zA-Z]{3,}|快速模式|标准模式`;
+          await expectWholeWords(headings.locator('strong, span'), words);
+          await expectWholeWords(page.locator('.likes-modes button > span'), words);
+          await expectWholeWords(summary, words);
+        });
         await card
           .getByRole('button', {
             name: locale === 'zh' ? '加载预设1' : 'Load Preset1',

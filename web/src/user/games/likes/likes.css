@@ -1616,6 +1616,19 @@
   }
 }
 
+@container likes-lobby (width < 7rem) {
+  .likes-modes > button > span:lang(en),
+  .likes-game .likes-loadout-step > summary > span {
+    font-size: min(var(--nb-font-size-xs), 16px);
+  }
+  .likes-entry-bar__summary {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .likes-game .likes-loadout-step > summary > strong {
+    font-size: min(1rem, 18px);
+  }
+}
+
 @media (width < 32rem) {
   .likes-player {
     padding: 0.45rem;
