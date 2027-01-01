@@ -337,10 +337,25 @@
 
 .economy-limit-values {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-1);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   overflow-wrap: anywhere;
+}
+
+.economy-limit-values .nb-amount {
+  white-space: normal;
+}
+
+.economy-limit-values :is(.nb-amount__unit, .economy-exact-count__unit) {
+  word-break: keep-all;
+}
+
+@container charity-page (width < 14rem) {
+  .economy-limit-values {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
 }
 
 .economy-key-metadata {

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import en from '../../src/user/i18n/en.json' with { type: 'json' };
 import zh from '../../src/user/i18n/zh.json' with { type: 'json' };
 import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' };
@@ -45,7 +46,14 @@ function summary(index: number) {
     sources: [source],
   };
 }
-function key(index: number) {
+function key(
+  index: number,
+  limits: Record<'price' | 'calls' | 'tokens', string | null> = {
+    price: null,
+    calls: null,
+    tokens: null,
+  },
+) {
   return {
     review: { required: false, revision: null, material_available: false },
     id: String(index),
@@ -58,7 +66,7 @@ function key(index: number) {
     safe_source: source,
     physical_enabled: false,
     charity_state: 'pending',
-    limits: { price: null, calls: null, tokens: null },
+    limits,
     usage: {
       price_used: '0',
       price_inflight: '0',
@@ -504,6 +512,60 @@ test('the empty ended view gains keys as they expire without losing the selected
   await page.clock.fastForward(15000);
   expect(views).toEqual(['ended', 'ended', 'ended']);
 });
+
+for (const language of ['zh', 'en'] as const) {
+  test(`donation limits keep the full amount and unit inside the key card at high zoom in ${language}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((locale) => localStorage.setItem('nb.lang', locale), language);
+    const unit = (language === 'zh' ? commonZh : commonEn).common.creditsUnit;
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    const base = key(1, { price: '8999999999999.999', calls: '9000000000000000', tokens: null });
+    const items = [
+      {
+        ...base,
+        physical_enabled: true,
+        charity_state: 'available',
+        usage: { ...base.usage, price_used: '1234567.89', price_inflight: '0.001' },
+      },
+    ];
+    await page.route('**/api/donations/21**', async (route) => {
+      const url = new URL(route.request().url());
+      expect(route.request().method()).toBe('GET');
+      if (url.pathname === '/api/donations/21')
+        return route.fulfill({ json: detail(items, 'approved') });
+      if (url.pathname === '/api/donations/21/uses')
+        return route.fulfill({ json: pageWindow([], url.searchParams) });
+      expect(url.pathname).toBe('/api/donations/21/keys');
+      await route.fulfill({ json: pageWindow(items, url.searchParams) });
+    });
+    await page.goto(USER_ORIGIN + '/charity/donations/21?donation_key=1');
+    const limits = page.locator('.economy-donation-key .economy-key-details');
+    await expect(limits).toBeVisible();
+    if ((await limits.getAttribute('open')) === null) await limits.locator('summary').click();
+    const amounts = limits.locator('.economy-limit-values');
+    await expect(amounts.first().locator('.nb-amount')).toHaveText([
+      `8,999,999,999,999.999 ${unit}`,
+      `1,234,567.89 ${unit}`,
+      `0.001 ${unit}`,
+    ]);
+    await expect(amounts.nth(1)).toContainText('9,000,000,000,000,000');
+    for (const width of [393, 280]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectWholeWords(amounts.locator('.nb-amount__unit'), unit);
+        const overflow = await amounts.evaluateAll((rows) => {
+          const root = document.documentElement;
+          return Math.max(
+            root.scrollWidth - root.clientWidth,
+            ...rows.map((row) => row.scrollWidth - row.clientWidth),
+          );
+        });
+        expect(overflow).toBeLessThanOrEqual(1);
+      });
+    }
+  });
+}
 
 test('an unavailable donation contains the return link with enlarged text', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 820 });
