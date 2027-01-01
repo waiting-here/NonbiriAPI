@@ -545,6 +545,56 @@ async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en', state = g
 const scrollbarTest = test.extend({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 scrollbarTest(
+  'a delayed theme illustration keeps the reward and close buttons in place',
+  async ({ page }) => {
+    const entries = await prepareThemedTabs(page);
+    await page.setViewportSize({ width: 393, height: 741 });
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+    await page.locator('#gacha-tab-collection').click();
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    const pending = page.waitForRequest('**/assets/gacha/groups/f.webp');
+    await page.route('**/assets/gacha/groups/f.webp', async (route) => {
+      await ready;
+      await route.continue();
+    });
+    const view = page.getByRole('button', { name: 'View Beyond the clouds' });
+    const cover = view.locator('img');
+    const dialog = page.locator('.gacha-group-view[open]');
+    const close = dialog.getByRole('button', { name: 'Close', exact: true });
+    const claim = page.getByRole('button', { name: 'Claim reward', exact: true }).first();
+    const position = () => claim.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+    let before: number, closeTop: number;
+    try {
+      await page.getByRole('tab', { name: 'Theme memories' }).click();
+      await cover.scrollIntoViewIfNeeded();
+      await pending;
+      before = await position();
+      await view.press('Enter');
+      await expect(close).toBeFocused();
+      closeTop = await close.evaluate((el) => el.getBoundingClientRect().top);
+    } finally {
+      release();
+    }
+    for (const image of [
+      cover,
+      dialog.getByRole('img', { name: 'Beyond the clouds group memory' }),
+    ]) {
+      await expect
+        .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0);
+    }
+    expect(
+      Math.abs((await close.evaluate((el) => el.getBoundingClientRect().top)) - closeTop),
+    ).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(view).toBeFocused();
+    expect(Math.abs((await position()) - before)).toBeLessThanOrEqual(1);
+    expect(entries()).toBe(1);
+  },
+);
+
+scrollbarTest(
   'the collection reward count fits its badge at large text sizes and follows claims',
   async ({ page }) => {
     const state = gachaSnapshot();

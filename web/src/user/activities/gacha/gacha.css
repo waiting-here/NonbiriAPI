@@ -1484,6 +1484,7 @@
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 9;
   max-height: 75dvh;
   object-fit: contain;
   border-radius: var(--nb-radius-sm);
@@ -2500,6 +2501,8 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
   .gacha-theme__image:enabled > img {
     display: block;
     height: auto;
+    /* Reserve the illustration above the reward while lazy images load. */
+    aspect-ratio: 16 / 9;
   }
   .gacha-theme__image .gacha-theme__unlocked {
     position: relative;
