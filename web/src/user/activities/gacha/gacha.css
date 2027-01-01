@@ -762,7 +762,16 @@
   color: var(--g-muted);
   margin: 0;
 }
-.gacha-home-bottom .nb-btn span {
+.gacha-home-bottom :is(.gacha-eyebrow, h3, p),
+.gacha-section-heading :is(.gacha-eyebrow, .gacha-collection-progress-note) {
+  text-wrap: balance;
+}
+.gacha-home-bottom :has(> wbr),
+.gacha-section-heading :has(> wbr),
+.gacha-open-label {
+  word-break: keep-all;
+}
+.gacha-open-count {
   font-variant-numeric: tabular-nums;
   color: var(--g-muted);
   margin-left: var(--nb-space-2);
@@ -867,8 +876,14 @@
   }
 }
 @container gacha-shell (width < 10rem) {
+  .gacha-app .gacha-collection {
+    padding-block-start: min(var(--nb-space-4), 12px);
+  }
+  .gacha-collection .gacha-section-heading {
+    margin-block-start: 0;
+  }
   .gacha-collection .gacha-section-heading h2 {
-    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-lg));
+    margin-block-start: min(var(--nb-space-2), 8px);
   }
   .gacha-collection .gacha-section-heading .gacha-collection-progress strong {
     font-size: var(--nb-font-size-lg);
@@ -2853,11 +2868,38 @@ html:has(.gacha-toast) {
     padding-inline: 4%;
     flex-direction: column;
   }
-  .gacha-collection-summary .nb-btn span {
+  .gacha-open-count {
     margin: 0;
+  }
+  .gacha-home-bottom .gacha-eyebrow,
+  .gacha-section-heading .gacha-eyebrow {
+    display: block;
+    font-size: min(var(--nb-font-size-xs), 15px);
+    line-height: 1.4;
+    letter-spacing: 0.04em;
   }
   .gacha-collection-summary .nb-icon {
     display: none;
+  }
+}
+/* Keep larger text when it fits. Only cap long words in very narrow panels. */
+@container gacha-shell (width < 232px) {
+  .gacha-collection .gacha-section-heading h2 {
+    font-size: min(var(--nb-font-size-lg), clamp(16px, 15cqi, 21px));
+  }
+  .gacha-home-bottom h3 {
+    font-size: min(var(--nb-font-size-lg), 18px);
+  }
+  .gacha-open-label:lang(zh) {
+    font-size: min(1em, 22px);
+  }
+  .gacha-open-label,
+  .gacha-open-count {
+    font-size: min(1em, 16px);
+  }
+  .gacha-home-bottom p,
+  .gacha-collection-summary .gacha-collection-progress-note {
+    font-size: min(var(--nb-font-size-sm), 16px);
   }
 }
 @container gacha-top (width < 24rem) {

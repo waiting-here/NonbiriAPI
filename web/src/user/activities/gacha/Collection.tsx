@@ -18,6 +18,23 @@ import { cards, characters, displayRarities, themeById, themes } from './catalog
 import { collectionProgress } from './collection-progress';
 import type { Action, Card, Snapshot, Theme } from './types';
 
+export function RestrictedProgressNote({ english }: { english: boolean }) {
+  return (
+    <p className="gacha-collection-progress-note">
+      {english
+        ? 'Restricted cards are not included in collection progress.'
+        : withWordBreaks('未开放的分级卡牌不计入收藏进度。', [
+            '未开放',
+            '分级',
+            '卡牌',
+            '不计入',
+            '收藏',
+            '进度',
+          ])}
+    </p>
+  );
+}
+
 export function Collection({
   state,
   english,
@@ -75,7 +92,14 @@ export function Collection({
       <div className="gacha-section-heading">
         <div>
           <span className="gacha-eyebrow">{t('记忆图鉴', 'THE MEMORY ATLAS')}</span>
-          <h2>{t('每一次相遇，都值得珍藏', 'Every encounter is worth keeping')}</h2>
+          <h2>
+            {withWordBreaks(t('每一次相遇，都值得珍藏', 'Every encounter is worth keeping'), [
+              '每一次',
+              '相遇',
+              '都值得',
+              '珍藏',
+            ])}
+          </h2>
         </div>
         <div className="gacha-collection-summary">
           <p className="gacha-collection-progress">
@@ -84,14 +108,7 @@ export function Collection({
             </span>{' '}
             {t('已收集', 'collected')}
           </p>
-          {progress.restricted && (
-            <p className="gacha-collection-progress-note">
-              {t(
-                '未开放的分级卡牌不计入收藏进度。',
-                'Restricted cards are not included in collection progress.',
-              )}
-            </p>
-          )}
+          {progress.restricted && <RestrictedProgressNote english={english} />}
         </div>
       </div>
       <Tabs

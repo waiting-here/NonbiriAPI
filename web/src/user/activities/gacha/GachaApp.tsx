@@ -5,7 +5,7 @@ import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { spansViewportBottom } from '@shared/components/ui/observeStickyActions';
 import { Button } from '@shared/components/ui/Button';
 import { Tabs } from '@shared/components/ui/Tabs';
@@ -24,7 +24,7 @@ import { spendableGameMilli } from '../../games/common/spendable';
 import { cards, cardById, themes, themeById, rarities, isRare } from './catalog';
 import { Artwork } from './Artwork';
 import { CardTile } from './CardTile';
-import { Collection } from './Collection';
+import { Collection, RestrictedProgressNote } from './Collection';
 import { collectionProgress } from './collection-progress';
 import { useActionFeedback } from '../../components/useActionFeedback';
 import { useGachaReading } from '../../components/activityNavigation';
@@ -301,6 +301,19 @@ export function GachaApp({
   const t = (zh: string, en: string) => (english ? en : zh);
   const [state, setState] = useState<Snapshot | null>(null),
     [page, setPage] = useState<Page>('pools');
+  const panel = useRef<HTMLDivElement>(null);
+  const openFromFooter = useRef(false);
+  useLayoutEffect(() => {
+    if (!openFromFooter.current) return;
+    openFromFooter.current = false;
+    const target = panel.current;
+    if (page !== 'collection' || !target) return;
+    // The footer button disappears. Keep keyboard navigation in the new panel
+    // without moving focus away from tabs selected in the top bar.
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target)
+      target.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }, [page]);
   const localPool = useState(initialPoolId);
   const [poolId, setPoolId] = poolSelection ?? localPool;
   const [heroIndex, setHeroIndex] = useState(0);
@@ -1228,6 +1241,7 @@ export function GachaApp({
           className="nb-tab-content"
           role="tabpanel"
           id="gacha-panel-0"
+          ref={panel}
           aria-labelledby={'gacha-tab-' + page}
           tabIndex={0}
         >
@@ -1538,31 +1552,51 @@ export function GachaApp({
                 </div>
                 <div className="gacha-home-bottom">
                   <div>
-                    <span className="gacha-eyebrow">{t('下一段旅程', 'YOUR NEXT CHAPTER')}</span>
-                    <h3>{t('有些美好，要一起才完整', 'Some memories need everyone')}</h3>
+                    <span className="gacha-eyebrow">
+                      {withWordBreaks(t('下一段旅程', 'YOUR NEXT CHAPTER'), ['下一段', '旅程'])}
+                    </span>
+                    <h3>
+                      {withWordBreaks(t('有些美好，要一起才完整', 'Some memories need everyone'), [
+                        '有些',
+                        '美好',
+                        '要一起',
+                        '才完整',
+                      ])}
+                    </h3>
                     <p>
-                      {t(
-                        '集齐主题就能看完整插画，记得在收藏册里领奖。',
-                        'Complete a theme for the full illustration. Claim your reward in the collection.',
+                      {withWordBreaks(
+                        t(
+                          '集齐主题就能看完整插画，记得在收藏册里领奖。',
+                          'Complete a theme for the full illustration. Claim your reward in the collection.',
+                        ),
+                        ['集齐', '主题', '就能', '完整', '插画', '记得在', '收藏册', '领奖'],
                       )}
                     </p>
                   </div>
                   <div className="gacha-collection-summary">
-                    <Button onClick={() => changePage('collection')}>
+                    <Button
+                      onClick={() => {
+                        openFromFooter.current = true;
+                        changePage('collection');
+                      }}
+                    >
                       <Icon name="book" />
-                      {t('翻开收藏册', 'Open your collection')}
-                      <span>
+                      <span className="gacha-open-label">
+                        {english ? (
+                          'Open your collection'
+                        ) : (
+                          <>
+                            翻开
+                            <wbr />
+                            收藏册
+                          </>
+                        )}
+                      </span>
+                      <span className="gacha-open-count">
                         {collection.collected} / {collection.total}
                       </span>
                     </Button>
-                    {collection.restricted && (
-                      <p className="gacha-collection-progress-note">
-                        {t(
-                          '未开放的分级卡牌不计入收藏进度。',
-                          'Restricted cards are not included in collection progress.',
-                        )}
-                      </p>
-                    )}
+                    {collection.restricted && <RestrictedProgressNote english={english} />}
                   </div>
                 </div>
               </div>

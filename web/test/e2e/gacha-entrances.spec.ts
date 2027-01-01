@@ -256,6 +256,81 @@ test('summoning stays in the draw panel when a container captures fixed controls
   expect(entries()).toBe(1);
 });
 
+test('opening the collection from the pool footer starts at the collection controls', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  const state = gachaSnapshot();
+  state.visible_themes = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const entries = await ratedFixture(page, 'light', false, state);
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  const open = page.getByRole('button', { name: /Open your collection/ });
+  const album = page.locator('#gacha-panel-0');
+  const views = album.getByRole('tablist', { name: 'Collection view' });
+  const tab = page.locator('#gacha-tab-collection');
+  const pools = page.locator('#gacha-tab-pools');
+  for (const input of ['Enter', 'click']) {
+    await expect(open).toBeVisible();
+    await open.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    if (input === 'Enter') await open.press('Enter');
+    else await open.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(album).toBeFocused();
+    await expect(views).toBeInViewport({ ratio: 1 });
+    expect(
+      await album.locator('.gacha-section-heading').evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return (
+          r.top >= document.querySelector('.site-header')!.getBoundingClientRect().bottom &&
+          r.bottom <= innerHeight
+        );
+      }),
+    ).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(views.getByRole('tab', { selected: true })).toBeFocused();
+    await pools.click();
+  }
+  await pools.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab).toBeFocused();
+  await expect(views).toBeVisible();
+  expect(entries()).toBe(1);
+});
+
+for (const lang of ['zh', 'en']) {
+  test(
+    'the collection shortcut keeps whole words and progress together ' + lang,
+    async ({ page }) => {
+      const entries = await ratedFixture(page, 'dark', true, gachaSnapshot(), { lang });
+      await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+      const open = page.getByRole('button', {
+        name: lang === 'zh' ? /翻开收藏册/ : /Open your collection/,
+      });
+      await expect(open).toBeVisible();
+      for (const width of [393, 280]) {
+        await withEnlargedView(page, width, 'both', async () => {
+          await expectControlsInFrame(open, '.gacha-collection-summary');
+          await expectWholeWords(open, '翻开|收藏册|[A-Za-z]{3,}|[0-9]+ / [0-9]+');
+          await expectWholeWords(
+            page.locator('.gacha-home-bottom :is(.gacha-eyebrow,h3,p)'),
+            '收藏册|分级|进度|[A-Za-z]{3,}',
+          );
+          await open.press('Enter');
+          await expectWholeWords(
+            page.locator(
+              '.gacha-section-heading :is(.gacha-eyebrow,h2,.gacha-collection-progress-note)',
+            ),
+            '相遇|值得|分级|进度|[A-Za-z]{3,}',
+          );
+          await expect(page.locator('.gacha-section-heading h2')).toBeInViewport({ ratio: 1 });
+          await page.locator('#gacha-tab-pools').click();
+        });
+      }
+      expect(entries()).toBe(1);
+    },
+  );
+}
+
 test('the focused pool preview stays between the header and the summon controls in landscape', async ({
   page,
 }) => {
