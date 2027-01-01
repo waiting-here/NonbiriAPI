@@ -311,11 +311,29 @@ function timeValue(
     : copy.transitionValue(business, displayed);
 }
 
+function quotaExplanation(text: string) {
+  return withWordBreaks(text, [
+    '仍按',
+    '原规则',
+    '在途',
+    '如实',
+    '密钥',
+    '限额',
+    '额度',
+    '协管',
+    '管理员',
+    '捐赠人',
+    '重置',
+    '滑动',
+    '所选',
+  ]);
+}
+
 // Formatters choose the punctuation and spacing. Leave their text intact for
 // selection, but let a complete clock or offset move together to the next line.
 function QuotaTimeText({ value }: { value: string }) {
   const parts = value.split(
-    /(UTC[+−-]\d{1,2}(?::\d{2}){0,2}|\d{4}-\d{2}-\d{2}|\d{1,4}\/\d{1,2}\/\d{1,4}|\d{1,2}:\d{2}(?::\d{2})?(?:\s+(?:AM|PM))?)/u,
+    /(UTC[+−-]\d{1,2}(?::\d{2}){0,2}\)?|\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|\d{1,4}\/\d{1,2}\/\d{1,4}|\d{1,2}:\d{2}(?::\d{2})?(?:\s+(?:AM|PM))?)/u,
   );
   return parts.map((part, index) =>
     index % 2 === 1 ? (
@@ -363,7 +381,7 @@ function RuleUsage({
             Math.floor(Math.abs(minutes) / 60) +
             (minutes % 60 ? ':' + String(Math.abs(minutes) % 60).padStart(2, '0') : '');
   if (!view) {
-    return <p className="recurring-limits__new-note">{copy.preserveUsage}</p>;
+    return <p className="recurring-limits__new-note">{quotaExplanation(copy.preserveUsage)}</p>;
   }
   const display = (value: string) =>
     view.metric === 'credits' ? (
@@ -430,24 +448,27 @@ function RuleUsage({
         <span style={{ width: `${progressPercent(view)}%` }} />
       </div>
       {view.state === 'waiting_first_success' ? (
-        <p className="recurring-limits__state-help">{copy.waitingFirstSuccess}</p>
+        <p className="recurring-limits__state-help">{quotaExplanation(copy.waitingFirstSuccess)}</p>
       ) : null}
       {view.mode === 'reset' && view.period_start !== null && view.period_end !== null ? (
         <>
           <p className="recurring-limits__time">
-            <strong>{copy.period}:</strong> <QuotaTimeText value={period} />
+            <strong>{quotaExplanation(copy.period)}:</strong> <QuotaTimeText value={period} />
           </p>
           <p className="recurring-limits__time">
-            {view.alignment === 'exact_time'
-              ? t('recurringLimits.exact.period')
-              : view.alignment === 'calendar'
-                ? copy.naturalPeriod
-                : copy.firstSuccessPeriod}
+            {quotaExplanation(
+              view.alignment === 'exact_time'
+                ? t('recurringLimits.exact.period')
+                : view.alignment === 'calendar'
+                  ? copy.naturalPeriod
+                  : copy.firstSuccessPeriod,
+            )}
           </p>
         </>
       ) : null}
       <p className="recurring-limits__time">
-        <strong>{copy.nextTransition}:</strong> <QuotaTimeText value={next} />
+        <strong>{quotaExplanation(copy.nextTransition)}:</strong>{' '}
+        {view.next_transition_at === null ? quotaExplanation(next) : <QuotaTimeText value={next} />}
       </p>
     </div>
   );
@@ -1625,20 +1646,20 @@ export function RecurringLimits({
           <h3 ref={heading} tabIndex={-1}>
             {copy.title}
           </h3>
-          <p>{copy.description}</p>
+          <p>{quotaExplanation(copy.description)}</p>
         </div>
         <p className="recurring-limits__account-scope">
           <BreakablePathText value={copy.browserZone(browserZone)} />
         </p>
       </header>
       {role === 'owner' ? (
-        <p className="recurring-limits__notice">{copy.readOnly}</p>
+        <p className="recurring-limits__notice">{quotaExplanation(copy.readOnly)}</p>
       ) : readOnly ? (
-        <p className="recurring-limits__notice">{copy.readOnlyRestricted}</p>
+        <p className="recurring-limits__notice">{quotaExplanation(copy.readOnlyRestricted)}</p>
       ) : null}
       <Fold plain className="recurring-limits__help" title={copy.helpTitle}>
-        <p>{copy.charityOnly}</p>
-        <p>{copy.privacyNote}</p>
+        <p>{quotaExplanation(copy.charityOnly)}</p>
+        <p>{quotaExplanation(copy.privacyNote)}</p>
       </Fold>
       {refreshFailed ? (
         <div className="recurring-limits__refresh">
@@ -1750,9 +1771,11 @@ export function RecurringLimits({
         ) : null}
       </div>
       {draftRules.length >= MAX_RULES ? (
-        <p className="recurring-limits__limit-note">{copy.maxRules}</p>
+        <p className="recurring-limits__limit-note">{quotaExplanation(copy.maxRules)}</p>
       ) : null}
-      {draftRules.length === 0 ? <p className="recurring-limits__empty">{copy.noRules}</p> : null}
+      {draftRules.length === 0 ? (
+        <p className="recurring-limits__empty">{quotaExplanation(copy.noRules)}</p>
+      ) : null}
       <div className="recurring-limits__rules">
         {draftRules.map((rule, index) => (
           <RuleCard
@@ -1823,7 +1846,7 @@ export function RecurringLimits({
                   <li key={message}>{withWordBreaks(message)}</li>
                 ))}
               </ul>
-              <p>{withWordBreaks(copy.preserveUsage)}</p>
+              <p>{quotaExplanation(copy.preserveUsage)}</p>
             </aside>
           ) : null}
           {comparison ? (

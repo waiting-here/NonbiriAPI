@@ -647,6 +647,15 @@ test.describe('recurring limits in the complete charity pages', () => {
         await button(zh ? '+ 每日重置' : '+ Daily reset').click();
         await expect(rule).toHaveCount(2);
         const added = rule.last();
+        if (zh) {
+          const note = added.locator('.recurring-limits__new-note');
+          await expect(note).toHaveText('已发出的请求仍按原规则结算。');
+          await expectWholeWords(note, '发出|请求|原规则|结算');
+          await expectWholeWords(
+            rule.first().locator('.recurring-limits__time'),
+            '周期|时间|重置|恢复|时区|首次|成功|公益|调用',
+          );
+        }
         const timeZone = added.getByRole('combobox', {
           name: zh ? '时区' : 'Time zone',
           exact: true,
@@ -694,7 +703,7 @@ test.describe('recurring limits in the complete charity pages', () => {
         await page.setViewportSize({ width: 280, height: 840 });
         await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
         const changes = panel.locator('.recurring-limits__changes');
-        await expectWholeWords(changes, '[A-Za-z]{3,}|新请求|保存|规则');
+        await expectWholeWords(changes, '[A-Za-z]{3,}|新请求|保存|发出|原规则|规则|结算');
         await expectControlsInFrame(changes.locator('li'), '.recurring-limits__changes');
         await button(zh ? '保存循环限量' : 'Save recurring limits').click();
         await expect(panel.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
@@ -783,7 +792,7 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(usage).not.toContainText('UTC UTC');
     await expect(usage).toContainText('first successful charity call');
     const zone = page.getByRole('combobox', { name: 'Time zone', exact: true });
-    const timeParts = String.raw`UTC[+−-]\d{1,2}(?::\d{2}){0,2}|\d{1,2}:\d{2}(?::\d{2})?\s+(?:AM|PM)`;
+    const timeParts = String.raw`UTC[+−-]\d{1,2}(?::\d{2}){0,2}\)?|\d{1,2}:\d{2}(?::\d{2})?\s+(?:AM|PM)`;
     for (const [city, offset] of [
       ['America/New_York', 'UTC-5'],
       ['Asia/Kolkata', 'UTC+5:30'],

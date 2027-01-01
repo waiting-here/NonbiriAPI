@@ -518,6 +518,17 @@
   }
 }
 
+.recurring-limits__new-note:lang(zh) {
+  text-wrap: balance;
+}
+
+.recurring-limits__header > div p:lang(zh),
+.recurring-limits__help p:lang(zh),
+.recurring-limits__notice:lang(zh),
+.recurring-limits__empty:lang(zh),
+.recurring-limits__limit-note:lang(zh),
+.recurring-limits__new-note:lang(zh),
+.recurring-limits__usage > p:lang(zh),
 .recurring-limits__rule-body .nb-field:has(.nb-suggestions) .nb-field__help:lang(zh),
 .recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh),
 .recurring-limits__summary-text:lang(zh),
