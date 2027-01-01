@@ -122,13 +122,38 @@ it('skip preserves all ten results without cue replay, draw-again, or automatic 
   expect(screen.getByRole('dialog', { name: cardById['a-chatgpt'].name_en })).toBeVisible();
 });
 
+it('announces a pause instead of offering an action that cannot run', () => {
+  show(receipt([item('l-chatgpt')]));
+  const status = () => document.querySelector('footer [aria-live]')?.textContent;
+  const pauseAndResume = (playing: string, paused: string) => {
+    expect(status()).toBe(playing);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(status()).toBe(paused);
+    advance(10000);
+    expect(status()).toBe(paused);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(status()).toBe(playing);
+  };
+  pauseAndResume('An encounter draws near', 'Paused');
+  deal(1);
+  advance(900);
+  expect(phase()).toBe('prelude');
+  pauseAndResume('1 / 1 · Playing automatically', '1 / 1 · Paused');
+  advance(1800);
+  pauseAndResume('1 / 1 · Your first encounter · let her finish', '1 / 1 · Paused');
+  advance(4800);
+  pauseAndResume('1 / 1 · Click anywhere to continue', '1 / 1 · Paused');
+});
+
 it('retains remaining scene time while the document is hidden', () => {
   show();
   advance(900);
   background(true);
+  expect(screen.getByText('Paused')).toBeInTheDocument();
   advance(10000);
   expect(phase()).toBe('gather');
   background(false);
+  expect(screen.getByText('An encounter draws near')).toBeInTheDocument();
   advance(1299);
   expect(phase()).toBe('gather');
   advance(1);

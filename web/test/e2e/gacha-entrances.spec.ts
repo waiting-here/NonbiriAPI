@@ -1418,9 +1418,23 @@ test('a keyboard user returns to the card after replaying a memory', async ({ pa
     const caption = (await replay.locator('.gacha-cinema__caption').boundingBox())!;
     expect(portrait.y + portrait.height / 3).toBeLessThan(caption.y);
     await page.setViewportSize({ width: 280, height: 840 });
-    await replay.getByRole('button', { name: 'Pause', exact: true }).press('Enter');
+    const pause = replay.getByRole('button', { name: 'Pause', exact: true });
+    const resume = replay.getByRole('button', { name: 'Resume', exact: true });
+    const status = replay.locator('footer [aria-live]');
+    await pause.focus();
+    try {
+      await page.keyboard.down('Enter');
+      await expect(resume).toBeFocused();
+      await page.keyboard.down('Enter');
+      await expect(status).toHaveText('1 / 1 · Paused');
+    } finally {
+      await page.keyboard.up('Enter');
+    }
     await expectWholeWords(replay.locator('footer button'));
-    await replay.getByRole('button', { name: 'Resume', exact: true }).press('Enter');
+    await replay.locator('.gacha-cinema__quote').click();
+    await expect(status).toHaveText('1 / 1 · Paused');
+    await resume.press('Enter');
+    await expect(status).toHaveText('1 / 1 · Click anywhere to continue');
     await replay.getByRole('button', { name: 'Close replay' }).click();
   });
   await expect(card).toBeFocused();

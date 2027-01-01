@@ -204,6 +204,15 @@ export function DrawReveal({
   const lines = voiceLines(card.id, english, current.duplicate);
   const newCount = receipt.items.filter((item) => !item.duplicate).length;
   const reunions = receipt.items.length - newCount;
+  const statusText = () => {
+    if (suspended) return t('已暂停', 'Paused');
+    if (phase === 'gather') return t('期待正在靠近', 'An encounter draws near');
+    if (phase === 'deal') return t('星光正在落位', 'Dealing starlight');
+    if (phase === 'settle') return t('重逢化作星光碎片', 'Reunions become shards');
+    if (readingFirst) return t('初次相遇，听她说完', 'Your first encounter · let her finish');
+    if (canContinue) return t('点击任意位置继续', 'Click anywhere to continue');
+    return t('自动播放', 'Playing automatically');
+  };
   const color =
     phase === 'closeup' || phase === 'prelude'
       ? card.rarity
@@ -493,22 +502,11 @@ export function DrawReveal({
         {!complete && (
           <footer className="gacha-cinema__controls">
             <span aria-live="polite">
-              {phase === 'gather'
-                ? t('期待正在靠近', 'An encounter draws near')
-                : phase === 'deal'
-                  ? t('星光正在落位', 'Dealing starlight')
-                  : phase === 'settle'
-                    ? t('重逢化作星光碎片', 'Reunions become shards')
-                    : index +
-                      1 +
-                      ' / ' +
-                      receipt.items.length +
-                      ' · ' +
-                      (waiting
-                        ? readingFirst
-                          ? t('初次相遇，听她说完', 'Your first encounter · let her finish')
-                          : t('点击任意位置继续', 'Click anywhere to continue')
-                        : t('自动播放', 'Playing automatically'))}
+              {phase !== 'gather' &&
+                phase !== 'deal' &&
+                phase !== 'settle' &&
+                `${index + 1} / ${receipt.items.length} · `}
+              {statusText()}
             </span>
             <div>
               {waiting && !paused && (
