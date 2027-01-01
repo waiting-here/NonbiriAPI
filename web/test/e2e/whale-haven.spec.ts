@@ -1,5 +1,5 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import { clickControlEdge } from '../controls';
+import { clickControlEdge, expectWholeWords } from '../controls';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from './test';
@@ -2779,6 +2779,87 @@ test('an English keeper can see the blocked exchange and keep the pending wage s
   await expect(page.getByRole('button', { name: 'Review quote' })).toBeDisabled();
   expect(requests).toEqual(['0']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('the bag fits the full price and breaks large serving counts at thousands', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.inventory.chazuke = 1_234_567;
+  profile.settings.values.feed_chazuke_price_milli = 999_999_999;
+  profile.snapshot.home.ownedDecor = ['jelly_lamp', 'shell_cabinet'];
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Intl, 'Segmenter');
+  });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.getByRole('button', { name: 'Bag', exact: true }).click();
+  const slot = page.getByRole('button', {
+    name: 'Ochazuke 999,999.999 credits ×1,234,567',
+    exact: true,
+  });
+  await slot.click();
+  await expect(slot).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  for (const width of [393, 280]) {
+    if (width === 280) {
+      await page.setViewportSize({ width, height: 744 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+        document.documentElement.style.zoom = '2';
+      });
+    }
+    const overflow = await slot.evaluate((el) =>
+      [el, ...el.children].map((child) => child.scrollWidth - child.clientWidth),
+    );
+    expect(Math.max(...overflow)).toBeLessThanOrEqual(1);
+    await expectWholeWords(
+      page.locator('.backpack-slot__label'),
+      '水母|夜灯|橡木|矮柜|Ocha|zuke|盖饭',
+    );
+    await expect(slot).toContainText('999,999.999 credits');
+    await expect(slot).toContainText('×1,234,567');
+    await expect(page.locator('.backpack-head')).toContainText('1,234,567 feed servings');
+    for (const [selector, parts] of [
+      ['.backpack-slot__price', ['999,', '999.999', 'credits']],
+      ['.backpack-slot__count', ['×1,', '234,', '567']],
+    ] as const) {
+      const rows = await slot.locator(selector).evaluate((el) => {
+        const it = document.createNodeIterator(el, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const lines = new Map<number, string>();
+        for (let n = it.nextNode(); n; n = it.nextNode()) {
+          const content = n.textContent ?? '';
+          for (let offset = 0; offset < content.length; offset++) {
+            if (!content[offset].trim()) continue;
+            range.setStart(n, offset);
+            range.setEnd(n, offset + 1);
+            const y = Math.round(range.getBoundingClientRect().top);
+            lines.set(y, (lines.get(y) ?? '') + content[offset]);
+          }
+        }
+        return [...lines.values()];
+      });
+      for (const part of parts)
+        expect(
+          rows.some((row) => row.includes(part)),
+          JSON.stringify(rows),
+        ).toBe(true);
+    }
+  }
+  await expect(page.getByRole('region', { name: 'Selected item' })).toContainText(
+    'In stock: 1,234,567',
+  );
 });
 
 test('phone checkout keeps each price and its unit together in the bag and review', async ({

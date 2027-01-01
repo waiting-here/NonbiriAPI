@@ -5,7 +5,7 @@ import {
   feedSubtitleText,
   useWhaleText,
 } from '../copy';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Amount, formatAmount } from '@shared/components/Amount';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { FoodPayment } from './FoodPayment';
@@ -43,6 +43,19 @@ interface BackpackProps {
 type ItemSlot =
   | { kind: 'feed'; id: FeedItemId; name: string; count: number }
   | { kind: 'decor'; id: DecorItemId; name: string; count: 1 };
+
+// These short, fixed labels also need word boundaries without Intl.Segmenter.
+function slotLabel(label: string) {
+  const parts = label.split(
+    /(?=zuke|数据|水母|夜灯|恒温|电饭煲|茶几|皇冠|鲸鱼|存钱罐|橡木|矮柜|舷窗|挂钟|瓷盆|海蕨)/u,
+  );
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
+}
 
 function BackpackArt({ item }: { item: ItemSlot }) {
   const src = getSceneAssetUrl(
@@ -104,10 +117,20 @@ export function Backpack({
           <h3 className="kit-section-title" id="backpack-items">
             {t('物品栏', 'Items')}
           </h3>
-          <span>{t(`口粮 ${totalFood} 份`, `${totalFood} feed servings`)}</span>
+          <span>
+            {t('口粮 ', '')}
+            <span className="backpack-serving-count">
+              <CreditNumber value={totalFood.toLocaleString('en-US')} wrapThousands />
+              {t('\u00a0份', '')}
+            </span>
+            {t('', ' feed servings')}
+          </span>
         </header>
         <div className="backpack-grid">
           {items.map((item) => {
+            const label = item.kind === 'feed' ? t(...FEED_SLOTS[item.id].label) : item.name;
+            const count = item.count.toLocaleString('en-US');
+            const unit = t('积分', 'credits');
             const slotPrice =
               item.kind === 'feed' ? formatAmount(String(feedPriceMilli(values, item.id))) : '';
             return (
@@ -115,20 +138,23 @@ export function Backpack({
                 key={item.id}
                 type="button"
                 className="backpack-slot"
+                aria-label={
+                  slotPrice ? `${label} ${slotPrice} ${unit} ×${count}` : `${label} ×${count}`
+                }
                 aria-pressed={item.id === selected.id}
                 title={item.name}
                 onClick={() => setSelectedId(item.id)}
               >
                 <BackpackArt item={item} />
-                <span className="backpack-slot__label">
-                  {item.kind === 'feed' ? t(...FEED_SLOTS[item.id].label) : item.name}
-                </span>
+                <span className="backpack-slot__label">{slotLabel(label)}</span>
                 {item.kind === 'feed' && (
                   <span className="backpack-slot__price">
-                    {slotPrice} {t('积分', 'credits')}
+                    <CreditNumber value={slotPrice} wrapThousands /> {unit}
                   </span>
                 )}
-                <span className="backpack-slot__count">×{item.count}</span>
+                <span className="backpack-slot__count">
+                  ×<CreditNumber value={count} wrapThousands />
+                </span>
               </button>
             );
           })}
@@ -156,7 +182,7 @@ export function Backpack({
             {selected.kind === 'feed' ? (
               <>
                 {t('库存', 'In stock:')}{' '}
-                <span className="backpack-selection__count">
+                <span className="backpack-serving-count">
                   <CreditNumber value={selected.count.toLocaleString('en-US')} wrapThousands />
                   {t('\u00a0份', '')}
                 </span>
