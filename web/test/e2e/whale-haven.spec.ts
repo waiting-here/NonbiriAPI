@@ -1370,17 +1370,17 @@ test('neighbors, visitors and the bowl stay readable with large text and an opti
   errors.assertNone();
 });
 
-async function welcomeTwoGuests(page: Page, quietAt?: number) {
+async function welcomeTwoGuests(page: Page, at?: number, hostSpeaking = !at) {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
   const profile = initial();
-  if (quietAt) profile.snapshot.lastTickAt = quietAt;
+  if (at) profile.snapshot.lastTickAt = at;
   const now = profile.snapshot.lastTickAt;
   Object.assign(profile.snapshot.whale, {
     hasCompletedNaming: true,
     name: '蓝色小肥鱼',
-    tempEmotion: quietAt
+    tempEmotion: !hostSpeaking
       ? undefined
       : {
           expression: 'cheerful',
@@ -1395,7 +1395,7 @@ async function welcomeTwoGuests(page: Page, quietAt?: number) {
   profile.snapshot.guestVisits = [neighbor, second].map((n, i) => ({
     neighborId: n.id,
     slotIndex: i as 0 | 1,
-    arrivedAt: quietAt ? now - 13_000 : now,
+    arrivedAt: at ? now - 13_000 : now,
     eatenGrams: 0,
     stage: 'eating',
   }));
@@ -1415,6 +1415,35 @@ async function welcomeTwoGuests(page: Page, quietAt?: number) {
   );
   await page.goto(USER_ORIGIN + '/games/whale-haven');
 }
+
+test('a timed conversation cannot move the bubble out from under a press', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  // The host starts a line of her own four seconds before both guests join in.
+  await welcomeTwoGuests(page, 1_800_001_136_000, true);
+  const bubble = page.locator('.whale-speech--interactive');
+  const lines = page.locator('.home-lines .whale-speech');
+  await expect(bubble).toBeVisible();
+  await expect(lines).toHaveCount(1);
+  await bubble.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const box = (await bubble.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try {
+    await page.clock.fastForward(9000);
+    await expect(lines).toHaveCount(1);
+    expect(await bubble.boundingBox()).toEqual(box);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(lines).toHaveCount(3);
+  // The automatic exchange has ended, but a click started a new twelve-second one.
+  await page.clock.fastForward(9000);
+  await expect(lines).toHaveCount(3);
+  await page.clock.fastForward(5000);
+  await expect(lines).toHaveCount(1);
+});
 
 test('Haven room controls stay under the pointer at their lower edge', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 940 });

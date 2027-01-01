@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -37,7 +38,12 @@ import {
   getAffectionLevel,
   getSceneAssetUrl,
 } from '../game/catalog';
-import { getActiveGuests, resolveStageConversations, resolveWhaleExpression } from '../game/scene';
+import {
+  getActiveGuests,
+  resolveStageConversations,
+  resolveWhaleExpression,
+  type StageConversationState,
+} from '../game/scene';
 import type { GameSnapshot, WhaleExpression } from '../game/types';
 import { SleepingBedCanvas } from '../pet/SleepingBedCanvas';
 import { WhalePetActor } from '../pet/WhalePetActor';
@@ -148,6 +154,52 @@ const BUBBLES = [
   { left: '76%', size: 16, dur: '10.2s', delay: '1.1s' },
   { left: '89%', size: 9, dur: '7.4s', delay: '3.9s' },
 ];
+
+// The automatic dialogue can add two rows while a finger is down. Keep
+// just the displayed lines still. The room and its clock continue to update.
+function useConversationPress(snapshot: GameSnapshot, live: StageConversationState) {
+  const [pressed, setPressed] = useState<{
+    pointerId: number;
+    snapshot: GameSnapshot;
+    lines: StageConversationState;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pressed) return;
+    const release = () => setPressed(null);
+    let frame: number | undefined;
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pressed.pointerId) return;
+      // Let the browser dispatch the click before a timed line can disappear.
+      if (frame === undefined) frame = requestAnimationFrame(release);
+    };
+    const moved = (event: PointerEvent) => {
+      if (!(event.buttons & 1)) finish(event);
+    };
+    // Don't capture the pointer. Releasing outside the bubble must cancel.
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+    window.addEventListener('pointermove', moved, true);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+    };
+  }, [pressed]);
+
+  return {
+    lines: pressed?.snapshot === snapshot ? pressed.lines : live,
+    onPointerDown(event: ReactPointerEvent) {
+      if (event.isPrimary && event.button === 0)
+        setPressed({ pointerId: event.pointerId, snapshot, lines: live });
+    },
+  };
+}
 
 // Keep timed speech in its own space so it can't move a guest, the bowl
 // or the dock under a pointer. Only long conversations need a tab stop.
@@ -412,13 +464,14 @@ export function OceanStage({
   const nowMs = useHavenTime(snapshot.lastTickAt);
   const workingAway = !!social.away?.working;
   const resolved = resolveWhaleExpression(snapshot, nowMs, values, workingAway, t);
-  const stageTalk = resolveStageConversations(
+  const liveTalk = resolveStageConversations(
     snapshot,
     resolved.speech,
     nowMs,
     banterState.seed,
     banterState.until,
   );
+  const { lines: stageTalk, onPointerDown: holdSpeech } = useConversationPress(snapshot, liveTalk);
   const triggerManualBanter = () => {
     soundEngine.play('chat_bubble');
     setBanterState((prev) => ({ seed: prev.seed + 1, until: nowMs + 12_000 }));
@@ -912,6 +965,8 @@ export function OceanStage({
                       className={`whale-speech whale-speech--interactive ${
                         stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''
                       }`}
+                      key={activeGuests.length ? 'group' : 'solo'}
+                      onPointerDown={holdSpeech}
                       role="button"
                       tabIndex={0}
                       title={
