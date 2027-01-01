@@ -112,6 +112,13 @@ export async function parseErrorBody(response: Response): Promise<ApiErrorBody |
   }
 }
 
+/** No usable error envelope. Keep the status for the current display language. */
+export class HttpStatusError extends ApiError {
+  constructor(status: number) {
+    super(fallbackCode(status), fallbackMessage(status), status);
+  }
+}
+
 function fallbackCode(status: number): string {
   if (status === 400) return 'invalid_request';
   if (status === 401) return 'unauthorized';
@@ -357,20 +364,16 @@ async function stationResponse(path: string, options: ApiRequestOptions, accept?
     const detail = await parseErrorBody(response);
     verify?.(response.status, detail?.code);
     challenge(response.status, detail?.code);
-    throw new ApiError(
-      detail?.code ?? fallbackCode(response.status),
-      detail?.message ?? fallbackMessage(response.status),
-      response.status,
-      {
-        diag: detail?.diag,
-        requestId: detail?.request_id,
-        operationDiagnostic: detail?.operation_diagnostic,
-        mfaSession:
-          path === '/api/session' && response.status === 403 && detail?.code === 'mfa_required'
-            ? readMfaSession(response.headers)
-            : undefined,
-      },
-    );
+    if (!detail) throw new HttpStatusError(response.status);
+    throw new ApiError(detail.code, detail.message, response.status, {
+      diag: detail.diag,
+      requestId: detail.request_id,
+      operationDiagnostic: detail.operation_diagnostic,
+      mfaSession:
+        path === '/api/session' && response.status === 403 && detail.code === 'mfa_required'
+          ? readMfaSession(response.headers)
+          : undefined,
+    });
   }
 
   verify?.(response.status);

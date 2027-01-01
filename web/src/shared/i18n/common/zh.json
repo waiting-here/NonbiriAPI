@@ -27,6 +27,8 @@
       "large": "大字号"
     },
     "responseErrors": {
+      "method": "不支持此请求方式（HTTP\u00a0{{status}}）",
+      "http": "请求失败（HTTP\u00a0{{status}}）",
       "invalid": "请核对请求字段后重试。",
       "large": "请求内容过大。",
       "provider": "上游服务返回了错误。",

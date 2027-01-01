@@ -27,6 +27,8 @@
       "large": "Large"
     },
     "responseErrors": {
+      "method": "This request method is not supported (HTTP\u00a0{{status}}).",
+      "http": "Request failed (HTTP\u00a0{{status}}).",
       "invalid": "Check the request fields and try again.",
       "large": "The request is too large.",
       "provider": "The provider returned an error.",

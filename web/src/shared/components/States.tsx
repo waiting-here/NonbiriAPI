@@ -4,6 +4,7 @@ import { Fold } from '@shared/components/ui/Fold';
 import { useId, type ReactElement, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  HttpStatusError,
   isApiError,
   isForbidden,
   isUnauthorized,
@@ -196,6 +197,12 @@ function useRequestErrorMessage(error: unknown) {
         return translate(codes[error.code]);
       }
       default:
+        if (error instanceof HttpStatusError && error.status > 0) {
+          return translate(
+            error.status === 405 ? 'common.responseErrors.method' : 'common.responseErrors.http',
+            { status: error.status },
+          );
+        }
         // The server message is already bounded and control-character cleaned
         // by the HTTP boundary. It remains useful for a stable, human-safe API
         // validation message without exposing diagnostic text by default.
@@ -233,10 +240,14 @@ export function ErrorState({
   const { t } = useTranslation();
   const titleID = useId();
   const unauthorized = isUnauthorized(error);
-  const networkTerms =
+  const retryTerms =
     onRetry && isApiError(error) && error.code === 'network_error'
       ? ['网络', '请求', '失败', '检查', '连接', '重试']
-      : undefined;
+      : onRetry &&
+          error instanceof HttpStatusError &&
+          (error.code === 'method_not_allowed' || error.code === 'http_error')
+        ? ['不支持', '请求方式', '请求失败']
+        : undefined;
   return (
     <div
       className={`state-panel error-state nb-state nb-state--error${unauthorized ? ' nb-state--guest' : ''}`}
@@ -255,7 +266,7 @@ export function ErrorState({
           <RequestErrorText
             error={error}
             keepTogether={
-              unauthorized ? ['当前', '会话', '登录', '继续'] : (keepTogether ?? networkTerms)
+              unauthorized ? ['当前', '会话', '登录', '继续'] : (keepTogether ?? retryTerms)
             }
           />
         </p>
