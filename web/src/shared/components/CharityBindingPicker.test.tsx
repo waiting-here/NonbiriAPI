@@ -323,41 +323,49 @@ describe('CharityBindingPicker numbered source flow', () => {
       { station: 'admin' },
     );
     authorize(view.queryClient);
-    await screen.findByRole('checkbox', { name: /provider\/model-000/ });
+    const firstCandidate = async () => {
+      const list = await screen.findByRole('region', { name: '3 · Choose models' });
+      const name = catalog[0].upstream_model_id;
+      const label = (await within(list).findByText(name)).closest('label');
+      expect(label).not.toBeNull();
+      return within(label!).getByRole('checkbox', { name });
+    };
+    await firstCandidate();
     const candidatePager = () => screen.getAllByRole('navigation', { name: 'Pagination' })[0];
     await view.user.selectOptions(within(candidatePager()).getByRole('combobox'), '100');
-    await screen.findByRole('button', { name: 'Select this page (100)' });
+    const firstPage = await screen.findByRole('button', { name: 'Select this page (100)' });
     expect(screen.getAllByRole('checkbox', { name: /provider\/model-/ })).toHaveLength(100);
-    await view.user.click(screen.getByRole('button', { name: 'Select this page (100)' }));
+    await view.user.click(firstPage);
     await view.user.click(within(candidatePager()).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('button', { name: 'Select this page (44)' });
-    await view.user.click(screen.getByRole('button', { name: 'Select this page (44)' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Select this page (44)' }));
     expect(screen.getByRole('heading', { name: 'Selected connections (144)' })).toBeVisible();
     expect(screen.getAllByRole('checkbox', { name: /provider\/model-/ })).toHaveLength(44);
     await view.user.click(within(candidatePager()).getByRole('button', { name: 'Previous' }));
-    expect(await screen.findByRole('checkbox', { name: /provider\/model-000/ })).toBeChecked();
-    await view.user.click(screen.getByRole('searchbox', { name: 'Search selected upstream IDs' }));
+    expect(await firstCandidate()).toBeChecked();
+    const selected = within(screen.getByRole('region', { name: 'Selected models' }));
+    const search = selected.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    await view.user.click(search);
     await view.user.paste('model-143');
     await view.user.click(
-      screen.getByRole('button', { name: 'Remove selected provider/model-143-2026-10' }),
+      selected.getByRole('button', { name: 'Remove selected provider/model-143-2026-10' }),
     );
-    expect(screen.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
-    expect(screen.getByRole('searchbox', { name: 'Search selected upstream IDs' })).toHaveFocus();
-    expect(screen.getByText('No selected connections match')).toBeVisible();
-    await view.user.click(screen.getByRole('button', { name: 'Show all selected' }));
-    const search = screen.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    expect(selected.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
+    expect(search).toHaveFocus();
+    expect(selected.getByText('No selected connections match')).toBeVisible();
+    await view.user.click(selected.getByRole('button', { name: 'Show all selected' }));
     expect(search).toHaveValue('');
     expect(search).toHaveFocus();
     expect(
-      screen.getByRole('button', { name: 'Remove selected provider/model-000-2026-10' }),
+      selected.getByRole('button', { name: 'Remove selected provider/model-000-2026-10' }),
     ).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
-    await view.user.click(screen.getByRole('button', { name: 'Clear all selections' }));
-    expect(screen.getByRole('heading', { name: 'Selected connections (0)' })).toBeVisible();
+    expect(selected.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
+    await view.user.click(selected.getByRole('button', { name: 'Clear all selections' }));
+    const empty = selected.getByRole('heading', { name: 'Selected connections (0)' });
+    expect(empty).toBeVisible();
     expect(
       screen.queryByRole('searchbox', { name: 'Search selected upstream IDs' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Selected connections (0)' })).toHaveFocus();
+    expect(empty).toHaveFocus();
     expect(requests.every((url) => url.pathname.endsWith('/binding-candidates'))).toBe(true);
   });
 
