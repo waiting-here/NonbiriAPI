@@ -1727,6 +1727,48 @@
   .likes-loadout .likes-harness-option > button:first-child {
     padding-inline: 0;
   }
+  .likes-loadout .likes-role-option > .likes-art {
+    max-height: min(6rem, 150px, 40dvh);
+  }
+  .likes-loadout .likes-role-option > strong,
+  .likes-loadout .likes-harness-grid button > strong {
+    max-width: 100%;
+    font-size: min(0.98rem, 16px);
+  }
+  .likes-loadout .likes-role-option > small,
+  .likes-loadout .likes-harness-grid small,
+  .likes-loadout .likes-harness-grid .likes-effect-summary {
+    max-width: 100%;
+    font-size: min(0.75rem, 14px);
+    text-wrap: pretty;
+  }
+  .likes-loadout .likes-role-option > small {
+    display: block;
+    text-wrap: balance;
+  }
+  .likes-loadout .likes-harness-grid > button {
+    padding-inline: 2%;
+  }
+  .likes-loadout .likes-harness-grid > button,
+  .likes-loadout .likes-harness-option > button:first-child,
+  .likes-loadout .likes-role-option {
+    gap: min(0.45rem, 8px);
+    padding-block-start: min(0.5rem, 10px);
+  }
+  .likes-loadout .nb-expandable-panel__head h2,
+  .likes-loadout .likes-step-panel :is(h2, h3) {
+    font-size: min(1.05rem, 18px);
+  }
+  .likes-loadout .nb-expandable-panel__head button {
+    max-width: 100%;
+    padding-inline: 3%;
+    font-size: min(1rem, 18px);
+    white-space: normal;
+  }
+  .likes-loadout .likes-harness-option .likes-art {
+    max-width: 85%;
+    width: min(2.6rem, 54px);
+  }
 }
 @container likes-skill (width < 14rem) {
   .likes-loadout .likes-skill-option > label {

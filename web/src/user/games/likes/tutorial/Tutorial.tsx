@@ -135,6 +135,15 @@ function TutorialResolution({
     </>
   );
 }
+function revealPracticeControl(control: Element) {
+  const dialog = control.closest('dialog');
+  // Keep the name in view even when a portrait or a long description fills the screen.
+  const tall =
+    dialog && control.getBoundingClientRect().height > dialog.getBoundingClientRect().height;
+  const label = tall && control.querySelector(':scope > strong');
+  (label || control).scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+}
+
 export default function Tutorial({
   catalog,
   sound,
@@ -171,8 +180,9 @@ export default function Tutorial({
   const jump = useRef<HTMLButtonElement>(null);
   const selected = useRef<HTMLElement | undefined>(undefined);
   const showAction = useCallback(() => {
-    selected.current?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
-    selected.current?.focus({ preventScroll: true });
+    if (!selected.current) return;
+    revealPracticeControl(selected.current);
+    selected.current.focus({ preventScroll: true });
   }, []);
   const onHighlight = useCallback(
     (control: HTMLElement | undefined) => {
@@ -195,7 +205,7 @@ export default function Tutorial({
     const observer = new ResizeObserver(() => {
       const active = dialog.ownerDocument.activeElement;
       if (!active || active === dialog || !dialog.contains(active)) return;
-      active.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      revealPracticeControl(active);
     });
     observer.observe(dialog);
     return () => observer.disconnect();

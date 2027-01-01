@@ -199,8 +199,25 @@ test('practice stays on screen and returns to the mode step after the invitation
     );
     await next.click();
     await expect(dialog.locator('.likes-tutorial-tip h3')).toBeFocused();
-    await dialog.getByRole('button', { name: 'Show action' }).click();
-    await expect(dialog.locator('[data-guide-active]')).toBeFocused();
+    const jump = dialog.getByRole('button', { name: 'Show action' });
+    await jump.click();
+    const target = dialog.locator('[data-guide-active]');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport({ ratio: 0.99 });
+    await expectWholeWords(
+      dialog.locator('.likes-role-option > strong, .likes-harness-grid button > strong'),
+    );
+    await target.click();
+    await jump.click();
+    const name = target.locator(':scope > strong');
+    await expect(name).toHaveText('Codex');
+    await expect(name).toBeInViewport({ ratio: 0.99 });
+    const portrait = page.viewportSize()!;
+    await page.setViewportSize({ width: 812, height: 400 });
+    await expect(target).toBeFocused();
+    await expect(name).toBeInViewport({ ratio: 0.99 });
+    await page.setViewportSize(portrait);
+    await expect(name).toBeInViewport({ ratio: 0.99 });
     await page.keyboard.press('Escape');
     const mode = page.locator('.likes-loadout-step > summary').first();
     await expect(mode).toBeFocused();
