@@ -113,6 +113,38 @@ async function ratedFixture(
   return () => enters;
 }
 
+test('entering a pool starts at the top without losing the activities scroll position', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  const entries = await ratedFixture(page, 'light', true);
+  await page.goto(USER_ORIGIN + '/activities');
+  const home = page.getByRole('link', { name: 'Open the collection', exact: true });
+  await expect(home).toBeVisible();
+  await withEnlargedView(page, 393, 'page', async () => {
+    await home.evaluate((link) => link.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(home).toBeInViewport({ ratio: 1 });
+    const start = await page.evaluate(() => window.scrollY);
+    expect(start).toBeGreaterThan(840);
+    await home.press('Enter');
+    await expect(page.locator('#gacha-pool-title')).toBeVisible();
+    const back = page.getByRole('link', { name: 'Back to activities', exact: true });
+    await expect(back).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    const pool = page.getByRole('tab', { name: ratedEntrance.name_en });
+    await expect(pool).toBeVisible();
+    await pool.click();
+    await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
+    await expect(pool).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.goBack();
+    await expect(home).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - start)).toBeLessThanOrEqual(2);
+    expect(entries()).toBe(1);
+  });
+});
+
 test('a login change does not automatically enter the pool for the next player', async ({
   page,
 }) => {

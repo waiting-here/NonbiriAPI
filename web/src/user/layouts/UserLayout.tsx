@@ -4,10 +4,26 @@ import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
 import { useStationDrawer } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { gameAccount } from '@shared/query/gameAccount';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useNavigationType,
+} from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
@@ -169,6 +185,18 @@ export function UserLayout() {
   useBrandFavicon(siteLogoURL);
 
   const location = useLocation();
+  const navigation = useNavigationType();
+  const inActivities = !!useMatch(routePath('user', 'activities') + '/*');
+  const previousPath = useRef(location.pathname);
+  // A new activity can inherit the directory's scroll offset even while its
+  // data is loading. Leave history traversal, anchors and pool changes alone.
+  useLayoutEffect(() => {
+    const changed = previousPath.current !== location.pathname;
+    previousPath.current = location.pathname;
+    if (changed && inActivities && navigation === 'PUSH' && !location.hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [inActivities, location.hash, location.pathname, navigation]);
   const currentGroup = activeUserNavGroup(location.pathname);
   const showCover = ['/', '/activities', '/games'].includes(location.pathname);
   // The OAuth re-authorization callback always returns to the configured
