@@ -1045,14 +1045,16 @@
   height: 20px;
 }
 .gacha-reward-dot {
-  border-radius: 50%;
-  min-width: 18px;
-  height: 18px;
-  line-height: 18px;
+  flex: none;
+  border-radius: 1em;
+  min-width: 1.5em;
+  padding-inline: 0.25em;
+  line-height: 1.5;
   text-align: center;
-  background: #b78945;
+  white-space: nowrap;
+  background: #85551d;
   color: #fff8df;
-  font-size: var(--nb-font-size-xs);
+  font-size: min(var(--nb-font-size-xs), 1em);
 }
 .gacha-empty {
   padding: var(--nb-space-10) var(--nb-space-5);
@@ -2980,14 +2982,6 @@ html:has(.gacha-dialog[open]) {
     gap: 4px;
     line-height: 1.25;
     flex-wrap: wrap;
-  }
-  .gacha-topbar .gacha-reward-dot {
-    border-radius: 1em;
-    min-width: 1.5em;
-    padding-inline: 0.25em;
-    height: 1.5em;
-    font-size: min(var(--nb-font-size-xs), 14px);
-    line-height: 1.5;
   }
 }
 @container gacha-shell (width < 158px) {

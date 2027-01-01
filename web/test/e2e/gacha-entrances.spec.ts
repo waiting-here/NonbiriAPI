@@ -507,8 +507,7 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
   expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
 });
 
-async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en') {
-  const state = gachaSnapshot();
+async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en', state = gachaSnapshot()) {
   state.pools[0].name_en = 'Perpetual intelligence';
   state.visible_themes = ['f', 'g'];
   for (const key of state.visible_themes) {
@@ -544,6 +543,40 @@ async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en') {
 
 // The vertical scrollbar takes space away from zoomed ticket details.
 const scrollbarTest = test.extend({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+scrollbarTest(
+  'the collection reward count fits its badge at large text sizes and follows claims',
+  async ({ page }) => {
+    const state = gachaSnapshot();
+    const entries = await prepareThemedTabs(page, 'en', state);
+    await page.setViewportSize({ width: 393, height: 741 });
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+    const collection = page.locator('#gacha-tab-collection');
+    const badge = collection.locator('.gacha-reward-dot');
+    await expect(badge).toHaveText('2');
+    await collection.click();
+    await collection.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const count = (await pixelContrastSamples(page)).find((s) =>
+      s.selector.includes('.gacha-reward-dot'),
+    );
+    expect(count?.ratio).toBeGreaterThanOrEqual(4.5);
+    await expectControlsInFrame(badge, '[role=tab]');
+    await page.route('**/api/gacha/actions', (route) => {
+      const { action, theme } = route.request().postDataJSON();
+      expect(action).toBe('claim');
+      state.claimed.push(theme);
+      return route.fulfill({ json: { snapshot: state } });
+    });
+    await page.getByRole('tab', { name: 'Theme memories' }).click();
+    const claim = page.getByRole('button', { name: 'Claim reward', exact: true });
+    await claim.first().click();
+    await expect(badge).toHaveText('1');
+    await claim.first().click();
+    await expect(badge).toHaveCount(0);
+    expect(state.claimed.toSorted()).toEqual(['f', 'g']);
+    expect(entries()).toBe(1);
+  },
+);
 
 scrollbarTest(
   'pool and activity tabs stay usable over a background at high zoom',
