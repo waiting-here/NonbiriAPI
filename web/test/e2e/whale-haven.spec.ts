@@ -1115,6 +1115,73 @@ test('a nap only acts on the bed at home and sends an explicit direction', async
   await expect(bed).not.toHaveClass(/is-sleeping/);
 });
 
+test('one held key triggers one Haven action even when a review takes focus', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  const { snapshot } = profile;
+  snapshot.whale.hasCompletedNaming = true;
+  snapshot.whale.tempEmotion = {
+    expression: 'cheerful',
+    line: '试试小饭团',
+    expiresAt: snapshot.lastTickAt + 60_000,
+  };
+  snapshot.inventory.berry_teacake = 4;
+  const sent: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    if (route.request().method() === 'POST') {
+      const action = route.request().postDataJSON() as Action;
+      sent.push(action.type);
+      snapshot.revision++;
+      if (action.type === 'chat' && snapshot.whale.tempEmotion)
+        snapshot.whale.tempEmotion = { ...snapshot.whale.tempEmotion, line: '一起吃饭团' };
+      if (action.type === 'use_feed' && action.feedId === 'berry_teacake')
+        snapshot.inventory.berry_teacake--;
+    }
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const repeatAndRelease = async (key: 'Enter' | 'Space') => {
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  };
+  const status = page.locator('#whale-status');
+  await status.focus();
+  await page.keyboard.down('Space');
+  await expect(status).toHaveAttribute('aria-expanded', 'true');
+  await repeatAndRelease('Space');
+  await expect(status).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Space');
+  await expect(status).toHaveAttribute('aria-expanded', 'false');
+  const speech = page.locator('.whale-speech--interactive');
+  await speech.focus();
+  await page.keyboard.down('Enter');
+  await expect(speech).toContainText('一起吃饭团');
+  await repeatAndRelease('Enter');
+  await page.getByRole('button', { name: '背包', exact: true }).click();
+  await page.getByRole('button', { name: /小饭团/ }).click();
+  const selected = page.getByRole('region', { name: '当前道具' });
+  await selected.getByRole('button', { name: '亲手喂饭团' }).focus();
+  await page.keyboard.down('Enter');
+  await expect(selected).toContainText('库存 3 份');
+  await repeatAndRelease('Enter');
+  await page.keyboard.press('Enter');
+  await expect(selected).toContainText('库存 2 份');
+  const quantity = selected.getByRole('spinbutton');
+  await quantity.fill('2');
+  await page.keyboard.down('Enter');
+  const cancel = page.getByRole('button', { name: '取消', exact: true });
+  await expect(cancel).toBeFocused();
+  await repeatAndRelease('Enter');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveValue('2');
+  await expect(selected).toContainText('库存 2 份');
+  expect(sent).toEqual(['chat', 'use_feed', 'use_feed']);
+});
+
 test('the wallpaper view returns to the open bag and reveals an empty bowl refill', async ({
   page,
 }) => {

@@ -601,7 +601,19 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
     setTab(null);
   }
   return (
-    <div className="game-page whale-page">
+    <div
+      className="game-page whale-page"
+      onKeyDownCapture={(event) => {
+        // An action can move focus into a confirmation or back to its trigger before keyup.
+        if (event.key !== 'Enter' || !event.repeat || event.nativeEvent.isComposing) return;
+        const target = event.target;
+        if (
+          target instanceof HTMLButtonElement ||
+          (target instanceof HTMLInputElement && target.form)
+        )
+          event.preventDefault();
+      }}
+    >
       {header}
       <div ref={stageHost} className="whale-haven" data-whale-theme={dark ? 'dark' : 'light'}>
         {showingAdoption ? (

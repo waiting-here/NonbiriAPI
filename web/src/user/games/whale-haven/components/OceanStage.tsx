@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
@@ -68,6 +69,13 @@ import {
 } from '../copy';
 
 const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const;
+
+function activateWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.click();
+}
 
 // A short viewport can show the dock while the top of its open panel is behind the site bar.
 function revealPanel(panel: HTMLElement | null) {
@@ -993,11 +1001,7 @@ export function OceanStage({
                           onChatWithWhale?.();
                         }
                       }}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' && event.key !== ' ') return;
-                        event.preventDefault();
-                        event.currentTarget.click();
-                      }}
+                      onKeyDown={activateWithKeyboard}
                     >
                       <span className="whale-speech__speaker">
                         {whale.name} <Volume2 size={13} aria-hidden="true" />
@@ -1336,11 +1340,7 @@ export function OceanStage({
                 setAudioPopoverOpen(false);
                 setHelpOpen(false);
               }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' && e.key !== ' ') return;
-                e.preventDefault();
-                e.currentTarget.click();
-              }}
+              onKeyDown={activateWithKeyboard}
               title={t(
                 '点击展开鲸鱼娘详细状态、改名与试衣间快捷入口',
                 'View status, change name or open the wardrobe',
