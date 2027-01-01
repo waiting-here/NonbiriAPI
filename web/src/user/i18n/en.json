@@ -2537,6 +2537,8 @@
       "masterState": {},
       "masterBody": {},
       "stream": {
+        "manual": "This browser can’t show live updates. Refresh to check for changes.",
+        "manualFailed": "Refresh failed. The last activity details are still shown.",
         "recoveryFailed": "Activity updates are temporarily unavailable."
       },
       "siteDay": "Site day",

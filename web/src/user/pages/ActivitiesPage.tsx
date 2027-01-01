@@ -61,9 +61,11 @@ function ActivitySlot({
 function ActivityReadState({
   query,
   heading,
+  live,
 }: {
   query: ReturnType<typeof useActivities>;
   heading: RefObject<HTMLHeadingElement | null>;
+  live: boolean;
 }) {
   const { t } = useTranslation();
   const { error, feedback, paused, pending, retry, retryRef } = useActivityReadRetry(
@@ -76,7 +78,44 @@ function ActivityReadState({
       heading.current?.focus();
     if (query.data) retryFocused.current = false;
   }, [heading, query.data]);
-  if (query.data) return null;
+  if (query.data) {
+    if (live) return null;
+    return (
+      <div className="economy-stream-state">
+        <Note
+          tone={error && !paused ? 'warn' : 'info'}
+          action={
+            <RetryButton
+              variant="ghost"
+              size="sm"
+              pending={pending}
+              onClick={() => void query.refetch({ cancelRefetch: false })}
+            >
+              {t(error ? 'common.retry' : 'common.refresh')}
+            </RetryButton>
+          }
+        >
+          {paused ??
+            withWordBreaks(
+              t(error ? 'user.activities.stream.manualFailed' : 'user.activities.stream.manual'),
+              [
+                '浏览器',
+                '不支持',
+                '实时',
+                '更新',
+                '手动',
+                '刷新',
+                '活动',
+                '失败',
+                '显示',
+                '上次',
+                '读取',
+              ],
+            )}
+        </Note>
+      </div>
+    );
+  }
   if (!error && feedback) return feedback;
   if (!error)
     return (
@@ -172,13 +211,13 @@ function ActivitiesContent() {
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const accountID = session.data?.user.id;
+  const live = supportsAccountStream();
   const recoverFirst =
     !activities.data &&
     activities.fetchStatus === 'idle' &&
-    isInvalidActivityResponse(activities.error) &&
-    supportsAccountStream();
+    isInvalidActivityResponse(activities.error);
   const stream = useActivityAccountEvents(
-    Boolean(accountID && (activities.data || recoverFirst)),
+    Boolean(live && accountID && (activities.data || recoverFirst)),
     `${accountID ?? ''}:${session.data?.user.effective_level ?? ''}:${session.data?.mfaSession ?? ''}`,
   );
 
@@ -213,7 +252,12 @@ function ActivitiesContent() {
       )}
       <section className="economy-permanent-section" aria-label={t('common.activities.permanent')}>
         <SectionHead title={t('common.activities.permanent')} headingRef={permanentHeading} />
-        <ActivityReadState key={accountID} query={activities} heading={permanentHeading} />
+        <ActivityReadState
+          key={accountID}
+          query={activities}
+          heading={permanentHeading}
+          live={live}
+        />
         {activities.data ? (
           <>
             <ActivityConnectionNotice

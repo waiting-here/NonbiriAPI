@@ -2537,6 +2537,8 @@
       "masterState": {},
       "masterBody": {},
       "stream": {
+        "manual": "此浏览器不支持实时更新，可手动刷新活动。",
+        "manualFailed": "刷新失败，仍显示上次读取的活动。",
         "recoveryFailed": "暂时无法更新活动状态。"
       },
       "siteDay": "站点日期",

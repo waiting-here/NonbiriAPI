@@ -12,6 +12,7 @@ import {
   stationSessionMatches,
 } from '@shared/charityManagement';
 import { ApiError, isUnauthorized } from '@shared/query/http';
+import { supportsAccountStream } from '@shared/query/accountStream';
 import { creditHistoryKeys } from '../credits/queries';
 import {
   claimWelfare,
@@ -270,8 +271,8 @@ export function useActivities(enabled = true) {
     },
     enabled,
     staleTime: 0,
-    // Until a snapshot exists, only this query retries on reconnect.
-    refetchOnReconnect: (query) => query.state.data === undefined,
+    // A working stream owns reconnects only after the first snapshot.
+    refetchOnReconnect: (query) => query.state.data === undefined || !supportsAccountStream(),
   });
 }
 

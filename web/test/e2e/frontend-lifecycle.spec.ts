@@ -334,6 +334,74 @@ test('activity stream interruptions stay quiet until authority is unavailable fo
   });
 });
 
+test('permanent activities use manual reads and one reconnect without stream support', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 280, height: 630 });
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'zh');
+    Object.defineProperty(ReadableStream.prototype, 'getReader', { value: undefined });
+  });
+  const snapshot = loanActivity();
+  let reads = 0;
+  let streams = 0;
+  let writes = 0;
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route('**/api/limited-activities', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+  );
+  await page.route('**/api/activities**', async (route) => {
+    if (route.request().method() !== 'GET') {
+      writes++;
+      return route.abort();
+    }
+    expect(route.request().headers()['x-expected-user-id']).toBe(userSession('user').user.id);
+    reads++;
+    if (reads === 2) {
+      await waiting;
+      return route.fulfill({ status: 400, json: { error: { code: 'invalid_request' } } });
+    }
+    return route.fulfill({ json: snapshot });
+  });
+  await page.route('**/api/events', (route) => {
+    streams++;
+    return route.abort();
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const area = page.locator('.economy-permanent-section');
+  const notice = area.locator('.economy-stream-state');
+  const update = notice.getByRole('button', { name: '刷新', exact: true });
+  await expect(area.locator('.loan-card:not(.activity-loading-card)')).toBeVisible();
+  await expect(update).toBeVisible();
+  try {
+    await update.click();
+    await expect(notice.getByRole('button')).toHaveAttribute('aria-busy', 'true');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => reads).toBe(2);
+  } finally {
+    release();
+  }
+  await expect(notice).toContainText('上次');
+  await expect(area.locator('.loan-card')).toBeVisible();
+  await notice.getByRole('button', { name: '重试' }).click();
+  await expect(update).toBeEnabled();
+  expect(reads).toBe(3);
+  await context.setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  await context.setOffline(false);
+  await expect.poll(() => reads).toBe(4);
+  await expect(update).toBeEnabled();
+  expect(streams).toBe(0);
+  expect(writes).toBe(0);
+});
+
 test('a live snapshot can open activities after both initial reads fail validation', async ({
   page,
 }) => {
