@@ -43,6 +43,7 @@ func (service *Service) runAttempts(
 ) attemptRun {
 	var run attemptRun
 	keyLimited := false
+	retries := 0
 	var skipped requestattempt.AdmissionCause
 	var queueCandidates []claim.ClaimInput
 	remaining := append([]RouteCandidate(nil), plan.candidates...)
@@ -428,11 +429,14 @@ func (service *Service) runAttempts(
 		if acceptedByCharityUpstream || run.responseStarted || result.Success || !retryable(result, plan.silentRetry) || index == len(plan.candidates)-1 {
 			break
 		}
-		if !service.backoff.wait(executionContext, index) {
+		// The candidate index also counts skipped and released claims. Only
+		// failures that trigger a retry should increase its delay.
+		if !service.backoff.wait(executionContext, retries) {
 			run.result = endedExecutionResult(parent, executionContext)
 			run.hasResult = true
 			break
 		}
+		retries++
 	}
 	if !run.dispatched && run.err == nil && run.failure == nil {
 		if executionContext.Err() != nil {

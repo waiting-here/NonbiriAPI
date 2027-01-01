@@ -4,10 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
+	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/flowcontrol"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
@@ -101,6 +105,69 @@ func TestKeyLimitSkipsWithoutRequiringSilentRetry(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRetryDelayFollowsConnectorFailuresNotCandidatePositions(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		charity, embedding, skips bool
+	}{
+		{"personal chat", false, false, false},
+		{"personal chat with skips", false, false, true},
+		{"charity embeddings", true, true, false},
+		{"charity embeddings with skips", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newServiceFixture(t, nil)
+				f.service.backoff = BackoffConfig{Base: 200 * time.Millisecond, Max: 2 * time.Second}
+				f.personal.preflight.SilentRetry = true
+				f.personal.snapshot.SilentRetry = true
+				pool := &f.personal.snapshot.Candidates
+				if tc.charity {
+					pool = &f.charity.snapshot.Candidates
+				}
+				base := (*pool)[0]
+				*pool = nil
+				want := []int{0, 1, 2}
+				if tc.skips {
+					// Two denied claims, a grant released before dispatch and a later
+					// skipped key consume positions but never reach the connector.
+					f.claims.claimErrors = map[int]error{0: claim.ErrNotFound, 1: claim.ErrKeyRateLimited, 4: claim.ErrKeyRateLimited}
+					f.claims.takeErrors = map[int]error{0: claim.ErrKeyRateLimited}
+					f.claims.dispatches = append(f.claims.dispatches, nil)
+					want = []int{3, 5, 6}
+				}
+				for i := 0; i <= want[2]; i++ {
+					c := base
+					c.EndpointKeyID += int64(i)
+					if tc.charity {
+						c.DonationKeyID += int64(i)
+					}
+					*pool = append(*pool, c)
+					if i == want[0] || i == want[1] || i == want[2] {
+						f.addDispatch(c)
+					}
+				}
+				start := time.Now()
+				var at []time.Duration
+				var indices []int
+				f.openAI.attempt = func(_ context.Context, in connector.AttemptInput) connectorcontract.AttemptResult {
+					at = append(at, time.Since(start))
+					indices = append(indices, in.AttemptIndex)
+					return connectorcontract.AttemptResult{Failure: connectorcontract.FailureUpstream, UpstreamStatus: http.StatusServiceUnavailable}
+				}
+				w := httptest.NewRecorder()
+				callDebugModelForTest(t, f, w, tc.embedding, tc.charity)
+				if w.Code != 503 || !slices.Equal(indices, want) || len(f.claims.outcomes) != 3 {
+					t.Fatalf("status=%d indices=%v outcomes=%d", w.Code, indices, len(f.claims.outcomes))
+				}
+				if !slices.Equal(at, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond}) || time.Since(start) != at[2] {
+					t.Fatalf("connector starts=%v elapsed=%v", at, time.Since(start))
+				}
+			})
+		})
 	}
 }
 
