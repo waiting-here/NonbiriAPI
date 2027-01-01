@@ -157,10 +157,10 @@ const BUBBLES = [
 
 // The automatic dialogue can add two rows while a finger is down. Keep
 // just the displayed lines still. The room and its clock continue to update.
-function useConversationPress(snapshot: GameSnapshot, live: StageConversationState) {
+function useConversationPress(speakers: string | null, live: StageConversationState) {
   const [pressed, setPressed] = useState<{
     pointerId: number;
-    snapshot: GameSnapshot;
+    speakers: string;
     lines: StageConversationState;
   } | null>(null);
 
@@ -193,10 +193,10 @@ function useConversationPress(snapshot: GameSnapshot, live: StageConversationSta
   }, [pressed]);
 
   return {
-    lines: pressed?.snapshot === snapshot ? pressed.lines : live,
+    lines: pressed?.speakers === speakers ? pressed.lines : live,
     onPointerDown(event: ReactPointerEvent) {
-      if (event.isPrimary && event.button === 0)
-        setPressed({ pointerId: event.pointerId, snapshot, lines: live });
+      if (speakers && event.isPrimary && event.button === 0)
+        setPressed({ pointerId: event.pointerId, speakers, lines: live });
     },
   };
 }
@@ -471,7 +471,12 @@ export function OceanStage({
     banterState.seed,
     banterState.until,
   );
-  const { lines: stageTalk, onPointerDown: holdSpeech } = useConversationPress(snapshot, liveTalk);
+  // A profile refresh can change the clock or food without changing the speakers.
+  const speakers =
+    canUseBed && !isSleepingInBed && !pureView
+      ? JSON.stringify(activeGuests.map(({ neighborId, arrivedAt }) => [neighborId, arrivedAt]))
+      : null;
+  const { lines: stageTalk, onPointerDown: holdSpeech } = useConversationPress(speakers, liveTalk);
   const triggerManualBanter = () => {
     soundEngine.play('chat_bubble');
     setBanterState((prev) => ({ seed: prev.seed + 1, until: nowMs + 12_000 }));
@@ -965,7 +970,7 @@ export function OceanStage({
                       className={`whale-speech whale-speech--interactive ${
                         stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''
                       }`}
-                      key={activeGuests.length ? 'group' : 'solo'}
+                      key={speakers}
                       onPointerDown={holdSpeech}
                       role="button"
                       tabIndex={0}
