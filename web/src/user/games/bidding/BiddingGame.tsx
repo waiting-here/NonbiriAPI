@@ -22,8 +22,8 @@ import { duelCopyKeys, useDuelText } from '../common/duel/copy';
 import { RankingText } from '../common/RankingText';
 import { useGameCopy } from '../copy';
 import { DuelDialog } from '../common/duel/Dialog';
-import { DuelFeedback, DuelProfile } from '../common/duel/Feedback';
-import { entryMessage, entryProblem } from '../common/duel/availability';
+import { DuelEntryLabel, DuelFeedback, DuelProfile } from '../common/duel/Feedback';
+import { entryProblem } from '../common/duel/availability';
 import { DuelFinance, DuelTerms } from '../common/duel/Finance';
 import { DuelHistory } from '../common/duel/History';
 import type { DuelLobbyContext } from '../common/duel/types';
@@ -358,11 +358,7 @@ export function BiddingGame({
                 disabled={duel.blocked || !!unavailable || !enough}
                 onClick={() => duel.run({ kind: 'queue', mode, termsHash: selected.termsHash })}
               >
-                {unavailable
-                  ? entryMessage(unavailable, text)
-                  : !enough
-                    ? text('bidding.insufficientCredits')
-                    : text('bidding.payEntryAndFindAMatch')}
+                <DuelEntryLabel problem={unavailable} enough={enough} />
               </button>
             </GameActionBar>
           </section>

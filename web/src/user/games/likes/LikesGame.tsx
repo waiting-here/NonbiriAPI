@@ -16,8 +16,8 @@ import { gameRequest } from '../common/request';
 import { useQueryCountdown } from '../common/countdown';
 import { duelKeys, useDuel } from '../common/duel/api';
 import { DuelDialog } from '../common/duel/Dialog';
-import { DuelFeedback } from '../common/duel/Feedback';
-import { entryMessage, entryProblem } from '../common/duel/availability';
+import { DuelEntryLabel, DuelFeedback } from '../common/duel/Feedback';
+import { entryProblem } from '../common/duel/availability';
 import { DuelFinance, DuelTerms } from '../common/duel/Finance';
 import { DuelHistory, DuelRoundLog } from '../common/duel/History';
 import type { DuelLobbyContext, DuelResult, Seat } from '../common/duel/types';
@@ -184,11 +184,7 @@ function Lobby({
               }
               onClick={() => onQueue(selection)}
             >
-              {unavailable
-                ? entryMessage(unavailable, text)
-                : !enough
-                  ? text('bidding.insufficientCredits')
-                  : text('bidding.payEntryAndFindAMatch')}
+              <DuelEntryLabel problem={unavailable} enough={enough} />
             </button>
           </GameActionBar>
         </div>
@@ -616,31 +612,36 @@ export function LikesGame(context: DuelLobbyContext) {
               >
                 <div className="likes-step-panel">
                   <div className="likes-modes" role="group" aria-label={text('likes.mode')}>
-                    {(['quick', 'standard'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        aria-pressed={mode === m}
-                        disabled={duel.pending || duel.uncertain || !!entryProblem(context, m)}
-                        onClick={() => {
-                          setMode(m);
-                          editLobby();
-                        }}
-                      >
-                        <strong>
-                          {m === 'quick' ? text('likes.quick') : text('likes.standard')}
-                        </strong>
-                        <span>
-                          {text('likes.targetRounds', {
-                            likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
-                            rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
-                          })}
-                        </span>
-                        {entryProblem(context, m) ? (
-                          <small>{entryMessage(entryProblem(context, m)!, text)}</small>
-                        ) : null}
-                      </button>
-                    ))}
+                    {(['quick', 'standard'] as const).map((m) => {
+                      const problem = entryProblem(context, m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          aria-pressed={mode === m}
+                          disabled={duel.pending || duel.uncertain || !!problem}
+                          onClick={() => {
+                            setMode(m);
+                            editLobby();
+                          }}
+                        >
+                          <strong>
+                            {m === 'quick' ? text('likes.quick') : text('likes.standard')}
+                          </strong>
+                          <span>
+                            {text('likes.targetRounds', {
+                              likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
+                              rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
+                            })}
+                          </span>
+                          {problem ? (
+                            <small>
+                              <DuelEntryLabel problem={problem} />
+                            </small>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </LoadoutStep>

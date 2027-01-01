@@ -42,6 +42,32 @@
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
 }
+@container user-shell (width < 6rem) {
+  :is(.bidding-game, .likes-game) .game-actionbar > button {
+    font-size: min(1rem, 25px);
+  }
+  .duel-terms p:last-child:lang(en) {
+    font-size: min(var(--nb-font-size-xs), 20px);
+  }
+}
+@container user-shell (width < 8rem) {
+  .duel-entry-label[data-problem='unavailable']:lang(en) {
+    font-size: min(1em, max(16px, 0.7rem));
+  }
+}
+@container user-shell (width < 6rem) {
+  .duel-entry-label[data-problem='unavailable']:lang(en) {
+    font-size: min(1em, 16px);
+  }
+}
+.duel-entry-label {
+  min-width: 0;
+  max-width: 100%;
+  word-break: normal;
+}
+.duel-entry-term {
+  white-space: nowrap;
+}
 .duel-profile {
   display: inline-flex;
   gap: var(--nb-space-2);

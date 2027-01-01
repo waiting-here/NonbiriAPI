@@ -477,9 +477,21 @@
   padding: 0.85rem 1rem;
   border-radius: var(--nb-radius-md);
 }
-.likes-modes span {
+.likes-modes > button > span {
   color: var(--l-muted);
   font-size: var(--nb-font-size-xs);
+}
+.likes-modes > button > small {
+  min-width: 0;
+  max-width: 100%;
+}
+@container likes-lobby (width < 6rem) {
+  .likes-modes strong:lang(en) {
+    font-size: min(1rem, 19px);
+  }
+  .likes-modes small {
+    font-size: min(var(--nb-font-size-xs), 20px);
+  }
 }
 
 .likes-custom-presets {

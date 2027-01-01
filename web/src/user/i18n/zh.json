@@ -307,9 +307,9 @@
           "verifiedCommitmentMatchesAllRecordedDrawsReproduce": "核验通过：承诺一致，{{count}} 次记录抽样均可复现。",
           "verificationFailedTheProofIsInconsistentOr": "核验失败：凭证不一致，或当前浏览器不支持安全核验。请下载后独立核对。",
           "thisVerifiesTheConsistencyOfRandomDraws": "凭证验证随机抽样的一致性；完整结果还需结合桌规与公开操作记录复演。",
-          "thisGameIsNotOpen": "游戏尚未开放",
-          "thisModeIsNotOpen": "此模式暂未开放",
-          "theGameIsTemporarilyUnavailableTryAgain": "游戏暂时不可用，请稍后再试",
+          "thisGameIsNotOpen": "<term>游戏</term><term>尚未</term><term>开放</term>",
+          "thisModeIsNotOpen": "<term>此模式</term><term>暂未</term><term>开放</term>",
+          "theGameIsTemporarilyUnavailableTryAgain": "<term>游戏</term><term>暂时</term><term>不可用，</term><term>请稍后</term><term>再试</term>",
           "close": "关闭"
         },
         "bidding": {
@@ -356,8 +356,8 @@
           "message2": "档",
           "open": "开放",
           "unavailable": "暂未开放",
-          "insufficientCredits": "可用积分不足",
-          "payEntryAndFindAMatch": "支付票价并匹配",
+          "insufficientCredits": "<term>可用</term><term>积分</term><term>不足</term>",
+          "payEntryAndFindAMatch": "<term>支付</term><term>票价</term><term>并匹配</term>",
           "biddingMasters": "竞标<term>高手榜</term>",
           "biddingProfits": "竞标<term>利润榜</term>",
           "confirmSurrender": "确认认输",

@@ -729,24 +729,52 @@ for (const width of [1440, 768, 390])
           const action = page.locator('.game-actionbar button');
           await expect(action).toBeDisabled();
           await expect(action).toHaveText(locale === 'zh' ? '可用积分不足' : 'Not enough credits');
-          await withEnlargedView(page, 320, 'both', async () => {
-            await expectWholeWords(action, '[A-Za-z]{3,}|可用|积分|不足');
-            const rates = page.locator('.duel-rates > span');
-            await expect(rates).toHaveText([/3\.77%$/, /3%$/, /8\.23%$/]);
-            await expectWholeWords(page.locator('.duel-terms p:last-child'));
-            await expectWholeWords(rates, '[A-Za-z]{3,}|[0-9]+(?:\\.[0-9]+)?%|平台|低保池|周四池');
-            const fees = page.locator(':is(.bid-modes, .duel-terms, .game-actionbar) .game-money');
-            await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
-            await expectGameAmounts(fees, '123,456.125');
-            expect(
-              await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
-            ).toBeLessThanOrEqual(1);
-          });
-          await withEnlargedView(page, 280, 'both', async () => {
-            const fees = page.locator(':is(.bid-modes, .duel-terms, .game-actionbar) .game-money');
-            await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
-            await expectGameAmounts(fees, '123,456.125');
-          });
+          for (const size of [320, 280])
+            await withEnlargedView(page, size, 'both', async () => {
+              await expectWholeWords(action, '[A-Za-z]{3,}|可用|积分|不足');
+              const rates = page.locator('.duel-rates > span');
+              await expect(rates).toHaveText([/3\.77%$/, /3%$/, /8\.23%$/]);
+              await expectWholeWords(page.locator('.duel-terms p:last-child'));
+              await expectWholeWords(
+                rates,
+                '[A-Za-z]{3,}|[0-9]+(?:\\.[0-9]+)?%|平台|低保池|周四池',
+              );
+              const fees = page.locator(
+                ':is(.bid-modes, .duel-terms, .game-actionbar) .game-money',
+              );
+              await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
+              await expectGameAmounts(fees, '123,456.125');
+              expect(
+                await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+              ).toBeLessThanOrEqual(1);
+            });
+          for (const mode of Object.values(snapshot[game].modes)) mode.available = false;
+          await page.reload();
+          await expect(action).toBeDisabled();
+          await expect(action).toHaveAccessibleName(
+            locale === 'zh'
+              ? '游戏暂时不可用，请稍后再试'
+              : 'The game is temporarily unavailable. Try again later',
+          );
+          for (const size of [280, 305])
+            await withEnlargedView(page, size, 'both', async () => {
+              if (size === 305)
+                await page.evaluate(() => {
+                  document.documentElement.style.fontSize = '24px';
+                });
+              const terms = '[A-Za-z]{3,}|游戏|暂时|不可用|请稍后|再试';
+              await expectWholeWords(action, terms);
+              await expectControlsInFrame(action, '.game-actionbar');
+              if (game === 'likes') {
+                const modes = page.locator('.likes-modes button');
+                await expect(modes).toHaveCount(2);
+                await expectWholeWords(modes.locator('strong, small'), terms);
+                await expectControlsInFrame(modes, '.likes-modes');
+              }
+              expect(
+                await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+              ).toBeLessThanOrEqual(1);
+            });
           Object.assign(snapshot[game].modes, previous);
         }
       }
