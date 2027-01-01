@@ -1,4 +1,9 @@
-import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  clickLowerEdge,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { mockConnectionResources } from './connection-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -117,6 +122,11 @@ for (const station of ['admin', 'user'] as const)
     await target.focus();
     await expect(target).toBeFocused();
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(nav).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await clickLowerEdge(toggle);
+    await expect(nav).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(nav).toBeHidden();
     await expect(toggle).toBeFocused();
     // A virtual click, like a WebKit pointer click, can leave the previous

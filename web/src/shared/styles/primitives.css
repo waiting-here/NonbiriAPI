@@ -7,7 +7,7 @@
   justify-content: center;
   gap: var(--nb-space-2);
   min-height: 2.75rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
   padding: 0.6rem 0.95rem;
   font-weight: var(--nb-font-weight-semibold);
@@ -16,23 +16,7 @@
   transition:
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     border-color var(--nb-motion-micro) var(--nb-motion-ease),
-    color var(--nb-motion-micro) var(--nb-motion-ease),
-    transform var(--nb-motion-micro) var(--nb-motion-ease);
-}
-
-.nb-icon-button:hover:not(:disabled),
-.nb-menu-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.nb-icon-button:active:not(:disabled),
-.nb-menu-button:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.nb-icon-button,
-.nb-menu-button {
-  border-color: var(--nb-color-border);
+    color var(--nb-motion-micro) var(--nb-motion-ease);
   background: var(--nb-color-surface);
   color: var(--nb-color-text);
 }

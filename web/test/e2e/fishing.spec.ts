@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { clickLowerEdge, expectWholeWords, withEnlargedView } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -850,7 +850,7 @@ for (const language of ['en', 'zh'] as const) {
       await close.focus();
       await page.clock.fastForward(1200);
       await expect.poll(() => fixture.acks).toBe(1);
-      await close.click();
+      await clickLowerEdge(close);
       await expect(notice).toHaveCount(0);
       expect(fixture.starts).toBe(1);
       expect(fixture.settlements).toBe(1);
