@@ -317,18 +317,19 @@
   z-index: -3;
 }
 .gacha-banner__haze {
+  --g-haze: 8 46 45;
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, #082e2def 0%, #163e37bd 32%, #25453812 65%),
+    linear-gradient(90deg, rgb(var(--g-haze) / 94%), rgb(var(--g-haze) / 80%) 52%, transparent 77%),
     linear-gradient(0deg, #102e2d55, transparent);
-  z-index: -2;
+  z-index: -1;
 }
 .gacha-banner--i .gacha-banner__haze {
-  background: linear-gradient(90deg, #172547f2, #292e509d 38%, #3a365100 75%);
+  --g-haze: 23 37 71;
 }
 .gacha-banner--j .gacha-banner__haze {
-  background: linear-gradient(90deg, #342439f2, #3a29438e 40%, #34243c12 75%);
+  --g-haze: 52 36 57;
 }
 .gacha-banner__copy {
   min-width: 0;
@@ -444,7 +445,7 @@
     0 0 0 18px #e2d59a09,
     0 0 0 19px #d4d49626,
     0 0 80px #eeed9a19;
-  z-index: -1;
+  z-index: -2;
 }
 .gacha-halo::after {
   content: '';
@@ -510,17 +511,21 @@
   position: absolute;
   left: 18px;
   top: 18px;
+  border-radius: 4px;
+  padding: 1px 0.25em;
+  background: #092920cf;
   font-size: var(--nb-font-size-xl);
   letter-spacing: 0.08em;
   text-shadow: 0 2px 12px #072c27;
 }
 .gacha-hero-card__name {
+  --g-caption-fade: 40px;
   position: absolute;
   inset: auto 0 0;
-  background: linear-gradient(transparent, #102921ee);
+  background: linear-gradient(transparent, #102921d6 var(--g-caption-fade), #102921ee);
   display: grid;
   text-align: center;
-  padding: 40px 8px min(var(--nb-space-5), 18px);
+  padding: var(--g-caption-fade) 8px min(var(--nb-space-5), 18px);
   overflow-wrap: anywhere;
 }
 .gacha-hero-card__name small {
@@ -2150,7 +2155,14 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
     min-height: 0;
   }
   .gacha-banner__haze {
-    background: linear-gradient(#082e2deb, #163e37bb 46%, #25453812);
+    /* Use the actual height of the copy row, even with two dates or large text. */
+    grid-area: 1 / 1 / 2 / 2;
+    bottom: -64px;
+    background: linear-gradient(
+      rgb(var(--g-haze) / 90%),
+      rgb(var(--g-haze) / 80%) calc(100% - 64px),
+      transparent
+    );
   }
   .gacha-banner__copy {
     padding: var(--nb-space-5);
@@ -3005,12 +3017,11 @@ html:has(.gacha-dialog[open]) {
     top: 10px;
     font-size: min(1rem, 15px);
     line-height: 1.2;
-    border-radius: 4px;
     padding: 1px 2px;
-    background: #092920cf;
   }
   .gacha-hero-card__name {
-    padding: 20px 6px 10px;
+    --g-caption-fade: 20px;
+    padding: var(--g-caption-fade) 6px 10px;
     line-height: 1.3;
     text-shadow: 0 1px 3px #071d18;
   }

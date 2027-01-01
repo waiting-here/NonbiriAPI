@@ -2299,6 +2299,26 @@ for (const language of ['zh', 'en'] as const)
         expect(Math.abs(drawLayout.rightGap)).toBeLessThanOrEqual(1);
         expect(Math.abs(drawLayout.rowOffset)).toBeLessThanOrEqual(1);
         expect(drawLayout.noticeBottom).toBeLessThanOrEqual(drawLayout.buttonTop);
+        if (width === 390) {
+          const banner = page.locator('.gacha-banner');
+          await banner
+            .locator('.gacha-banner__back')
+            .evaluate((image: HTMLImageElement) => image.decode());
+          await banner
+            .locator('.gacha-banner__copy')
+            .evaluate((copy) => copy.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          const samples = (await pixelContrastSamples(page)).filter((sample) =>
+            /gacha-(?:kicker|banner__tagline|banner__time|date-part)/u.test(sample.selector),
+          );
+          expect(samples.some((sample) => sample.selector.includes('gacha-banner__tagline'))).toBe(
+            true,
+          );
+          expect(samples.some((sample) => sample.selector.includes('gacha-date-part'))).toBe(true);
+          expect(samples.filter((sample) => sample.ratio < sample.required)).toEqual([]);
+          await banner.evaluate((element) =>
+            element.scrollIntoView({ block: 'start', behavior: 'instant' }),
+          );
+        }
         if (process.env.NONBIRI_VISUAL_DIR) {
           await page
             .locator('.gacha-banner__back, .gacha-hero-card img')
