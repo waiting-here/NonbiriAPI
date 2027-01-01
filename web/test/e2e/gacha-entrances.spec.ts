@@ -150,6 +150,7 @@ test('entering a pool starts at the top without losing the activities scroll pos
     expect(end).toBeGreaterThan(840);
     await page.goBack();
     await expect(home).toBeInViewport({ ratio: 1 });
+    await expect(home).toBeFocused();
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - start)).toBeLessThanOrEqual(2);
     expect(entries()).toBe(1);
 
@@ -160,6 +161,7 @@ test('entering a pool starts at the top without losing the activities scroll pos
       .toBeLessThanOrEqual(2);
     await page.goBack();
     await expect(home).toBeInViewport({ ratio: 1 });
+    await expect(home).toBeFocused();
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - start)).toBeLessThanOrEqual(2);
     expect(entries()).toBe(2);
   });

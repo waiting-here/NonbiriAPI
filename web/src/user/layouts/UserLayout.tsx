@@ -57,6 +57,8 @@ import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../fea
 import { isPublicReadingPage, USER_PRIVACY_PATH, USER_TERMS_PATH } from '../publicReading';
 import { useForegroundLanguage } from './useForegroundLanguage';
 import {
+  ActivityVisit,
+  useActivityVisit,
   AttendanceArrival,
   useActivityNavigation,
   GachaVisit,
@@ -131,10 +133,13 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
 }
 
 function AccountOutlet({ inGacha }: { inGacha: boolean }) {
+  const activity = useActivityVisit();
   const visit = useGachaNavigation(inGacha);
   return (
     <GachaVisit.Provider value={visit}>
-      <Outlet />
+      <ActivityVisit.Provider value={activity}>
+        <Outlet />
+      </ActivityVisit.Provider>
     </GachaVisit.Provider>
   );
 }

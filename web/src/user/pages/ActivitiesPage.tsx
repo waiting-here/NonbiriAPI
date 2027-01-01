@@ -212,7 +212,7 @@ function ActivitiesContent() {
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const attendance = useAttendanceDestination(attendanceHeading, gacha.isPending);
-  const restoring = useActivityRestoration();
+  const { restoring, page } = useActivityRestoration();
   const accountID = session.data?.user.id;
   const live = supportsAccountStream();
   const recoverFirst =
@@ -227,6 +227,7 @@ function ActivitiesContent() {
   return (
     <div
       className="page economy-page economy-activities-page"
+      ref={page}
       data-restoring={restoring || undefined}
     >
       <PageHeader
