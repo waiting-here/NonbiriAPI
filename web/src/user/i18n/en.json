@@ -2514,6 +2514,7 @@
       "mutationConflictRefreshed": "This activity changed. Check the latest rules and amounts.",
       "mutationRejected": "This request didn’t go through. Check the current requirements before retrying.",
       "readFailure": {
+        "timeout": "Permanent activities took too long to load",
         "paused": "Loading paused. It will resume when you’re online and back on this page.",
         "response": "Permanent activity data is incomplete or inconsistent",
         "document": "The activity response was marked as a web page",

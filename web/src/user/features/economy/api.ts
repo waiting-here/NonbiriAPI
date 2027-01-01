@@ -1,6 +1,7 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { boolean, oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
+import { throwIfAborted, withSignal } from '@shared/query/cancellation';
 import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
@@ -239,28 +240,46 @@ export async function terminateDonation(
   );
 }
 
-export async function getActivities(
-  account: string,
-  signal?: AbortSignal,
-): Promise<ActivitiesSnapshot> {
-  let markedAsPage = false;
-  let body: unknown;
-  try {
-    body = await apiFetch<unknown>('/api/activities', {
-      headers: { 'X-Expected-User-ID': account },
-      signal,
-      readHeaders(headers) {
-        const type = headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-        markedAsPage = type === 'text/html' || type === 'application/xhtml+xml';
-      },
-    });
-  } catch (error) {
-    if (!isInvalidActivityResponse(error)) throw error;
-    throw new ActivityReadError('body', error);
-  }
-  // Proxies can mislabel valid JSON. Only consult the media type if reading failed.
-  if (body === undefined) throw new ActivityReadError(markedAsPage ? 'document' : 'body');
-  return normalizeActivitiesSnapshot(body);
+export function getActivities(account: string, signal?: AbortSignal): Promise<ActivitiesSnapshot> {
+  // Bound this GET through the last body byte. The query owns retries and
+  // the caller owns cancellation, including a new stream snapshot arriving.
+  return withSignal(
+    signal ? [signal] : [],
+    async (readSignal) => {
+      let markedAsPage = false;
+      let body: unknown;
+      try {
+        body = await apiFetch<unknown>('/api/activities', {
+          headers: { 'X-Expected-User-ID': account },
+          signal: readSignal,
+          readHeaders(headers) {
+            const type = headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+            markedAsPage = type === 'text/html' || type === 'application/xhtml+xml';
+          },
+        });
+      } catch (error) {
+        throwIfAborted(signal);
+        if (isInvalidActivityResponse(error)) {
+          throw new ActivityReadError(readSignal.aborted ? 'timeout' : 'body', error);
+        }
+        // Without a successful HTTP response the initial stream recovery
+        // does not apply. Preserve refusals even when their body stalls.
+        if (readSignal.aborted && !isApiError(error)) {
+          throw new ActivityReadError(
+            'timeout',
+            new ApiError('network_error', 'Activity read timed out.', 0),
+          );
+        }
+        throw error;
+      }
+      throwIfAborted(signal);
+      if (readSignal.aborted) throw new ActivityReadError('timeout');
+      // Proxies can mislabel valid JSON. Only consult the media type if reading failed.
+      if (body === undefined) throw new ActivityReadError(markedAsPage ? 'document' : 'body');
+      return normalizeActivitiesSnapshot(body);
+    },
+    15_000,
+  );
 }
 
 function postActivity(

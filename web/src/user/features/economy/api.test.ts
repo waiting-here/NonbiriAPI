@@ -64,6 +64,65 @@ function jsonResponse(value: unknown): Response {
 }
 
 describe('permanent activity read failures', () => {
+  it.each(['headers', 'body', 'denied'] as const)(
+    'ends a stalled read at %s without losing the known HTTP outcome',
+    async (stage) => {
+      vi.useFakeTimers();
+      try {
+        let request: AbortSignal | null = null;
+        const fetchMock = vi.fn<typeof fetch>(async (_, init) => {
+          const signal = init!.signal!;
+          request = signal;
+          const pending = () =>
+            new Promise<never>((_, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+          if (stage === 'headers') return pending();
+          const response = new Response(null, {
+            status: stage === 'body' ? 206 : 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+          vi.spyOn(response, 'json').mockImplementation(pending);
+          return response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const caller = new AbortController();
+        const error = getActivities('7', caller.signal).catch((reason: unknown) => reason);
+        await vi.advanceTimersByTimeAsync(14_999);
+        expect(request).toMatchObject({ aborted: false });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(request).toMatchObject({ aborted: true });
+        expect(caller.signal.aborted).toBe(false);
+        if (stage === 'denied') {
+          await expect(error).resolves.toMatchObject({ status: 403 });
+        } else {
+          await expect(error).resolves.toMatchObject({
+            code: stage === 'headers' ? 'network_error' : 'invalid_response',
+            status: stage === 'headers' ? 0 : 206,
+            section: 'timeout',
+          });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('keeps caller cancellation distinct from an incomplete response', async () => {
+    const controller = new AbortController();
+    const response = jsonResponse(loanActivity());
+    vi.spyOn(response, 'json').mockImplementation(async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7', controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
   it.each([
     ['application/json', '{"master":', 'body'],
     ['text/plain', '', 'body'],

@@ -1052,11 +1052,11 @@ type ActivitySection = 'master' | 'loan' | 'welfare' | 'thursday';
 // supply display text or let part of a financial snapshot through.
 export class ActivityReadError extends ApiError {
   constructor(
-    readonly section: ActivitySection | 'body' | 'document',
+    readonly section: ActivitySection | 'body' | 'document' | 'timeout',
     error?: ApiError,
   ) {
     super(
-      'invalid_response',
+      error?.code ?? 'invalid_response',
       error?.message ?? 'Could not read the activity response.',
       error?.status ?? 200,
     );

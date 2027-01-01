@@ -134,10 +134,11 @@ function ActivityReadState({
         ))}
       </div>
     );
-  if (!isInvalidActivityResponse(error)) return feedback;
+  if (!(error instanceof ActivityReadError) && !isInvalidActivityResponse(error)) return feedback;
   const section = error instanceof ActivityReadError ? error.section : 'response';
   const message = {
     response: 'user.activities.readFailure.response',
+    timeout: 'user.activities.readFailure.timeout',
     document: 'user.activities.readFailure.document',
     body: 'user.activities.readFailure.body',
     master: 'user.activities.readFailure.master',
@@ -151,6 +152,7 @@ function ActivityReadState({
         tone="bad"
         title={withWordBreaks(t(message[section]), [
           '未能',
+          '超时',
           '读取',
           '常驻',
           '活动',
