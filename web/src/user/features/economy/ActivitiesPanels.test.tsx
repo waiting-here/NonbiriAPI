@@ -103,6 +103,60 @@ describe('activity cards', () => {
     });
   });
 
+  it('explains a paused activity read without inviting a retry on either stale card', async () => {
+    const refresh = { paused: true, pending: false, retry: vi.fn() };
+    const cards = () => (
+      <>
+        <WelfareCard
+          account="7"
+          welfare={{ ...welfare, state: 'available', poolBalance: '10' }}
+          masterAvailable
+          refresh={refresh}
+        />
+        <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />
+      </>
+    );
+    const view = await renderWithProviders(cards(), {
+      station: 'user',
+      role: 'user',
+      locale: 'en',
+    });
+    expect(screen.getAllByText(activityCopy.readFailure.paused)).toHaveLength(2);
+    expect(screen.queryByText(activityCopy.snapshotFailed)).not.toBeInTheDocument();
+    const reads = screen.getAllByRole('button', { name: activityCopy.refreshActivity });
+    expect(reads).toHaveLength(2);
+    for (const read of reads) {
+      expect(read).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(read);
+    }
+    expect(refresh.retry).not.toHaveBeenCalled();
+    refresh.paused = false;
+    view.rerender(cards());
+    expect(screen.getAllByText(activityCopy.snapshotFailed)).toHaveLength(2);
+    await view.user.click(screen.getAllByRole('button', { name: activityCopy.refreshActivity })[0]);
+    expect(refresh.retry).toHaveBeenCalledTimes(1);
+    expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the receipt check distinct from a paused scheduled read', async () => {
+    contributionMutation.unknown = true;
+    contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
+    const refresh = { paused: true, pending: false, retry: vi.fn() };
+    const view = await renderWithProviders(
+      <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const check = screen.getByRole('button', { name: activityCopy.checkAttempt });
+    expect(
+      screen.queryByRole('button', { name: activityCopy.refreshActivity }),
+    ).not.toBeInTheDocument();
+    await view.user.click(check);
+    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(refresh.retry).not.toHaveBeenCalled();
+  });
+
   it('keeps actual page locks mounted across ordinary SSE day and period replacement', async () => {
     claimMutation.input = welfare.siteDay;
     contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
@@ -439,7 +493,7 @@ describe('activity cards', () => {
     async (slot) => {
       const retry = vi.fn();
       const card = (pending?: boolean) => {
-        const refresh = pending === undefined ? undefined : { pending, retry };
+        const refresh = pending === undefined ? undefined : { pending, paused: false, retry };
         return slot === 'thursday' ? (
           <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />
         ) : (

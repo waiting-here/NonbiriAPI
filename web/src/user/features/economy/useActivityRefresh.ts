@@ -5,18 +5,20 @@ import type { ActivitiesSnapshot } from './types';
 
 export interface ActivityRefresh {
   pending: boolean;
+  paused: boolean;
   retry: () => void;
 }
 
 type ActivityRead = Pick<
   UseQueryResult<ActivitiesSnapshot>,
-  'data' | 'dataUpdatedAt' | 'isFetching' | 'refetch'
+  'data' | 'dataUpdatedAt' | 'isFetching' | 'isPaused' | 'refetch'
 >;
 
 export function useActivityRefresh({
   data,
   dataUpdatedAt,
   isFetching,
+  isPaused,
   refetch,
 }: ActivityRead): ActivityRefresh | undefined {
   const [expired, setExpired] = useState<string>();
@@ -34,5 +36,9 @@ export function useActivityRefresh({
   }, [dataUpdatedAt, now, refetch, target, version]);
 
   if (expired !== version) return;
-  return { pending: isFetching, retry: () => void refetch({ cancelRefetch: false }) };
+  return {
+    pending: isFetching,
+    paused: isPaused,
+    retry: () => void refetch({ cancelRefetch: false }),
+  };
 }

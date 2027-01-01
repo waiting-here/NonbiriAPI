@@ -1,5 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -188,6 +193,36 @@ describe('activity query authority recovery', () => {
     const unsubscribe = observer.subscribe(() => undefined);
     return { observer, unsubscribe };
   }
+
+  it('waits for reconnection at the day boundary and reads just once when online', async () => {
+    vi.useFakeTimers();
+    mocks.getActivities
+      .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 2 })
+      .mockResolvedValue(NEW_SNAPSHOT);
+    const { result, unmount } = renderHook(() => useActivityRefresh(useActivities()), { wrapper });
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      onlineManager.setOnline(false);
+      await act(() => vi.advanceTimersByTimeAsync(1_300));
+      expect(result.current?.paused).toBe(true);
+      expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+        await vi.advanceTimersByTimeAsync(2_000);
+        onlineManager.setOnline(true);
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(result.current).toBeUndefined();
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(mocks.claimWelfare).not.toHaveBeenCalled();
+      expect(mocks.contributeThursday).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      onlineManager.setOnline(true);
+      vi.useRealTimers();
+    }
+  });
 
   it('reads once on the server schedule even if the device clock is wrong, then retries only the read', async () => {
     vi.useFakeTimers();

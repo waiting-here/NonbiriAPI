@@ -70,6 +70,13 @@ function actionText(value: string) {
     '金额',
     '领取',
     '低保',
+    '读取',
+    '暂停',
+    '联网',
+    '回到',
+    '本页',
+    '自动',
+    '继续',
   ]);
 }
 
@@ -104,17 +111,19 @@ function ActivityActions({
 }) {
   const { t } = useTranslation();
   const group = useRef<HTMLDivElement>(null);
+  const check = action.unknown || Boolean(action.reconcileError);
+  // Keep receipt checks independent of the scheduled activity read.
+  const paused = Boolean(refresh?.paused && !check);
   const pending = action.isPending || action.isReconciling || Boolean(refresh?.pending);
-  const begin = useActionFeedback(pending, () => {
+  const begin = useActionFeedback(pending || paused, () => {
     const message = group.current?.querySelector<HTMLElement>('.economy-notice');
     return message ? { group: group.current, message } : { message: heading.current, center: true };
   });
   const perform = (start: () => unknown) => {
-    if (pending) return;
+    if (pending || paused) return;
     begin();
     void start();
   };
-  const check = action.unknown || Boolean(action.reconcileError);
   const update = check ? action.retryReconcile : refresh?.retry;
   const canRetry = !refresh && action.retryable && canSubmit && same;
   let snapshotWarning = action.snapshotFailed || Boolean(refresh);
@@ -153,7 +162,11 @@ function ActivityActions({
           {actionText(warning)}
         </p>
       ) : null}
-      {snapshotWarning && !pending ? (
+      {paused && !pending ? (
+        <p className="inline-notice economy-notice" role="status" tabIndex={-1}>
+          {actionText(t('user.activities.readFailure.paused'))}
+        </p>
+      ) : snapshotWarning && !pending ? (
         <p
           className="inline-notice economy-notice economy-notice--warning"
           role="alert"
@@ -172,8 +185,8 @@ function ActivityActions({
                 key="read"
                 type="button"
                 className="nb-btn nb-btn--secondary"
-                aria-busy={pending}
-                aria-disabled={pending}
+                aria-busy={pending || paused}
+                aria-disabled={pending || paused}
                 onKeyDown={guardRepeatedEntry}
                 onClick={() => perform(update)}
               >
