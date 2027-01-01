@@ -68,6 +68,26 @@ describe('loadout disclosure', () => {
       view.container.querySelector<HTMLButtonElement>(`[data-guide="role:${role.id}"]`)!,
     ).toHaveAttribute('aria-pressed', 'true');
   });
+  it('keeps the chosen skills and their order on a second click on the current character', async () => {
+    const value = initialSelection(catalog);
+    const edited = { ...value, skills: value.skills.slice(1).reverse() };
+    const change = vi.fn();
+    const view = await renderWithProviders(
+      <LoadoutEditor
+        catalog={catalog}
+        value={edited}
+        disabled={false}
+        onChange={change}
+        onInspect={vi.fn()}
+        disclosure={{ active: 'role', onToggle: vi.fn() }}
+      />,
+      { station: 'user' },
+    );
+    await view.user.click(
+      view.container.querySelector<HTMLButtonElement>(`[data-guide="role:${value.role}"]`)!,
+    );
+    expect(change).toHaveBeenCalledWith(edited);
+  });
   it('keeps the existing flat editor for consumers without disclosure', async () => {
     const view = await renderWithProviders(
       <LoadoutEditor

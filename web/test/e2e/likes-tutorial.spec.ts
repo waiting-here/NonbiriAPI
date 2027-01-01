@@ -355,6 +355,24 @@ test('mobile loadout details restore the control that opened them without native
   await page.keyboard.press('Escape');
   await expect(skill).toBeFocused();
   await expect(skill).not.toBeChecked();
+  await steps.nth(1).click();
+  await role.click();
+  await expect(details.locator('h2')).toBeFocused();
+  await details.locator('.nb-expandable-panel__head button').click();
+  await expect(role).toBeFocused();
+  await expect(skill).not.toBeChecked();
+  await role.click();
+  const other = editor.locator('[data-guide="role:ChatGPT"]');
+  await other.click();
+  await expect(details.locator('h2')).toHaveText('ChatGPT');
+  await expect(details.locator('h2')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(other).toBeFocused();
+  await expect(harness).toHaveAttribute('aria-pressed', 'true');
+  await other.click();
+  await steps.last().click();
+  await expect(details).toBeHidden();
+  await expect(editor.locator('[data-guide="equip:GPT01"]')).toBeChecked();
   expect(writes).toEqual([]);
 });
 

@@ -124,7 +124,10 @@ export function LoadoutEditor({
                   onChange({
                     role: role.id,
                     harness: value.harness,
-                    skills: [...catalog.loadouts.find((p) => p.role === role.id)!.skills],
+                    skills:
+                      value.role === role.id
+                        ? value.skills
+                        : [...catalog.loadouts.find((p) => p.role === role.id)!.skills],
                   });
                   if (disclosure && mobileLoadout()) {
                     if (inspectedRole === role.id) roleHeading.current?.focus();
