@@ -610,9 +610,7 @@ html:has(.whale-haven .ocean-frame) {
 }
 .whale-haven .home-party .cabin-bed-anchor {
   position: relative;
-  transition:
-    transform 0.22s ease,
-    filter 0.35s ease;
+  transition: filter 0.35s ease;
   inset: auto;
   transform: none;
   width: min(40%, 400px);
@@ -621,9 +619,6 @@ html:has(.whale-haven .ocean-frame) {
 }
 .whale-haven .home-party .cabin-bed-anchor.is-sleeping {
   width: min(65%, 420px);
-}
-.whale-haven .home-party .cabin-bed-anchor:enabled:hover {
-  transform: translateY(-2px);
 }
 .whale-haven .home-party .cabin-bed__pill {
   max-width: 100%;

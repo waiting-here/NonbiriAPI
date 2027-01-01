@@ -1,4 +1,5 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
+import { clickControlEdge } from '../controls';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
@@ -1414,6 +1415,35 @@ async function welcomeTwoGuests(page: Page, quietAt?: number) {
   );
   await page.goto(USER_ORIGIN + '/games/whale-haven');
 }
+
+test('Haven room controls stay under the pointer at their lower edge', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 940 });
+  await welcomeTwoGuests(page);
+  await expect(page.locator('.guest-actor--slot-1')).toBeVisible();
+  for (const selector of [
+    '.diegetic-prop--left',
+    '.diegetic-prop--right',
+    '.floating-action-pill--pearl',
+    '.cabin-bed-anchor',
+  ]) {
+    const control = page.locator(selector);
+    // Exercise the hit area without consuming anything or putting the host to bed.
+    await control.evaluate((el) => {
+      el.addEventListener(
+        'click',
+        (event) => {
+          event.stopPropagation();
+          el.setAttribute('data-edge-clicked', 'true');
+        },
+        { once: true },
+      );
+    });
+    await clickControlEdge(control, 'bottom');
+    await expect(control).toHaveAttribute('data-edge-clicked', 'true');
+  }
+  await clickControlEdge(page.locator('.guest-actor--slot-1'), 'bottom');
+  await expect(page.getByRole('heading', { name: '青空 · bay-c' })).toBeFocused();
+});
 
 test('selecting the second guest opens its own controls and respects consent', async ({ page }) => {
   await welcomeTwoGuests(page);
