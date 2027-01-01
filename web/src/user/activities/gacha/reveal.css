@@ -783,6 +783,11 @@
   background: #16312a;
   box-shadow: 0 6px 18px #0008;
 }
+/* A composited filter can flatten the 3D scene in WebKit. Keep the art
+   loaded but concealed even if the engine paints both sides of the card. */
+.gacha-draw-front[aria-hidden='true'] {
+  visibility: hidden;
+}
 .gacha-draw-front img {
   width: 100%;
   height: 100%;

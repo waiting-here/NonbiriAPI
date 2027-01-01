@@ -71,17 +71,21 @@ async function ratedFixture(
   theme: 'light' | 'dark',
   disabled = false,
   snapshot = gachaSnapshot(),
+  { reduced = true } = {},
 ) {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
   await page.clock.setFixedTime(new Date(now * 1000));
-  await page.addInitScript((theme) => {
-    localStorage.setItem('nb.lang', 'en');
-    localStorage.setItem('nb.theme', theme);
-    localStorage.setItem(
-      'nb.gacha.preferences',
-      JSON.stringify({ music: false, sound: false, reduced: true }),
-    );
-  }, theme);
+  await page.addInitScript(
+    ({ theme, reduced }) => {
+      localStorage.setItem('nb.lang', 'en');
+      localStorage.setItem('nb.theme', theme);
+      localStorage.setItem(
+        'nb.gacha.preferences',
+        JSON.stringify({ music: false, sound: false, reduced }),
+      );
+    },
+    { theme, reduced },
+  );
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user', { artwork_r18_disabled: disabled });
   await page.route('**/api/events', (route) =>
@@ -817,6 +821,49 @@ test('the draw bar leads back to the pending action without sending a second dra
   const wallet = page.getByRole('group', { name: 'Ticket balances' });
   await expect(wallet).toBeFocused();
   await expect(wallet).toBeInViewport();
+});
+
+test('unopened cards keep their backs until their turn or an explicit skip', async ({ page }) => {
+  const snapshot = gachaSnapshot();
+  snapshot.visible_themes.push('a', 'e');
+  const entries = await ratedFixture(page, 'light', false, snapshot, { reduced: false });
+  let draws = 0;
+  await page.route('**/api/gacha/actions', (route) => {
+    const action = route.request().postDataJSON();
+    if (action.action === 'enter') return route.fallback();
+    expect(action).toEqual({ action: 'draw', pool_id: 'permanent', quantity: 10 });
+    draws++;
+    snapshot.tickets.permanent -= 10;
+    const draw = {
+      id: 'show-one-sr',
+      pool_id: 'permanent',
+      pool_name: 'Standard',
+      created_at: snapshot.server_time,
+      items: Array.from({ length: 10 }, (_, i) => ({
+        card_id: i === 0 ? 'e-chatgpt' : 'a-claude',
+        duplicate: i > 1,
+        guarantee: 'none',
+      })),
+    };
+    return route.fulfill({ json: { snapshot, draw } });
+  });
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  await page.getByRole('button', { name: /Summon ten/ }).click();
+  const scene = page.locator('dialog.gacha-cinema');
+  await expect(scene.locator('.gacha-draw-sr-caption')).toBeVisible({ timeout: 10000 });
+  const fronts = scene.locator('.gacha-draw-front:visible');
+  await expect(fronts).toHaveCount(1);
+  await expect(fronts).toContainText('ChatGPT');
+  await expect(scene.locator('[data-open="false"] .gacha-draw-back:visible')).toHaveCount(9);
+  await scene.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(fronts).toHaveCount(1);
+  await scene.getByRole('button', { name: 'Resume' }).click();
+  await scene.getByRole('button', { name: 'Skip animation' }).click();
+  await expect(fronts).toHaveCount(10);
+  await expect(fronts.last()).toContainText('Claude');
+  expect(entries()).toBe(1);
+  expect(draws).toBe(1);
 });
 
 test('a recovered ten-pull names the original pool and price before a fresh draw', async ({
