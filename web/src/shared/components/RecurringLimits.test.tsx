@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -166,6 +166,126 @@ async function renderAdmin(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('RecurringLimits', () => {
+  it('keeps the draft on a failed refresh and retries just the rule read', async () => {
+    const fail = () =>
+      jsonResponse({ error: { code: 'internal', message: 'private upstream text' } }, 503);
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        fail(),
+        fail(),
+        response({ revision: '10', rules: [rule({ used: '92', remaining: '3' })] }),
+      ],
+      writes: [jsonResponse({ donation_id: '7', key_id: '8', donation_revision: '11' })],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const limit = await screen.findByLabelText('Limit');
+    const save = screen.getByRole('button', { name: 'Save recurring limits' });
+    fireEvent.change(limit, { target: { value: '123' } });
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('last successful read');
+    expect(alert).not.toHaveTextContent('private upstream text');
+    expect(limit).toHaveValue('123');
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(putRequests(requests)).toHaveLength(0);
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+    await user.click(retry);
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    fireEvent.change(limit, { target: { value: '125' } });
+    await user.click(retry);
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Recurring charity limits' })).toHaveFocus();
+    expect(limit).toHaveValue('125');
+    expect(getDetailRequests(requests)).toHaveLength(4);
+    expect(putRequests(requests)).toHaveLength(0);
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(putRequests(requests)).toHaveLength(1));
+    expect(JSON.parse(String(putRequests(requests)[0].init?.body))).toMatchObject({
+      expected_revision: '10',
+      rules: [{ limit: '125' }],
+    });
+  });
+
+  it('waits for reconnection on retry and leaves focus on an edited limit', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10' }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const limit = await screen.findByLabelText('Limit');
+    fireEvent.change(limit, { target: { value: '120' } });
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    try {
+      onlineManager.setOnline(false);
+      await user.click(retry);
+      await waitFor(() => expect(retry).toHaveAttribute('aria-busy', 'true'));
+      expect(screen.getByRole('alert')).toHaveTextContent('when you reconnect');
+      await user.click(retry);
+      expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeDisabled();
+      expect(getDetailRequests(requests)).toHaveLength(2);
+      await user.click(limit);
+      fireEvent.change(limit, { target: { value: '125' } });
+      await act(async () => onlineManager.setOnline(true));
+      await waitFor(() => expect(retry).not.toBeInTheDocument());
+      expect(limit).toHaveFocus();
+      expect(limit).toHaveValue('125');
+      expect(getDetailRequests(requests)).toHaveLength(3);
+      expect(putRequests(requests)).toHaveLength(0);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('lets the owner refresh stale usage without exposing any write controls', async () => {
+    const { requests } = installQuotaFetch({
+      role: 'owner',
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10', rules: [rule({ limit: '120', remaining: '25' })] }),
+      ],
+    });
+    const { user, queryClient } = await renderWithProviders(
+      <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />,
+      { station: 'user', role: 'user', locale: 'zh' },
+    );
+    await screen.findByRole('progressbar');
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('owner', 'account-a'),
+      });
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('上次读取');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('progressbar')).toHaveAttribute(
+        'aria-valuetext',
+        expect.stringContaining('25次'),
+      ),
+    );
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
   it('retains the rule fold when refreshing usage and opens new rule IDs', async () => {
     const nextId = 'qlr_' + 'B'.repeat(21) + 'Q';
     const { requests } = installQuotaFetch({

@@ -75,6 +75,9 @@ export interface RecurringLimitsCopy {
   unknownBody: string;
   retryOriginal: string;
   retryAuthority: string;
+  staleUsage: string;
+  staleDraft: string;
+  pausedRead: string;
   discardChanges: string;
   authorityUnavailable: string;
   useCurrent: string;
@@ -198,6 +201,9 @@ const en: RecurringLimitsCopy = {
     'The request may have been accepted, but its response was lost. Retry the exact same save to safely replay it.',
   retryOriginal: 'Retry the same save',
   retryAuthority: 'Reload current server rules',
+  staleUsage: 'Could not refresh the limits. Rules and usage are from the last successful read.',
+  staleDraft: 'Your draft is here. Retry before saving.',
+  pausedRead: 'Reading is paused. It will resume when you reconnect.',
   discardChanges: 'Discard changes',
   authorityUnavailable:
     'The latest server rules could not be loaded. Keep the draft and retry the comparison.',
@@ -327,6 +333,9 @@ const zh: RecurringLimitsCopy = {
   unknownBody: '请求可能已经接受，但响应丢失。请重试完全相同的保存，以安全重放。',
   retryOriginal: '重试相同保存',
   retryAuthority: '重新读取服务器当前规则',
+  staleUsage: '暂时无法更新循环限量，规则和用量仍是上次读取的结果。',
+  staleDraft: '草稿已保留，重试成功后再保存。',
+  pausedRead: '读取暂停，联网后会自动继续。',
   discardChanges: '取消修改',
   authorityUnavailable: '无法加载服务器最新规则。草稿已保留，请重试比较。',
   useCurrent: '使用服务器当前规则',

@@ -8,7 +8,8 @@ import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FormActions } from '@shared/components/ui/Fields';
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
-import { Button } from '@shared/components/ui/Button';
+import { Button, RetryButton } from '@shared/components/ui/Button';
+import { Note } from '@shared/components/ui/Note';
 import { Fold } from '@shared/components/ui/Fold';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1226,6 +1227,22 @@ export function RecurringLimits({
     comparisonUnavailable ||
     authoritySyncPending ||
     authoritySyncUnavailable;
+  const refreshFailed = Boolean(
+    (read.error || read.isPaused) && baseline && !unresolvedCommand && !save.isPending,
+  );
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retryFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (refreshFailed && visible) return;
+    if (
+      retryFocused.current &&
+      visible &&
+      read.isSuccess &&
+      document.activeElement === document.body
+    )
+      heading.current?.focus();
+    retryFocused.current = false;
+  }, [refreshFailed, visible, read.isSuccess]);
   const { form, follow } = useQuotaFeedback(
     scope,
     save.isPending || authoritySyncPending || read.isFetching,
@@ -1319,6 +1336,7 @@ export function RecurringLimits({
       !baseline ||
       !expectedRevision ||
       save.isPending ||
+      refreshFailed ||
       validationError ||
       !dirty ||
       unresolvedCommand
@@ -1571,6 +1589,10 @@ export function RecurringLimits({
       </p>
     );
   }
+  const paused = read.isPaused
+    ? withWordBreaks(copy.pausedRead, ['读取', '暂停', '联网', '自动', '继续'])
+    : null;
+  if (paused && baseline === null && !scopeMismatch) return <Note>{paused}</Note>;
   if (read.error && baseline === null)
     return <ErrorState error={read.error} onRetry={() => void read.refetch()} />;
   if (scopeMismatch || read.isPending || draftRules === null) return <LoadingState />;
@@ -1582,7 +1604,9 @@ export function RecurringLimits({
     <section className="recurring-limits" aria-label={copy.title}>
       <header className="recurring-limits__header">
         <div>
-          <h3>{copy.title}</h3>
+          <h3 ref={heading} tabIndex={-1}>
+            {copy.title}
+          </h3>
           <p>{copy.description}</p>
         </div>
         <p className="recurring-limits__account-scope">
@@ -1598,6 +1622,47 @@ export function RecurringLimits({
         <p>{copy.charityOnly}</p>
         <p>{copy.privacyNote}</p>
       </Fold>
+      {refreshFailed ? (
+        <div className="recurring-limits__refresh">
+          <Note
+            tone="warn"
+            action={
+              <RetryButton
+                pending={read.isFetching || read.isPaused}
+                onFocus={() => {
+                  retryFocused.current = true;
+                }}
+                onBlur={() => {
+                  retryFocused.current = false;
+                }}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  void read.refetch({ cancelRefetch: false });
+                }}
+              >
+                {t('common.retry')}
+              </RetryButton>
+            }
+          >
+            {withWordBreaks(copy.staleUsage, [
+              '暂时',
+              '无法',
+              '更新',
+              '循环',
+              '限量',
+              '规则',
+              '用量',
+              '上次',
+              '读取',
+              '结果',
+            ])}
+            {paused ? <p>{paused}</p> : null}
+            {editable && dirty ? (
+              <p>{withWordBreaks(copy.staleDraft, ['草稿', '保留', '重试', '成功', '保存'])}</p>
+            ) : null}
+          </Note>
+        </div>
+      ) : null}
       <div className="recurring-limits__toolbar">
         <span>{copy.ruleCount(draftRules.length)}</span>
         {editable ? (
@@ -1817,6 +1882,7 @@ export function RecurringLimits({
               disabled={
                 disabled ||
                 save.isPending ||
+                refreshFailed ||
                 !dirty ||
                 Boolean(validationError) ||
                 unresolvedCommand ||
