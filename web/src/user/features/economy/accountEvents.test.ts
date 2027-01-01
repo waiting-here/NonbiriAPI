@@ -231,6 +231,113 @@ describe('activities account events', () => {
     stop();
   });
 
+  it('reconnects after three missed heartbeats and ignores late handshake results', async () => {
+    vi.useFakeTimers();
+    let answer!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const fetchStream = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(pending)
+      .mockImplementation(() => new Promise<Response>(() => undefined));
+    const onReplace = vi.fn();
+    const onResync = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      onReplace,
+      onResync,
+      fetchStream,
+      random: () => 1,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(44_999);
+      expect(onResync).not.toHaveBeenCalled();
+      expect(fetchStream.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onResync).toHaveBeenCalledExactlyOnceWith('disconnect');
+      expect(fetchStream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetchStream).toHaveBeenCalledTimes(2);
+      const late = streamResponse(sseRecord('snapshot', EVENT_ID));
+      answer(late);
+      await flushAsyncWork();
+      expect(onReplace).not.toHaveBeenCalled();
+      expect(late.bodyUsed).toBe(true);
+      expect(fetchStream.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(46_999);
+      expect(fetchStream).toHaveBeenCalledTimes(2);
+      expect(onResync).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchStream).toHaveBeenCalledTimes(3);
+      const request = new Headers(fetchStream.mock.calls[2]?.[1]?.headers);
+      expect(request.get('X-Expected-User-ID')).toBe('7');
+      expect(request.has('Last-Event-ID')).toBe(false);
+    } finally {
+      stop();
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchStream).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('renews on complete records and heartbeats but not on an unfinished frame', async () => {
+    vi.useFakeTimers();
+    let response!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        response = controller;
+      },
+      cancel,
+    });
+    const send = async (text: string) => {
+      response.enqueue(new TextEncoder().encode(text));
+      await flushAsyncWork();
+    };
+    const fetchStream = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+      )
+      .mockImplementation(() => new Promise<Response>(() => undefined));
+    const onReplace = vi.fn();
+    const onResync = vi.fn();
+    const stop = connectActivityAccountEvents({
+      account: '7',
+      onReplace,
+      onResync,
+      fetchStream,
+      random: () => 1,
+    });
+    try {
+      await flushAsyncWork();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await send(sseRecord('snapshot', EVENT_ID));
+      expect(onReplace).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await send(': heartbeat\r\n\r\n');
+      await vi.advanceTimersByTimeAsync(30_000);
+      await send('\n\n');
+      await send('id: ' + EVENT_ID_2 + '\n');
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(onResync).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onResync).toHaveBeenCalledExactlyOnceWith('disconnect');
+      expect(fetchStream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(body.locked).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetchStream).toHaveBeenCalledTimes(2);
+      const request = new Headers(fetchStream.mock.calls[1]?.[1]?.headers);
+      expect(request.get('X-Expected-User-ID')).toBe('7');
+      expect(request.get('Last-Event-ID')).toBe(EVENT_ID);
+    } finally {
+      stop();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('marks a replay without new frames healthy only after a stable heartbeat', async () => {
     vi.useFakeTimers();
     let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -261,8 +368,9 @@ describe('activities account events', () => {
       expect(replace).not.toHaveBeenCalled();
     } finally {
       stop();
-      stream.close();
       await flushAsyncWork();
+      expect(body.locked).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
     }
   });
 

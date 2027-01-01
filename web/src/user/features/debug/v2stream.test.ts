@@ -187,6 +187,27 @@ describe('Debug v2 event adapter', () => {
     }
   });
 
+  it('keeps a Debug denial terminal when the error detail stalls', async () => {
+    vi.useFakeTimers();
+    const response = new Response(null, { status: 403 });
+    vi.spyOn(response, 'json').mockImplementation(() => new Promise<never>(() => undefined));
+    const fetchStream = vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+    const { stream, onError, onEvent, onStatus } = open(fetchStream);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      window.dispatchEvent(new Event('focus'));
+      expect(fetchStream).toHaveBeenCalledTimes(1);
+      expect(fetchStream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ status: 403, code: 'http_error' }),
+      );
+      expect(onStatus.mock.calls.flat()).toEqual(['connecting', 'disconnected']);
+      expect(onEvent).not.toHaveBeenCalled();
+    } finally {
+      stream.close();
+    }
+  });
+
   it('ignores an account change returned after unmount', async () => {
     vi.useFakeTimers();
     const notify = vi.fn();

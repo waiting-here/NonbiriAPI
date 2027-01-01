@@ -29,6 +29,9 @@ export function isCanonicalSSEID(value: unknown): value is string {
   return typeof value === 'string' && SSE_ID.test(value);
 }
 
+// Both station streams send a heartbeat every 15 seconds.
+const HEARTBEAT_MS = 15_000;
+const STREAM_IDLE_MS = 3 * HEARTBEAT_MS;
 const MAX_SNAPSHOT_FRAME_BYTES = 64 * 1024;
 const MAX_SSE_RECORD_BYTES = MAX_SNAPSHOT_FRAME_BYTES + 1024;
 const RECONNECT_CEILINGS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
@@ -102,6 +105,11 @@ async function consumeAccountEventStream(
       throw new InvalidEventStreamError('Invalid event stream encoding.');
     }
   };
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  if (signal.aborted) cancel();
+  else signal.addEventListener('abort', cancel, { once: true });
   let buffer = '';
   try {
     while (!signal.aborted) {
@@ -117,7 +125,7 @@ async function consumeAccountEventStream(
         }
         const record = parseSSERecord(recordText);
         if (record) onRecord(record);
-        else onHeartbeat();
+        else if (recordText.startsWith(':')) onHeartbeat();
         boundary = nextSSERecordBoundary(buffer);
       }
       if (encoder.encode(buffer).byteLength > maxRecordBytes) {
@@ -129,7 +137,8 @@ async function consumeAccountEventStream(
       throw new InvalidEventStreamError('Truncated SSE record.');
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    signal.removeEventListener('abort', cancel);
+    if (!signal.aborted) cancel();
     reader.releaseLock();
   }
 }
@@ -205,6 +214,33 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
     );
     const headers = stationHeaders({ 'X-Expected-User-ID': options.account }, 'text/event-stream');
     if (lastEventId) headers.set('Last-Event-ID', lastEventId);
+    let idleTimer: number;
+    let deniedStatus: number | undefined;
+    const deny = (status: number, code?: string) => {
+      close();
+      challenge(status, code);
+      options.onDenied?.(
+        new ApiError(code ?? 'http_error', 'The event stream is unavailable.', status),
+      );
+    };
+    const disconnect = () => {
+      if (closed || controller !== activeController) return;
+      // A stalled error body must not turn a terminal Debug denial into a retry.
+      if (deniedStatus !== undefined) return deny(deniedStatus);
+      activeController = null;
+      controller.abort();
+      options.onDisconnect();
+      scheduleReconnect();
+    };
+    // Include the handshake. Partial records cannot keep a stalled stream alive.
+    const renew = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(disconnect, STREAM_IDLE_MS);
+    };
+    controller.signal.addEventListener('abort', () => window.clearTimeout(idleTimer), {
+      once: true,
+    });
+    renew();
     // A fetch wrapper can throw before it returns a promise.
     const request = async () =>
       fetchStream(options.path, {
@@ -216,12 +252,16 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
       });
     void request()
       .then(async (response) => {
-        if (closed || controller.signal.aborted) return;
+        if (closed || controller.signal.aborted) {
+          void response.body?.cancel().catch(() => undefined);
+          return;
+        }
         if (
           response.status === 409 ||
           (options.path === '/api/events' && response.status === 401) ||
           (options.onDenied && [401, 403, 404].includes(response.status))
         ) {
+          if (options.onDenied) deniedStatus = response.status;
           const detail = await parseErrorBody(response);
           if (closed || controller.signal.aborted) return;
           // A proxy error page does not establish that the station login expired.
@@ -230,15 +270,7 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
             (response.status === 401 && detail?.code === 'unauthorized') ||
             options.onDenied
           ) {
-            close();
-            challenge(response.status, detail?.code);
-            options.onDenied?.(
-              new ApiError(
-                detail?.code ?? 'http_error',
-                'The event stream is unavailable.',
-                response.status,
-              ),
-            );
+            deny(response.status, detail?.code);
             return;
           }
         }
@@ -255,9 +287,13 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
           response,
           controller.signal,
           options.maxRecordBytes,
-          handle,
+          (record) => {
+            renew();
+            handle(record);
+          },
           () => {
-            if (Date.now() - openedAt >= 15_000) healthy();
+            renew();
+            if (Date.now() - openedAt >= HEARTBEAT_MS) healthy();
           },
         );
       })
@@ -265,14 +301,7 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
         if (closed || controller.signal.aborted) return;
         if (error instanceof InvalidEventStreamError && options.onMalformed() === 'stop') close();
       })
-      .finally(() => {
-        if (activeController === controller) activeController = null;
-        if (closed || controller.signal.aborted) return;
-        // No reader can cancel a missing or already locked body.
-        controller.abort();
-        options.onDisconnect();
-        scheduleReconnect();
-      });
+      .finally(disconnect);
   };
 
   const reconnectNow = () => {
