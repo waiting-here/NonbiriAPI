@@ -16,6 +16,7 @@ export function ExpandablePanel({
   initialFocusBlock = 'center',
   headingRef,
   preserveFocusOnMount = false,
+  restoreFocus = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -31,6 +32,8 @@ export function ExpandablePanel({
   headingRef?: Ref<HTMLHeadingElement>;
   /** A delayed, initially open panel should not interrupt another control. */
   preserveFocusOnMount?: boolean;
+  /** An editor with multiple triggers may restore the latest one on explicit dismissal. */
+  restoreFocus?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
   const titleID = useId();
@@ -56,9 +59,9 @@ export function ExpandablePanel({
       return;
     focusOnOpen(ref.current);
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (restoreFocus && previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
-  }, [open, preserveFocusOnMount]);
+  }, [open, preserveFocusOnMount, restoreFocus]);
   if (!open && unmountOnClose) return null;
   return (
     <section

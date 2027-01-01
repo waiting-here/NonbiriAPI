@@ -309,6 +309,55 @@ test('an actual queue discovered while teaching takes precedence immediately', a
   errors.assertNone();
 });
 
+test('mobile loadout details restore the control that opened them without native click focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await setup(page, { open: true });
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await page.locator('.likes-modes button').last().click();
+  const steps = page.locator('.likes-loadout-step > summary');
+  const editor = page.locator('.likes-loadout');
+  const role = editor.locator('[data-guide="role:DeepSeek"]');
+  const details = editor.locator('.nb-expandable-panel');
+  const glossary = page.locator('.likes-glossary');
+  // A pointer click on WebKit may not move focus before the panel opens.
+  await editor.evaluate((el) =>
+    el.addEventListener('mousedown', (event) => event.preventDefault()),
+  );
+  await steps.nth(1).click();
+  await role.click();
+  await expect(details.locator('h2')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(role).toBeFocused();
+  await role.press('Enter');
+  await details.locator('.likes-term').click();
+  await expect(glossary).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(role).toBeFocused();
+  await expect(role).toHaveAttribute('aria-pressed', 'true');
+  await steps.nth(2).click();
+  const harness = editor.locator('[data-guide="harness:H03"]');
+  await harness.click();
+  await expect(glossary).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(harness).toBeFocused();
+  const info = editor.locator('.likes-harness-option .likes-info').first();
+  await info.click();
+  await glossary.locator('header button').first().click();
+  await expect(info).toBeFocused();
+  await expect(harness).toHaveAttribute('aria-pressed', 'true');
+  await steps.last().click();
+  const skill = editor.locator('[data-guide="equip:DS01"]');
+  await expect(skill).toBeChecked();
+  await skill.click();
+  await expect(glossary).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(skill).toBeFocused();
+  await expect(skill).not.toBeChecked();
+  expect(writes).toEqual([]);
+});
+
 test('Chinese rules support related reading and versions on a narrow dark screen', async ({
   page,
 }) => {
