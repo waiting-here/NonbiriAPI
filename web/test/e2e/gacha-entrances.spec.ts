@@ -614,6 +614,36 @@ test('closing a theme memory returns to the illustration even when a click skips
 });
 
 scrollbarTest(
+  'album labels stay readable over bright artwork at normal and large text sizes',
+  async ({ page }) => {
+    const state = gachaSnapshot();
+    state.visible_themes = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'i', 'h', 'l', 'j'];
+    const entries = await ratedFixture(page, 'light', false, state);
+    await page.setViewportSize({ width: 393, height: 741 });
+    await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+    await page.locator('#gacha-tab-collection').click();
+    for (const [tier, size, label] of [
+      ['SR', 16, 'SR'],
+      ['SP', 32, 'A Myth of Moon and Stars'],
+    ] as const) {
+      await page.evaluate(async (size) => {
+        document.documentElement.style.fontSize = size + 'px';
+        await document.fonts.ready;
+      }, size);
+      const card = page.locator('.gacha-catalog button.gacha-card--' + tier).first();
+      await card.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expect
+        .poll(() => card.locator('img').evaluate((el) => (el as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0);
+      const sample = (await pixelContrastSamples(page)).find((s) => s.text === label);
+      if (!sample) throw new Error('Missing contrast sample for ' + label);
+      expect.soft(sample.ratio, label).toBeGreaterThanOrEqual(sample.required);
+    }
+    expect(entries()).toBe(1);
+  },
+);
+
+scrollbarTest(
   'the collection reward count fits its badge at large text sizes and follows claims',
   async ({ page }) => {
     const state = gachaSnapshot();

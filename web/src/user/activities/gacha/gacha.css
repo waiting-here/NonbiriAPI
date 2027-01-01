@@ -1008,7 +1008,8 @@
   inset: auto 0 0;
   display: grid;
   padding: 44px var(--nb-space-3) var(--nb-space-4);
-  background: linear-gradient(transparent, #071e22eb 45%, #071c1cf5);
+  /* Reach the dark stop before the first line, even when the caption wraps. */
+  background: linear-gradient(transparent, #071e22eb 40px, #071c1cf5);
   text-align: center;
   gap: var(--nb-space-1);
 }
@@ -2390,7 +2391,7 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
   grid-template-columns: minmax(0, 1fr);
 }
 :is(.gacha-catalog, .gacha-card-info) .gacha-card:not(.gacha-card--SP) .gacha-card__rarity {
-  background: #0b241fde;
+  background: #0b241feb;
   border-radius: var(--nb-radius-sm);
 }
 .gacha-catalog .gacha-card__owned {
