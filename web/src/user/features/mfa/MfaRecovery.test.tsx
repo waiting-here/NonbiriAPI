@@ -45,8 +45,8 @@ function Draft({ core = false }: { core?: boolean }) {
     </>
   );
 }
-async function setup(core = false) {
-  const view = await renderWithProviders(<span />, { station: 'user' });
+async function setup(core = false, route = '/', content = <Draft core={core} />) {
+  const view = await renderWithProviders(<span />, { station: 'user', route });
   act(() => {
     noteManagementSessionSuccess(
       view.queryClient,
@@ -56,11 +56,7 @@ async function setup(core = false) {
     );
     view.queryClient.setQueryData(['user', 'session'], { ...envelope, mfaSession: check });
   });
-  view.rerender(
-    <MfaRecovery>
-      <Draft core={core} />
-    </MfaRecovery>,
-  );
+  view.rerender(<MfaRecovery>{content}</MfaRecovery>);
   return view;
 }
 
@@ -144,6 +140,85 @@ describe('account MFA recovery', () => {
     },
   );
 
+  it.each(['/privacy', '/terms', '/maintenance', '/registration-closed'])(
+    'removes the old account without interrupting public reading on %s',
+    async (route) => {
+      const { queryClient } = await setup(false, route, <h1>Public information</h1>);
+      const heading = screen.getByText('Public information');
+      const changed = captureSessionChallenge('/api/me', envelope.user.id);
+      act(() => changed(409, 'account_changed'));
+      expect(queryClient.getQueryData(['user', 'session'])).toBeNull();
+      expect(screen.getByText('Public information')).toBe(heading);
+    },
+  );
+
+  it.each(['/activities', '/report'])(
+    'stops account actions after a switch on %s',
+    async (route) => {
+      await setup(false, route);
+      const changed = captureSessionChallenge('/api/me', envelope.user.id);
+      act(() => changed(409, 'account_changed'));
+      expect(screen.queryByLabelText('Draft')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /reload/i })).toBeEnabled();
+    },
+  );
+
+  it.each([
+    [401, 'unauthorized', true],
+    [401, 'unknown', false],
+    [401, undefined, false],
+    [503, 'unauthorized', false],
+  ] as const)(
+    'only closes a checked login after an explicit profile denial, %i %s',
+    async (status, code, close) => {
+      const { queryClient } = await setup();
+      const key = ['user', 'session'];
+      const saved = queryClient.getQueryData(key);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          code
+            ? json({ error: { code, message: 'No access.' } }, status)
+            : new Response(null, { status }),
+        ),
+      );
+      await act(async () => {
+        await expect(
+          apiFetch('/api/me', { headers: { 'X-Expected-User-ID': envelope.user.id } }),
+        ).rejects.toMatchObject({ status });
+      });
+      expect(queryClient.getQueryData(key)).toBe(close ? null : saved);
+    },
+  );
+
+  it.each([
+    ['GET', false],
+    ['HEAD', true],
+    ['PATCH', true],
+  ] as const)(
+    'does not treat an ordinary profile request as a login check (%s)',
+    async (method, checked) => {
+      const { queryClient } = await setup();
+      const key = ['user', 'session'];
+      const saved = queryClient.getQueryData(key);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          json({ error: { code: 'unauthorized', message: 'Not signed in.' } }, 401),
+        ),
+      );
+      await act(async () => {
+        await expect(
+          apiFetch('/api/me', {
+            method,
+            headers: checked ? { 'X-Expected-User-ID': envelope.user.id } : undefined,
+          }),
+        ).rejects.toMatchObject({ status: 401 });
+      });
+      expect(queryClient.getQueryData(key)).toBe(saved);
+    },
+  );
+
   it.each(['/api/events', '/api/games', '/api/games/blackjack/state'])(
     'clears the current account after a confirmed login denial from %s',
     async (path) => {
@@ -176,6 +251,8 @@ describe('account MFA recovery', () => {
   it.each([
     ['/api/events', true],
     ['/api/events', false],
+    ['/api/me', true],
+    ['/api/me', false],
     ['/api/games/blackjack/state', true],
     ['/api/games/blackjack/state', false],
   ] as const)(
@@ -184,7 +261,7 @@ describe('account MFA recovery', () => {
       const { queryClient } = await setup();
       const notify = captureSessionChallenge(
         path,
-        path === '/api/events' ? envelope.user.id : undefined,
+        path === '/api/events' || path === '/api/me' ? envelope.user.id : undefined,
       );
       const next = sameAccount
         ? { ...envelope, mfaSession: 'c'.repeat(43) }

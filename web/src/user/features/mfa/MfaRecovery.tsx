@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffectEvent, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -12,6 +13,7 @@ import { NoticePage } from '@shared/components/States';
 import { isMfaRequired } from '@shared/query/http';
 import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 import { useUserSession, userKeys, type UserSessionResponse } from '../../data';
+import { isPublicReadingPage } from '../../publicReading';
 import { MfaChallenge } from './MfaChallenge';
 
 type LoginSnapshot = StationSessionSnapshot & { mfaSession?: string };
@@ -32,6 +34,13 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [accountChanged, setAccountChanged] = useState(false);
   const [recovered, setRecovered] = useState<LoginSnapshot | null>(null);
+  const { pathname } = useLocation();
+  const handleAccountChange = useEffectEvent(() => {
+    // Public notices can stay mounted as a guest. Never reopen a live
+    // claim or report form under the next account.
+    if (isPublicReadingPage(pathname)) clearStationSession(client, 'steward');
+    else setAccountChanged(true);
+  });
   // Subscribe before a child starts an account stream in its mount effect.
   useLayoutEffect(
     () =>
@@ -54,8 +63,7 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
             return;
           }
           if (code === 'account_changed') {
-            // Do not remount a live claim button under the next account.
-            setAccountChanged(true);
+            handleAccountChange();
             return;
           }
           if (code !== 'mfa_required') {

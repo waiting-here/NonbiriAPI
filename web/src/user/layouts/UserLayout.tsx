@@ -54,6 +54,7 @@ import '../components/shell-banners.css';
 import type { SupportedLanguage } from '@shared/i18n';
 import { getMe, patchLanguage } from '../features/core/api';
 import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
+import { isPublicReadingPage, USER_PRIVACY_PATH, USER_TERMS_PATH } from '../publicReading';
 import { useForegroundLanguage } from './useForegroundLanguage';
 import {
   AttendanceArrival,
@@ -117,19 +118,8 @@ function SignedInLanguageControl({
 
 const USER_HOME_PATH = routePath('user', 'home');
 const USER_ACCOUNT_PATH = routePath('user', 'account');
-const USER_PRIVACY_PATH = routePath('user', 'privacy');
-const USER_TERMS_PATH = routePath('user', 'terms');
 const USER_REPORT_PATH = routePath('user', 'credential-report');
 const USER_ANNOUNCEMENTS_PATH = routePath('user', 'announcements');
-const USER_MAINTENANCE_PATH = routePath('user', 'maintenance');
-const USER_REGISTRATION_CLOSED_PATH = routePath('user', 'registration-closed');
-const USER_PUBLIC_SHELL_PATHS = new Set([
-  USER_PRIVACY_PATH,
-  USER_TERMS_PATH,
-  USER_MAINTENANCE_PATH,
-  USER_REGISTRATION_CLOSED_PATH,
-  USER_REPORT_PATH,
-]);
 
 // The public report can be edited while the first session request is still pending.
 function CredentialReportOutlet({ account }: { account: string | null | undefined }) {
@@ -233,6 +223,7 @@ export function UserLayout() {
     i18n.resolvedLanguage,
     session.data?.foregroundClock,
     location.pathname,
+    session.data?.mfaSession,
   );
   const accountLanguage =
     profile && !profile.discord_access ? (
@@ -269,7 +260,8 @@ export function UserLayout() {
   // unaffected and can toggle this off. The public-config query is already in
   // flight above, so this only takes effect once it resolves.
   const inMaintenance = config.data?.maintenanceMode === true;
-  const isStandalonePublicRoute = USER_PUBLIC_SHELL_PATHS.has(location.pathname);
+  const isStandalonePublicRoute =
+    isPublicReadingPage(location.pathname) || location.pathname === USER_REPORT_PATH;
   if (isStandalonePublicRoute) {
     // Public routes stay usable while the site shell loads. Legal pages
     // independently confirm whether the instance has published its own text.

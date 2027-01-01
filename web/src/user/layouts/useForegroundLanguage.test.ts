@@ -1,9 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { apiFetch } from '@shared/query/http';
+import { apiFetch, ApiError } from '@shared/query/http';
 import { useForegroundLanguage } from './useForegroundLanguage';
 
-vi.mock('@shared/query/http', () => ({ apiFetch: vi.fn() }));
+vi.mock('@shared/query/http', async (original) => ({
+  ...(await original<typeof import('@shared/query/http')>()),
+  apiFetch: vi.fn(),
+}));
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(apiFetch).mockReset();
@@ -151,4 +154,105 @@ it('discards late calibration after a foreground tab switches accounts', async (
   await act(async () => finish());
   await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
   expect(vi.mocked(apiFetch).mock.calls[1][1]?.json).toMatchObject({ user_id: '2', lang: 'en' });
+});
+
+it.each([
+  ['calibration', 401, 'unauthorized', true],
+  ['observation', 401, 'unauthorized', true],
+  ['observation', 409, 'conflict', true],
+  ['observation', 409, 'refresh_required', false],
+  ['observation', 400, 'invalid_request', false],
+  ['observation', 503, 'service_unavailable', false],
+] as const)(
+  'checks the displayed account after %s returns %i %s',
+  async (stage, status, code, check) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const clock = {
+      serverMS: 5000,
+      receivedMS: performance.now(),
+      roundTripMS: stage === 'calibration' ? 1200 : 0,
+    };
+    const calls = vi.mocked(apiFetch);
+    calls.mockImplementation(async (path) => {
+      if (path === '/api/me') throw new ApiError('network_error', 'Offline', 0);
+      throw new ApiError(code, 'Failed', status);
+    });
+    const { rerender } = renderHook(
+      ({ account }) => useForegroundLanguage(account, 'en', clock, '/activities'),
+      { initialProps: { account: '1' } },
+    );
+    await waitFor(() => expect(calls).toHaveBeenCalledTimes(check ? 2 : 1));
+    expect(calls.mock.calls[0][1]?.method).toBe(stage === 'calibration' ? 'HEAD' : 'PUT');
+    const checks = () => calls.mock.calls.filter(([path]) => path === '/api/me');
+    if (check) {
+      expect(checks()[0][1]?.headers).toEqual({ 'X-Expected-User-ID': '1' });
+      expect(checks()[0][1]?.signal).toBe(calls.mock.calls[0][1]?.signal);
+    }
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(calls).toHaveBeenCalledTimes(check ? 3 : 2));
+    expect(calls.mock.calls.at(-1)?.[1]?.json).toEqual(calls.mock.calls[0][1]?.json);
+    rerender({ account: '2' });
+    await waitFor(() => expect(calls).toHaveBeenCalledTimes(check ? 5 : 3));
+    expect(checks()).toHaveLength(check ? 2 : 0);
+    if (check) expect(checks()[1][1]?.headers).toEqual({ 'X-Expected-User-ID': '2' });
+  },
+);
+
+it('bounds repeated checks across pages but allows a new check after the session cache expires', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const calls = vi.mocked(apiFetch);
+  calls.mockImplementation(async (path) => {
+    if (path === '/api/me') throw new ApiError('network_error', 'Offline', 0);
+    throw new ApiError('unauthorized', 'Denied', 401);
+  });
+  const clock = { serverMS: 5000, receivedMS: 0, roundTripMS: 0 };
+  const { rerender } = renderHook(
+    ({ path, login }) => useForegroundLanguage('1', 'zh', clock, path, login),
+    { initialProps: { path: '/activities', login: 'first' } },
+  );
+  const checks = () => calls.mock.calls.filter(([path]) => path === '/api/me');
+  await waitFor(() => expect(checks()).toHaveLength(1));
+  now = 14_999;
+  rerender({ path: '/account', login: 'first' });
+  await waitFor(() => expect(calls).toHaveBeenCalledTimes(3));
+  expect(checks()).toHaveLength(1);
+  now = 15_000;
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await waitFor(() => expect(checks()).toHaveLength(2));
+  expect(calls.mock.calls[3][1]?.json).toEqual(calls.mock.calls[2][1]?.json);
+  rerender({ path: '/account', login: 'second' });
+  await waitFor(() => expect(checks()).toHaveLength(3));
+});
+
+it.each(['1', '2'])('ignores a late denial after a new login as %s', async (next) => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  let deny!: () => void;
+  const calls = vi.mocked(apiFetch);
+  calls
+    .mockImplementationOnce(
+      () =>
+        new Promise<never>((_, reject) => {
+          deny = () => reject(new ApiError('conflict', 'Profile changed', 409));
+        }),
+    )
+    .mockResolvedValue(undefined);
+  const clock = { serverMS: 5000, receivedMS: performance.now(), roundTripMS: 0 };
+  const { rerender } = renderHook(
+    ({ account, login }) => useForegroundLanguage(account, 'zh', clock, '/', login),
+    { initialProps: { account: '1', login: 'first' } },
+  );
+  await waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+  rerender({ account: next, login: 'second' });
+  await waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
+  await act(async () => deny());
+  expect(calls.mock.calls.map(([path]) => path)).toEqual([
+    '/api/me/foreground-language',
+    '/api/me/foreground-language',
+  ]);
 });

@@ -317,9 +317,14 @@ export function stationHeaders(initial?: HeadersInit, accept = 'application/json
 }
 
 async function stationResponse(path: string, options: ApiRequestOptions, accept?: string) {
-  const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, expectedStatus, ...init } = options;
   const requestHeaders = stationHeaders(headers, accept);
+  // Only an explicit, account-bound profile read is a login check.
+  const checking = path === '/api/me' && (init.method ?? 'GET') === 'GET';
+  const challenge = captureSessionChallenge(
+    path,
+    checking ? (requestHeaders.get('X-Expected-User-ID') ?? undefined) : undefined,
+  );
   const verify =
     gameAccount.prepare(path, requestHeaders, init.method) ??
     bindResourceAccount(path, requestHeaders, init.signal);
