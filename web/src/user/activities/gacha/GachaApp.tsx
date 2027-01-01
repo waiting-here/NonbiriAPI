@@ -1,6 +1,7 @@
 import { hasOwn } from '@shared/utils/hasOwn';
 import { imageUrl } from '../../imageUrl';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
@@ -54,6 +55,21 @@ import { MomentFromCollection } from '../../appearance/MomentFromCollection';
 
 type Page = 'pools' | 'collection' | 'shop';
 type PendingAction = { input: Action; key: string; message: string };
+
+// Prefer a break between the date and clock, keeping the original locale separator.
+function GachaDateTime({ value }: { value: string }) {
+  const [date, space, clock] = value.split(/(\s+)(?=\d{1,2}:\d{2})/u);
+  return (
+    <>
+      <span className="gacha-date-part">
+        <BreakableDateText value={date} />
+      </span>
+      {space}
+      {clock && <span className="gacha-date-part">{clock}</span>}
+    </>
+  );
+}
+
 function resultLocation(input?: Action) {
   switch (input?.action) {
     case 'buy':
@@ -1321,13 +1337,13 @@ export function GachaApp({
                     {status === 'upcoming' && (
                       <p className="gacha-banner__time">
                         {t('开始时间 ', 'Starts ')}
-                        {formatDateTime(pool.starts_at)}
+                        <GachaDateTime value={formatDateTime(pool.starts_at)} />
                       </p>
                     )}
                     {pool.ends_at !== null && (
                       <p className="gacha-banner__time">
                         {status === 'ended' ? t('结束时间 ', 'Ended ') : t('开放至 ', 'Until ')}
-                        {formatDateTime(pool.ends_at)}
+                        <GachaDateTime value={formatDateTime(pool.ends_at)} />
                       </p>
                     )}
                     {state.newcomer && pool.kind === 'permanent' && (
@@ -1707,7 +1723,7 @@ export function GachaApp({
           {state.owned[card.id] && (
             <p>
               {t('初次相遇：', 'First collected: ')}
-              {formatDateTime(state.owned[card.id].at)}
+              <GachaDateTime value={formatDateTime(state.owned[card.id].at)} />
             </p>
           )}
           {state.owned[card.id] && isRare(card.rarity) && !preferences.reduced && (
@@ -2128,9 +2144,12 @@ export function GachaApp({
           closeLabel={t('关闭', 'Close')}
         >
           <p>
-            {t(
-              '展示最近 180 天记录，关闭或跳过演出不影响结果。',
-              'Your last 180 days of draws. Skipping the animation never changes a result.',
+            {withWordBreaks(
+              t(
+                '展示最近 180 天记录，关闭或跳过演出不影响结果。',
+                'Your last 180 days of draws. Skipping the animation never changes a result.',
+              ),
+              ['展示', '最近', '记录', '关闭', '跳过', '演出', '影响', '结果'],
             )}
           </p>
           {!history.length && historyPage.phase === 'ready' ? (
@@ -2149,7 +2168,9 @@ export function GachaApp({
               <article key={receipt.id}>
                 <header>
                   <h3>{receipt.pool_name}</h3>
-                  <time>{formatDateTime(receipt.created_at)}</time>
+                  <time>
+                    <GachaDateTime value={formatDateTime(receipt.created_at)} />
+                  </time>
                 </header>
                 <div>
                   {receipt.items.map((item, i) => (
@@ -2187,7 +2208,14 @@ export function GachaApp({
             ))
           )}
           {historyPage.phase === 'failed' && (
-            <Note tone="bad">{t('暂时无法读取记录。', 'Could not load history.')}</Note>
+            <Note tone="bad">
+              {withWordBreaks(t('暂时无法读取记录。', 'Could not load history.'), [
+                '暂时',
+                '无法',
+                '读取',
+                '记录',
+              ])}
+            </Note>
           )}
           {(historyPage.cursor || historyPage.phase !== 'ready') && (
             <Button

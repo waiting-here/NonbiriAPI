@@ -424,12 +424,11 @@ it.each([
         ? 'Pool not started yet. Summoning unavailable.'
         : '奖池尚未开始，暂不可召唤。';
       expect(screen.getByText(status)).toBeVisible();
-      expect(
-        screen.getByText(
-          (english ? 'Starts ' : '开始时间 ') +
-            formatDateTime(state.pools[1].starts_at).replace(/\s+/g, ' '),
-        ),
-      ).toBeVisible();
+      const starts = screen.getByText(english ? 'Starts' : '开始时间');
+      expect(starts).toBeVisible();
+      expect(starts.textContent).toBe(
+        (english ? 'Starts ' : '开始时间 ') + formatDateTime(state.pools[1].starts_at),
+      );
       expect(screen.getByText(notice)).toBeVisible();
       expect(once).toBeDisabled();
       expect(ten).toBeDisabled();
@@ -473,12 +472,11 @@ it.each([
       });
       expect(screen.queryByText(open)).not.toBeInTheDocument();
       expect(screen.getByText(english ? 'LIMITED · ENDED' : '限定召唤 · 已结束')).toBeVisible();
-      expect(
-        screen.getByText(
-          (english ? 'Ended ' : '结束时间 ') +
-            formatDateTime(state.pools[1].ends_at).replace(/\s+/g, ' '),
-        ),
-      ).toBeVisible();
+      const ends = screen.getByText(english ? 'Ended' : '结束时间');
+      expect(ends).toBeVisible();
+      expect(ends.textContent).toBe(
+        (english ? 'Ended ' : '结束时间 ') + formatDateTime(state.pools[1].ends_at),
+      );
       const ended = english ? 'This pool has ended.' : '奖池已结束，不可召唤。';
       expect(screen.getByText(ended)).toBeVisible();
       expect(once).toHaveAccessibleDescription(ended);

@@ -1588,6 +1588,8 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
   await expect(actions).toBeInViewport();
 });
 
+const dateParts = '\\d{1,2}:\\d\\d(?:\\s*[AP]M)?|\\d+';
+
 for (const theme of ['light', 'dark'] as const) {
   scrollbarTest(`draw history keeps small labels readable in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 800 });
@@ -1603,7 +1605,7 @@ for (const theme of ['light', 'dark'] as const) {
             {
               id: 'recent',
               pool_id: 'permanent',
-              pool_name: 'Collection',
+              pool_name: 'Perpetual intelligence',
               created_at: now,
               items: cards.map((card_id, i) => ({ card_id, duplicate: i > 1, guarantee: 'none' })),
             },
@@ -1617,14 +1619,24 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(dialog.locator('.gacha-rarity')).toHaveText(['SSR', 'SR', 'R', 'N', 'SP']);
     await expect(dialog.locator('article button').last()).toBeInViewport({ ratio: 1 });
     const time = await dialog.locator('article time').innerText();
-    const samples = (await pixelContrastSamples(page)).filter(
+    const samples = await pixelContrastSamples(page);
+    const labels = samples.filter(
       (sample) =>
-        sample.selector.includes('gacha-rarity') || [time, 'NEW', '+1 shard'].includes(sample.text),
+        sample.selector.includes('gacha-rarity') || ['NEW', '+1 shard'].includes(sample.text),
     );
-    expect(samples).toHaveLength(11);
-    expect(samples.filter((sample) => sample.ratio < 4.5)).toEqual([]);
+    const parts = samples.filter((sample) => sample.selector.includes('gacha-date-part'));
+    expect(labels).toHaveLength(10);
+    expect(
+      parts
+        .map((part) => part.text)
+        .join('')
+        .replace(/\s+/gu, ''),
+    ).toBe(time.replace(/\s+/gu, ''));
+    expect([...labels, ...parts].filter((sample) => sample.ratio < 4.5)).toEqual([]);
 
     await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(dialog.locator('article time'), dateParts);
+      await expectWholeWords(dialog.locator('article h3'));
       const row = dialog.locator('article button').nth(1);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
@@ -1709,6 +1721,7 @@ test('a zoomed history retry keeps the current page, new cards and focus inside 
     const retry = dialog.getByRole('button', { name: 'Retry' });
     await expect(retry).toBeFocused();
     await expectDialogFit(dialog);
+    await expectWholeWords(dialog.getByRole('alert'));
     await retry.press('Enter');
     await expect(cards).toHaveCount(4);
     await expect(cards.nth(2)).toBeFocused();
@@ -2235,6 +2248,13 @@ for (const language of ['zh', 'en'] as const)
         await expect(page.locator('.gacha-banner__time').first()).toHaveText(
           (language === 'en' ? 'Starts ' : '开始时间 ') + start,
         );
+        if (width === 390) {
+          await withEnlargedView(page, 280, 'both', async () => {
+            const times = page.locator('.gacha-banner__time');
+            await expect(times).toHaveCount(2);
+            await expectWholeWords(times, dateParts);
+          });
+        }
         await expect(page.locator('.gacha-draw-actions__notice')).toHaveText(
           language === 'en'
             ? 'Pool not started yet. Summoning unavailable.'

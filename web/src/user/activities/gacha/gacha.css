@@ -405,6 +405,10 @@
   font-size: var(--nb-font-size-xs);
   color: #e8dfc8;
 }
+.gacha-date-part {
+  display: inline-block;
+  max-width: 100%;
+}
 .gacha-newcomer {
   display: flex;
   align-items: flex-start;
@@ -1534,6 +1538,9 @@
 .gacha-history .nb-note {
   margin-block: min(var(--nb-space-3), 3cqi);
 }
+.gacha-history :is(p, .nb-note > div):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .gacha-history article {
   border-top: 1px solid var(--g-line);
   padding-top: var(--nb-space-4);
@@ -1688,6 +1695,16 @@
   }
 }
 @container gacha-dialog (width < 210px) {
+  .gacha-dialog.gacha-history :is(h3, p, .nb-note, .nb-btn) {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .gacha-history article time {
+    font-size: min(var(--nb-font-size-xs), 18px);
+  }
+  .gacha-history .nb-note {
+    padding: 6px 4%;
+    gap: 4px;
+  }
   .gacha-dialog.gacha-history article button {
     font-size: min(var(--nb-font-size-sm), 18px);
     padding-block: 6px;
@@ -1733,8 +1750,12 @@
   }
 }
 @container gacha-dialog (width < 158px) {
+  .gacha-dialog.gacha-history :is(h3, p, .nb-note, .nb-btn),
   .gacha-dialog.gacha-history article button {
     font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .gacha-history article time {
+    font-size: min(var(--nb-font-size-xs), 16px);
   }
 }
 @container gacha-dialog (width < 7rem) {
@@ -3002,7 +3023,15 @@ html:has(.gacha-dialog[open]) {
     letter-spacing: normal;
   }
 }
+@container gacha-banner (width < 210px) {
+  .gacha-banner__time {
+    font-size: min(var(--nb-font-size-xs), 18px);
+  }
+}
 @container gacha-banner (width < 145px) {
+  .gacha-banner__time {
+    font-size: min(var(--nb-font-size-xs), 14px);
+  }
   .gacha-banner h2 {
     font-size: min(1rem, 16px);
   }
