@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router';
+import { useGameCenterReturn } from '../../components/directoryNavigation';
 import { useGameCopy } from '../copy';
 
 export function GameNavigationText({ children }: { children: string }) {
@@ -23,9 +24,10 @@ export function GameBackLink({
   label?: string;
 }) {
   const { text } = useGameCopy();
+  const state = useGameCenterReturn();
   const caption = label ?? text('common.back');
   return (
-    <Link className={className} to="/games" aria-label={caption}>
+    <Link className={className} to="/games" state={state} aria-label={caption}>
       <GameNavigationText>{caption}</GameNavigationText>
     </Link>
   );

@@ -4,6 +4,7 @@ import { GameBackLink, GameNavigationText } from '../common/GameBackLink';
 import { ApiError } from '@shared/query/http';
 import type { Match } from '../companion/api';
 import { useUserSession } from '../../data';
+import { useGameCenterReturn } from '../../components/directoryNavigation';
 import { useQueryCountdown } from '../common/countdown';
 import {
   duelKeys,
@@ -46,6 +47,7 @@ export function GwentGame({
   const t = useGwentText(),
     text = useDuelText(),
     navigate = useNavigate();
+  const returnState = useGameCenterReturn();
   const account = useUserSession(false);
   const duel = useDuel(gwentCodec, refreshWallets, !companion);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -189,7 +191,7 @@ export function GwentGame({
       return;
     }
     if (message.type === 'back') {
-      navigate('/games');
+      navigate('/games', { state: returnState });
       return;
     }
     if (message.type === 'cancel-read') {

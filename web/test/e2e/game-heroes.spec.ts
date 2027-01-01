@@ -29,6 +29,39 @@ test('a game opens from the lower edge of the card with motion enabled', async (
   await expect(page).toHaveURL(USER_ORIGIN + '/games/rps');
 });
 
+test('the game center link restores only a card opened from this list', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 441 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const snapshot = gamesSnapshotWire();
+  const games = USER_ORIGIN + '/games';
+  await page.route(USER_ORIGIN + '/api/games', (route) => route.fulfill({ json: snapshot }));
+  await page.route(USER_ORIGIN + '/api/games/rps/state', (route) =>
+    route.fulfill({ json: { kind: 'idle', tutorial_seen: true, modes: snapshot.rps.modes } }),
+  );
+  const back = page.locator('main a[href="/games"]').first();
+  const card = page.locator('a.game-center-card--rps');
+  await page.goto(games);
+  await card.press('Enter');
+  await expect(page).toHaveURL(games + '/rps');
+  await back.press('Enter');
+  await expect(page).toHaveURL(games);
+  await expect(card).toBeFocused();
+  await expect(card.locator('h2')).toBeInViewport({ ratio: 1 });
+  await page.goBack();
+  await expect(page).toHaveURL(games + '/rps');
+  await expect(back).toBeVisible();
+
+  // A new document has no originating card.
+  await page.reload();
+  await back.click();
+  await expect(card).toBeVisible();
+  await expect(page.locator('.game-center[data-restoring]')).toHaveCount(0);
+  await expect(card).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 for (const fixture of cases) {
   test(`game artwork is local, complete, and undistorted in ${fixture.name}`, async ({ page }) => {
     await page.setViewportSize({ width: fixture.width, height: 900 });

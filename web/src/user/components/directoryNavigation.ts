@@ -23,35 +23,55 @@ export function arrival() {
 
 export const DirectoryVisit = createContext<ReturnType<typeof useDirectoryVisit>>(null);
 
+// An explicit return opens a new history entry. Only the current account's
+// in-memory visit can associate that action with an originating list card.
+export function useGameCenterReturn() {
+  const { key } = useLocation();
+  return { fromGameKey: key };
+}
+
 // Keep one last detail per list, for the lifetime of the current account.
 // A detail can change in place (e.g. choosing another pool) before Back.
 export function useDirectoryVisit(name: 'activities' | 'games') {
   const path = routePath('user', name);
-  const { key, pathname, search, hash } = useLocation();
+  const { key, pathname, search, hash, state } = useLocation();
   const index = !!useMatch(path);
   const navigation = useNavigationType();
   const previous = useRef({ key, pathname, index });
-  const last = useRef<{ key: string; href: string } | null>(null);
+  const last = useRef<{ key: string; detailKey: string; href: string } | null>(null);
+  const fromGame =
+    name === 'games' && navigation === 'PUSH' && typeof state?.fromGameKey === 'string'
+      ? state.fromGameKey
+      : undefined;
   // Rankings and privacy links have their own destinations.
-  const restore = index && navigation === 'POP' && !(name === 'games' && hash);
+  const restore = index && (navigation === 'POP' || !!fromGame) && !(name === 'games' && hash);
   const visit = useMemo(
     () =>
       restore
         ? {
             restore: arrival(),
+            reveal: !!fromGame,
             previousLink() {
-              return last.current?.key === key ? last.current.href : null;
+              const origin = last.current;
+              if (!origin) return null;
+              const matches = fromGame ? origin.detailKey === fromGame : origin.key === key;
+              return matches ? origin.href : null;
             },
           }
         : null,
-    [key, restore],
+    [key, restore, fromGame],
   );
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = { key, pathname, index };
     const detail = pathname.startsWith(path + '/');
     if (from.index && navigation === 'PUSH' && !index) {
-      last.current = detail ? { key: from.key, href: pathname + search + hash } : null;
+      last.current = detail
+        ? { key: from.key, detailKey: key, href: pathname + search + hash }
+        : null;
+    } else if (detail && from.pathname === pathname && last.current?.detailKey === from.key) {
+      // Switching opponents in the same game can replace the search string.
+      last.current.detailKey = key;
     }
     if ((index || detail) && navigation === 'PUSH' && from.pathname !== pathname && !hash) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -61,7 +81,7 @@ export function useDirectoryVisit(name: 'activities' | 'games') {
   return visit;
 }
 
-function focusEntry(page: HTMLElement, href: string) {
+function focusEntry(page: HTMLElement, href: string, reveal: boolean) {
   if (document.activeElement !== document.body && document.activeElement !== page.closest('main'))
     return;
   if (document.querySelector('dialog[open]')) return;
@@ -70,15 +90,18 @@ function focusEntry(page: HTMLElement, href: string) {
   );
   if (!link || link.tabIndex < 0 || link.getAttribute('aria-disabled') === 'true') return;
   const rect = link.getBoundingClientRect();
-  if (
-    rect.width &&
-    rect.height &&
-    rect.top < window.innerHeight &&
-    rect.bottom > 0 &&
-    rect.left < window.innerWidth &&
-    rect.right > 0
+  if (!rect.width || !rect.height) return;
+  if (reveal) {
+    // A zoomed card can be taller than the screen. Bring its name into view.
+    (link.querySelector('h2') ?? link).scrollIntoView({ block: 'center', behavior: 'instant' });
+  } else if (
+    rect.top >= window.innerHeight ||
+    rect.bottom <= 0 ||
+    rect.left >= window.innerWidth ||
+    rect.right <= 0
   )
-    link.focus({ preventScroll: true });
+    return;
+  link.focus({ preventScroll: true });
 }
 
 // Let the browser restore the history position before anchoring the list.
@@ -97,7 +120,7 @@ export function useDirectoryRestoration({
         const href = visit.previousLink();
         if (href && (pending || href === pendingLink)) return;
         visit.restore.finish();
-        if (href && page.current) focusEntry(page.current, href);
+        if (href && page.current) focusEntry(page.current, href, visit.reveal);
       }
       setRestoring(false);
     });

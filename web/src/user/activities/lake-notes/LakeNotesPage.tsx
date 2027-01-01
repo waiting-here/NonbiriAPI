@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
 import { useNavigate } from 'react-router';
 import { GameBackLink } from '../../games/common/GameBackLink';
+import { useGameCenterReturn } from '../../components/directoryNavigation';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
@@ -367,6 +368,7 @@ export function LakeExchange({
 
 function LakeContent({ account }: { account: string }) {
   const navigate = useNavigate();
+  const returnState = useGameCenterReturn();
   const { t: text, language } = useLakeCopy(),
     client = useQueryClient();
   const query = useQuery({
@@ -645,7 +647,7 @@ function LakeContent({ account }: { account: string }) {
           resume,
           pause,
           checkSaved,
-          exit: () => void navigate('/games'),
+          exit: () => void navigate('/games', { state: returnState }),
           notice: notice(),
           blocked: () => blocked,
           busy: () =>
