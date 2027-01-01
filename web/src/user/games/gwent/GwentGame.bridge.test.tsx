@@ -220,14 +220,31 @@ describe('original arena platform bridge', () => {
     expect(result.container.querySelector('.gwent-frame-fallback a')!.getAttribute('href')).toBe(
       '/games',
     );
+    expect(frame.hasAttribute('inert')).toBe(true);
     dispatch(frame, { type: 'failed' });
+    expect(frame.hasAttribute('inert')).toBe(true);
     const retry = result.container.querySelector<HTMLButtonElement>(
       '.gwent-frame-fallback button',
     )!;
     retry.focus();
     dispatch(frame, { type: 'mounted' });
     expect(document.activeElement).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
     expect(result.container.querySelector('.gwent-frame-fallback')).toBeNull();
+  });
+  it('does not redirect focus if the user left the loading controls', async () => {
+    mocks.current = null;
+    const { result, frame } = await mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      result.container.querySelector<HTMLButtonElement>('.gwent-frame-fallback button')!.focus();
+      outside.focus();
+      dispatch(frame, { type: 'mounted' });
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
   });
   it('requires the terms displayed in the iframe instead of rebinding a stale ticket', async () => {
     mocks.current = null;

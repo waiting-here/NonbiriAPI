@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { GameBackLink, GameNavigationText } from '../common/GameBackLink';
 import { ApiError } from '@shared/query/http';
@@ -49,7 +49,8 @@ export function GwentGame({
   const account = useUserSession(false);
   const duel = useDuel(gwentCodec, refreshWallets, !companion);
   const frame = useRef<HTMLIFrameElement>(null);
-  const reload = useRef<HTMLButtonElement>(null);
+  const fallback = useRef<HTMLDivElement>(null);
+  const focusOnMount = useRef<HTMLIFrameElement>(null);
   const activeRead = useRef<AbortController | null>(null);
   const lastIntent = useRef<Extract<DuelIntent, { kind: 'queue' }> | null>(null);
   const [frameVersion, setFrameVersion] = useState(0);
@@ -126,6 +127,14 @@ export function GwentGame({
     error: feedback ?? bridgeError,
     availableCredits: formatCredits(spendableGameCredits(wallets).total),
   };
+  const mounted = frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'mounted';
+  useLayoutEffect(() => {
+    const target = focusOnMount.current;
+    focusOnMount.current = null;
+    // Wait until the frame is interactive and the loading controls have left the DOM.
+    if (mounted && target && target === frame.current && document.activeElement === document.body)
+      target.focus({ preventScroll: true });
+  }, [mounted]);
   // Avoid tail calls to postMessage in both directions (see platform.js).
   const send = (message: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage({ channel, ...message }, location.origin);
@@ -167,8 +176,8 @@ export function GwentGame({
     }
     if (message.type === 'ready' || message.type === 'mounted') {
       if (message.type === 'mounted') {
-        if (reload.current && reload.current === document.activeElement)
-          frame.current?.focus({ preventScroll: true });
+        if (fallback.current?.contains(document.activeElement))
+          focusOnMount.current = frame.current;
         setFrameStatus({ accountID: snapshot.accountID, status: 'mounted' });
       }
       publish();
@@ -355,21 +364,20 @@ export function GwentGame({
   }, []);
   return (
     <div className="gwent-original">
-      {!(frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'mounted') && (
-        <div className="gwent-frame-fallback">
+      {!mounted && (
+        <div ref={fallback} className="gwent-frame-fallback">
           <GameBackLink
             className="gwent-back-link"
             label={t('← 返回游戏中心', '← Back to game center')}
           />
           <p role="status">
             <GameNavigationText>
-              {frameStatus?.status === 'failed'
+              {frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'failed'
                 ? t('卡牌界面未能加载。', 'Could not load the card game.')
                 : t('正在加载卡牌界面…', 'Loading the card game…')}
             </GameNavigationText>
           </p>
           <button
-            ref={reload}
             type="button"
             className="nb-btn nb-btn--secondary"
             onClick={() => {
@@ -387,7 +395,8 @@ export function GwentGame({
         className="gwent-original-frame"
         src="/assets/gwent/interface/index.html"
         title={t('AI昆特牌竞技场', 'AI Gwent Arena')}
-        style={{ height }}
+        inert={!mounted}
+        style={{ height: mounted ? height : 1 }}
         sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-top-navigation-by-user-activation"
         onError={() => setFrameStatus({ accountID: snapshot.accountID, status: 'failed' })}
         onLoad={() => send({ type: 'snapshot', snapshot: { ...snapshot, viewport: viewport() } })}

@@ -479,6 +479,10 @@
   overflow: hidden;
 }
 
+.gwent-original-frame[inert] {
+  visibility: hidden;
+}
+
 .gwent-host-dialog {
   --panel: #121924;
   --text: #eef2f9;
