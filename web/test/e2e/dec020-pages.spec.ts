@@ -1046,9 +1046,13 @@ test.describe('donation expiry in UTC', () => {
     const first = donations
       .locator('.economy-donation-summary')
       .filter({ has: page.getByRole('heading', { name: 'Donation #9', exact: true }) });
-    await expect(first.getByText('Keys (2) · 1 available', { exact: true })).toBeVisible();
+    await expect(
+      first.getByText('Keys with available services (1 of 2)', { exact: true }),
+    ).toBeVisible();
     await first.locator('.nb-fold > summary').filter({ hasText: 'Sources and key status' }).click();
-    await expect(first.locator('.economy-status-stack')).toContainText('Available · 1');
+    await expect(first.locator('.economy-status-stack')).toContainText(
+      'Has available services · 1',
+    );
     await expect(first.locator('.economy-status-stack')).toContainText(
       'Charity services paused or not enabled · 1',
     );
