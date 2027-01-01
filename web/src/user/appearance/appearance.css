@@ -401,9 +401,6 @@ html[data-appearance='tomorrow'][data-theme='light'] .gacha-app {
   --nb-color-accent: #164c3b;
   --nb-color-accent-hover: #103a2f;
 }
-html[data-appearance='tomorrow'] .gacha-reward-dot {
-  color: #182d25;
-}
 
 /* Resolve glass against the roles of the surface carrying it. */
 html[data-appearance]:not([data-appearance='default'])

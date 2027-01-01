@@ -668,7 +668,12 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
   expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
 });
 
-async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en', state = gachaSnapshot()) {
+async function prepareThemedTabs(
+  page: Page,
+  lang: 'zh' | 'en' = 'en',
+  state = gachaSnapshot(),
+  appearance: 'heart-moment' | 'tomorrow' = 'heart-moment',
+) {
   state.pools[0].name_en = 'Perpetual intelligence';
   state.visible_themes = ['f', 'g'];
   for (const key of state.visible_themes) {
@@ -681,9 +686,9 @@ async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en', state = g
   await page.route('**/api/appearance', (route) =>
     route.fulfill({
       json: {
-        selected: 'heart-moment',
-        visible: ['default', 'heart-moment'],
-        unlocked: ['default', 'heart-moment'],
+        selected: appearance,
+        visible: ['default', appearance],
+        unlocked: ['default', appearance],
         updated_at: null,
         moment: 'cover:permanent',
         moments: ['cover:permanent'],
@@ -691,7 +696,7 @@ async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en', state = g
     }),
   );
   await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
-  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'heart-moment');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', appearance);
   await expect(page.locator('#gacha-tab-pools')).toBeVisible();
   await page.setViewportSize({ width: 280, height: 320 });
   await page.evaluate(async () => {
@@ -801,6 +806,28 @@ scrollbarTest(
       expect.soft(sample.ratio, label).toBeGreaterThanOrEqual(sample.required);
     }
     expect(entries()).toBe(1);
+  },
+);
+
+scrollbarTest(
+  'Tomorrow keeps unclaimed collection counts legible in both themes',
+  async ({ page }) => {
+    await prepareThemedTabs(page, 'en', gachaSnapshot(), 'tomorrow');
+    await page.setViewportSize({ width: 393, height: 741 });
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+    const tab = page.locator('#gacha-tab-collection');
+    await tab.click();
+    await expect(tab.locator('.gacha-reward-dot')).toHaveText('2');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((mode) => {
+        document.documentElement.dataset.theme = mode;
+      }, theme);
+      await tab.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const count = (await pixelContrastSamples(page)).find((s) =>
+        s.selector.includes('.gacha-reward-dot'),
+      );
+      expect.soft(count?.ratio, theme).toBeGreaterThanOrEqual(4.5);
+    }
   },
 );
 
