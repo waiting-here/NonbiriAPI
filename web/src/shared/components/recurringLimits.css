@@ -176,6 +176,12 @@
   line-height: 1.5;
 }
 
+.recurring-limits__summary-text > span {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
 .recurring-limits__state {
   grid-column: 2;
   justify-self: start;
@@ -518,6 +524,7 @@
   }
 }
 
+.recurring-limits__state:lang(zh),
 .recurring-limits__new-note:lang(zh) {
   text-wrap: balance;
 }
@@ -532,6 +539,7 @@
 .recurring-limits__rule-body .nb-field:has(.nb-suggestions) .nb-field__help:lang(zh),
 .recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh),
 .recurring-limits__summary-text:lang(zh),
+.recurring-limits__state:lang(zh),
 .recurring-limits__toolbar .nb-btn:lang(zh) {
   word-break: keep-all;
   overflow-wrap: anywhere;

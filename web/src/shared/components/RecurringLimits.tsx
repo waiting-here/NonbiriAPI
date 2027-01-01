@@ -11,7 +11,15 @@ import { Field } from '@shared/components/ui/Field';
 import { Button, RetryButton } from '@shared/components/ui/Button';
 import { Note } from '@shared/components/ui/Note';
 import { Fold } from '@shared/components/ui/Fold';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
@@ -474,19 +482,22 @@ function RuleUsage({
   );
 }
 
-function ruleSummary(
+function ruleSummaryParts(
   copy: RecurringLimitsCopy,
   ruleLabel: string,
   draft: DraftRule,
   view: RecurringLimitRuleView | undefined,
-): string {
+): string[] {
+  // Leave ordinary spaces between parts for selection and for the button name.
   return [
-    ruleLabel,
-    copy.modeValue[draft.mode],
-    `${copy.interval}: ${copy.intervalValue[draft.interval]}`,
-    copy.metricValue[draft.metric],
-    `${metricWithUnit(view?.used, view?.metric ?? draft.metric, copy)} / ${metricWithUnit(draft.limit || null, draft.metric, copy)}`,
-  ].join(' · ');
+    `${ruleLabel} ·`,
+    `${copy.modeValue[draft.mode]} ·`,
+    `${copy.interval}:`,
+    `${copy.intervalValue[draft.interval]} ·`,
+    `${copy.metricValue[draft.metric]} ·`,
+    `${metricWithUnit(view?.used, view?.metric ?? draft.metric, copy)} /`,
+    metricWithUnit(draft.limit || null, draft.metric, copy),
+  ];
 }
 
 function RuleCard({
@@ -512,7 +523,7 @@ function RuleCard({
   const { t } = useTranslation();
   const ruleLabel = copy.rule(index + 1);
   const summaryState = view?.state;
-  const summary = ruleSummary(copy, ruleLabel, draft, view);
+  const summary = ruleSummaryParts(copy, ruleLabel, draft, view);
   const alignmentOptions: RecurringLimitAlignment[] = isHourlyInterval(draft.interval)
     ? ['first_success']
     : ['first_success', 'calendar', 'exact_time'];
@@ -563,18 +574,29 @@ function RuleCard({
           ref={toggleRef}
           className="recurring-limits__toggle"
           aria-expanded={expanded}
-          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summary}`}
+          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summary.join(' ')}`}
           onClick={onToggle}
         >
           <span>{expanded ? '▾' : '▸'}</span>
-          <span className="recurring-limits__summary-text">{summary}</span>
+          <span className="recurring-limits__summary-text">
+            {summary.map((part, position) => (
+              <Fragment key={position}>
+                {position > 0 ? ' ' : null}
+                <span>{part}</span>
+              </Fragment>
+            ))}
+          </span>
           {summaryState ? (
             <span className={`recurring-limits__state ${stateClass(summaryState)}`}>
-              {copy.state[summaryState]}
+              {quotaExplanation(copy.state[summaryState])}
             </span>
           ) : (
             <span className="recurring-limits__state">
-              {draft.id === null ? copy.unsavedRule : copy.ruleId(draft.id)}
+              {withWordBreaks(draft.id === null ? copy.unsavedRule : copy.ruleId(draft.id), [
+                '未保存',
+                '已保存',
+                '规则',
+              ])}
             </span>
           )}
         </button>

@@ -637,6 +637,19 @@ test.describe('recurring limits in the complete charity pages', () => {
         await button(zh ? '周期额度' : 'Recurring quotas').click();
         const rule = panel.locator('.recurring-limits__rule');
         await expect(rule).toHaveCount(1);
+        const summary = rule.locator('.recurring-limits__summary-text');
+        const toggle = rule.locator('.recurring-limits__toggle');
+        const summaryText = zh
+          ? '规则 1 · 刷新 · 周期: 5 小时 · 调用次数 · 90次 / 100次'
+          : 'Rule 1 · Reset · Period: 5 hours · Calls · 90 calls / 100 calls';
+        await expect(summary).toHaveText(summaryText);
+        await expect(toggle).toHaveAccessibleName(
+          (zh ? '收起规则: ' : 'Collapse rule: ') + summaryText,
+        );
+        await expectWholeWords(
+          summary,
+          zh ? '规则 1|5 小时|90次|100次' : 'Rule 1|5 hours|90 calls|100 calls',
+        );
         const zone = panel.locator('.recurring-limits__account-scope');
         await expect(zone).toHaveText(/America\/New_York$/);
         await expectWholeWords(zone, '[A-Za-z]{3,}|浏览器|时区');

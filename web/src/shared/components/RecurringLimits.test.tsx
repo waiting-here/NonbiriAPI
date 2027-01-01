@@ -858,9 +858,11 @@ describe('RecurringLimits', () => {
 
     await screen.findByRole('heading', { name: 'Recurring charity limits' });
     await waitFor(() => expect(screen.getAllByTitle(U128_MAX)).toHaveLength(2));
-    expect(
-      screen.getAllByText(`${U128_MAX.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} calls`),
-    ).toHaveLength(2);
+    const amount = `${U128_MAX.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} calls`;
+    expect(screen.getAllByText(amount, { selector: 'dd' })).toHaveLength(2);
+    const toggle = screen.getByRole('button', { name: /Collapse rule/ });
+    expect(toggle).toHaveTextContent(`${amount} / ${amount}`);
+    expect(toggle.getAttribute('aria-label')).toContain(`${amount} / ${amount}`);
     expect(screen.queryByRole('button', { name: 'Save recurring limits' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move up' })).not.toBeInTheDocument();
   });
@@ -875,7 +877,7 @@ describe('RecurringLimits', () => {
 
     expect(await screen.findByRole('heading', { name: '公益循环限量' })).toBeVisible();
     expect(screen.getByText('当前密钥所有者只能查看。')).toBeVisible();
-    expect(screen.getByText(/次 \/ 100次/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /次 \/ 100次/ })).toHaveTextContent(/次 \/ 100次/);
     expect(screen.getByRole('progressbar')).toHaveAttribute(
       'aria-valuetext',
       expect.stringContaining('在途预留: 5次'),
@@ -1113,7 +1115,7 @@ describe('RecurringLimits', () => {
     const alignment = screen.getByLabelText('起算方式');
     expect(interval).toHaveValue('5h');
     expect(alignment).toHaveValue('first_success');
-    expect(screen.getAllByText(/周期: 5 小时/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /周期: 5 小时/ })).toHaveTextContent('周期: 5 小时');
 
     await rendered.user.selectOptions(interval, 'week');
     await rendered.user.selectOptions(alignment, 'calendar');
@@ -1124,7 +1126,7 @@ describe('RecurringLimits', () => {
     expect(screen.getByLabelText('起算方式')).toHaveValue('first_success');
     expect(screen.queryByLabelText('周起始日')).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: '自然边界' })).not.toBeInTheDocument();
-    expect(screen.getAllByText(/周期: 1 小时/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /周期: 1 小时/ })).toHaveTextContent('周期: 1 小时');
 
     await rendered.user.selectOptions(screen.getByLabelText('模式'), 'sliding');
     expect(screen.queryByLabelText('起算方式')).not.toBeInTheDocument();
