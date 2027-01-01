@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { clickLowerEdge, expectWholeWords, withEnlargedView } from '../controls';
+import { clickControlEdge, expectWholeWords, withEnlargedView } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -333,10 +333,23 @@ for (const width of [320, 390, 1440]) {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '120%';
       });
-    await page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const bait = page.locator('.fishing-choice-grid button');
+    await clickControlEdge(bait.nth(1), 'bottom');
+    await expect(bait.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await clickControlEdge(bait.first(), 'bottom');
+    await expect(bait.first()).toHaveAttribute('aria-pressed', 'true');
+    await clickControlEdge(
+      page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }),
+      'bottom',
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const bar = page.locator('.game-actionbar');
     await expect(bar).toContainText('25,000');
-    await bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }).click();
+    await clickControlEdge(
+      bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }),
+      'top',
+    );
     if (offline) {
       const retry = bar.getByRole('button', { name: 'Refresh price' });
       await expect(retry).toBeInViewport();
@@ -850,7 +863,7 @@ for (const language of ['en', 'zh'] as const) {
       await close.focus();
       await page.clock.fastForward(1200);
       await expect.poll(() => fixture.acks).toBe(1);
-      await clickLowerEdge(close);
+      await clickControlEdge(close, 'bottom');
       await expect(notice).toHaveCount(0);
       expect(fixture.starts).toBe(1);
       expect(fixture.settlements).toBe(1);

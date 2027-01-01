@@ -47,6 +47,99 @@
   overflow-wrap: anywhere;
 }
 
+/* The stream can connect or switch to polling during a gesture. Lay out
+   both longer labels in the same cell without announcing inactive text. */
+.rps-stream-label {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+}
+.rps-stream-label > span,
+.rps-stream-label::before,
+.rps-stream-label::after {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.rps-stream-label::before,
+.rps-stream-label::after {
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+.rps-stream-label::before {
+  content: attr(data-connecting);
+}
+.rps-stream-label::after {
+  content: attr(data-polling);
+}
+@container rps-round (width < 235px) {
+  .rps-connection .nb-badge:lang(en) {
+    padding-inline: 2px;
+    gap: 0.25em;
+    border-radius: var(--nb-radius-control);
+    font-size: min(var(--nb-font-size-xs), 13px);
+  }
+}
+
+.rps-queue {
+  container: rps-queue / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.rps-queue :is(h2, p) {
+  margin: 0;
+  text-wrap: pretty;
+}
+.rps-queue .game-wallets {
+  margin-block-start: var(--nb-space-2);
+}
+.rps-queue > .nb-badge,
+.rps-queue > .nb-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-wrap: balance;
+}
+.rps-queue > .nb-badge {
+  justify-self: start;
+}
+.rps-queue > .nb-btn {
+  padding-inline: min(1rem, 4%);
+}
+.rps-queue-time {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
+}
+.rps-queue-time strong {
+  min-inline-size: 4ch;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@container user-shell (width < 22rem) {
+  .rps-queue {
+    padding-inline: min(0.5rem, 3%);
+  }
+}
+@container user-shell (width < 10rem) {
+  .rps-queue {
+    margin-inline: calc(3px - var(--nb-page-gutter));
+  }
+}
+@container rps-queue (width < 200px) {
+  .rps-queue h2 {
+    font-size: min(var(--nb-font-size-lg), 19px);
+  }
+  .rps-queue :is(p, .nb-btn, .game-wallets) {
+    font-size: min(1rem, 16px);
+  }
+  .rps-queue :is(dt, .nb-badge) {
+    font-size: min(var(--nb-font-size-xs), 14px);
+  }
+}
+
 /* Three-Player Duel Seats */
 .rps-seats {
   display: grid;

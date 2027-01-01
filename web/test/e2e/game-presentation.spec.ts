@@ -1,6 +1,12 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
+import {
+  clickControlEdge,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { installRPSStream } from './rps-events';
 import {
   collectConsoleViolations,
@@ -990,6 +996,90 @@ for (const game of ['linklink', 'rps'] as const) {
   });
 }
 
+test('the RPS queue keeps the refund and leave action in the card while connecting', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await signedIn(page);
+  const queue = {
+    id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
+    mode: 'standard',
+    state: 'waiting',
+    revision: '1',
+    deadline: NOW + 60,
+    server_now: NOW,
+    rules_version: 2,
+    payment: { general: '0.001', game: '9.999' },
+  };
+  const home = { kind: 'queue', queue };
+  const routes = await installGameRoutes(page, { rpsHome: home });
+  const attempts: unknown[] = [];
+  await page.route('**/api/games/rps/queue/' + queue.id, async (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    attempts.push(route.request().postDataJSON());
+    routes.setRPSHome(idleHome());
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`${USER_ORIGIN}/games/rps`);
+  const card = page.locator('.rps-queue');
+  const cancel = card.getByRole('button', { name: 'Leave queue and return the entry amount' });
+  await expect(cancel).toBeEnabled();
+  await expectControlsInFrame(cancel, '.rps-queue');
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectControlsInFrame(card.locator('.nb-badge, .game-wallets, button'), '.rps-queue');
+    await expectWholeWords(card.locator('h2, p, button, .nb-badge'));
+    await expect(card.locator('.game-wallets')).toContainText('0.001');
+    await expect(card.locator('.game-wallets')).toContainText('9.999');
+    const offset = () =>
+      cancel.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top - el.closest('.rps-queue')!.getBoundingClientRect().top,
+      );
+    const before = await offset();
+    await emitRPSFrame(page, 'snapshot', home, { revision: '1', identityEpoch: null });
+    await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+    expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
+    await clickControlEdge(cancel, 'bottom');
+    await expect(page.locator('.rps-lobby')).toBeVisible();
+    expect(attempts).toEqual([{ expected_revision: '1' }]);
+  });
+});
+
+test('the last ten seconds keep the decision and gesture buttons in place', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await signedIn(page);
+  await page.clock.install({ time: new Date((NOW - 60) * 1000) });
+  await page.clock.pauseAt(new Date(NOW * 1000));
+  await installGameRoutes(page, { rpsHome: { kind: 'session', session: rpsState({}) } });
+  await page.goto(`${USER_ORIGIN}/games/rps`);
+  const timer = page.locator('.rps-countdown');
+  // Let the lazy route and account bootstrap paint without ticking a full second.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(40);
+      return timer.count();
+    })
+    .toBe(1);
+  await expect(timer.locator('b')).toHaveText('10s');
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+  });
+  const distance = () =>
+    timer.evaluate((el) => {
+      const rock = document.querySelector('.rps-actions button')!;
+      return rock.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+  const before = await distance();
+  await page.clock.runFor(1050);
+  await expect(timer.locator('b')).toHaveText('9s');
+  expect(Math.abs((await distance()) - before)).toBeLessThanOrEqual(1);
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectWholeWords(timer.locator('strong'));
+    await expectControlsInFrame(timer.locator('b'), '.rps-match__status');
+  });
+});
+
 test('RPS stream transitions emphasize a new phase, disable during a gap, and recover on a full snapshot', async ({
   page,
 }) => {
@@ -998,13 +1088,26 @@ test('RPS stream transitions emphasize a new phase, disable during a gap, and re
   const initial = rpsState({ phase: 'gesture', revision: '1', phaseSeq: '1' });
   await installGameRoutes(page, { rpsHome: { kind: 'session', session: initial } });
   await page.goto(`${USER_ORIGIN}/games/rps`);
-  await expect(page.getByRole('button', { name: 'Rock' })).toBeEnabled();
-  await emitRPSFrame(
-    page,
-    'snapshot',
-    { kind: 'session', session: initial },
-    { revision: '1', identityEpoch: '1' },
-  );
+  const rock = page.getByRole('button', { name: 'Rock' });
+  await expect(rock).toBeEnabled();
+  await withEnlargedView(page, 280, 'both', async () => {
+    await rock.focus();
+    const heading = page.locator('.rps-match__heading');
+    const height = () => heading.evaluate((el) => el.getBoundingClientRect().height);
+    await expect(heading.getByText('Connecting…', { exact: true })).toBeVisible();
+    const before = await height();
+    await emitRPSFrame(
+      page,
+      'snapshot',
+      { kind: 'session', session: initial },
+      { revision: '1', identityEpoch: '1' },
+    );
+    const status = heading.locator('.rps-connection');
+    await expect(status).toHaveText('Connected');
+    await expect(status).toMatchAriaSnapshot('- text: Connected');
+    await expect(rock).toBeFocused();
+    expect(Math.abs((await height()) - before)).toBeLessThanOrEqual(1);
+  });
   const dealer = rpsState({ phase: 'dealer_raise', revision: '2', phaseSeq: '2' });
   await emitRPSFrame(
     page,

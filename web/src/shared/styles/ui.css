@@ -294,11 +294,11 @@
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     border-color var(--nb-motion-micro) var(--nb-motion-ease),
     color var(--nb-motion-micro) var(--nb-motion-ease),
-    box-shadow var(--nb-motion-micro) var(--nb-motion-ease),
-    transform var(--nb-motion-micro) var(--nb-motion-ease);
+    box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
 }
-.nb-btn:active:not(:disabled) {
-  transform: translateY(1px);
+/* Moving the button on press can put its top edge below the pointer. */
+.nb-btn:active:not(:disabled):not(:focus-visible, [aria-busy='true']) {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 28%, transparent);
 }
 .nb-btn > .nb-icon {
   width: 1.1em;

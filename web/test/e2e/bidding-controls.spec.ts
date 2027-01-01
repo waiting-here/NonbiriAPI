@@ -1,7 +1,12 @@
 import { expect, test, type Page } from './test';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
-import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  clickControlEdge,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 
@@ -91,7 +96,9 @@ test('both hands keep a full 10 at the old desktop breakpoint', async ({ page })
   const check = await openTable(page, 'bid');
   await withEnlargedView(page, 1024, 'text', async () => {
     const ten = page.locator('.bid-decision button.bid-card').nth(9);
-    await ten.click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await clickControlEdge(ten, 'bottom');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(ten).toHaveAttribute('aria-pressed', 'true');
     const tens = page.locator('.bid-card__corner').filter({ hasText: /^10$/ });
     await expect(tens).toHaveCount(4);

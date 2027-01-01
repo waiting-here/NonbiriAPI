@@ -1,5 +1,5 @@
 import {
-  clickLowerEdge,
+  clickControlEdge,
   expectControlsInFrame,
   expectWholeWords,
   withEnlargedView,
@@ -124,11 +124,18 @@ for (const station of ['admin', 'user'] as const)
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(nav).toBeHidden();
     await expect(toggle).toBeFocused();
-    await clickLowerEdge(toggle);
+    await clickControlEdge(toggle, 'bottom');
     await expect(nav).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(nav).toBeHidden();
     await expect(toggle).toBeFocused();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await clickControlEdge(toggle, 'top');
+      await expect(nav).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(nav).toBeHidden();
+      await expect(toggle).toBeFocused();
+    });
     // A virtual click, like a WebKit pointer click, can leave the previous
     // control focused until the account popover takes focus.
     const account = page.locator('.nb-account-trigger');

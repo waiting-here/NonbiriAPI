@@ -1704,7 +1704,7 @@
           "cuts": "Total fees for all three players this match: platform <platform>{{platform}}</platform>, welfare <welfare>{{welfare}}</welfare>, and Thursday <thursday>{{thursday}}</thursday> credits",
           "welfareCarry": "Welfare carry: <amount>{{amount}}</amount> credits",
           "economyDetails": "Stakes and round details",
-          "tieStreak": "Consecutive free ties {{count}} / {{limit}}",
+          "tieStreak": "Free ties in a row {{count}} / {{limit}}",
           "lastReveal": "Previous round",
           "reveal": {
             "three_equal": "Same answer, three times. Tie!",
@@ -1718,10 +1718,10 @@
           "reminder": "Too much teamwork! Six free ties in a row send the locked pot to the welfare pool.",
           "ultimate": "Final showdown. No dealer or further bets. A tie allows up to six free rematches.",
           "stream": {
-            "connecting": "Connecting to live match updates…",
+            "connecting": "Connecting…",
             "connected": "Connected",
-            "disconnected": "Live updates disconnected. The latest match status is being loaded.",
-            "polling": "Checking match status regularly",
+            "disconnected": "Live updates stopped. Checking the latest match status.",
+            "polling": "Regular updates",
             "gap": "Some live updates were missed. The complete match status is being loaded."
           },
           "leaderboard": {

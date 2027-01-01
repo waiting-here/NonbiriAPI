@@ -1625,9 +1625,9 @@
             "loss": "净亏损",
             "tie": "钱包无变化"
           },
-          "pendingQueue": "等同桌的两位就位…",
-          "pendingQueuePrivacy": "匹配后直接开局。请留在本页，三人都能看到彼此的昵称和头像。",
-          "cancelQueue": "取消排队并退回入场金额",
+          "pendingQueue": "等<term>同桌</term>的<term>两位</term>就位…",
+          "pendingQueuePrivacy": "<term>匹配</term>后直接<term>开局。</term>请<term>留在</term><term>本页，</term>三人都能看到彼此的<term>昵称</term>和<term>头像。</term>",
+          "cancelQueue": "<term>取消排队</term><term>并退回</term><term>入场金额</term>",
           "match": {
             "title": "实时对局"
           },
@@ -1682,7 +1682,7 @@
             "allIn": "全押",
             "managed": "自动操作：{{count}} 次"
           },
-          "queuePayment": "入场付款 · 取消匹配时按原币种退回",
+          "queuePayment": "<term>入场付款</term> · <term>取消匹配</term>时按原<term>币种</term><term>退回</term>",
           "fun": {
             "none": "暂无已完成数据",
             "insufficient": "已打 {{count}} 局 · 满 10 局看统计",
@@ -1718,10 +1718,10 @@
           "reminder": "默契过头了！连续第 6 次免费平局，锁定的奖池就会转入低保池。",
           "ultimate": "终极对决只比手势。没有庄家，不再下注。平手后最多再免费比 6 次。",
           "stream": {
-            "connecting": "正在连接对局实时更新…",
+            "connecting": "正在连接…",
             "connected": "已连接",
             "disconnected": "实时更新已断开，正在重新读取最新对局状态。",
-            "polling": "正在定时更新对局状态",
+            "polling": "定时更新中",
             "gap": "部分实时更新未收到，正在重新读取完整对局状态。"
           },
           "leaderboard": {

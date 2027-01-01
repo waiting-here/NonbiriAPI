@@ -10,7 +10,12 @@ import { USER_ORIGIN } from './ports';
 import { pixelContrastSamples } from './appearance-contrast';
 import { loanActivity } from '../fixtures/loans';
 import { gachaSnapshot } from '../fixtures/gacha';
-import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  clickControlEdge,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 
 type Locator = ReturnType<Page['locator']>;
 const defaultRules = {
@@ -299,30 +304,7 @@ test('the lower edge of a card stays clickable on hover in each catalogue', asyn
   const entries = await ratedFixture(page, 'light');
   await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
   async function openFromEdge(card: Locator) {
-    await page.mouse.move(0, 0);
-    await card.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await expect(card).toBeInViewport({ ratio: 1 });
-    const point = await card.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const x = Math.floor(box.left + box.width / 2);
-      // The rotated preview's lower edge is above its bounding box at the centre.
-      let y = Math.floor(box.bottom) - 1;
-      while (y > box.top && !el.contains(document.elementFromPoint(x, y))) y--;
-      return { x, y: y - 1 };
-    });
-    await card.hover();
-    await card.evaluate(async (el) => {
-      await Promise.allSettled(
-        el
-          .getAnimations()
-          .filter((a) => a instanceof CSSTransition)
-          .map((a) => a.finished),
-      );
-    });
-    expect(
-      await card.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
-    ).toBe(true);
-    await page.mouse.click(point.x, point.y);
+    await clickControlEdge(card, 'bottom');
     await expect(
       page.locator('dialog[open] .gacha-card, dialog[open] .gacha-spotlight__stage').first(),
     ).toBeVisible();

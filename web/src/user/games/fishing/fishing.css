@@ -1454,15 +1454,9 @@
   .fishing-choice-grid button,
   .fishing-count button {
     transition:
-      transform var(--nb-motion-micro) var(--nb-motion-ease),
       border-color var(--nb-motion-micro) var(--nb-motion-ease),
       background-color var(--nb-motion-micro) var(--nb-motion-ease),
       box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
-  }
-
-  .fishing-choice-grid button:hover:not(:disabled),
-  .fishing-count button:hover:not(:disabled) {
-    transform: translateY(-1px);
   }
 
   .fishing-stage__caustics {

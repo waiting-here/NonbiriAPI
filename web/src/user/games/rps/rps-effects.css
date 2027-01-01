@@ -184,7 +184,10 @@
 }
 
 .rps-countdown b {
+  /* Keep the label and gesture controls still as 10 seconds becomes 9. */
   flex-shrink: 0;
+  min-inline-size: 3.25ch;
+  text-align: center;
   white-space: nowrap;
   font-size: 1.75rem;
   line-height: 1.1;
@@ -897,6 +900,25 @@
   }
 }
 @container rps-round (width < 23rem) {
+  .rps-match__status {
+    padding-inline: min(var(--nb-space-3), 4%);
+  }
+  .rps-countdown {
+    flex-direction: column;
+    gap: 0.2rem;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .rps-countdown b {
+    min-inline-size: 0;
+    font-size: min(1.75rem, 38px);
+  }
+  .rps-countdown small {
+    font-size: min(var(--nb-font-size-xs), 0.5em);
+  }
+  .rps-phase-banner {
+    padding-inline: min(0.6rem, 3%);
+  }
   .rps-pool-strip {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -918,6 +940,21 @@
   }
   .rps-actions button {
     padding-inline: min(0.5rem, 6%);
+  }
+}
+@container rps-round (width < 200px) {
+  .rps-match__heading h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 19px);
+  }
+  .rps-phase-instruction:lang(en),
+  .rps-countdown strong:lang(en) {
+    font-size: min(1rem, 17px);
+  }
+  .rps-phase-banner strong:lang(en) {
+    font-size: min(var(--nb-font-size-md), 17px);
+  }
+  .rps-phase-banner p:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 16px);
   }
 }
 @container rps-round (width < 17rem) {
@@ -981,17 +1018,20 @@
   .rps-actions button,
   .rps-modes > button {
     transition:
-      transform var(--nb-motion-micro) var(--nb-motion-ease),
       border-color var(--nb-motion-micro) var(--nb-motion-ease),
       background-color var(--nb-motion-micro) var(--nb-motion-ease),
       box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
   }
 
-  .rps-actions button:hover:not(:disabled) {
+  .rps-actions .rps-gesture-art {
+    transition: transform var(--nb-motion-micro) var(--nb-motion-ease);
+  }
+
+  .rps-actions button:hover:not(:disabled) .rps-gesture-art {
     transform: translateY(-3px);
   }
 
-  .rps-actions button:active:not(:disabled) {
+  .rps-actions button:active:not(:disabled) .rps-gesture-art {
     transform: scale(0.96);
   }
 
@@ -1021,8 +1061,5 @@
   .rps-result-hero::before {
     animation: none !important;
     transition: none !important;
-  }
-  .rps-actions button:hover:not(:disabled) {
-    transform: none;
   }
 }

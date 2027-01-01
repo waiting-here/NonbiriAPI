@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { clickControlEdge } from '../controls';
 import { installRPSStream } from './rps-events';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
@@ -276,7 +277,7 @@ test('RPS separates past reveals from hidden choices and keeps its hidden ending
     );
   }
   await stats.first().click();
-  await page.locator('.rps-actions button').first().click();
+  await clickControlEdge(page.locator('.rps-actions button').first(), 'bottom');
   const ending = page.locator('.rps-result--ascension');
   await expect(ending).toBeVisible();
   // Only viewing the net change acknowledges a result. At 200% the whole report is taller than the screen.

@@ -1,5 +1,5 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import { clickLowerEdge } from '../controls';
+import { clickControlEdge } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
@@ -25,7 +25,7 @@ test('a game opens from the lower edge of the card with motion enabled', async (
   const target = page.locator('a.game-center-card--rps');
   await expect(target).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await clickLowerEdge(target);
+  await clickControlEdge(target, 'bottom');
   await expect(page).toHaveURL(USER_ORIGIN + '/games/rps');
 });
 

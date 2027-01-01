@@ -1738,7 +1738,7 @@ describe('beta.1 game pages', () => {
       timeout: 2500,
     });
     expect(fetchMock.mock.calls.some(([path]) => String(path) === '/api/events')).toBe(false);
-    expect(screen.getByText('Checking match status regularly')).toBeInTheDocument();
+    expect(screen.getByText('Regular updates')).toBeInTheDocument();
   });
 
   it('keeps a newer identity epoch when a slower state GET resolves late', async () => {

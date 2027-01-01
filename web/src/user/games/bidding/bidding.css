@@ -896,7 +896,6 @@
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .bid-card:not(:disabled):hover {
-    transform: translateY(-4px);
     border-color: var(--bid-gold);
     box-shadow:
       0 6px 14px rgb(18 28 24 / 0.14),

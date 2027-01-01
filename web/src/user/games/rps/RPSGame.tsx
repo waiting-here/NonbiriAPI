@@ -201,7 +201,15 @@ function LobbyText({
   name,
   seconds,
 }: {
-  name: `rps.mode.${RPSMode}Help` | 'rps.base' | 'rps.entry' | 'rps.queueTime';
+  name:
+    | `rps.mode.${RPSMode}Help`
+    | 'rps.base'
+    | 'rps.entry'
+    | 'rps.queueTime'
+    | 'rps.pendingQueue'
+    | 'rps.pendingQueuePrivacy'
+    | 'rps.queuePayment'
+    | 'rps.cancelQueue';
   seconds?: number;
 }) {
   return (
@@ -456,7 +464,13 @@ function Match({
             <StatusBadge
               tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
             >
-              {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+              <span
+                className="rps-stream-label"
+                data-connecting={text('rps.stream.connecting')}
+                data-polling={text('rps.stream.polling')}
+              >
+                <span>{text(`rps.stream.${stream}` as 'rps.stream.connected')}</span>
+              </span>
             </StatusBadge>
             {lease !== 'active' ? (
               <StatusBadge tone={lease === 'lost' || lease === 'stopped' ? 'bad' : 'warn'}>
@@ -1504,21 +1518,22 @@ export function RPSGame() {
       ) : null}
       {queue ? (
         <Card className="rps-queue">
-          <h2>{text('rps.pendingQueue')}</h2>
-          <p>{text('rps.pendingQueuePrivacy')}</p>
+          <h2>
+            <LobbyText name="rps.pendingQueue" />
+          </h2>
+          <p>
+            <LobbyText name="rps.pendingQueuePrivacy" />
+          </p>
           {queue.payment ? (
             <div>
-              <p>{text('rps.queuePayment')}</p>
+              <p>
+                <LobbyText name="rps.queuePayment" />
+              </p>
               <GamePayment payment={queue.payment} />
             </div>
           ) : null}
-          <StatusBadge
-            tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
-          >
-            {text(`rps.stream.${stream}` as 'rps.stream.connected')}
-          </StatusBadge>
-          <p>
-            {text(`rps.mode.${queue.mode}`)} · {queueRemaining ?? 0}s
+          <p className="rps-queue-time">
+            <LobbyModeName mode={queue.mode} /> <strong>{queueRemaining ?? 0}s</strong>
           </p>
           <button
             type="button"
@@ -1533,8 +1548,16 @@ export function RPSGame() {
               })
             }
           >
-            {text('rps.cancelQueue')}
+            <span>
+              <LobbyText name="rps.cancelQueue" />
+            </span>
           </button>
+          {/* A reconnect notice can change height while the user is leaving. */}
+          <StatusBadge
+            tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
+          >
+            {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+          </StatusBadge>
         </Card>
       ) : null}
       {session ? (
