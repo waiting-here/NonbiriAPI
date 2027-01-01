@@ -1053,6 +1053,7 @@ export function RPSGame() {
   const [tutorialPage, setTutorialPage] = useState(0);
   const [tutorialVisibility, setTutorialVisibility] = useState<'auto' | 'open' | 'closed'>('auto');
   const [tutorialSaveFailed, setTutorialSaveFailed] = useState(false);
+  const queueButton = useRef<HTMLButtonElement>(null);
   const [deathmatchReview, setDeathmatchReview] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [operationState, setOperationState] = useState<'idle' | 'sending' | 'unknown'>('idle');
@@ -1651,6 +1652,7 @@ export function RPSGame() {
             <button
               type="button"
               className="nb-btn nb-btn--primary"
+              ref={queueButton}
               disabled={!canQueue || operationState !== 'idle'}
               onClick={() => {
                 if (displayedMode === 'deathmatch') setDeathmatchReview(true);
@@ -1692,6 +1694,7 @@ export function RPSGame() {
       ) : null}
       <ConfirmDialog
         open={deathmatchReview && home?.kind === 'idle' && operationState !== 'unknown'}
+        triggerRef={queueButton}
         title={<LobbyModeName mode="deathmatch" />}
         description={
           <Trans

@@ -940,6 +940,60 @@ test.describe('RPS dealer and follower controls', () => {
   });
 });
 
+const scrollbarTest = test.extend({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+for (const game of ['linklink', 'rps'] as const) {
+  scrollbarTest(
+    `${game} restores the entry button after cancelling on a phone`,
+    async ({ page }) => {
+      const errors = collectConsoleViolations(page);
+      const writes: string[] = [];
+      const phone = { width: 393, height: 741 };
+      await page.setViewportSize(phone);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await signedIn(page);
+      await installGameRoutes(page, { linkHome: linkCompletedSummary(), rpsHome: idleHome() });
+      await page.route('**/api/games/**', (route) => {
+        if (route.request().method() === 'GET') return route.fallback();
+        writes.push(route.request().method());
+        return route.fulfill({ status: 405, json: {} });
+      });
+      await page.goto(`${USER_ORIGIN}/games/${game}`);
+      if (game === 'rps') await page.locator('[data-mode="deathmatch"]').press('Space');
+
+      const bar = page.locator('.game-actionbar');
+      const start = bar.getByRole('button');
+      const dialog = page.getByRole('alertdialog');
+      await expect(bar).toHaveCSS('position', 'fixed');
+      await start.press('Enter');
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(start).toBeFocused();
+      await expect(bar).toHaveCSS('position', 'fixed');
+      await start.click();
+      await expect(dialog).toBeVisible();
+      await page.setViewportSize({ width: 741, height: 393 });
+      await expect(bar).not.toHaveCSS('position', 'fixed');
+      await dialog.locator('.nb-dialog-actions button').first().press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(start).toBeFocused();
+      await expect(start).toBeInViewport({ ratio: 1 });
+      if (game === 'linklink') {
+        const again = page.locator('.linklink-summary__cta');
+        await again.press('Enter');
+        await expect(dialog).toBeVisible();
+        await page.setViewportSize(phone);
+        await expect(bar).toHaveCSS('position', 'fixed');
+        await page.keyboard.press('Escape');
+        await expect(again).toBeFocused();
+      }
+      expect(writes).toEqual([]);
+      errors.assertNone();
+    },
+  );
+}
+
 for (const game of ['linklink', 'rps'] as const) {
   test(`${game} keeps the clock and continuation warning readable while the lease is pending or lost`, async ({
     page,

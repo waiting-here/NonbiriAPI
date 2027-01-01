@@ -11,6 +11,7 @@ interface ConfirmDialogProps {
   confirmLabel: ReactNode;
   cancelLabel?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  triggerRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
   confirmDisabled?: boolean;
   danger?: boolean;
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   returnFocusRef,
+  triggerRef,
   busy = false,
   confirmDisabled = false,
   danger = false,
@@ -64,6 +66,7 @@ export function ConfirmDialog({
       busy={busy}
       initialFocusRef={initialFocusRef}
       returnFocusRef={returnFocusRef}
+      triggerRef={triggerRef}
       className="dialog nb-dialog"
       backdropClassName="dialog-backdrop nb-dialog-backdrop nb-confirm-backdrop"
       role="alertdialog"

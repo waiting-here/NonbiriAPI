@@ -3,7 +3,7 @@ import { CreditNumber } from '@shared/components/CreditNumber';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
 import { useRankingDestination } from '../common/rankingNavigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
@@ -167,9 +167,11 @@ function SummaryCrest({ completed }: { readonly completed: boolean }) {
 
 function SummaryCard({
   summary,
+  newGameRef,
   onNew,
 }: {
   readonly summary: LinkLinkSummary;
+  readonly newGameRef: Ref<HTMLButtonElement>;
   readonly onNew: () => void;
 }) {
   const { text } = useGameCopy();
@@ -223,6 +225,7 @@ function SummaryCard({
       </dl>
       <button
         type="button"
+        ref={newGameRef}
         className="nb-btn nb-btn--primary linklink-summary__cta"
         onClick={onNew}
       >
@@ -329,7 +332,9 @@ export function LinkLinkGame() {
   useRankingDestination(snapshot.isPending || (!maintenance && current.isPending), {
     show: setRankingsOpen,
   });
-  const [review, setReview] = useState(false);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const newGameButton = useRef<HTMLButtonElement>(null);
+  const [review, setReview] = useState<'lobby' | 'summary' | null>(null);
   const [abandonReview, setAbandonReview] = useState(false);
   const [selection, setSelection] = useState<{
     readonly identity: string;
@@ -412,7 +417,7 @@ export function LinkLinkGame() {
       try {
         if (intent.kind === 'start') {
           if (!adopt(await startLinkLink(intent.spec, intent.key))) await refetchCurrent();
-          setReview(false);
+          setReview(null);
         } else if (intent.kind === 'match') {
           const before = isActiveLinkLink(current.data) ? current.data : null;
           const { result: next, path } = await matchLinkLink(intent.value);
@@ -471,7 +476,7 @@ export function LinkLinkGame() {
           void queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
       } catch (error) {
         setMutationError(error);
-        if (intent.kind === 'start') setReview(false);
+        if (intent.kind === 'start') setReview(null);
         if (intent.kind === 'abandon') setAbandonReview(false);
         if (isResponseUnknown(error)) setMutationState('unknown');
         else {
@@ -738,10 +743,11 @@ export function LinkLinkGame() {
           ) : null}
           <SummaryCard
             summary={summary}
+            newGameRef={newGameButton}
             onNew={() => {
               setSelectedSpec(summary.spec);
               setAnimation(null);
-              setReview(true);
+              setReview('summary');
             }}
           />
         </>
@@ -797,8 +803,9 @@ export function LinkLinkGame() {
             <button
               type="button"
               className="nb-btn nb-btn--primary"
+              ref={startButton}
               disabled={!canStart || mutationState !== 'idle'}
-              onClick={() => setReview(true)}
+              onClick={() => setReview('lobby')}
             >
               {text('linklink.start', { spec: selectedSpec })}
             </button>
@@ -818,7 +825,8 @@ export function LinkLinkGame() {
         </div>
       ) : null}
       <ConfirmDialog
-        open={review}
+        open={review !== null}
+        triggerRef={review === 'summary' ? newGameButton : startButton}
         title={text(freeSpec ? 'linklink.startReviewFree' : 'linklink.startReview')}
         description={
           <Trans
@@ -830,7 +838,7 @@ export function LinkLinkGame() {
         busy={mutationState === 'sending'}
         confirmDisabled={!canStart || mutationState !== 'idle'}
         showClose
-        onCancel={() => setReview(false)}
+        onCancel={() => setReview(null)}
         onConfirm={() =>
           void execute({ kind: 'start', spec: selectedSpec, key: createIdempotencyKey() })
         }

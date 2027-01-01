@@ -4,7 +4,11 @@ export function spansViewportBottom(bar: HTMLElement, rect = bar.getBoundingClie
   const root = bar.ownerDocument.documentElement;
   return (
     Math.abs(rect.left) <= 1 &&
-    Math.abs(rect.right - root.clientWidth) <= 1 &&
+    // A modal can lock scrolling but retain a stable gutter. In Chromium
+    // clientWidth then includes the gutter while fixed elements still exclude it.
+    (Math.abs(rect.right - root.clientWidth) <= 1 ||
+      (getComputedStyle(root).scrollbarGutter === 'stable' &&
+        Math.abs(rect.right - root.getBoundingClientRect().right) <= 1)) &&
     Math.abs(rect.bottom - root.clientHeight) <= 1
   );
 }
