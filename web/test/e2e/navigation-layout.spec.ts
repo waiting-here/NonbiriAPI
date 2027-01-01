@@ -40,11 +40,17 @@ test('the enlarged announcement link and public brand fit before and after navig
   await expect(short).toBeVisible();
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   await expect.poll(fits).toBe(true);
+  const checkFooter = async () => {
+    await expectWholeWords(footer.locator(':scope > span:first-child, a'));
+    await expect.poll(fits).toBe(true);
+  };
+  await withEnlargedView(page, 280, 'both', checkFooter);
   await footer.locator('a[href="/privacy"]').click();
   const brand = page.locator('.nb-public-shell__header .nb-brand');
   await expect(brand).toHaveText(siteName);
   await expect.poll(fits).toBe(true);
   await withEnlargedView(page, 280, 'both', async () => {
+    await checkFooter();
     const theme = page.locator('.nb-public-shell__actions .theme-select');
     await expectControlsInFrame(theme, '.nb-public-shell__actions');
     await assertReadableSelection(theme);
