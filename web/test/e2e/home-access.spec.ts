@@ -1,5 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { limitedActivity } from '../fixtures/limitedActivities';
+import { loanActivity } from '../fixtures/loans';
+import { attendancePage } from '../unit/attendance';
 import {
   clickDisclosure,
   expectControlsInFrame,
@@ -243,6 +246,88 @@ async function capture(page: Page, name: string, locale: string, metrics: unknow
       });
     }
 }
+test('the home reminder lands on sign-in after late cards unless the reader moved on', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await mockHome(page, { key: false, models: false, charity: false, posts: 0, reads: [] }, 'en');
+  await page.route(USER_ORIGIN + '/api/attendance/entry', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        signable_count: 1,
+        first_title: 'Autumn days',
+        site_date: '2026-11-03',
+        timezone_offset_minutes: 480,
+      },
+    }),
+  );
+  await page.route(USER_ORIGIN + '/api/events', (route) =>
+    route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
+  );
+  await page.route(USER_ORIGIN + '/api/activities', (route) =>
+    route.fulfill({ json: loanActivity() }),
+  );
+  await page.route(USER_ORIGIN + '/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+  );
+  await page.route(USER_ORIGIN + '/api/attendance?*', (route) =>
+    route.fulfill({ json: attendancePage() }),
+  );
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/attendance'))
+      writes.push(request.method());
+  });
+  const heading = page.getByRole('heading', { name: 'Sign-in activities', exact: true });
+  const reminder = page.locator('.home-reminder[href="/activities#attendance"]');
+  const visibleHeading = async () => {
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        heading.evaluate(
+          (node) =>
+            node.getBoundingClientRect().top -
+            document.querySelector('.site-header')!.getBoundingClientRect().bottom,
+        ),
+      )
+      .toBeGreaterThanOrEqual(0);
+  };
+  for (const interrupt of [false, true]) {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      USER_ORIGIN + '/api/limited-activities',
+      async (route) => {
+        await ready;
+        await route.fulfill({ json: [limitedActivity({ visible: true })] });
+      },
+      { times: 1 },
+    );
+    await page.goto(USER_ORIGIN);
+    await reminder.press('Enter');
+    try {
+      await visibleHeading();
+      if (interrupt) {
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
+      }
+    } finally {
+      release();
+    }
+    await expect(page.locator('a[href="/activities/picture-book"]')).toBeVisible();
+    if (interrupt) await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
+    else await visibleHeading();
+  }
+  expect(writes).toEqual([]);
+});
+
 test('setup stays in place after completing the final step', async ({ page }) => {
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');

@@ -6,7 +6,7 @@ import {
   StatusBadge,
   WrappingSelect,
 } from '@shared/components/ui';
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -55,10 +55,12 @@ export function LimitedActivitiesSection({
   hideEmpty = false,
   children,
   nextHeading,
+  onDirectoryReady,
 }: {
   hideEmpty?: boolean;
   children?: ReactNode;
   nextHeading?: () => HTMLHeadingElement | null;
+  onDirectoryReady?: (ready: boolean) => void;
 } = {}) {
   const text = useActivityText(),
     session = useUserSession(),
@@ -71,6 +73,9 @@ export function LimitedActivitiesSection({
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const read = useActivityReadRetry(query, heading, { nextHeading });
+  useLayoutEffect(() => {
+    onDirectoryReady?.(!query.isPending);
+  }, [query.isPending, onDirectoryReady]);
   if (hideEmpty && query.data?.length === 0 && !query.error && !children) return null;
   return (
     <section className="limited-section" aria-label={text('common.limitedTimeActivities')}>

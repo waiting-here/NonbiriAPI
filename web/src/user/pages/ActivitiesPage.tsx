@@ -3,6 +3,7 @@ import { supportsAccountStream } from '@shared/query/accountStream';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActivityReadRetry } from '../components/useActivityReadRetry';
+import { useAttendanceDestination } from '../components/activityNavigation';
 import { ActivityReadError, isInvalidActivityResponse } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -210,6 +211,7 @@ function ActivitiesContent() {
   const activities = useActivities();
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
+  const attendance = useAttendanceDestination(attendanceHeading, gacha.isPending);
   const accountID = session.data?.user.id;
   const live = supportsAccountStream();
   const recoverFirst =
@@ -236,6 +238,7 @@ function ActivitiesContent() {
       <LimitedActivitiesSection
         key={accountID}
         hideEmpty
+        onDirectoryReady={attendance.onDirectoryReady}
         nextHeading={() => attendanceHeading.current ?? permanentHeading.current}
       >
         {gacha.data?.enabled && gacha.data.pools.length > 0 ? (
@@ -247,6 +250,7 @@ function ActivitiesContent() {
           key={accountID}
           account={accountID}
           headingRef={attendanceHeading}
+          showEmpty={attendance.requested}
           nextHeading={() => permanentHeading.current}
         />
       )}

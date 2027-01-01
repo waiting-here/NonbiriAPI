@@ -1,8 +1,12 @@
 .attendance-section {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + 8px);
   container: attendance-section / inline-size;
   display: grid;
   gap: var(--nb-space-4);
   min-width: 0;
+}
+.attendance-section > .nb-section-head h2 {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + 8px);
 }
 .attendance-grid {
   display: grid;

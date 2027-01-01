@@ -347,10 +347,12 @@ export function AttendanceSection({
   account,
   headingRef,
   nextHeading,
+  showEmpty = false,
 }: {
   account: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   nextHeading?: () => HTMLHeadingElement | null;
+  showEmpty?: boolean;
 }) {
   const { t } = useTranslation();
   const { query, pager } = useAttendancePage(false, account);
@@ -371,7 +373,7 @@ export function AttendanceSection({
   });
   const items = query.data?.items ?? [];
   const paused = query.data?.available === false;
-  if (!query.error && query.data?.available && query.data.total === 0) {
+  if (!showEmpty && !query.error && query.data?.available && query.data.total === 0) {
     return null;
   }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
