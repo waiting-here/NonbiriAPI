@@ -1785,6 +1785,21 @@ for (const theme of ['light', 'dark'] as const)
         .filter({ has: page.getByRole('heading', { name: '星月神话', exact: true }) });
       await expect(special).toContainText('ChatGPT');
       await expect(special.locator('.gacha-pool-entry__schedule')).toBeVisible();
+      await expect(page.locator('.gacha-pool-entry__featured').first()).toContainText(
+        '万象化身·DeepSeek和万象化身·Gemini',
+      );
+      if (width === 390) {
+        await withEnlargedView(page, 280, 'both', async () => {
+          const open = main.getByRole('link', { name: '开启星光收藏册' });
+          await expectControlsInFrame(open, '.gacha-entry');
+          await expectWholeWords(main.locator('h2, a'), '抽卡模拟器|开启|星光收藏册');
+          await expectWholeWords(
+            page.locator('.gacha-pool-entry .limited-entry__copy'),
+            '夏夜花火|星月神话|万象化身|[a-zA-Z]{3,}|[0-9]{2,}',
+          );
+          await open.click({ trial: true });
+        });
+      }
       await expect(special.locator('img')).toHaveAttribute(
         'src',
         /^\/assets\/gacha\/covers\/l\.webp\?v=[0-9a-f]{16}$/,
@@ -1861,6 +1876,25 @@ for (const theme of ['light', 'dark'] as const)
     });
   }
 
+async function expectCoverTextInFrame(cover: Locator) {
+  const copy = cover.locator(
+    '.gacha-pool-entry__hint, .nb-artwork-placeholder > :is(strong, small)',
+  );
+  await expectControlsInFrame(copy, '.limited-entry__cover');
+  await expectWholeWords(copy);
+  const bounds = (await cover.boundingBox())!;
+  expect(bounds.height).toBeGreaterThanOrEqual((bounds.width * 9) / 16 - 1);
+  expect(
+    await copy.evaluateAll((parts) =>
+      parts.every((part) => {
+        const frame = part.closest('.limited-entry__cover')!.getBoundingClientRect();
+        const box = part.getBoundingClientRect();
+        return box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
+      }),
+    ),
+  ).toBe(true);
+}
+
 for (const theme of ['light', 'dark'] as const)
   for (const width of [1440, 390]) {
     test(`rated gacha cover toggles without navigation ${theme} ${width}`, async ({ page }) => {
@@ -1877,8 +1911,22 @@ for (const theme of ['light', 'dark'] as const)
       await expect(cover).toHaveAttribute('aria-pressed', 'false');
       await expect(cover.locator('img')).toHaveAttribute('src', '/assets/gacha/covers/s.webp');
       await expectBlurred(cover);
+      await expectCoverTextInFrame(cover);
       await expect(entry.locator('.gacha-pool-entry__hint')).toBeVisible();
+      await expect(entry.locator('.gacha-pool-entry__featured')).toHaveText(
+        'Limited cards: Sweet Hide-and-Seek · ChatGPT and Sweet Hide-and-Seek · Claude',
+      );
       await expect(text).toHaveAttribute('href', '/activities/gacha?pool=' + ratedEntrance.id);
+      if (width === 390) {
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expectCoverTextInFrame(cover);
+          const home = page.locator('.gacha-entry');
+          await expectControlsInFrame(home.getByRole('link'), '.gacha-entry');
+          await expectWholeWords(home.locator('.gacha-entry__body'));
+          await expectWholeWords(text);
+          await expectBlurred(cover);
+        });
+      }
       if (process.env.NONBIRI_VISUAL_DIR) {
         await entry.screenshot({
           path: resolve(
@@ -1958,6 +2006,11 @@ test('disabled R-18 policy keeps the banner placeholder while its text link stil
       true,
     );
   }
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectCoverTextInFrame(cover);
+    await expect(cover).toBeDisabled();
+    await expect(entry.locator('img')).toHaveCount(0);
+  });
   await entry.getByRole('link').click();
   await expect(page).toHaveURL(USER_ORIGIN + '/activities/gacha?pool=' + ratedEntrance.id);
   await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
