@@ -45,6 +45,28 @@ test('the enlarged announcement link and public brand fit before and after navig
     await expect.poll(fits).toBe(true);
   };
   await withEnlargedView(page, 280, 'both', checkFooter);
+  await withEnlargedView(page, 475, 'both', async () => {
+    await page.setViewportSize({ width: 475, height: 740 });
+    const header = page.locator('.nb-user-header');
+    await expect(header).toHaveCSS('position', 'sticky');
+    const terms = footer.locator('a[href="/terms"]');
+    await terms.focus();
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+    );
+    for (const href of ['/privacy', '/report', '/announcements']) {
+      await page.keyboard.press('Shift+Tab');
+      const link = footer.locator('a[href="' + href + '"]');
+      await expect(link).toBeFocused();
+      await expect
+        .poll(async () => {
+          const box = (await link.boundingBox())!;
+          const top = (await header.boundingBox())!;
+          return box.y >= top.y + top.height && box.y + box.height <= page.viewportSize()!.height;
+        })
+        .toBe(true);
+    }
+  });
   await footer.locator('a[href="/privacy"]').click();
   const brand = page.locator('.nb-public-shell__header .nb-brand');
   await expect(brand).toHaveText(siteName);

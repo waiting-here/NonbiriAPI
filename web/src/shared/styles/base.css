@@ -56,7 +56,7 @@ html:where(:has(.nb-public-shell > #main)) {
 /* A return to the list may focus a button without matching :focus-visible.
  * Explicit detail jumps and the skip link position their own non-tabbable
  * targets. Keep measured action bar overrides more specific. */
-html:where(:has(#main :focus:not([tabindex='-1']))) {
+html:where(:has(#main :focus:not([tabindex='-1']), .nb-page-footer a:focus)) {
   scroll-padding-block: min(45vh, calc(var(--nb-header-height, 3.85rem) + 8px)) 8px;
 }
 
