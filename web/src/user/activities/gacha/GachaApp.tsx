@@ -1552,9 +1552,25 @@ export function GachaApp({
           )}
           <footer className="gacha-footer">
             <p>
-              {t(
-                '抽卡没有常规积分收益，卡牌不能交易或换回积分。每集齐一个主题，可到收藏册领一次奖励。',
-                'Draws have no regular credit payout. You can’t trade cards or turn them into credits. Claim one reward per complete theme in your collection.',
+              {withWordBreaks(
+                t(
+                  '抽卡没有常规积分收益，卡牌不能交易或换回积分。每集齐一个主题，可到收藏册领一次奖励。',
+                  'Draws have no regular credit payout. You can’t trade cards or turn them into credits. Claim one reward per complete theme in your collection.',
+                ),
+                [
+                  '抽卡',
+                  '常规',
+                  '积分',
+                  '收益',
+                  '卡牌',
+                  '不能',
+                  '交易',
+                  '换回',
+                  '集齐',
+                  '主题',
+                  '收藏册',
+                  '奖励',
+                ],
               )}
             </p>
             <span>{t('悠哉 · 收集一点点开心', 'NONBIRI · COLLECT A LITTLE JOY')}</span>

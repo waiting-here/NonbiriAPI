@@ -520,6 +520,7 @@ scrollbarTest(
   'pool and activity tabs stay usable over a background at high zoom',
   async ({ page }) => {
     const enters = await prepareThemedTabs(page);
+    await expectWholeWords(page.locator('.gacha-footer p'));
     const tabs = page.locator('.gacha-topbar [role=tab]');
     const reward = tabs.nth(1).locator('.gacha-reward-dot');
     await expect(reward).toHaveText('2');
@@ -563,6 +564,10 @@ scrollbarTest(
   async ({ page }) => {
     const enters = await prepareThemedTabs(page, 'zh');
     await page.getByRole('tab', { name: /^我的图鉴/ }).click();
+    await expectWholeWords(
+      page.locator('.gacha-footer p'),
+      '抽卡|常规|积分|收益|卡牌|不能|交易|换回|集齐|主题|收藏册|奖励',
+    );
     for (const title of ['本源回响·DeepSeek', '悠哉日常·DeepSeek']) {
       const card = page.getByRole('button', { name: new RegExp('^' + title + ',') });
       await card.press('Enter');

@@ -732,6 +732,11 @@
 }
 .gacha-footer p {
   margin: 0;
+  min-width: 0;
+  text-wrap: balance;
+}
+.gacha-footer p:has(wbr) {
+  word-break: keep-all;
 }
 .gacha-footer > span {
   letter-spacing: 0.12em;
@@ -2699,6 +2704,10 @@ html:has(.gacha-toast) {
   }
 }
 @container gacha-shell (width < 22rem) {
+  .gacha-footer {
+    margin-inline: min(4%, var(--nb-space-4));
+    font-size: min(var(--nb-font-size-xs), 18px);
+  }
   .gacha-drawbar {
     padding-inline: 4%;
   }
@@ -2716,6 +2725,12 @@ html:has(.gacha-toast) {
   .gacha-draw-actions .nb-btn small {
     font-size: min(var(--nb-font-size-xs), 0.92em);
     word-break: keep-all;
+  }
+}
+@container gacha-shell (width < 158px) {
+  .gacha-footer {
+    font-size: min(var(--nb-font-size-xs), 14px);
+    line-height: 1.5;
   }
 }
 /* At large text sizes the fixed draw bar and site header can leave less
