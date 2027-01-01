@@ -8,7 +8,74 @@ import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { gachaSnapshot } from '../fixtures/gacha';
 import { attendanceAssets, attendancePage, attendancePeriod } from '../unit/attendance';
 import { loanActivity } from '../fixtures/loans';
+import { limitedActivity } from '../fixtures/limitedActivities';
 import { mockConnectionResources } from './connection-fixtures';
+
+const scrollingActivityTest = test.extend({
+  launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] },
+});
+for (const locale of ['zh', 'en'])
+  scrollingActivityTest(
+    `activity directory keeps headings and statuses legible at high zoom in ${locale}`,
+    async ({ page }) => {
+      await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+      await mockRoleSession(page, 'user', 'user');
+      await mockPublicConfig(page, 'user');
+      const book = limitedActivity({
+        visible: true,
+        status: locale === 'zh' ? 'scheduled' : 'unavailable',
+      });
+      const fish = {
+        ...book,
+        key: 'fat-fish',
+        cover_key: 'fat-fish',
+        name: 'Fat Fish',
+        module_config: {},
+        status: 'paused',
+        paused: true,
+      };
+      await page.route('**/api/events', (route) =>
+        route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
+      );
+      await page.route('**/api/appearance', (route) =>
+        route.fulfill({
+          json: {
+            selected: 'heart-moment',
+            visible: ['default', 'heart-moment'],
+            unlocked: ['default', 'heart-moment'],
+            updated_at: null,
+            moment: 'cover:permanent',
+            moments: ['cover:permanent'],
+          },
+        }),
+      );
+      await page.route('**/api/activities', (route) => route.fulfill({ json: loanActivity() }));
+      await page.route('**/api/attendance?*', (route) => route.fulfill({ json: attendancePage() }));
+      await page.route('**/api/limited-activities', (route) =>
+        route.fulfill({ json: [book, fish] }),
+      );
+      await page.route('**/api/gacha/entry', (route) =>
+        route.fulfill({ json: { enabled: false, entered: false, pools: [] } }),
+      );
+      await page.goto(USER_ORIGIN + '/activities');
+      const directory = page.locator('.economy-activities-page');
+      await expect(directory.locator('.limited-entry')).toHaveCount(2);
+      await expect(directory.locator('#attendance .attendance-grid')).toBeVisible();
+      await expect(directory.locator('.economy-welfare-card .nb-badge')).toBeVisible();
+      for (const width of [280, 393])
+        await withEnlargedView(page, width, 'both', async () => {
+          await expectWholeWords(
+            directory.locator(
+              'section > .nb-section-head :is(h2,p), .limited-entry :is(h3,p,.limited-entry__action,.nb-badge), .economy-activity-card .card-title-row .nb-badge',
+            ),
+            '[A-Za-z]{3,}|限时|活动|常驻|喵帕斯|绘本|查看|尚未|暂停|大肥鱼|签到|参加|每期|单独|奖励|到账',
+          );
+          await expect(directory.locator('a[href="/activities/fat-fish"]')).toHaveAccessibleName(
+            locale === 'zh' ? /查看活动: 饲养大肥鱼/ : /View activity: Fat Fish/,
+          );
+        });
+    },
+  );
 
 for (const theme of ['light', 'dark'])
   for (const width of [1440, 390]) {

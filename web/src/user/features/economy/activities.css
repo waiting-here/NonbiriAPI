@@ -2,6 +2,96 @@
 main:has(.economy-activities-page[data-restoring]) {
   overflow-anchor: none;
 }
+/* Each section has its own inline size container. Leave enough space for
+   whole words, also on the padded headings used over artwork. */
+.economy-activities-page > section > .nb-section-head h2 {
+  text-wrap: balance;
+}
+.economy-activities-page > .attendance-section > .nb-section-head p:has(wbr),
+.economy-activities-page
+  .limited-entry:not(.gacha-pool-entry)
+  :is(h3, p, .limited-entry__action):has(wbr) {
+  word-break: keep-all;
+}
+@container (width < 18rem) {
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 26px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+}
+@container (width < 210px) {
+  html[data-appearance]:not([data-appearance='default'])
+    .economy-activities-page
+    > section
+    > .nb-section-head {
+    padding-inline: min(var(--nb-space-3), 5%);
+  }
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 20px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
+@container (width < 158px) {
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 16px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+@container (width < 118px) {
+  .economy-activities-page > .attendance-section > .nb-section-head p:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 13px);
+  }
+}
+@container limited-list (width < 18rem) {
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__copy {
+    font-size: min(1rem, var(--activity-copy, 22px));
+  }
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head h3 {
+    font-size: min(var(--nb-font-size-xl), var(--activity-name, 26px));
+    text-wrap: balance;
+  }
+  .limited-entry:not(.gacha-pool-entry) :is(.limited-entry__action, .limited-entry__next) {
+    font-size: min(var(--nb-font-size-sm), var(--activity-hint, 19px));
+    text-wrap: balance;
+  }
+}
+@container limited-list (width < 210px) {
+  .limited-entry:not(.gacha-pool-entry) {
+    --activity-name: 21px;
+    --activity-copy: 17px;
+    --activity-hint: 16px;
+  }
+}
+@container limited-list (width < 158px) {
+  .limited-entry:not(.gacha-pool-entry) {
+    --activity-name: 18px;
+    --activity-copy: 14px;
+    --activity-hint: 14px;
+  }
+}
+.limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge span:has(wbr) {
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container (width < 125px) {
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge,
+  .economy-activity-card .card-title-row .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 13px);
+    padding-inline: 0.2em;
+    gap: 0.2em;
+  }
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge::before,
+  .economy-activity-card .card-title-row .nb-badge::before {
+    width: 0.45em;
+    height: 0.45em;
+  }
+}
 .economy-permanent-section {
   container: permanent-activities / inline-size;
   display: grid;
@@ -11,9 +101,6 @@ main:has(.economy-activities-page[data-restoring]) {
 @container permanent-activities (width < 7rem) {
   .economy-permanent-section > .nb-section-head {
     margin-bottom: 0;
-  }
-  .economy-permanent-section > .nb-section-head h2 {
-    font-size: min(var(--nb-font-size-lg), 24px);
   }
 }
 .economy-read-state .nb-note {
@@ -46,9 +133,6 @@ main:has(.economy-activities-page[data-restoring]) {
   }
 }
 @container permanent-activities (width < 158px) {
-  .economy-permanent-section > .nb-section-head h2 {
-    font-size: min(var(--nb-font-size-lg), 17px);
-  }
   .economy-permanent-section > .nb-note {
     border-radius: min(var(--nb-radius-md), 10px);
     text-wrap: balance;

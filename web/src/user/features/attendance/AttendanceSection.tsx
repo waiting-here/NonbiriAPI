@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type RefObject } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
 import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -388,7 +389,24 @@ export function AttendanceSection({
       <SectionHead
         title={t('user.attendance.title')}
         headingRef={heading}
-        description={t('user.attendance.intro')}
+        description={
+          <>
+            {withWordBreaks(t('user.attendance.intro'), [
+              '同一天',
+              '可以',
+              '参加',
+              '多期',
+              '每期',
+              '单独',
+              '签到',
+              '指定',
+              '天数',
+              '奖励',
+              '自动',
+              '到账',
+            ])}
+          </>
+        }
       />
       <div {...pager.results(t('user.attendance.title'))} className="nb-stack">
         {listRead.feedback ?? (query.isPending ? <LoadingState /> : null)}

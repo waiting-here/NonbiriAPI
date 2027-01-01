@@ -7,6 +7,7 @@ import {
   WrappingSelect,
 } from '@shared/components/ui';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
 import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -88,7 +89,10 @@ export function LimitedActivitiesSection({
         <div className="limited-grid">
           {query.data?.map((activity) => {
             const isBook = activity.key === 'picture-book';
-            const name = isBook ? text('common.pictureBook') : text('common.fatFish');
+            const name = withWordBreaks(
+              isBook ? text('common.pictureBook') : text('common.fatFish'),
+              ['喵帕斯', '绘本', '饲养', '大肥鱼'],
+            );
             return (
               <Link
                 key={activity.key}
@@ -127,13 +131,36 @@ export function LimitedActivitiesSection({
                               : 'neutral'
                       }
                     >
-                      {statusLabel(activity.status, text)}
+                      <span>
+                        {withWordBreaks(statusLabel(activity.status, text), [
+                          '活动',
+                          '尚未',
+                          '开始',
+                          '暂停',
+                          '结束',
+                          '配置',
+                          '不可用',
+                        ])}
+                      </span>
                     </StatusBadge>
                   </div>
                   <p>
-                    {isBook
-                      ? text('common.openThePictureBookAndCollectSketch')
-                      : text('common.moveObstaclesAndGuideHungryFatFish')}
+                    {withWordBreaks(
+                      isBook
+                        ? text('common.openThePictureBookAndCollectSketch')
+                        : text('common.moveObstaclesAndGuideHungryFatFish'),
+                      [
+                        '准备好',
+                        '草稿纸',
+                        '画笔',
+                        '报价',
+                        '脑洞',
+                        '画出来',
+                        '饿了',
+                        '满了',
+                        '搭好',
+                      ],
+                    )}
                   </p>
                   {activity.starts_at !== null && activity.ends_at !== null && (
                     <p className="limited-entry__schedule">
@@ -142,9 +169,32 @@ export function LimitedActivitiesSection({
                       <ActivityTime at={activity.ends_at} />
                     </p>
                   )}
-                  <p className="limited-entry__next">{text(nextStep[activity.status])}</p>
+                  <p className="limited-entry__next">
+                    {withWordBreaks(text(nextStep[activity.status]), [
+                      '当前',
+                      '暂停',
+                      '活动',
+                      '查看',
+                      '详情',
+                      '规则',
+                      '资格',
+                      '费用',
+                      '参加',
+                      '本期',
+                      '结束',
+                      '进入',
+                      '时间',
+                      '显示',
+                      '安排',
+                      '开始',
+                      '开放',
+                      '记录',
+                      '无法',
+                      '稍后',
+                    ])}
+                  </p>
                   <span className="limited-entry__action">
-                    {text('common.viewActivity')}: {name}
+                    {withWordBreaks(text('common.viewActivity'), ['查看', '活动'])}: {name}
                   </span>
                 </div>
               </Link>
