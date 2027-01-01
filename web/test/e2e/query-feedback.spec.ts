@@ -59,6 +59,10 @@ test('keeps a focused log retry and the reason visible across a header resize', 
   });
   const size = async (width: number, pixels: number, zoom: number) => {
     await page.setViewportSize({ width, height: 741 });
+    // Let the window resize settle before the user changes the text size and zoom.
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    });
     await page.evaluate(
       ([pixels, zoom]) => {
         document.documentElement.style.fontSize = pixels + 'px';

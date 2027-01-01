@@ -28,15 +28,18 @@ function useLogRetryFocus(state: LogSearchStatus) {
     const button = retry.current;
     if (button && document.activeElement === panel.current) button.focus({ preventScroll: true });
 
+    const header = document.querySelector('.site-header');
+    const message = button?.closest('.error-state') ?? button;
     let frame = 0;
     function reveal() {
-      if (!button || document.activeElement !== button) return;
+      if (!button || !message || document.activeElement !== button) return;
       const viewport = window.visualViewport;
       const start = viewport?.offsetTop ?? 0;
-      const header = document.querySelector('.site-header:not([data-inline])');
-      const top = Math.max(start, header?.getBoundingClientRect().bottom ?? 0);
+      const top =
+        header && !header.hasAttribute('data-inline')
+          ? Math.max(start, header.getBoundingClientRect().bottom)
+          : start;
       const bottom = Math.min(window.innerHeight, start + (viewport?.height ?? Infinity));
-      const message = button.closest('.error-state') ?? button;
       const target = message.getBoundingClientRect().height <= bottom - top ? message : button;
       const rect = target.getBoundingClientRect();
       if (rect.top < top || rect.bottom > bottom)
@@ -61,12 +64,20 @@ function useLogRetryFocus(state: LogSearchStatus) {
     }
     const events = ['pointerdown', 'wheel', 'touchmove', 'keydown'] as const;
     for (const event of events) window.addEventListener(event, stop, { passive: true });
-    if (button) {
+    let observer: ResizeObserver | undefined;
+    if (message) {
+      // Text size or zoom can reflow either box after the last viewport resize.
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(schedule);
+        observer.observe(message, { box: 'border-box' });
+        if (header) observer.observe(header, { box: 'border-box' });
+      }
       schedule();
       window.addEventListener('resize', schedule);
       window.visualViewport?.addEventListener('resize', schedule);
     }
     return () => {
+      observer?.disconnect();
       cancelAnimationFrame(frame);
       for (const event of events) window.removeEventListener(event, stop);
       window.removeEventListener('resize', schedule);
