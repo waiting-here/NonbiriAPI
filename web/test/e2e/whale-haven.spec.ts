@@ -2,7 +2,7 @@ import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { clickControlEdge } from '../controls';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 import { appearanceFixtures } from './appearance-fixtures';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
@@ -2692,6 +2692,56 @@ test('an English keeper can see the blocked exchange and keep the pending wage s
   await expect(page.getByRole('button', { name: 'Review quote' })).toBeDisabled();
   expect(requests).toEqual(['0']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('phone checkout keeps each price and its unit together in the bag and review', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.getByRole('button', { name: '背包', exact: true }).click();
+  await page.getByRole('button', { name: /茶泡饭/ }).click();
+  const item = page.getByRole('region', { name: '当前道具' });
+  await item.getByRole('spinbutton').fill('6');
+  await expect(item).toContainText('还差 119,899 积分');
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const checkPrices = async (area: Locator, count: number) => {
+    const prices = area.locator('.nb-amount');
+    await expect(prices).toHaveCount(count);
+    expect(
+      await prices.evaluateAll((elements) =>
+        elements
+          .filter((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+            return lines.some((r) => Math.abs(r.top - lines[0].top) > r.height / 2);
+          })
+          .map((el) => el.textContent),
+      ),
+    ).toEqual([]);
+  };
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkPrices(item, 6);
+    await item.getByRole('button', { name: '购买口粮' }).click();
+    const review = page.getByRole('alertdialog');
+    await expect(review).toContainText('100 游戏积分 + 1 通用积分');
+    await checkPrices(review, 4);
+    await review.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(item.getByRole('spinbutton')).toHaveValue('6');
+  }
 });
 
 test('English mobile checkout keeps the split, quantity and localized shortage after a lost response', async ({

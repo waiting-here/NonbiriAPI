@@ -252,7 +252,6 @@ html:has(.whale-haven .ocean-frame) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.wh-food-payment .nb-amount,
 .nb-amount.wh-confirm-amount,
 .wh-quote .nb-amount,
 .wh-quote + p .nb-amount,
@@ -430,11 +429,20 @@ html:has(.whale-haven .ocean-frame) {
   text-align: end;
   font-weight: var(--nb-font-weight-semibold);
 }
-.whale-haven .backpack-wallets .nb-amount,
-.whale-haven .backpack-wallets .credit-number {
-  display: inline;
+.wh-food-payment .nb-amount,
+.whale-haven .backpack-wallets .nb-amount {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: 0.22em;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  vertical-align: top;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.wh-food-payment .nb-amount__unit,
+.whale-haven .backpack-wallets .nb-amount__unit {
+  text-wrap: balance;
 }
 .whale-haven .hud-credit-balances .credit-number,
 .whale-haven .hud-credit-balances .nb-amount {

@@ -217,11 +217,13 @@ export function Backpack({
               {' · '}
               <Amount
                 value={String(snapshot.wallet.gameMilli)}
+                wrapThousands
                 unit={t('游戏积分', 'game credits')}
               />
               {' · '}
               <Amount
                 value={String(snapshot.wallet.generalMilli)}
+                wrapThousands
                 unit={t('通用积分', 'general credits')}
               />
             </p>
