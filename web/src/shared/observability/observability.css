@@ -112,6 +112,20 @@
 .failure-diagnostics .nb-note p + p {
   margin-top: var(--nb-space-2);
 }
+.header-capacity {
+  overflow-wrap: anywhere;
+}
+@media (width < 24rem) {
+  .nb-note:has(.header-capacity) {
+    display: flow-root;
+    padding-inline: 3%;
+  }
+  .nb-note:has(.header-capacity) > .nb-note__icon {
+    float: inline-start;
+    margin-inline-end: 0.3em;
+  }
+}
+.header-capacity:lang(zh):has(wbr),
 .failure-diagnostics > dl dt:lang(zh):has(wbr),
 .failure-diagnostics .nb-note :is(strong, p):lang(zh):has(wbr),
 .failure-diagnostics > p:lang(zh):has(wbr) {
