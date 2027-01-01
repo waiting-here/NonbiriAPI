@@ -27,7 +27,7 @@
   --nb-color-text-muted: var(--g-muted);
   --nb-color-border: var(--g-line);
   --nb-color-border-strong: var(--g-gold);
-  --nb-focus-ring: 0 0 0 3px #67bda5;
+  --g-focus: #246551;
   color: var(--g-ink);
   font-family: var(--nb-font-sans);
   max-width: 1280px;
@@ -44,6 +44,18 @@
   --nb-color-accent-hover: #d0dfbf;
   --nb-color-accent-soft: #304b3c;
   --nb-color-accent-contrast: #19372d;
+}
+[data-theme='dark'] .gacha-app,
+.gacha-banner,
+.gacha-reveal,
+.gacha-cinema {
+  --g-focus: #67bda5;
+}
+.gacha-app,
+.gacha-banner,
+.gacha-reveal,
+.gacha-cinema {
+  --nb-focus-ring: 0 0 0 3px var(--g-focus);
 }
 .gacha-app *,
 .gacha-dialog * {
@@ -1545,6 +1557,8 @@
   display: flex;
   flex-wrap: wrap;
   width: 100%;
+  scroll-margin-block: 6px;
+  padding-block: 5px;
   align-items: center;
   gap: var(--nb-space-3);
   background: transparent;
@@ -1554,6 +1568,12 @@
   min-height: 40px;
   cursor: pointer;
   font-size: var(--nb-font-size-sm);
+}
+/* The dialog can scroll right to the edge of a full-width row. */
+.gacha-history article button:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -3px;
+  box-shadow: none;
 }
 .gacha-history article button small {
   margin-left: auto;
@@ -1664,10 +1684,19 @@
   }
   .gacha-history article button {
     gap: 0.25rem;
-    padding-inline: 0;
+    padding-inline: 5px;
   }
 }
 @container gacha-dialog (width < 210px) {
+  .gacha-dialog.gacha-history article button {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    padding-block: 6px;
+    gap: 3px;
+    line-height: 1.3;
+  }
+  .gacha-history article button :is(.gacha-rarity, small) {
+    font-size: min(var(--nb-font-size-xs), 0.875em);
+  }
   .gacha-dialog .gacha-pool-list p {
     font-size: min(var(--nb-font-size-sm), 20px);
   }
@@ -1700,6 +1729,11 @@
       .gacha-buy-summary,
       .nb-tab-content .nb-btn
     ) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
+@container gacha-dialog (width < 158px) {
+  .gacha-dialog.gacha-history article button {
     font-size: min(var(--nb-font-size-sm), 16px);
   }
 }

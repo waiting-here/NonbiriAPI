@@ -1589,7 +1589,7 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`draw history keeps small labels readable in ${theme} mode`, async ({ page }) => {
+  scrollbarTest(`draw history keeps small labels readable in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 800 });
     const cards = ['g-deepseek', 'f-gemini', 'c-glm', 'a-claude', 'l-chatgpt'];
     const snapshot = gachaSnapshot();
@@ -1623,6 +1623,42 @@ for (const theme of ['light', 'dark'] as const) {
     );
     expect(samples).toHaveLength(11);
     expect(samples.filter((sample) => sample.ratio < 4.5)).toEqual([]);
+
+    await withEnlargedView(page, 280, 'both', async () => {
+      const row = dialog.locator('article button').nth(1);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport({ ratio: 0.99 });
+      await expect(row).toHaveCSS('outline-style', 'solid');
+      const ring = await row.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const paper = getComputedStyle(el.closest('dialog')!).backgroundColor;
+        const light = (color: string) => {
+          const [r, g, b] = color.match(/\d+/g)!.map((part) => {
+            const c = Number(part) / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const a = light(paper),
+          b = light(style.outlineColor);
+        return {
+          ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+          width: parseFloat(style.outlineWidth),
+          offset: parseFloat(style.outlineOffset),
+        };
+      });
+      expect(ring.width).toBeGreaterThanOrEqual(2);
+      expect(ring.offset + ring.width).toBeLessThanOrEqual(0);
+      expect(ring.ratio).toBeGreaterThanOrEqual(3);
+      await expectWholeWords(dialog.locator('article button'));
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.gacha-spotlight')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport({ ratio: 0.99 });
+    });
   });
 }
 
