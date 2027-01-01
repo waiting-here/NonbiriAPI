@@ -377,6 +377,50 @@ describe('activities account events', () => {
     expect(fetchStream.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
   });
 
+  it.each(['missing body', 'locked body', 'synchronous failure'])(
+    'releases an unreadable stream before retrying after %s',
+    async (failure) => {
+      vi.useFakeTimers();
+      const onReplace = vi.fn();
+      const onResync = vi.fn();
+      const response = streamResponse(': ready\n\n');
+      const reader = failure === 'locked body' ? response.body!.getReader() : null;
+      const fetchStream = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(() => {
+          if (failure === 'synchronous failure') throw new TypeError('Unavailable.');
+          return Promise.resolve(
+            reader ? response : new Response(null, { headers: response.headers }),
+          );
+        })
+        .mockResolvedValueOnce(streamResponse(sseRecord('snapshot', EVENT_ID)));
+      const stop = connectActivityAccountEvents({
+        account: '7',
+        onReplace,
+        onResync,
+        fetchStream,
+        random: () => 1,
+      });
+      try {
+        await flushAsyncWork();
+        expect(fetchStream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+        expect(onReplace).not.toHaveBeenCalled();
+        expect(onResync).toHaveBeenCalledExactlyOnceWith('disconnect');
+        await vi.advanceTimersByTimeAsync(999);
+        expect(fetchStream).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        await flushAsyncWork();
+        const headers = new Headers(fetchStream.mock.calls[1]?.[1]?.headers);
+        expect(headers.get('X-Expected-User-ID')).toBe('7');
+        expect(headers.has('Last-Event-ID')).toBe(false);
+        expect(onReplace).toHaveBeenCalledTimes(1);
+      } finally {
+        reader?.releaseLock();
+        stop();
+      }
+    },
+  );
+
   it('uses jittered 1/2/4/8/15 second reconnect ceilings and deduplicates disconnect GETs', async () => {
     vi.useFakeTimers();
     const fetchStream = vi.fn(() => Promise.reject(new TypeError('offline')));

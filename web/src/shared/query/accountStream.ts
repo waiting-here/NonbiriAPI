@@ -92,9 +92,9 @@ async function consumeAccountEventStream(
   if (!response.ok || !SSE_CONTENT_TYPE.test(contentType) || !response.body) {
     throw new Error('The account event stream could not be opened.');
   }
-  const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const encoder = new TextEncoder();
+  const reader = response.body.getReader();
   const decode = (bytes?: Uint8Array) => {
     try {
       return decoder.decode(bytes, { stream: bytes !== undefined });
@@ -205,13 +205,16 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
     );
     const headers = stationHeaders({ 'X-Expected-User-ID': options.account }, 'text/event-stream');
     if (lastEventId) headers.set('Last-Event-ID', lastEventId);
-    void fetchStream(options.path, {
-      method: 'GET',
-      headers,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
+    // A fetch wrapper can throw before it returns a promise.
+    const request = async () =>
+      fetchStream(options.path, {
+        method: 'GET',
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+    void request()
       .then(async (response) => {
         if (closed || controller.signal.aborted) return;
         if (
@@ -265,6 +268,8 @@ export function connectBoundEventStream(options: BoundEventStreamOptions): () =>
       .finally(() => {
         if (activeController === controller) activeController = null;
         if (closed || controller.signal.aborted) return;
+        // No reader can cancel a missing or already locked body.
+        controller.abort();
         options.onDisconnect();
         scheduleReconnect();
       });
