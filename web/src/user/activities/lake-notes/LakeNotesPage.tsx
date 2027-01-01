@@ -4,7 +4,8 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { GameBackLink } from '../../games/common/GameBackLink';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
@@ -483,11 +484,7 @@ function LakeContent({ account }: { account: string }) {
     return (
       <div className="page lake-page">
         <PageHeader
-          back={
-            <Link className="game-back-link lake-back" to="/games">
-              {text('back')}
-            </Link>
-          }
+          back={<GameBackLink className="game-back-link lake-back" label={text('back')} />}
           title={text('title')}
         />
         {reload ? (
@@ -603,11 +600,7 @@ function LakeContent({ account }: { account: string }) {
   return (
     <div className="page lake-page">
       <PageHeader
-        back={
-          <Link className="game-back-link lake-back" to="/games">
-            {text('back')}
-          </Link>
-        }
+        back={<GameBackLink className="game-back-link lake-back" label={text('back')} />}
         title={text('title')}
         actions={
           <GameWallets

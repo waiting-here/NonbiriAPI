@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -452,6 +453,16 @@ test('a failed card download waits for an explicit reload', async ({ page }) => 
   const frame = page.locator('iframe.gwent-original-frame');
   const arena = frame.contentFrame();
   await expect(fallback.getByRole('status')).toContainText(/Could not load|未能加载/);
+  await withEnlargedView(page, 280, 'both', async () => {
+    const controls = fallback.locator('a,button');
+    await expectControlsInFrame(controls, '.gwent-frame-fallback');
+    await expectWholeWords(controls, '返回|游戏|中心|重新|加载|[A-Za-z]{3,}');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
   await expect(arena.locator('#platform-history')).toBeDisabled();
   await expect(arena.locator('#platform-back')).toBeVisible();
   expect(attempts).toBe(1);

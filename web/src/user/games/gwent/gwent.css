@@ -531,12 +531,32 @@
 }
 
 .gwent-frame-fallback {
-  padding: 20px;
+  padding: 20px min(4%, 20px);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   color: #e9eef8;
   background: #10151e;
   border: 1px solid #293544;
   border-radius: 12px;
 }
-.gwent-frame-fallback a {
+@container user-shell (width < 7rem) {
+  .game-page > .gwent-original > .gwent-frame-fallback {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+    padding-inline: 2px;
+  }
+}
+.gwent-frame-fallback .gwent-back-link {
+  display: inline-block;
+  max-width: 100%;
   color: #77e4c8;
+}
+.gwent-frame-fallback .nb-btn {
+  height: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: clamp(2px, 9% - 0.5rem, var(--nb-space-4));
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }

@@ -1174,6 +1174,16 @@ for (const scenario of [
     await page.goto(`${USER_ORIGIN}/games/likes`);
     const header = page.locator('.likes-heading');
     await expect(header.locator('.game-toolbar__button')).toHaveCount(5);
+    const back = page.getByRole('link', {
+      name: scenario.locale === 'zh' ? '返回游戏中心' : 'Back to game center',
+      exact: true,
+    });
+    for (const width of [393, 350, 280]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectWholeWords(back, '返回|游戏|中心|[A-Za-z]{3,}');
+        await expectControlsInFrame(back, '.likes-heading');
+      });
+    }
     const sound = header.getByRole('button', {
       name: scenario.locale === 'zh' ? '声音' : 'Sound',
       exact: true,

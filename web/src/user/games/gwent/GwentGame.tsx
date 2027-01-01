@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { GameBackLink, GameNavigationText } from '../common/GameBackLink';
 import { ApiError } from '@shared/query/http';
 import type { Match } from '../companion/api';
 import { useUserSession } from '../../data';
@@ -356,11 +357,16 @@ export function GwentGame({
     <div className="gwent-original">
       {!(frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'mounted') && (
         <div className="gwent-frame-fallback">
-          <Link to="/games">← {t('返回游戏中心', 'Back to game center')}</Link>
+          <GameBackLink
+            className="gwent-back-link"
+            label={t('← 返回游戏中心', '← Back to game center')}
+          />
           <p role="status">
-            {frameStatus?.status === 'failed'
-              ? t('卡牌界面未能加载。', 'Could not load the card interface.')
-              : t('正在加载卡牌界面…', 'Loading the card interface…')}
+            <GameNavigationText>
+              {frameStatus?.status === 'failed'
+                ? t('卡牌界面未能加载。', 'Could not load the card game.')
+                : t('正在加载卡牌界面…', 'Loading the card game…')}
+            </GameNavigationText>
           </p>
           <button
             ref={reload}
@@ -371,7 +377,7 @@ export function GwentGame({
               setFrameVersion((value) => value + 1);
             }}
           >
-            {t('重新加载', 'Reload')}
+            <GameNavigationText>{t('重新加载', 'Reload')}</GameNavigationText>
           </button>
         </div>
       )}
