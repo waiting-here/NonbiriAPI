@@ -1309,6 +1309,10 @@
   min-width: 0;
   text-wrap: balance;
 }
+.gacha-card-name {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .gacha-dialog p {
   font-size: var(--nb-font-size-sm);
   line-height: 1.7;
@@ -1659,6 +1663,9 @@
   }
 }
 @container gacha-dialog (width < 210px) {
+  .gacha-dialog .gacha-pool-list p {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
   .gacha-dialog:is(.gacha-card-info, .gacha-spotlight) :is(h2, h3, p, .nb-btn) {
     font-size: min(var(--nb-font-size-sm), 18px);
     letter-spacing: normal;

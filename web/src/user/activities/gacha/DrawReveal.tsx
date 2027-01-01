@@ -7,6 +7,7 @@ import { Icon } from '@shared/components/Icon';
 import { cardById, isRare, themeById, tierOf } from './catalog';
 import { Artwork } from './Artwork';
 import { GachaDialog } from './GachaDialog';
+import { CardName } from './CardName';
 import { SceneClock } from './SceneClock';
 import { EYEBROW, PRELUDE, WHISPER, summaryLine, voiceLines } from './voice';
 import type { GachaAudio } from './audio';
@@ -457,7 +458,9 @@ export function DrawReveal({
         )}
         {phase === 'flip' && card.rarity === 'SR' && (
           <p className="gacha-draw-sr-caption" key={index}>
-            <strong>SR · {t(card.name, card.name_en)}</strong>
+            <strong>
+              SR · <CardName name={t(card.name, card.name_en)} />
+            </strong>
             <span>{lines[0]}</span>
           </p>
         )}

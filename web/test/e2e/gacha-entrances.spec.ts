@@ -71,20 +71,20 @@ async function ratedFixture(
   theme: 'light' | 'dark',
   disabled = false,
   snapshot = gachaSnapshot(),
-  { reduced = true } = {},
+  { reduced = true, lang = 'en' } = {},
 ) {
   await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
   await page.clock.setFixedTime(new Date(now * 1000));
   await page.addInitScript(
-    ({ theme, reduced }) => {
-      localStorage.setItem('nb.lang', 'en');
+    ({ theme, reduced, lang }) => {
+      localStorage.setItem('nb.lang', lang);
       localStorage.setItem('nb.theme', theme);
       localStorage.setItem(
         'nb.gacha.preferences',
         JSON.stringify({ music: false, sound: false, reduced }),
       );
     },
-    { theme, reduced },
+    { theme, reduced, lang },
   );
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user', { artwork_r18_disabled: disabled });
@@ -446,7 +446,7 @@ test('enlarged check-in receipts stay readable beside the next ticket', async ({
   expect(snapshot.tickets).toEqual({ permanent: 11, limited: 1 });
 });
 
-async function prepareThemedTabs(page: Page) {
+async function prepareThemedTabs(page: Page, lang: 'zh' | 'en' = 'en') {
   const state = gachaSnapshot();
   state.pools[0].name_en = 'Perpetual intelligence';
   state.visible_themes = ['f', 'g'];
@@ -455,7 +455,8 @@ async function prepareThemedTabs(page: Page) {
       state.owned[key + '-' + name] = { source: 'draw', at: state.server_time };
     }
   }
-  const enters = await ratedFixture(page, 'light', false, state);
+  if (lang === 'zh') state.visible_themes.push('a');
+  const enters = await ratedFixture(page, 'light', false, state, { lang });
   await page.route('**/api/appearance', (route) =>
     route.fulfill({
       json: {
@@ -521,6 +522,25 @@ scrollbarTest(
     await expectWholeWords(detail.locator('h2, h3, .gacha-replay-actions button'));
     await page.keyboard.press('Escape');
     await expect(owned).toBeFocused();
+    expect(enters()).toBe(1);
+  },
+);
+
+scrollbarTest(
+  'Chinese collection titles wrap between the theme and character at high zoom',
+  async ({ page }) => {
+    const enters = await prepareThemedTabs(page, 'zh');
+    await page.getByRole('tab', { name: /^我的图鉴/ }).click();
+    for (const title of ['本源回响·DeepSeek', '悠哉日常·DeepSeek']) {
+      const card = page.getByRole('button', { name: new RegExp('^' + title + ',') });
+      await card.press('Enter');
+      const detail = page.getByRole('dialog', { name: title });
+      await expect(detail.locator('h2')).toHaveText(title);
+      await expectWholeWords(detail.locator('h2, h3'), '本源回响|悠哉日常|DeepSeek');
+      await expectDialogFit(detail);
+      await page.keyboard.press('Escape');
+      await expect(card).toBeFocused();
+    }
     expect(enters()).toBe(1);
   },
 );

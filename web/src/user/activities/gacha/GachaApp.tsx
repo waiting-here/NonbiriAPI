@@ -33,6 +33,7 @@ import { pendingLabel } from './pendingLabel';
 import { DrawReveal } from './DrawReveal';
 import { voiceLines } from './voice';
 import { GachaDialog } from './GachaDialog';
+import { CardName } from './CardName';
 import { isGachaAccountChange } from './session';
 import { GachaAudio } from './audio';
 import { freshPity, poolOpen, poolStatus } from './rules';
@@ -1646,7 +1647,9 @@ export function GachaApp({
               <Artwork key={card.id} card={card} full animated={motion && !preferences.reduced} />
               <div className="gacha-spotlight__caption">
                 <span>{card.rarity}</span>
-                <h3>{t(card.name, card.name_en)}</h3>
+                <h3>
+                  <CardName name={t(card.name, card.name_en)} />
+                </h3>
               </div>
             </div>
           ) : (
@@ -2075,7 +2078,7 @@ export function GachaApp({
                 .filter((c) => c.source === 'permanent' || pool.featured.includes(c.id))
                 .map((c) => (
                   <p key={c.id}>
-                    <b>{c.rarity}</b> {t(c.name, c.name_en)}
+                    <b>{c.rarity}</b> <CardName name={t(c.name, c.name_en)} />
                   </p>
                 ))}
             </div>
@@ -2153,7 +2156,11 @@ export function GachaApp({
                       >
                         {cardById[item.card_id].rarity}
                       </span>
-                      <span>{t(cardById[item.card_id].name, cardById[item.card_id].name_en)}</span>
+                      <span>
+                        <CardName
+                          name={t(cardById[item.card_id].name, cardById[item.card_id].name_en)}
+                        />
+                      </span>
                       <small>
                         {item.duplicate ? t('碎片 +1', '+1 shard') : t('初次相遇', 'NEW')}
                       </small>

@@ -960,7 +960,7 @@
   font-size: 13px;
   letter-spacing: 0.08em;
 }
-.gacha-draw-sr-caption span {
+.gacha-draw-sr-caption > span {
   line-height: 1.5;
 }
 
