@@ -759,7 +759,7 @@ scrollbarTest(
     await expect(badge).toHaveText('1');
     await claim.first().click();
     await expect(badge).toHaveCount(0);
-    expect(state.claimed.toSorted()).toEqual(['f', 'g']);
+    expect([...state.claimed].sort()).toEqual(['f', 'g']);
     expect(entries()).toBe(1);
   },
 );
