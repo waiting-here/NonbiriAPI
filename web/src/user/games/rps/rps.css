@@ -740,6 +740,11 @@
 }
 
 /* Keep a mode name together when balancing the words around it. */
+.rps-modes .rps-mode-name:lang(zh) {
+  display: block;
+  white-space: normal;
+  text-wrap: balance;
+}
 .rps-mode-name:lang(en) {
   display: inline-block;
   max-inline-size: 100%;
@@ -756,6 +761,17 @@
     font-size: min(1rem, 22px);
   }
 }
+@container user-shell (width < 155px) {
+  .rps-modes > button > strong:lang(en),
+  .rps-page .game-actionbar > button:lang(en) {
+    font-size: min(1rem, 19px);
+  }
+}
+@container user-shell (width < 145px) {
+  .rps-page .game-actionbar > button:lang(zh) {
+    font-size: min(1rem, 27px);
+  }
+}
 @container nb-confirm (width < 242px) {
   .nb-dialog:has(.rps-confirm-action) .dialog-title-row h2:lang(en) {
     font-size: min(var(--nb-font-size-lg), 21px);
@@ -765,6 +781,12 @@
   }
   .rps-confirm-action:lang(en) {
     font-size: min(1em, 20px);
+  }
+}
+
+@container nb-confirm (width < 150px) {
+  .nb-dialog:has(.rps-confirm-action) .dialog-title-row h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 18px);
   }
 }
 

@@ -479,6 +479,20 @@ for (const width of [1440, 768, 390])
           const box = await bar.locator('button').boundingBox();
           expect(box!.y).toBeGreaterThan(0);
           expect(box!.y + box!.height).toBeLessThanOrEqual(900);
+          if (game === 'rps') {
+            await withEnlargedView(page, 280, 'both', async () => {
+              const modes = page.locator('.rps-modes > button');
+              await expect(modes).toHaveCount(3);
+              await expectControlsInFrame(modes, '.rps-modes');
+              await expectWholeWords(modes.locator('strong'), '[A-Za-z]{3,}|标准|快速|模式|生死斗');
+              for (const mode of ['standard', 'deathmatch']) {
+                await modes.and(page.locator(`[data-mode="${mode}"]`)).press('Space');
+                const start = bar.getByRole('button');
+                await expectControlsInFrame(start, '.game-actionbar');
+                await expectWholeWords(start, '[A-Za-z]{3,}|进入|标准|模式|生死斗|队列');
+              }
+            });
+          }
           await withEnlargedView(page, 320, 'both', async () => {
             const start = bar.getByRole('button');
             await expectWholeWords(start, '[A-Za-z]{3,}|积分|票价|匹配|队列|开始');
