@@ -20,7 +20,13 @@ function arrival() {
     done = true;
     clear();
   }
-  return { pending: () => !done, finish, clear };
+  function listen() {
+    if (done) return;
+    for (const event of interactions)
+      window.addEventListener(event, finish, { capture: true, passive: true });
+    return clear;
+  }
+  return { pending: () => !done, finish, listen };
 }
 export const AttendanceArrival = createContext<ReturnType<typeof arrival> | null>(null);
 
@@ -40,10 +46,7 @@ export function useActivityNavigation() {
     if (section && navigation === 'PUSH' && from.pathname !== location.pathname && !location.hash) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
-    if (!visit?.pending()) return;
-    for (const event of interactions)
-      window.addEventListener(event, visit.finish, { capture: true, passive: true });
-    return visit.clear;
+    return visit?.listen();
   }, [location, navigation, section, visit]);
   return visit;
 }
@@ -80,4 +83,104 @@ export function useActivityRestoration() {
     return () => cancelAnimationFrame(frame);
   }, [restoring]);
   return restoring;
+}
+
+type GachaReading = {
+  key: string;
+  pool: string;
+  english: boolean;
+  width: number;
+  height: number;
+  font: string;
+  zoom: string;
+  content: number;
+  y: number;
+};
+
+export const GachaVisit = createContext<ReturnType<typeof useGachaNavigation>>(null);
+
+// Only the last pool's position belongs to this mounted account. The game
+// still loads its current state on entry, including any pending operation.
+export function useGachaNavigation(active: boolean) {
+  const { key, hash } = useLocation();
+  const navigation = useNavigationType();
+  const last = useRef<GachaReading | null>(null);
+  const visit = useMemo(
+    () =>
+      active && !hash
+        ? {
+            key,
+            takePosition() {
+              const position = last.current;
+              last.current = null;
+              return position;
+            },
+            savePosition(position: GachaReading) {
+              last.current = position;
+            },
+            restore: navigation === 'POP' ? arrival() : null,
+          }
+        : null,
+    [active, hash, key, navigation],
+  );
+  useLayoutEffect(() => visit?.restore?.listen(), [visit]);
+  return visit;
+}
+
+export function useGachaReading(ready: boolean, pool: string | null, english: boolean) {
+  const visit = useContext(GachaVisit);
+  useLayoutEffect(() => {
+    if (!visit || !ready) return;
+    const { key, restore } = visit;
+    const previous = visit.takePosition();
+    if (!pool) {
+      restore?.finish();
+      return;
+    }
+    const root = document.documentElement;
+    const apply = () => {
+      if (!restore?.pending()) return;
+      restore.finish();
+      if (
+        !previous ||
+        previous.key !== key ||
+        previous.pool !== pool ||
+        previous.english !== english ||
+        previous.width !== window.innerWidth ||
+        previous.height !== window.innerHeight ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const style = getComputedStyle(root);
+      if (previous.font !== style.fontSize || previous.zoom !== style.zoom) return;
+      // Follow a moved footer only when the reader was at the very end.
+      const atEnd = previous.y > 0 && previous.content - previous.height - previous.y <= 2;
+      if (!atEnd && Math.abs(root.scrollHeight - previous.content) > 2) return;
+      window.scrollTo({ top: atEnd ? root.scrollHeight : previous.y, behavior: 'instant' });
+    };
+    let frame: number | undefined;
+    if (restore?.pending()) {
+      frame = requestAnimationFrame(() => {
+        // WebKit can paint the pool before reserving room for the draw bar.
+        if (restore.pending() && previous && Math.abs(root.scrollHeight - previous.content) > 2)
+          frame = requestAnimationFrame(apply);
+        else apply();
+      });
+    }
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      const style = getComputedStyle(root);
+      visit.savePosition({
+        key,
+        pool,
+        english,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        font: style.fontSize,
+        zoom: style.zoom,
+        content: root.scrollHeight,
+        y: window.scrollY,
+      });
+    };
+  }, [visit, ready, pool, english]);
 }

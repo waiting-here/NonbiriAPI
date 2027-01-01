@@ -138,10 +138,25 @@ test('entering a pool starts at the top without losing the activities scroll pos
     await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
     await expect(pool).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page
+      .locator('.gacha-footer')
+      .evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+    const end = await page.evaluate(() => window.scrollY);
+    expect(end).toBeGreaterThan(840);
     await page.goBack();
     await expect(home).toBeInViewport({ ratio: 1 });
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - start)).toBeLessThanOrEqual(2);
     expect(entries()).toBe(1);
+
+    await page.goForward();
+    await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
+    await expect
+      .poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - end))
+      .toBeLessThanOrEqual(2);
+    await page.goBack();
+    await expect(home).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - start)).toBeLessThanOrEqual(2);
+    expect(entries()).toBe(2);
   });
 });
 

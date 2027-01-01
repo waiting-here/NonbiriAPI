@@ -2009,6 +2009,10 @@ html[data-background-view='true'] .gacha-toast,
 body:has(.nb-user-header__nav.is-open) .gacha-toast {
   visibility: hidden;
 }
+/* The station footer must not pull the reader down when the pool replaces the loader. */
+.nb-user-shell__main:has(.gacha-loading) ~ .nb-user-shell__footer {
+  overflow-anchor: none;
+}
 .gacha-loading {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

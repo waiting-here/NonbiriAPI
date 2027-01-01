@@ -27,6 +27,7 @@ import { CardTile } from './CardTile';
 import { Collection } from './Collection';
 import { collectionProgress } from './collection-progress';
 import { useActionFeedback } from '../../components/useActionFeedback';
+import { useGachaReading } from '../../components/activityNavigation';
 import { placeReceipt } from './placeReceipt';
 import { withWordBreaks } from '@shared/components/messageText';
 import { Shop, TicketIcon } from './Shop';
@@ -717,6 +718,24 @@ export function GachaApp({
     setCard(value);
     setMotion(!preferences.reduced);
   };
+  const selectedPool = state?.pools.find((p) => p.id === poolId);
+  useGachaReading(
+    !!state || !!openError,
+    page === 'pools' &&
+      !dialog &&
+      !card &&
+      !group &&
+      !draw &&
+      !replay &&
+      !busy &&
+      !error &&
+      !notice &&
+      !rejection &&
+      selectedPool
+      ? poolId
+      : null,
+    english,
+  );
   if (!state) {
     const message = openError
       ? t(...openError)
@@ -750,7 +769,6 @@ export function GachaApp({
       </div>
     );
   }
-  const selectedPool = state.pools.find((p) => p.id === poolId);
   // Keep the standard pool's rules available, but never switch a draw to it.
   const pool = selectedPool ?? state.pools[0];
   const summon = (trigger: HTMLButtonElement, quantity: 1 | 10) => {

@@ -55,7 +55,12 @@ import type { SupportedLanguage } from '@shared/i18n';
 import { getMe, patchLanguage } from '../features/core/api';
 import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
 import { useForegroundLanguage } from './useForegroundLanguage';
-import { AttendanceArrival, useActivityNavigation } from '../components/activityNavigation';
+import {
+  AttendanceArrival,
+  useActivityNavigation,
+  GachaVisit,
+  useGachaNavigation,
+} from '../components/activityNavigation';
 import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
 
 const DiscordAccessNotice = lazy(() => import('./DiscordAccessNotice'));
@@ -133,6 +138,15 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
     setDraft({ account, revision: draft.account === undefined ? 0 : draft.revision + 1 });
   }
   return <Outlet key={draft.revision} context={draft.account} />;
+}
+
+function AccountOutlet({ inGacha }: { inGacha: boolean }) {
+  const visit = useGachaNavigation(inGacha);
+  return (
+    <GachaVisit.Provider value={visit}>
+      <Outlet />
+    </GachaVisit.Provider>
+  );
 }
 
 export function UserLayout() {
@@ -535,7 +549,7 @@ export function UserLayout() {
                 />
               ) : (
                 <AttendanceArrival.Provider value={attendance}>
-                  <Outlet key={profile?.id ?? 'signed-out'} />
+                  <AccountOutlet key={profile?.id ?? 'signed-out'} inGacha={inGacha} />
                 </AttendanceArrival.Provider>
               )}
             </VisibilitySettings.Provider>
