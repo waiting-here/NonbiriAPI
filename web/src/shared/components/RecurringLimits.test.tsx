@@ -957,14 +957,23 @@ describe('RecurringLimits', () => {
       rule({ id: `qlr_${String.fromCharCode(65 + i).repeat(21)}Q` }),
     );
     const { requests } = installQuotaFetch({ reads: [response({ rules })] });
-    const { user } = await renderAdmin({}, { locale: 'zh' });
-    const weekly = await screen.findByRole('button', { name: '+ 每周重置' });
+    const { user, container } = await renderAdmin({}, { locale: 'zh' });
+    const cards = () => container.querySelectorAll<HTMLElement>('.recurring-limits__rule');
+    await waitFor(() => expect(cards()).toHaveLength(15));
+    const toolbar = container.querySelector<HTMLElement>('.recurring-limits__toolbar')!;
+    const weekly = within(toolbar).getByRole('button', { name: '+ 每周重置' });
     await user.click(weekly);
     expect(weekly).toBeDisabled();
-    const last = screen.getByRole('button', { name: /^收起规则: 规则 16 / });
+    expect(cards()).toHaveLength(16);
+    const added = cards()[15]!;
+    const last = within(added).getByRole('button', { name: /^收起规则: 规则 16 / });
     expect(last).toHaveFocus();
-    await user.click(screen.getAllByRole('button', { name: '上移' })[15]!);
-    await user.click(screen.getAllByRole('button', { name: '下移' })[14]!);
+    await user.click(within(added).getByRole('button', { name: '上移' }));
+    expect(cards()[14]).toBe(added);
+    expect(last).toHaveAccessibleName(/^收起规则: 规则 15 /);
+    await user.click(within(added).getByRole('button', { name: '下移' }));
+    expect(cards()[15]).toBe(added);
+    expect(last).toHaveAccessibleName(/^收起规则: 规则 16 /);
     expect(last).toHaveFocus();
     expect(putRequests(requests)).toHaveLength(0);
   });
