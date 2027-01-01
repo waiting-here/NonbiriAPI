@@ -546,6 +546,13 @@
 }
 
 @container recurring-editor (width < 130px) {
+  .recurring-limits__toolbar > .nb-inline > .nb-btn {
+    width: 100%;
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em 2%;
+    text-wrap: balance;
+  }
+
   .recurring-limits__refresh .nb-note {
     font-size: min(1rem, 16px);
   }

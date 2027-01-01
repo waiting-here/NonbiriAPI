@@ -1743,7 +1743,7 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetDaily}
+              <span>{withWordBreaks(copy.presetDaily, ['每日', '重置'])}</span>
             </button>
             <button
               type="button"
@@ -1760,7 +1760,7 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetHourly}
+              <span>{withWordBreaks(copy.presetHourly, ['每小时', '限量'])}</span>
             </button>
             <button
               type="button"
@@ -1777,7 +1777,7 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetWeekly}
+              <span>{withWordBreaks(copy.presetWeekly, ['每周', '重置'])}</span>
             </button>
             <Button
               type="button"
@@ -1787,7 +1787,7 @@ export function RecurringLimits({
               ref={addButton}
               onClick={addRule}
             >
-              {copy.addRule}
+              <span>{withWordBreaks(copy.addRule, ['添加', '循环', '规则'])}</span>
             </Button>
           </div>
         ) : null}

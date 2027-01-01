@@ -746,21 +746,18 @@ test.describe('recurring limits in the complete charity pages', () => {
     });
     const toolbar = page.locator('.recurring-limits__toolbar');
     await expect(toolbar.getByText('1/16 条规则')).toBeVisible();
-    const labels = await toolbar.locator('span, button').evaluateAll((nodes) =>
-      nodes
-        .filter((node) => node.childElementCount === 0)
-        .map((node) => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return {
-            label: node.textContent,
-            lines: range.getClientRects().length,
-            fits: node.scrollWidth <= node.clientWidth + 1,
-          };
-        }),
-    );
-    expect(labels.map(({ label }) => label)).toContain('添加循环规则');
-    expect(labels.filter(({ lines, fits }) => lines !== 1 || !fits)).toEqual([]);
+    const actions = toolbar.getByRole('button');
+    await expectSingleLineActions(toolbar.locator(':scope > span'));
+    await expectSingleLineActions(actions, 4);
+    for (const mode of ['page', 'both'] as const) {
+      await withEnlargedView(page, 280, mode, async () => {
+        await expectSingleLineActions(actions, 4);
+      });
+    }
+    await withEnlargedView(page, 265, 'both', async () => {
+      await expectWholeWords(actions, '\\+ (?:每日|每周|每小时)|添加|循环|规则|限量|重置');
+      await expectControlsInFrame(actions, '.recurring-limits__toolbar');
+    });
     await toolbar.getByRole('button', { name: '添加循环规则' }).click();
     await expect(toolbar.getByText('2/16 条规则')).toBeVisible();
     expect(flow.state.writes).toHaveLength(0);
