@@ -943,6 +943,21 @@ p.game-privacy-control > a {
   font-size: var(--nb-font-size-md);
   color: var(--nb-color-text);
 }
+/* Keep the last integer group and its fraction on the same line. */
+@container user-shell (width < 6rem) {
+  :is(
+      .game-actionbar__cost,
+      .fishing-entry-summary,
+      .fishing-choice-grid,
+      .linklink-specs,
+      .duel-terms,
+      .bid-modes
+    )
+    .game-money
+    .credit-number:has(.credit-number__fraction) {
+    font-size: min(1em, 0.7rem);
+  }
+}
 .game-actionbar > button {
   margin-left: auto;
   min-height: 44px;

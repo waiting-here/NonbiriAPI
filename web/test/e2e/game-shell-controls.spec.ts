@@ -98,9 +98,11 @@ async function checkGameConfirmation(
 
 async function expectGameAmounts(fees: Locator, expected: string) {
   await expect(fees.first()).toBeVisible();
-  const clipped = await fees.evaluateAll(
-    (items, amount) =>
-      items
+  // Re-query when a resize moves the action bar between the lobby and its portal.
+  const clipped = () =>
+    fees.evaluateAll((items, amount) => {
+      if (!items.length) return null;
+      return items
         .filter((el) => {
           const number = el.querySelector('.credit-number')!;
           const lastDigits = number.querySelector('.credit-number__fraction')?.previousSibling;
@@ -109,7 +111,7 @@ async function expectGameAmounts(fees: Locator, expected: string) {
           range.setStart(lastDigits, (lastDigits.textContent?.length ?? 0) - 3);
           range.setEndAfter(number.querySelector('.credit-number__fraction')!);
           const rows = Array.from(range.getClientRects()).filter((r) => r.width);
-          const frame = el.closest('button, p, .game-actionbar')!.getBoundingClientRect();
+          const frame = el.closest('button, p, dd, .game-actionbar')!.getBoundingClientRect();
           return (
             new Set(rows.map((rect) => Math.round(rect.top))).size !== 1 ||
             rows.some(
@@ -119,10 +121,9 @@ async function expectGameAmounts(fees: Locator, expected: string) {
             )
           );
         })
-        .map((el) => el.textContent),
-    expected,
-  );
-  expect(clipped).toEqual([]);
+        .map((el) => el.textContent);
+    }, expected);
+  await expect.poll(clipped).toEqual([]);
 }
 
 for (const width of [1440, 768, 390])
@@ -525,6 +526,18 @@ for (const width of [1440, 768, 390])
                 bar.locator('.game-money'),
                 game === 'rps' ? '6,170.625' : '1,234.125',
               );
+              await withEnlargedView(page, 280, 'both', async () => {
+                await expectGameAmounts(prices.first(), '1,234.125');
+                await expectGameAmounts(
+                  bar.locator('.game-money'),
+                  game === 'rps' ? '6,170.625' : '1,234.125',
+                );
+                if (game === 'fishing')
+                  await expectGameAmounts(
+                    page.locator('.fishing-entry-summary .game-money'),
+                    '1,234.125',
+                  );
+              });
               if (game === 'rps') {
                 await choices.locator('[data-mode="deathmatch"]').press('Space');
                 await expect(start).toHaveAccessibleName(
@@ -728,6 +741,11 @@ for (const width of [1440, 768, 390])
             expect(
               await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
             ).toBeLessThanOrEqual(1);
+          });
+          await withEnlargedView(page, 280, 'both', async () => {
+            const fees = page.locator(':is(.bid-modes, .duel-terms, .game-actionbar) .game-money');
+            await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
+            await expectGameAmounts(fees, '123,456.125');
           });
           Object.assign(snapshot[game].modes, previous);
         }
