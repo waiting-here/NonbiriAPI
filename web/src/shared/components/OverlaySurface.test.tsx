@@ -27,6 +27,47 @@ function Nested() {
   );
 }
 describe('overlay integration', () => {
+  it.each(['return', 'hidden', 'moved'] as const)(
+    'restores an available native dialog trigger only while focus is lost (%s)',
+    async (mode) => {
+      function Workflow() {
+        const [open, setOpen] = useState(false);
+        const [finished, setFinished] = useState(false);
+        return (
+          <>
+            <button hidden={finished && mode === 'hidden'} onClick={() => setOpen(true)}>
+              History
+            </button>
+            <button>Next</button>
+            {open && (
+              <NativeDialog
+                aria-label="History"
+                onDismiss={() => {
+                  setOpen(false);
+                  setFinished(true);
+                }}
+              >
+                <button>First</button>
+              </NativeDialog>
+            )}
+          </>
+        );
+      }
+      render(<Workflow />);
+      const trigger = screen.getByRole('button', { name: 'History' });
+      const next = screen.getByRole('button', { name: 'Next' });
+      trigger.focus();
+      fireEvent.click(trigger);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'First' })).toHaveFocus());
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      if (mode === 'moved') next.focus();
+      await act(async () => {});
+      if (mode === 'return') expect(trigger).toHaveFocus();
+      if (mode === 'hidden') expect(trigger).not.toHaveFocus();
+      if (mode === 'moved') expect(next).toHaveFocus();
+    },
+  );
+
   it.each([false, true])(
     'restores the active editor after a switch, replacing it: %s',
     async (replace) => {

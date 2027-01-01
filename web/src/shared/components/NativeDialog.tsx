@@ -40,8 +40,14 @@ export function NativeDialog({
     return () => {
       node.close();
       queueMicrotask(() => {
-        if (previous instanceof HTMLElement && previous.isConnected)
-          previous.focus({ preventScroll: true });
+        if (!(previous instanceof HTMLElement) || !previous.isConnected) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && !node.contains(active)) return;
+        // After a fast dismissal WebKit may still treat the page as inert until
+        // styles are resolved. Check the trigger before trying to focus it.
+        const style = getComputedStyle(previous);
+        if (style.display === 'none' || style.visibility !== 'visible') return;
+        previous.focus({ preventScroll: true });
       });
     };
   }, [open]);
