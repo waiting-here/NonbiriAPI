@@ -95,6 +95,46 @@ async function editor(
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('refreshes hidden model rules only on return and preserves the draft after a cumulative save', async () => {
+  const copy = en.common.modelLimits;
+  const { user, requests, save } = await editor(false, () =>
+    json({ donation_id: '7', key_id: '8', donation_revision: '2' }),
+  );
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation()!;
+  const reads: string[] = [];
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'https://example.test');
+    if (url.pathname === '/admin/api/time-zones') return json({ version: 'test', zones: ['UTC'] });
+    if (url.pathname === '/admin/api/donations/7/keys/8/recurring-limits') {
+      reads.push(url.searchParams.get('upstream_model_id') ?? '');
+      return json({
+        donation_id: '7',
+        key_id: '8',
+        donation_revision: String(requests.length + 1),
+        server_now: 1_800_000_000,
+        rules: [],
+      });
+    }
+    return original(input, init);
+  });
+  const toggle = (name: string) => user.click(screen.getByRole('button', { name }));
+  await toggle(copy.recurring);
+  await user.click(await screen.findByRole('button', { name: 'Add recurring rule' }));
+  const limit = await screen.findByLabelText('Limit', { selector: 'input' });
+  fireEvent.change(limit, { target: { value: '18426' } });
+  expect(reads).toEqual([model]);
+  await toggle(copy.cumulative);
+  fireEvent.change(screen.getByLabelText('Total tokens'), { target: { value: '81' } });
+  await user.click(save);
+  await screen.findByText(copy.saved);
+  expect(reads).toEqual([model]);
+  await toggle(copy.recurring);
+  await waitFor(() => expect(reads).toEqual([model, model]));
+  expect(screen.getByLabelText('Limit', { selector: 'input' })).toHaveValue('18426');
+  expect(requests).toHaveLength(1);
+});
+
 it.each([
   [401, 'unauthorized'],
   [403, 'forbidden'],

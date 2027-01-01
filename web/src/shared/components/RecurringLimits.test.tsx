@@ -166,6 +166,100 @@ async function renderAdmin(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('RecurringLimits', () => {
+  it('retains the rule fold when refreshing usage and opens new rule IDs', async () => {
+    const nextId = 'qlr_' + 'B'.repeat(21) + 'Q';
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        response({
+          revision: '10',
+          rules: [
+            rule({ limit: '101', remaining: '6' }),
+            rule({ id: nextId, limit: '102', remaining: '7' }),
+          ],
+        }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const first = await screen.findByRole('button', { name: /^Collapse.*Rule 1/i });
+    await user.click(first);
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    await screen.findByRole('button', { name: /^Collapse.*Rule 2/i });
+    expect(getDetailRequests(requests)).toHaveLength(2);
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Limit')).toHaveValue('102');
+    await user.click(first);
+    expect(screen.getAllByLabelText('Limit')[0]).toHaveValue('101');
+  });
+
+  it('leaves the post-save read to the receipt retry when the editor is reopened', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10', rules: [rule({ limit: '104', remaining: '9' })] }),
+      ],
+    });
+    const rendered = await renderAdmin();
+    fireEvent.change(await screen.findByLabelText('Limit'), { target: { value: '104' } });
+    await rendered.user.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+    const retry = await screen.findByRole('button', { name: 'Reload current server rules' });
+    for (const visible of [false, true]) {
+      rendered.rerender(
+        <AdminSessionFixture>
+          <RecurringLimits
+            role="admin"
+            donationId="7"
+            keyId="8"
+            accountId="account-a"
+            visible={visible}
+          />
+        </AdminSessionFixture>,
+      );
+    }
+    expect(getDetailRequests(requests)).toHaveLength(2);
+    await rendered.user.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    expect(putRequests(requests)).toHaveLength(1);
+  });
+
+  it('defers an invalidated reset preview while the rule is collapsed', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response({
+          rules: [
+            rule({
+              interval: 'month',
+              alignment: 'exact_time',
+              anchor_local: '2027-01-31T03:00:01',
+            }),
+          ],
+        }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const previews = () => requests.filter(({ path }) => path.includes('/time/recurrence?'));
+    const first = '2027-01-31 03:00:01 (UTC+00:00)';
+    await screen.findByText(first);
+    expect(previews()).toHaveLength(1);
+    const toggle = screen.getByRole('button', { name: /^Collapse.*Rule 1/i });
+    await user.click(toggle);
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'quota-recurrence'] });
+    });
+    expect(previews()).toHaveLength(1);
+    await user.click(toggle);
+    await waitFor(() => expect(previews()).toHaveLength(2));
+    await screen.findByText(first);
+  });
+
   it.each(['read', 'save'] as const)(
     'keeps other steward actions available after a quota %s refusal',
     async (phase) => {

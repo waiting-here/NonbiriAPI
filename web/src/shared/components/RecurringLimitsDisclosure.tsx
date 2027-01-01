@@ -37,6 +37,7 @@ export function RecurringLimitsDisclosure({
 }: RecurringLimitsProps & { label?: string }) {
   const { i18n } = useTranslation();
   const [loaded, setLoaded] = useState(false);
+  const [open, setOpen] = useState(false);
   const { quotas } = useDonationActionAccess();
   const [denied, setDenied] = useState(false);
   const onQuotaDenied = useCallback(() => setDenied(true), []);
@@ -48,6 +49,7 @@ export function RecurringLimitsDisclosure({
       <details
         className="nb-fold recurring-limits-disclosure"
         onToggle={(event) => {
+          setOpen(event.currentTarget.open);
           if (event.currentTarget.open) setLoaded(true);
         }}
       >
@@ -60,7 +62,9 @@ export function RecurringLimitsDisclosure({
           </span>
         </summary>
         <div className="nb-fold__body">
-          {loaded ? <RecurringLimits {...props} onQuotaDenied={onQuotaDenied} /> : null}
+          {loaded ? (
+            <RecurringLimits {...props} visible={open} onQuotaDenied={onQuotaDenied} />
+          ) : null}
         </div>
       </details>
       <ModelLimits {...props} onQuotaDenied={onQuotaDenied} />

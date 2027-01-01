@@ -75,6 +75,8 @@ interface RuleComparison {
 
 interface RecurringLimitsProps {
   upstreamModelID?: string;
+  /** Keep drafts and pending writes mounted without refetching hidden rules. */
+  visible?: boolean;
   disabled?: boolean;
   role: RecurringLimitRole;
   donationId: string;
@@ -95,6 +97,7 @@ interface RuleCardProps {
   editable: boolean;
   disabled: boolean;
   expanded: boolean;
+  visible: boolean;
   zones: readonly string[];
   serverNow: number;
   locale: 'en' | 'zh';
@@ -455,6 +458,7 @@ function RuleCard({
   editable,
   disabled,
   expanded,
+  visible,
   zones,
   serverNow,
   locale,
@@ -501,6 +505,8 @@ function RuleCard({
         signal,
       ),
     enabled:
+      visible &&
+      expanded &&
       exact &&
       Boolean(draft.anchor_local) &&
       !isHourlyInterval(draft.interval) &&
@@ -965,6 +971,7 @@ function useQuotaFeedback(scope: string, waiting: boolean) {
 
 export function RecurringLimits({
   upstreamModelID,
+  visible = true,
   disabled = false,
   role,
   donationId,
@@ -1040,7 +1047,12 @@ export function RecurringLimits({
     ),
     queryFn: ({ signal }) =>
       getRecurringLimits(role, donationId, keyId, signal, modelID, upstreamModelID),
+    // After a failed reconciliation only the receipt or comparison retry
+    // can apply the next response to the pending operation.
     enabled:
+      visible &&
+      !authoritySyncUnavailable &&
+      !comparisonUnavailable &&
       !capabilityRevoked &&
       role !== undefined &&
       accountId !== '' &&
@@ -1054,7 +1066,12 @@ export function RecurringLimits({
     queryKey: ['time-zones', ownerStation(role)],
     queryFn: ({ signal }) => fetchTimeZones(ownerStation(role), signal),
     enabled:
-      editable && !capabilityRevoked && accountId !== '' && donationId !== '' && keyId !== '',
+      visible &&
+      editable &&
+      !capabilityRevoked &&
+      accountId !== '' &&
+      donationId !== '' &&
+      keyId !== '',
     retry: false,
     staleTime: Infinity,
   });
@@ -1485,8 +1502,15 @@ export function RecurringLimits({
       loadedDataRef.current = read.data;
       setBaseline(read.data);
       setExpectedRevision(read.data.donation_revision);
-      setDraftRules(draftFromResponse(read.data));
-      setExpanded(new Set(read.data.rules.map((rule) => rule.id ?? '')));
+      const next = draftFromResponse(read.data);
+      const previous = new Set(draftRules?.map((rule) => rule.draftId));
+      setDraftRules(next);
+      setExpanded(
+        (current) =>
+          new Set(
+            next.map((rule) => rule.draftId).filter((id) => !previous.has(id) || current.has(id)),
+          ),
+      );
     }
   }, [attemptScope, comparison, dirty, draftRules, identity, read.data, save.isPending]);
 
@@ -1658,6 +1682,7 @@ export function RecurringLimits({
             editable={editable}
             disabled={disabled || save.isPending || unresolvedCommand}
             expanded={expanded.has(rule.draftId)}
+            visible={visible}
             zones={currentZones}
             serverNow={serverNow}
             locale={locale}

@@ -68,6 +68,7 @@ function Amount({ value, metric }: { value: string | null; metric: ModelMetric }
 export function ModelLimits(props: RecurringLimitsProps) {
   const { t } = useTranslation();
   const charityModelID = useCharityModelScope();
+  const [open, setOpen] = useState(false);
   const scope = JSON.stringify([
     props.role,
     props.accountId,
@@ -76,8 +77,15 @@ export function ModelLimits(props: RecurringLimitsProps) {
     charityModelID,
   ]);
   return (
-    <Fold title={t('common.modelLimits.title')} className="model-limits" plain lazy>
-      <ModelLimitList key={scope} {...props} />
+    <Fold
+      title={t('common.modelLimits.title')}
+      className="model-limits"
+      plain
+      lazy
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <ModelLimitList key={scope} {...props} visible={open} />
     </Fold>
   );
 }
@@ -791,6 +799,7 @@ function ModelLimitEditor({
               <RecurringLimits
                 {...props}
                 upstreamModelID={model}
+                visible={props.visible && active && section === 'recurring'}
                 onSaved={(receipt) => {
                   void client.invalidateQueries({ queryKey: root });
                   props.onSaved?.(receipt);
