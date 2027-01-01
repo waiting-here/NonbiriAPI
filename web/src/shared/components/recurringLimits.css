@@ -176,7 +176,7 @@
   line-height: 1.5;
 }
 
-.recurring-limits__summary-text > span {
+.recurring-limits__summary-text span {
   display: inline-block;
   max-inline-size: 100%;
   overflow-wrap: anywhere;

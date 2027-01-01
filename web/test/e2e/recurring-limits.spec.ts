@@ -760,6 +760,29 @@ test.describe('recurring limits in the complete charity pages', () => {
     });
     await toolbar.getByRole('button', { name: '添加循环规则' }).click();
     await expect(toolbar.getByText('2/16 条规则')).toBeVisible();
+    const summary = page.locator('.recurring-limits__summary-text').last();
+    await expect(summary).toHaveText(/— \/ —$/);
+    await page.setViewportSize({ width: 265, height: 650 });
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '16px';
+      await document.fonts.ready;
+    });
+    // Measure both placeholders, even when the slash has its own text node.
+    const dashLines = await summary.evaluate((label) => {
+      const tree = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      const lines: number[] = [];
+      const range = document.createRange();
+      for (let node = tree.nextNode(); node; node = tree.nextNode()) {
+        for (const dash of (node.textContent ?? '').matchAll(/—/gu)) {
+          range.setStart(node, dash.index);
+          range.setEnd(node, dash.index + 1);
+          lines.push(Math.round(range.getBoundingClientRect().top));
+        }
+      }
+      return lines;
+    });
+    expect(dashLines).toHaveLength(2);
+    expect(dashLines[0]).toBe(dashLines[1]);
     expect(flow.state.writes).toHaveLength(0);
   });
 

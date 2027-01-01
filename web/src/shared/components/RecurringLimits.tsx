@@ -486,7 +486,6 @@ function ruleSummaryParts(
   copy: RecurringLimitsCopy,
   ruleLabel: string,
   draft: DraftRule,
-  view: RecurringLimitRuleView | undefined,
 ): string[] {
   // Leave ordinary spaces between parts for selection and for the button name.
   return [
@@ -495,8 +494,6 @@ function ruleSummaryParts(
     `${copy.interval}:`,
     `${copy.intervalValue[draft.interval]} ·`,
     `${copy.metricValue[draft.metric]} ·`,
-    `${metricWithUnit(view?.used, view?.metric ?? draft.metric, copy)} /`,
-    metricWithUnit(draft.limit || null, draft.metric, copy),
   ];
 }
 
@@ -523,7 +520,10 @@ function RuleCard({
   const { t } = useTranslation();
   const ruleLabel = copy.rule(index + 1);
   const summaryState = view?.state;
-  const summary = ruleSummaryParts(copy, ruleLabel, draft, view);
+  const summary = ruleSummaryParts(copy, ruleLabel, draft);
+  const used = metricWithUnit(view?.used, view?.metric ?? draft.metric, copy);
+  const limit = metricWithUnit(draft.limit || null, draft.metric, copy);
+  const summaryText = `${summary.join(' ')} ${used} / ${limit}`;
   const alignmentOptions: RecurringLimitAlignment[] = isHourlyInterval(draft.interval)
     ? ['first_success']
     : ['first_success', 'calendar', 'exact_time'];
@@ -574,17 +574,19 @@ function RuleCard({
           ref={toggleRef}
           className="recurring-limits__toggle"
           aria-expanded={expanded}
-          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summary.join(' ')}`}
+          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summaryText}`}
           onClick={onToggle}
         >
           <span>{expanded ? '▾' : '▸'}</span>
           <span className="recurring-limits__summary-text">
             {summary.map((part, position) => (
               <Fragment key={position}>
-                {position > 0 ? ' ' : null}
-                <span>{part}</span>
+                <span>{part}</span>{' '}
               </Fragment>
             ))}
+            <span>
+              <span>{used} /</span> <span>{limit}</span>
+            </span>
           </span>
           {summaryState ? (
             <span className={`recurring-limits__state ${stateClass(summaryState)}`}>
