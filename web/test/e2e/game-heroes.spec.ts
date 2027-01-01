@@ -1,5 +1,5 @@
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import { clickControlEdge } from '../controls';
+import { clickControlEdge, expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
@@ -60,6 +60,38 @@ test('the game center link restores only a card opened from this list', async ({
   await expect(page.locator('.game-center[data-restoring]')).toHaveCount(0);
   await expect(card).not.toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('the faction cover keeps its caption inside the artwork when enlarged', async ({ page }) => {
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/games',
+    body: gamesSnapshotWire(),
+  });
+  await page.goto(USER_ORIGIN + '/games');
+  const caption = page.locator('.game-gwent-hero > span');
+  await expect(caption).toHaveText('AI GWENT');
+  for (const size of [280, 390, 640, 820, 1280]) {
+    await withEnlargedView(page, size, 'both', async () => {
+      await expectWholeWords(caption, 'AI GWENT');
+      const inset = await caption.evaluate((node) => {
+        const bounds = node.closest('.game-center-card__hero')!.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        const box = text.getBoundingClientRect();
+        return Math.min(
+          box.top - bounds.top,
+          box.left - bounds.left,
+          bounds.right - box.right,
+          bounds.bottom - box.bottom,
+        );
+      });
+      expect(inset).toBeGreaterThanOrEqual(-1);
+    });
+  }
 });
 
 for (const fixture of cases) {

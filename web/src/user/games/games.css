@@ -1182,6 +1182,7 @@ p.game-privacy-control > a {
 }
 
 .game-gwent-hero {
+  container: gwent-art / inline-size;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   position: relative;
@@ -1198,13 +1199,27 @@ p.game-privacy-control > a {
   position: absolute;
   bottom: 0;
   inset-inline: 0;
-  padding: 0.6rem;
-  background: linear-gradient(transparent, #09251feb);
+  padding: min(0.6rem, 5%);
+  background: linear-gradient(transparent, #09251fcc 50%, #09251feb);
   color: #fff;
   font-size: 1.5rem;
   font-weight: 800;
   letter-spacing: 0.18em;
+  line-height: 1.25;
+  white-space: nowrap;
   text-align: center;
+}
+@container gwent-art (width < 13rem) {
+  .game-center-card--gwent .game-gwent-hero span {
+    font-size: min(var(--nb-font-size-xs), 18px);
+    letter-spacing: 0.08em;
+  }
+}
+@container gwent-art (width < 7rem) {
+  .game-center-card--gwent .game-gwent-hero span {
+    font-size: min(var(--nb-font-size-xs), 12px);
+    letter-spacing: 0.04em;
+  }
 }
 
 /* Shared game toolbar: solid paired contrast across light, dark, and custom game surfaces */
