@@ -342,7 +342,8 @@ fieldset {
 .theme-select {
   flex: none;
   width: auto;
-  min-width: 0;
+  /* Leave room for the widest label, including font fallback at high zoom. */
+  min-width: min(100%, calc(4.25em + 26px));
   max-width: 100%;
   min-height: 2.45rem;
   border: 1px solid var(--nb-color-border);
@@ -361,6 +362,8 @@ fieldset {
 @container (width < 138px) {
   .theme-select {
     font-size: min(0.82rem, 21px);
+    padding-right: 17px;
+    background-position: right 3px center;
   }
 }
 
