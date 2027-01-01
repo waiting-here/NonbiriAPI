@@ -2381,6 +2381,91 @@ test('hall only advertises an open Whale Haven and loads motion after arrival', 
   expect(art.some((url) => url.includes('/pet/') || url.includes('/rig/'))).toBe(false);
 });
 
+test('entering Haven starts at the top and Back follows the available game without taking focus away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.route(USER_ORIGIN + '/api/games', (route) =>
+    route.fulfill({ json: gamesSnapshotWire() }),
+  );
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  let blocked: Promise<void> | undefined;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/availability', async (route) => {
+    await blocked;
+    await route.fulfill({ json: { enabled: true, exchange_enabled: true } });
+  });
+  await page.goto(USER_ORIGIN + '/games');
+  const haven = page.locator('a.game-center-card[href="/games/whale-haven"]');
+  const next = page.locator('#game-privacy').getByRole('switch');
+  const indicator = page.locator('#game-privacy .nb-toggle__indicator');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+    document.documentElement.style.zoom = '2';
+  });
+  await haven.focus();
+  await haven.evaluate((card) => card.scrollIntoView({ block: 'center' }));
+  await expect(haven).toBeInViewport();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#whale-status')).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  const previous = page.locator('a.game-center-card[href="/games/lake-notes"]');
+  for (const target of ['haven', 'previous', 'switch']) {
+    let release!: () => void;
+    blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let top = 0;
+    try {
+      await page.goBack();
+      await expect(next).toBeVisible();
+      await expect(haven).toHaveCount(0);
+      if (target === 'previous') {
+        await next.focus();
+        await page.keyboard.press('Shift+Tab');
+        await expect(previous).toBeFocused();
+        // Keep both the bottom of the previous card and the rankings in view.
+        await previous.evaluate((el) => {
+          window.scrollBy({ top: el.getBoundingClientRect().bottom - 205, behavior: 'instant' });
+        });
+        await expect(previous).toBeInViewport();
+        top = await previous.evaluate((el) => el.getBoundingClientRect().top);
+      } else if (target === 'switch') {
+        await next.focus();
+        await indicator.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await expect(indicator).toBeInViewport({ ratio: 1 });
+        top = await indicator.evaluate((el) => el.getBoundingClientRect().top);
+      }
+    } finally {
+      release();
+    }
+    await expect(haven).toBeVisible();
+    await expect(page.locator('.game-center[data-restoring]')).toHaveCount(0);
+    if (target === 'haven') {
+      await expect(haven).toBeFocused();
+      await expect(haven).toBeInViewport();
+      await page.keyboard.press('Tab');
+      await expect(next).toBeFocused();
+    } else {
+      const mark = target === 'switch' ? indicator : previous;
+      await expect(target === 'switch' ? next : previous).toBeFocused();
+      await expect(mark).toBeInViewport();
+      const after = await mark.evaluate((el) => el.getBoundingClientRect().top);
+      expect(Math.abs(after - top)).toBeLessThanOrEqual(2);
+    }
+    if (target !== 'switch') {
+      await page.goForward();
+      await expect(page.locator('#whale-status')).toBeVisible();
+    }
+  }
+});
+
 test('user station serves decodable whale artwork and admin build omits the pack', async ({
   page,
   request,

@@ -56,9 +56,8 @@ import { getMe, patchLanguage } from '../features/core/api';
 import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
 import { isPublicReadingPage, USER_PRIVACY_PATH, USER_TERMS_PATH } from '../publicReading';
 import { useForegroundLanguage } from './useForegroundLanguage';
+import { DirectoryVisit, useDirectoryVisit } from '../components/directoryNavigation';
 import {
-  ActivityVisit,
-  useActivityVisit,
   AttendanceArrival,
   useActivityNavigation,
   GachaVisit,
@@ -133,13 +132,14 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
 }
 
 function AccountOutlet({ inGacha }: { inGacha: boolean }) {
-  const activity = useActivityVisit();
+  const activity = useDirectoryVisit('activities');
+  const game = useDirectoryVisit('games');
   const visit = useGachaNavigation(inGacha);
   return (
     <GachaVisit.Provider value={visit}>
-      <ActivityVisit.Provider value={activity}>
+      <DirectoryVisit.Provider value={activity ?? game}>
         <Outlet />
-      </ActivityVisit.Provider>
+      </DirectoryVisit.Provider>
     </GachaVisit.Provider>
   );
 }

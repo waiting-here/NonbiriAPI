@@ -1,5 +1,8 @@
+import { Component, createRef, type ReactNode } from 'react';
 import { useWhaleHavenAvailability } from './common/useWhaleHavenOpen';
 import { useRankingDestination } from './common/rankingNavigation';
+import { useDirectoryRestoration } from '../components/directoryNavigation';
+import { routePath } from '@shared/routing/routeRegistry';
 import { CreditText } from '@shared/components/CreditText';
 import { withWordBreaks } from '@shared/components/messageText';
 import { Panel, PanelHead, PanelBody, StatusBadge } from '@shared/components/ui';
@@ -201,11 +204,69 @@ function GameCard({ card }: { card: CenterCard }) {
   );
 }
 
+interface CenterRankingsProps {
+  readonly havenOpen: boolean;
+  readonly pendingReturn?: () => boolean;
+  readonly children: ReactNode;
+}
+
+// Measure immediately before React inserts or removes the optional card.
+// A layout effect alone would only see the new position of the rankings.
+class CenterRankings extends Component<CenterRankingsProps, unknown, number | null> {
+  private readonly board = createRef<HTMLDivElement>();
+
+  getSnapshotBeforeUpdate(previous: CenterRankingsProps) {
+    const board = this.board.current;
+    if (
+      !board ||
+      previous.havenOpen === this.props.havenOpen ||
+      document.querySelector('dialog[open]')
+    )
+      return null;
+    const rect = board.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) return null;
+    const focus = document.activeElement;
+    if (!board.contains(focus)) {
+      // Follow a reader in the rankings, never a card still in view or a
+      // Back navigation waiting for the selected game.
+      const card = focus?.closest('.game-center-card');
+      if (
+        this.props.pendingReturn?.() ||
+        !window.scrollY ||
+        rect.top > window.innerHeight / 2 ||
+        (card && card.getBoundingClientRect().bottom > 0)
+      )
+        return null;
+    }
+    return rect.top;
+  }
+
+  componentDidUpdate(_previous: CenterRankingsProps, _state: unknown, top?: number | null) {
+    const board = this.board.current;
+    if (!board || top == null) return;
+    const shift = board.getBoundingClientRect().top - top;
+    if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
+  }
+
+  render() {
+    return (
+      <div id="game-rankings" tabIndex={-1} ref={this.board}>
+        {this.props.children}
+      </div>
+    );
+  }
+}
+
 export function GameCenter() {
   const { text } = useGameCopy();
   const snapshot = useGamesSnapshot();
   const whale = useWhaleHavenAvailability(snapshot.data?.gamesEnabled === true);
   useRankingDestination(snapshot.isPending, { layoutPending: whale.pending });
+  const havenPath = routePath('user', 'game-whale-haven');
+  const { restoring, page, pendingReturn } = useDirectoryRestoration({
+    pending: snapshot.isPending,
+    pendingLink: whale.pending ? havenPath : undefined,
+  });
   const maintenance = isMaintenance(snapshot.error);
   if (snapshot.error && !maintenance)
     return <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />;
@@ -233,14 +294,14 @@ export function GameCenter() {
     cards.push({
       id: 'whalehaven',
       rewardAvailable: whale.exchangeEnabled,
-      path: '/games/whale-haven',
+      path: havenPath,
       title: 'center.whalehaven.title',
       body: 'center.whalehaven.body',
       state: 'open',
       price: '0',
     });
   return (
-    <div className="game-page game-center">
+    <div className="game-page game-center" data-restoring={restoring || undefined}>
       <PageHeader
         icon="games"
         title={text('center.title')}
@@ -258,13 +319,13 @@ export function GameCenter() {
           {text('common.loading')}
         </span>
       )}
-      <div className="game-center-grid" aria-busy={snapshot.isPending}>
+      <div className="game-center-grid" ref={page} aria-busy={snapshot.isPending}>
         {cards.map((card) => (
           <GameCard key={card.id} card={card} />
         ))}
       </div>
       {!snapshot.isPending && (
-        <div id="game-rankings" tabIndex={-1}>
+        <CenterRankings havenOpen={whale.open} pendingReturn={pendingReturn}>
           <Panel className="game-center-rankings">
             <PanelHead
               title={text('presentation.rankings')}
@@ -277,7 +338,7 @@ export function GameCenter() {
               </div>
             </PanelBody>
           </Panel>
-        </div>
+        </CenterRankings>
       )}
     </div>
   );

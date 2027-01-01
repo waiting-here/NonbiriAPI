@@ -9,25 +9,8 @@ import {
 } from 'react';
 import { useLocation, useMatch, useNavigationType } from 'react-router';
 import { routePath } from '@shared/routing/routeRegistry';
+import { arrival } from './directoryNavigation';
 
-const interactions = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
-function arrival() {
-  let done = false;
-  function clear() {
-    for (const event of interactions) window.removeEventListener(event, finish, true);
-  }
-  function finish() {
-    done = true;
-    clear();
-  }
-  function listen() {
-    if (done) return;
-    for (const event of interactions)
-      window.addEventListener(event, finish, { capture: true, passive: true });
-    return clear;
-  }
-  return { pending: () => !done, finish, listen };
-}
 export const AttendanceArrival = createContext<ReturnType<typeof arrival> | null>(null);
 
 // Observe input from the route change, including while the page bundle loads.
@@ -42,12 +25,8 @@ export function useActivityNavigation() {
     const from = previous.current;
     previous.current = location;
     if (navigation === 'POP' && from !== location) visit?.finish();
-    // Only an explicit navigation to a different page starts at the top.
-    if (section && navigation === 'PUSH' && from.pathname !== location.pathname && !location.hash) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
     return visit?.listen();
-  }, [location, navigation, section, visit]);
+  }, [location, navigation, visit]);
   return visit;
 }
 
@@ -70,82 +49,6 @@ export function useAttendanceDestination(
     return () => cancelAnimationFrame(frame);
   }, [heading, visit, poolsPending, directoryReady]);
   return { requested: !!visit, onDirectoryReady: visit ? setDirectoryReady : undefined };
-}
-
-export const ActivityVisit = createContext<ReturnType<typeof useActivityVisit>>(null);
-
-// Remember only the last detail entered from this account's activity list.
-// Navigating forward can reopen the detail with a different pool selected.
-export function useActivityVisit() {
-  const list = useRef<string | null>(null);
-  const last = useRef<{ key: string; href: string } | null>(null);
-  const { key, pathname, search, hash } = useLocation();
-  const index = !!useMatch(routePath('user', 'activities'));
-  const navigation = useNavigationType();
-  const visit = useMemo(
-    () =>
-      index && navigation === 'POP'
-        ? {
-            restore: arrival(),
-            previousLink() {
-              return last.current?.key === key ? last.current.href : null;
-            },
-          }
-        : null,
-    [index, key, navigation],
-  );
-  useLayoutEffect(() => {
-    if (list.current && navigation === 'PUSH' && !index) {
-      last.current = pathname.startsWith(routePath('user', 'activities') + '/')
-        ? { key: list.current, href: pathname + search + hash }
-        : null;
-    }
-    list.current = index ? key : null;
-    return visit?.restore.listen();
-  }, [hash, index, key, navigation, pathname, search, visit]);
-  return visit;
-}
-
-function focusEntry(page: HTMLElement, href: string) {
-  if (document.activeElement !== document.body && document.activeElement !== page.closest('main'))
-    return;
-  if (document.querySelector('dialog[open]')) return;
-  const link = Array.from(page.querySelectorAll<HTMLAnchorElement>('a[href]')).find(
-    (a) => a.getAttribute('href') === href,
-  );
-  if (!link || link.tabIndex < 0 || link.getAttribute('aria-disabled') === 'true') return;
-  const rect = link.getBoundingClientRect();
-  if (
-    rect.width &&
-    rect.height &&
-    rect.top < window.innerHeight &&
-    rect.bottom > 0 &&
-    rect.left < window.innerWidth &&
-    rect.right > 0
-  )
-    link.focus({ preventScroll: true });
-}
-
-// Let the browser restore the saved position before anchoring the remounted
-// list or following an old sign-in fragment a second time.
-export function useActivityRestoration() {
-  const navigation = useNavigationType();
-  const [restoring, setRestoring] = useState(navigation === 'POP');
-  const page = useRef<HTMLDivElement>(null);
-  const visit = useContext(ActivityVisit);
-  useLayoutEffect(() => {
-    if (!restoring) return;
-    const frame = requestAnimationFrame(() => {
-      if (visit?.restore.pending()) {
-        visit.restore.finish();
-        const href = visit.previousLink();
-        if (href && page.current) focusEntry(page.current, href);
-      }
-      setRestoring(false);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [restoring, visit]);
-  return { restoring, page };
 }
 
 type GachaReading = {

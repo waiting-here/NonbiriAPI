@@ -3,7 +3,8 @@ import { supportsAccountStream } from '@shared/query/accountStream';
 import { withWordBreaks } from '@shared/components/messageText';
 import { RetryButton } from '@shared/components/ui/Button';
 import { useActivityReadRetry } from '../components/useActivityReadRetry';
-import { useActivityRestoration, useAttendanceDestination } from '../components/activityNavigation';
+import { useAttendanceDestination } from '../components/activityNavigation';
+import { useDirectoryRestoration } from '../components/directoryNavigation';
 import { ActivityReadError, isInvalidActivityResponse } from '../features/economy/normalize';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -212,7 +213,7 @@ function ActivitiesContent() {
   const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const attendance = useAttendanceDestination(attendanceHeading, gacha.isPending);
-  const { restoring, page } = useActivityRestoration();
+  const { restoring, page } = useDirectoryRestoration();
   const accountID = session.data?.user.id;
   const live = supportsAccountStream();
   const recoverFirst =

@@ -23,6 +23,11 @@
   }
 }
 
+/* A late Haven card must not anchor the rankings in its place on Back. */
+main:has(.game-center[data-restoring]) {
+  overflow-anchor: none;
+}
+
 /* Game Center portal launcher grid & cards */
 .game-center {
   container: game-center / inline-size;
