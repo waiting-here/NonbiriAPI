@@ -279,6 +279,50 @@ test('the focused pool preview stays between the header and the summon controls 
   expect(entries()).toBe(1);
 });
 
+test('the lower edge of a card stays clickable on hover in each catalogue', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  const entries = await ratedFixture(page, 'light');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=permanent');
+  async function openFromEdge(card: Locator) {
+    await page.mouse.move(0, 0);
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(card).toBeInViewport({ ratio: 1 });
+    const point = await card.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const x = Math.floor(box.left + box.width / 2);
+      // The rotated preview's lower edge is above its bounding box at the centre.
+      let y = Math.floor(box.bottom) - 1;
+      while (y > box.top && !el.contains(document.elementFromPoint(x, y))) y--;
+      return { x, y: y - 1 };
+    });
+    await card.hover();
+    await card.evaluate(async (el) => {
+      await Promise.allSettled(
+        el
+          .getAnimations()
+          .filter((a) => a instanceof CSSTransition)
+          .map((a) => a.finished),
+      );
+    });
+    expect(
+      await card.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+    ).toBe(true);
+    await page.mouse.click(point.x, point.y);
+    await expect(
+      page.locator('dialog[open] .gacha-card, dialog[open] .gacha-spotlight__stage').first(),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
+  }
+  await openFromEdge(page.locator('.gacha-hero-card'));
+  await page.locator('#gacha-tab-collection').click();
+  await openFromEdge(page.locator('.gacha-catalog button.gacha-card').first());
+  await page.locator('#gacha-tab-shop').click();
+  await page.locator('#gacha-shop-cards-tab').click();
+  await openFromEdge(page.locator('#gacha-shop-cards button.gacha-card').first());
+  expect(entries()).toBe(1);
+});
+
 test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const entries = await ratedFixture(page, 'dark');

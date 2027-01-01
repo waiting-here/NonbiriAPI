@@ -504,10 +504,12 @@
   background: #1d3c32;
   transform: rotate(4deg);
   cursor: pointer;
-  transition: transform 0.25s;
+  transition: box-shadow 0.25s;
 }
 .gacha-hero-card:hover {
-  transform: rotate(1deg) translateY(-4px);
+  box-shadow:
+    0 15px 38px #001713a6,
+    0 0 28px #f1d98788;
 }
 @media (orientation: landscape) {
   .gacha-hero-card {
@@ -955,13 +957,10 @@
   overflow: hidden;
   cursor: pointer;
   box-shadow: 0 4px 14px #0d302521;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
+  transition: box-shadow 0.2s;
   color: #fff6da;
 }
-.gacha-card:hover {
-  transform: translateY(-4px);
+button.gacha-card:hover {
   box-shadow: 0 8px 20px #0a22133b;
 }
 .gacha-card::after {
@@ -2659,9 +2658,6 @@ body:has(.nb-user-header__nav.is-open) .gacha-toast {
 }
 .gacha-card.is-static {
   cursor: default;
-}
-.gacha-card.is-static:hover {
-  transform: none;
 }
 
 @media (width < 48rem) {
