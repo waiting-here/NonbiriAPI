@@ -1,4 +1,10 @@
-import { conchRewardCopy, feedDisplayName, feedSubtitleText, useWhaleText } from '../copy';
+import {
+  bowlRefillProblem,
+  conchRewardCopy,
+  feedDisplayName,
+  feedSubtitleText,
+  useWhaleText,
+} from '../copy';
 import { useState } from 'react';
 import { Amount, formatAmount } from '@shared/components/Amount';
 import { FoodPayment } from './FoodPayment';
@@ -69,6 +75,10 @@ export function Backpack({
   }
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const unitPrice = selected.kind === 'feed' ? feedPriceMilli(values, selected.id) : 0;
+  const refillProblem =
+    selected.kind === 'feed'
+      ? bowlRefillProblem(snapshot.home, values.trough_grams, selected.id, t)
+      : '';
   const equipped = selected.kind === 'decor' && snapshot.home.equippedDecor.includes(selected.id);
   const totalFood = FEEDS.reduce((total, id) => total + (snapshot.inventory[id] ?? 0), 0);
   const buffs = snapshot.home.buffs ?? {
@@ -153,7 +163,11 @@ export function Backpack({
               type="button"
               className="nb-btn"
               disabled={selected.count <= 0}
-              onClick={() => onUseFeed(selected.id)}
+              aria-disabled={!!refillProblem || undefined}
+              aria-describedby={refillProblem ? 'whale-refill-problem' : undefined}
+              onClick={() => {
+                if (!refillProblem) onUseFeed(selected.id);
+              }}
             >
               {selected.id === 'berry_teacake'
                 ? t('亲手喂饭团', 'Hand-feed a treat')
@@ -165,6 +179,7 @@ export function Backpack({
             </button>
           )}
         </div>
+        {refillProblem && <p id="whale-refill-problem">{refillProblem}</p>}
         {selected.kind === 'feed' && (
           <form
             className="backpack-purchase"

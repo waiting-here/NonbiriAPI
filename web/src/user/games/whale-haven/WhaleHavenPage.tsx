@@ -2,7 +2,13 @@ import { watchGameMedia } from '../common/media';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useGameNavigation } from '../common/rankingNavigation';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from './copy';
+import {
+  bowlRefillProblem,
+  conchRewardCopy,
+  feedDisplayName,
+  unlockPriceText,
+  useWhaleText,
+} from './copy';
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { ApiError } from '@shared/query/http';
@@ -424,13 +430,11 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
         profileRevision: snapshot.revision,
       });
     if (command.type === 'use_feed' && command.feedId !== 'berry_teacake') {
-      const { troughGrams, troughFeedType } = snapshot.home;
-      const room = values.trough_grams - troughGrams;
+      if (bowlRefillProblem(snapshot.home, values.trough_grams, command.feedId, t)) return;
+      const room = values.trough_grams - snapshot.home.troughGrams;
       const serving = values['feed_' + command.feedId + '_grams'] ?? 180;
       const spill = Math.ceil(serving - room);
-      // An occupied bowl rejects mixed staples and leaves its last 10 g of space alone.
-      const canFill = troughGrams === 0 || (troughFeedType === command.feedId && room > 10);
-      if (canFill && spill > 0 && (snapshot.inventory[command.feedId] ?? 0) > 0) {
+      if (spill > 0 && (snapshot.inventory[command.feedId] ?? 0) > 0) {
         ask(
           { ...command, maxSpillGrams: spill },
           t('饭碗装不下整份口粮', 'The whole serving won’t fit'),
@@ -579,6 +583,12 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
       </div>
     );
   const values = profile.settings.values;
+  const quickFeed =
+    snap.home.troughGrams > 0
+      ? snap.home.troughFeedType
+      : (['silver_fish', 'chazuke', 'sweet_shrimp'] as const).find(
+          (id) => (snap.inventory[id] ?? 0) > 0,
+        );
   function toggleMenu() {
     const next = menu === 'drawer' ? 'sheet' : 'drawer';
     setMenu(next);
@@ -698,16 +708,11 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
             onChatWithWhale={() => void dispatch({ type: 'chat' })}
             onHarvestPearls={() => void dispatch({ type: 'harvest_pearls' })}
             lastBankCount={lastBankCount}
-            onQuickRefill={() => {
-              const id =
-                snap.home.troughGrams > 0
-                  ? snap.home.troughFeedType
-                  : ((['silver_fish', 'chazuke', 'sweet_shrimp'] as const).find(
-                      (k) => (snap.inventory[k] ?? 0) > 0,
-                    ) ?? 'silver_fish');
-              if ((snap.inventory[id] ?? 0) > 0) choose({ type: 'use_feed', feedId: id });
-              else deck('feed');
-            }}
+            onQuickRefill={
+              quickFeed && (snap.inventory[quickFeed] ?? 0) > 0
+                ? () => choose({ type: 'use_feed', feedId: quickFeed })
+                : undefined
+            }
             onToggleSleep={(forceSleep) => void dispatch({ type: 'toggle_sleep', forceSleep })}
             onOpenGuestCatch={(id) => deck('social', id ? 'whale-guest-' + id : undefined)}
             onSendWhaleHere={(id) => {

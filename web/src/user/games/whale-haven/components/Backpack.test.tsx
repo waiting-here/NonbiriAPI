@@ -149,6 +149,43 @@ describe('Whale Haven bowl precision, status split, and meals paid with availabl
     expect(bowlRefillStatusLabel(360, 360, en)).toBe('Bowl full');
   });
 
+  it('explains a blocked refill without disabling purchases or hand-feeding', async () => {
+    const onUseFeed = vi.fn();
+    const onBuyFeed = vi.fn();
+    const snap = makeSnapshot();
+    snap.inventory.chazuke = 2;
+    snap.inventory.silver_fish = 1;
+    snap.inventory.berry_teacake = 1;
+    const { user } = await renderWithProviders(
+      <Backpack
+        snapshot={snap}
+        values={sampleValues}
+        onBuyFeed={onBuyFeed}
+        onUseFeed={onUseFeed}
+        onToggleDecor={vi.fn()}
+        onToggleAutoRefill={vi.fn()}
+        onActivateAroma={vi.fn()}
+        onSpinConchGacha={vi.fn()}
+      />,
+      { station: 'user', locale: 'en' },
+    );
+    // Even a fraction of a gram prevents changing staple foods.
+    const fill = screen.getByRole('button', { name: 'Fill the bowl' });
+    expect(fill).toHaveAccessibleDescription(/empty/i);
+    await user.click(fill);
+    expect(onUseFeed).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Buy feed' }));
+    expect(onBuyFeed).toHaveBeenCalledWith('silver_fish', 1);
+    await user.click(screen.getByRole('button', { name: /Ochazuke/ }));
+    expect(fill).not.toHaveAccessibleDescription();
+    await user.click(fill);
+    expect(onUseFeed).toHaveBeenCalledWith('chazuke');
+    await user.click(screen.getByRole('button', { name: /Rice ball/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand-feed a treat' }));
+    expect(onUseFeed).toHaveBeenLastCalledWith('berry_teacake');
+    expect(onUseFeed).toHaveBeenCalledTimes(2);
+  });
+
   it('shows prices, game-first payment and exact shortfall as quantity changes', async () => {
     const onBuyFeed = vi.fn();
     const { user } = await renderWithProviders(

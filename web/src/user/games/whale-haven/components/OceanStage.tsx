@@ -61,6 +61,7 @@ import { WhaleNameEditor, type NameDraft, type RenameWhale } from './WhaleNameEd
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
 
 import {
+  bowlRefillProblem,
   bowlRefillStatusLabel,
   formatBowlGrams,
   guestVisitLabel,
@@ -143,7 +144,7 @@ interface OceanStageProps {
   onChatWithWhale?: () => void;
   onHarvestPearls: () => void;
   lastBankCount: number;
-  onQuickRefill: () => void;
+  onQuickRefill?: () => void;
   onToggleSleep: (forceSleep: boolean) => void;
   onOpenGuestCatch: (neighborId?: string) => void;
   onSendWhaleHere: (neighborId: string) => void;
@@ -618,6 +619,12 @@ export function OceanStage({
 
   const isGoldenClam = home.equippedDecor.includes('golden_clam');
   const troughRatio = Math.max(0, Math.min(1, home.troughGrams / values.trough_grams));
+  const refillProblem = onQuickRefill
+    ? bowlRefillProblem(home, values.trough_grams, home.troughFeedType, t)
+    : '';
+  const bowlAction =
+    refillProblem || (onQuickRefill ? t('一键添饭', 'Refill the bowl') : t('打开背包', 'Open bag'));
+  const bowlAmount = `${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g`;
 
   const bed = (
     <button
@@ -1257,20 +1264,23 @@ export function OceanStage({
             className={`diegetic-prop diegetic-prop--right ${
               home.troughGrams <= 0 ? 'is-empty' : ''
             }`}
+            aria-disabled={!!refillProblem || undefined}
             onClick={(e) => {
               e.stopPropagation();
-              onQuickRefill();
+              if (!refillProblem) (onQuickRefill ?? onOpenFeed)();
             }}
             title={t(
-              `青花金鲸恒温饭碗：${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g（点击一键添饭）`,
-              `Refill the bowl (${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g)`,
+              `青花金鲸恒温饭碗 ${bowlAmount}（${bowlAction}）`,
+              `${bowlAction} (${bowlAmount})`,
             )}
           >
             <div className="diegetic-prop__badge">
               <span>{home.troughGrams > 0 ? '🍚' : '🥣'}</span>
               <strong>{formatBowlGrams(home.troughGrams)}</strong>
               <span className="diegetic-prop__sub">
-                {bowlRefillStatusLabel(home.troughGrams, values.trough_grams, t)}
+                {onQuickRefill
+                  ? bowlRefillStatusLabel(home.troughGrams, values.trough_grams, t)
+                  : t('去背包', 'Bag')}
               </span>
             </div>
 
