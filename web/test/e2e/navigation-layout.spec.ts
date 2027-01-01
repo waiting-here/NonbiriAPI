@@ -472,6 +472,9 @@ async function expectHeaderControls(page: Page) {
       }))
       .filter((item) => item.box.width > 1);
     const issues: string[] = [];
+    for (const languages of el.querySelectorAll('.lang-switcher')) {
+      if (languages.scrollWidth > languages.clientWidth + 1) issues.push('language switch clipped');
+    }
     const brand = el.querySelector('.nb-user-header .nb-brand');
     const mark = brand?.querySelector('.nb-brand__mark')?.getBoundingClientRect();
     if (brand && mark) {

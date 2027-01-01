@@ -340,10 +340,11 @@ fieldset {
 }
 
 .theme-select {
+  --nb-theme-inset: min(0.6rem, 1.2vw);
   flex: none;
-  width: auto;
-  /* Leave room for the widest label, including font fallback at high zoom. */
-  min-width: min(100%, calc(4.25em + 26px));
+  /* Include the widest label and arrow when the header sizes its language switch. */
+  width: calc(4.25em + var(--nb-theme-inset) + 22px);
+  min-width: 0;
   max-width: 100%;
   min-height: 2.45rem;
   border: 1px solid var(--nb-color-border);
@@ -354,12 +355,13 @@ fieldset {
   cursor: pointer;
   /* Native arrow space can grow past the last letter at high zoom. */
   appearance: none;
-  padding: 0.35rem 20px 0.35rem min(0.6rem, 1.2vw);
+  padding: 0.35rem 20px 0.35rem var(--nb-theme-inset);
   background: conic-gradient(from -45deg at bottom, currentColor 90deg, transparent 0) right 6px
     center / 10px 5px no-repeat var(--nb-color-surface);
 }
 
-@container (width < 138px) {
+/* The user header also needs four pixels on either side. */
+@container (width < 146px) {
   .theme-select {
     font-size: min(0.82rem, 21px);
     padding-right: 17px;
