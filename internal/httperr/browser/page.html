@@ -25,7 +25,7 @@
             <header class="page-header nb-page-header">
               <div class="nb-page-header__lead">
                 <div class="nb-page-header__copy">
-                  <h1 id="browser-title"><span lang="zh">{{.Title.Zh}}</span><span lang="en">{{.Title.En}}</span></h1>
+                  <h1 id="browser-title"><span lang="zh"{{if .Title.ChineseHasSpaces}} class="browser-title-phrases"{{end}}>{{.Title.Zh}}</span><span lang="en">{{.Title.En}}</span></h1>
                   <p class="page-description nb-page-header__description"><span lang="zh">{{.Body.Zh}}</span><span lang="en">{{.Body.En}}</span></p>
                 </div>
               </div>

@@ -17,7 +17,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from '../States';
-import { Button, DataTable, Field, TextFilterBar, Fold, Note } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Fold, Note, WrappingSelect } from '../ui';
 import { PriceConfigSummary } from './PriceConfigSummary';
 
 interface PriceToolsProps {
@@ -84,7 +84,7 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
         appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
-        label={t('common.search')}
+        label={t('common.operations.charity.searchModels')}
         value={draft}
         onChange={setDraft}
         trim
@@ -92,7 +92,7 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
           setDraft('');
           setQ('');
         }}
-        placeholder={t('common.workflow.modelSearch')}
+        searchHelp={t('common.workflow.modelSearch')}
         onSubmit={setQ}
       />
       <div {...pager.results(t('common.workflow.reference'))} className="nb-stack">
@@ -202,7 +202,7 @@ function PriceTemplates({
         appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
-        label={t('common.search')}
+        label={t('common.workflow.searchTemplates')}
         value={draft}
         onChange={setDraft}
         trim
@@ -210,21 +210,22 @@ function PriceTemplates({
           setDraft('');
           setQ('');
         }}
-        placeholder={t('common.workflow.templateSearch')}
+        searchHelp={t('common.workflow.templateSearch')}
         onSubmit={setQ}
       />
       {canManageTemplates ? (
         <Field label={t('common.workflow.templateState')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={state}
               onChange={(event) => setState(event.target.value as typeof state)}
-            >
-              <option value="enabled">{t('common.enabled')}</option>
-              <option value="disabled">{t('common.disabled')}</option>
-              <option value="all">{t('common.all')}</option>
-            </select>
+              options={[
+                { value: 'enabled', label: t('common.enabled') },
+                { value: 'disabled', label: t('common.disabled') },
+                { value: 'all', label: t('common.all') },
+              ]}
+            />
           )}
         </Field>
       ) : null}

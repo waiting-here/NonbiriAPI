@@ -13,12 +13,8 @@ import { ModelRevisionReview } from './ModelRevisionReview';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { ModelBindingCoverage, BindingRouteGuide } from './BindingRouteGuide';
 import { CharityTargets } from './CharityTargets';
-import { ServiceHealth } from '../ResourceHealth';
-import {
-  serviceHealthDeadlines,
-  serviceStateLabel,
-  type BindingAvailability,
-} from '@shared/operations/resourceHealth';
+import { BindingStatusBadge, ServiceHealth } from '../ResourceHealth';
+import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { CopyValue } from '@shared/components/CopyValue';
 import { StewardPermissionNotice } from '../StewardPermissionNotice';
@@ -56,6 +52,7 @@ import {
   PanelHead,
   Sheet,
   Tabs,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { PriceConfigBrief } from './PriceConfigSummary';
 import {
@@ -76,7 +73,7 @@ import {
 } from '@shared/operations/charityModelPages';
 import '@shared/operations/operations.css';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -84,12 +81,14 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import '@shared/styles/charity-management.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
+import { useDonationActionAccess } from './donationActionAccess';
+import { BindingNavigation, DonationKeyDetailRole } from './donationKeyNavigation';
 import { BindingAddForm } from './BindingAddForm';
 import { charityControlCopy } from '../charityControlCopy';
 import { CharityModelScope } from '../CharityModelScope';
@@ -111,6 +110,18 @@ import { modelOrigin, modelOriginParams, restoreModelOrigin } from './modelNavig
 interface ModelReadback {
   error: Error | null;
   reload: () => Promise<CharityModel | undefined>;
+}
+
+function CharityCallName({ value }: { value: string }) {
+  return (
+    <bdi className="charity-model-call-name">
+      <ModelCallName value={value} />
+    </bdi>
+  );
+}
+
+function supportsChatRequests(types: readonly string[]) {
+  return types.includes('chat_completions') || types.includes('responses');
 }
 
 function ModelForm({
@@ -167,6 +178,7 @@ function ModelForm({
   const pricingModeInput = useRef<HTMLSelectElement>(null);
   const pricingRoot = useRef<HTMLDivElement>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
+  const priceEditor = useRef<HTMLDivElement>(null);
   const referenceTrigger = useRef<HTMLButtonElement>(null);
   const referencePanel = useRef<HTMLDivElement>(null);
   const wasReferenceOpen = useRef(false);
@@ -249,6 +261,29 @@ function ModelForm({
     );
   }
   const copy = charityControlCopy(i18n.language);
+  const routingOptions = [
+    {
+      value: 'ordered',
+      label: t('common.operations.charity.routeOrdered'),
+      help: t('common.operations.charity.routeOrderedHelp'),
+    },
+    {
+      value: 'random',
+      label: t('common.operations.charity.routeRandom'),
+      help: t('common.operations.charity.routeRandomHelp'),
+    },
+    {
+      value: 'expiry_weighted',
+      label: t('common.operations.charity.routeExpiryWeighted'),
+      help: t('common.operations.charity.routeExpiryWeightedHelp'),
+    },
+    {
+      value: 'cache_balanced',
+      label: t('common.operations.charity.routeCacheBalanced'),
+      help: t('common.operations.charity.routeCacheBalancedHelp'),
+    },
+  ];
+  const routing = routingOptions.find((item) => item.value === draft.routeStrategy);
   const fieldsDisabled =
     disabled ||
     (!model && save.isPending) ||
@@ -259,6 +294,13 @@ function ModelForm({
   const locked = fieldsDisabled || save.isPending;
   const blocked = locked || needsReload || unresolved;
   const dirty = modelSignature(draft) !== savedDraft;
+  const hasChat = supportsChatRequests(draft.modelTypes);
+  const canSave =
+    !model ||
+    canEditSettings ||
+    canEditPricing ||
+    canEditAffinity ||
+    (canManageBindings && hasChat);
   const accept = (result: CharityModel) => {
     if (!model) {
       setSavedDraft(modelSignature(draft));
@@ -301,7 +343,9 @@ function ModelForm({
             {t('common.operations.charity.namePreview')}
           </span>
           <div className="charity-model-name-preview__value">
-            <output>{previewName}</output>
+            <output>
+              <CharityCallName value={previewName} />
+            </output>
             {exactPreviewName ? (
               <CopyValue
                 value={exactPreviewName}
@@ -363,49 +407,29 @@ function ModelForm({
         ) : null}
         <Fields legend={copy.accessRouting} columns={2} className="charity-model-access-routing">
           <Fields legend={t('common.operations.charity.routingSettings')} columns={1}>
-            <Field
-              label={t('common.operations.charity.routeStrategy')}
-              help={
-                ['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
-                  draft.routeStrategy,
-                ) &&
-                t(
-                  draft.routeStrategy === 'ordered'
-                    ? 'common.operations.charity.routeOrderedHelp'
-                    : draft.routeStrategy === 'random'
-                      ? 'common.operations.charity.routeRandomHelp'
-                      : draft.routeStrategy === 'cache_balanced'
-                        ? 'common.operations.charity.routeCacheBalancedHelp'
-                        : 'common.operations.charity.routeExpiryWeightedHelp',
-                )
-              }
-            >
+            <Field label={t('common.operations.charity.routeStrategy')} help={routing?.help}>
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   disabled={!canEditSettings}
                   value={draft.routeStrategy}
+                  options={
+                    routing
+                      ? routingOptions
+                      : [
+                          {
+                            value: draft.routeStrategy,
+                            label: draft.routeStrategy,
+                            disabled: true,
+                          },
+                          ...routingOptions,
+                        ]
+                  }
                   onChange={(event) => {
                     const routeStrategy = event.target.value as ModelDraft['routeStrategy'];
                     setDraft((current) => ({ ...current, routeStrategy }));
                   }}
-                >
-                  {!['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
-                    draft.routeStrategy,
-                  ) ? (
-                    <option disabled value={draft.routeStrategy}>
-                      {draft.routeStrategy}
-                    </option>
-                  ) : null}
-                  <option value="ordered">{t('common.operations.charity.routeOrdered')}</option>
-                  <option value="random">{t('common.operations.charity.routeRandom')}</option>
-                  <option value="expiry_weighted">
-                    {t('common.operations.charity.routeExpiryWeighted')}
-                  </option>
-                  <option value="cache_balanced">
-                    {t('common.operations.charity.routeCacheBalanced')}
-                  </option>
-                </select>
+                />
               )}
             </Field>
             {canEditAffinity ? (
@@ -507,11 +531,11 @@ function ModelForm({
           </fieldset>
         </Fields>
 
-        <fieldset disabled={!canEditPricing} className="nb-unframed">
+        <fieldset disabled={!canEditPricing} className="nb-unframed nb-workflow-price-area">
           <div
             className={`nb-workflow-price-workspace${referenceOpen ? ' is-reference-open' : ''}`}
           >
-            <div className="nb-workflow-price-editor">
+            <div className="nb-workflow-price-editor" ref={priceEditor}>
               <PriceConfigFields
                 rootRef={pricingRoot}
                 disabled={fieldsDisabled || !canEditPricing}
@@ -583,7 +607,12 @@ function ModelForm({
                         setUndoPrice(snapshotPriceDraft(draft));
                         setDraft((current) => ({ ...current, ...priceDraft(config) }));
                         setPriceSource(`${name} · ${revision}`);
-                        if (window.matchMedia?.('(width < 64rem)').matches) setReferenceOpen(false);
+                        if (
+                          priceEditor.current &&
+                          getComputedStyle(priceEditor.current).display === 'none'
+                        ) {
+                          setReferenceOpen(false);
+                        }
                       }}
                     />
                   </div>
@@ -602,11 +631,7 @@ function ModelForm({
 
         <Fold
           title={t('common.operations.charity.advancedRequests')}
-          summary={
-            draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses')
-              ? t('common.operations.charity.advancedSampling')
-              : undefined
-          }
+          summary={hasChat ? t('common.operations.charity.advancedSampling') : undefined}
           defaultOpen={Boolean(
             base?.session_headers?.length ||
             draft.sessionHeaders.length ||
@@ -633,8 +658,7 @@ function ModelForm({
               value={draft.sessionHeaders}
               onChange={(sessionHeaders) => setDraft((value) => ({ ...value, sessionHeaders }))}
             />
-            {draft.modelTypes.includes('chat_completions') ||
-            draft.modelTypes.includes('responses') ? (
+            {hasChat ? (
               <>
                 <TransportRuleField
                   disabled={fieldsDisabled}
@@ -669,8 +693,7 @@ function ModelForm({
               )}
             </Field>
           </fieldset>
-          {draft.modelTypes.includes('chat_completions') ||
-          draft.modelTypes.includes('responses') ? (
+          {hasChat ? (
             <RolePolicyEditor
               value={draft.rolePolicy}
               onChange={(rolePolicy) => {
@@ -753,63 +776,67 @@ function ModelForm({
                       : t(`common.operations.charity.validation.${validationError}`)}
         </p>
       ) : null}
-      <FormActions>
-        <button
-          className="nb-btn nb-btn--primary"
-          type="button"
-          disabled={blocked || !!validationError || (!!model && !dirty)}
-          onClick={() => {
-            if (blocked || validationError) return;
-            const body = changedModelFields(draft, base, canEditAffinity);
-            if (!Object.keys(body).length) return;
-            remove.reset();
-            submitted.current = draft;
-            save.mutate({ body, revision: base?.revision }, { onSuccess: accept });
-          }}
-        >
-          {model
-            ? t('common.workflow.saveTarget', { id: model.id })
-            : t(charityCopyKey(role, 'newModel'))}
-        </button>
-        {unknownSave && save.variables ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={disabled || save.isPending || remove.isPending}
-            onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
-          >
-            {t('common.operations.charity.retrySavedModel')}
-          </button>
-        ) : null}
-        {unknownRemove && remove.variables && canDelete && (
-          <Button
-            disabled={disabled || save.isPending || remove.isPending}
-            onClick={() => remove.mutate(remove.variables!, { onSuccess: onDeleted })}
-          >
-            {t('common.donationReview.retrySame')}
-          </Button>
-        )}
-        {model && base ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={locked || !!readback?.error}
-            onClick={() => load(newer ? model : base, false)}
-          >
-            {t('common.operations.charity.reloadModel')}
-          </button>
-        ) : null}
-        {model && canDelete ? (
-          <button
-            className="nb-btn nb-btn--danger"
-            type="button"
-            disabled={blocked}
-            onClick={() => setConfirmDelete(true)}
-          >
-            {t('common.operations.charity.deleteModel')}
-          </button>
-        ) : null}
-      </FormActions>
+      {(canSave || canDelete || unknownSave || unknownRemove) && (
+        <FormActions>
+          {canSave && (
+            <button
+              className="nb-btn nb-btn--primary"
+              type="button"
+              disabled={blocked || !!validationError || (!!model && !dirty)}
+              onClick={() => {
+                if (blocked || validationError) return;
+                const body = changedModelFields(draft, base, canEditAffinity);
+                if (!Object.keys(body).length) return;
+                remove.reset();
+                submitted.current = draft;
+                save.mutate({ body, revision: base?.revision }, { onSuccess: accept });
+              }}
+            >
+              {model
+                ? t('common.workflow.saveTarget', { id: model.id })
+                : t(charityCopyKey(role, 'newModel'))}
+            </button>
+          )}
+          {unknownSave && save.variables ? (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={disabled || save.isPending || remove.isPending}
+              onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
+            >
+              {t('common.operations.charity.retrySavedModel')}
+            </button>
+          ) : null}
+          {unknownRemove && remove.variables && canDelete && (
+            <Button
+              disabled={disabled || save.isPending || remove.isPending}
+              onClick={() => remove.mutate(remove.variables!, { onSuccess: onDeleted })}
+            >
+              {t('common.donationReview.retrySame')}
+            </Button>
+          )}
+          {model && base && canSave ? (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={locked || !!readback?.error}
+              onClick={() => load(newer ? model : base, false)}
+            >
+              {t('common.operations.charity.reloadModel')}
+            </button>
+          ) : null}
+          {model && canDelete ? (
+            <button
+              className="nb-btn nb-btn--danger"
+              type="button"
+              disabled={blocked}
+              onClick={() => setConfirmDelete(true)}
+            >
+              {t('common.operations.charity.deleteModel')}
+            </button>
+          ) : null}
+        </FormActions>
+      )}
       {canDelete && confirmDelete && model && base ? (
         <ConfirmDialog
           open
@@ -817,7 +844,7 @@ function ModelForm({
           description={
             <>
               <strong className="nb-wrap-anywhere">
-                #{base.id} · {base.full_name}
+                #{base.id} · <CharityCallName value={base.full_name} />
               </strong>
               <p>{t('common.operations.charity.deleteModelBody')}</p>
             </>
@@ -858,35 +885,7 @@ function ModelForm({
   );
 }
 
-function bindingHealthTone(value: BindingAvailability) {
-  if (
-    value.state === 'failure_disabled' ||
-    value.state === 'suspended' ||
-    value.state === 'exhausted'
-  )
-    return 'bad' as const;
-  if (value.state === 'available') return 'ok' as const;
-  if (
-    value.state === 'rate_limited' ||
-    value.state === 'pending' ||
-    value.state === 'review_required'
-  )
-    return 'warn' as const;
-  return 'neutral' as const;
-}
-
-function BindingsPanel({
-  canManage,
-  disabled = false,
-  role,
-  accountId,
-  refresh,
-  model,
-  onCapabilityLoss,
-  showAdaptation,
-  canEditAdaptation = role === 'admin',
-  renderKeyManager,
-}: {
+type BindingsPanelProps = {
   role: CharityRole;
   accountId: string;
   disabled?: boolean;
@@ -897,7 +896,56 @@ function BindingsPanel({
   canManage: boolean;
   canEditAdaptation?: boolean;
   renderKeyManager: (props: CharityPickerKeyManagerProps) => ReactNode;
-}) {
+};
+
+function BindingsPanel(props: BindingsPanelProps) {
+  const { t } = useTranslation();
+  const { hasDonationScope } = useDonationActionAccess();
+  const { accountId, role, model, showAdaptation, canEditAdaptation = role === 'admin' } = props;
+  const renderModelAdaptation = (gatewayCacheDefaults = false) =>
+    showAdaptation ? (
+      <Fold
+        lazy
+        title={t('requestAdaptation.model.title')}
+        summary={t('requestAdaptation.model.saveHelp')}
+      >
+        <RequestAdaptationEditor
+          key={`${accountId}:${role}:${model.id}`}
+          url={`${role === 'admin' ? '/admin/api' : '/api/steward'}/charity-models/${encodeURIComponent(model.id)}/request-adaptation`}
+          scope="charity-model"
+          inFold
+          gatewayCacheDefaults={gatewayCacheDefaults}
+          editable={canEditAdaptation}
+        />
+      </Fold>
+    ) : null;
+
+  // A steward can still edit model-wide adaptation without access to any
+  // donated keys. Even reading the binding list requires a donation scope.
+  if (!hasDonationScope) {
+    return (
+      <>
+        {renderModelAdaptation()}
+        <Note>{t('common.operations.charity.noDonationScope')}</Note>
+      </>
+    );
+  }
+  return <VisibleBindings {...props} renderModelAdaptation={renderModelAdaptation} />;
+}
+
+function VisibleBindings({
+  canManage,
+  disabled = false,
+  role,
+  accountId,
+  refresh,
+  model,
+  onCapabilityLoss,
+  showAdaptation,
+  canEditAdaptation = role === 'admin',
+  renderKeyManager,
+  renderModelAdaptation,
+}: BindingsPanelProps & { renderModelAdaptation: (gatewayCacheDefaults: boolean) => ReactNode }) {
   const { t } = useTranslation();
   const adaptationCopy = useRequestAdaptationCopy();
   const [adaptationBinding, setAdaptationBinding] = useState('');
@@ -906,12 +954,25 @@ function BindingsPanel({
   );
   const [editingBinding, setEditingBinding] = useState('');
   const [visitedBindings, setVisitedBindings] = useState<string[]>([]);
+  const { manageKeys, quotas, discover } = useDonationActionAccess();
+  const canOpenDonation = useContext(DonationKeyDetailRole) === role;
+  const navigation = useContext(BindingNavigation);
+  const location = useLocation();
+  const [returnTo] = useState(() => (navigation?.model === model.id ? navigation : undefined));
+  const returnPanel = useRef<HTMLDivElement>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const restored = useRef(false);
+  const keyAction =
+    manageKeys || quotas || discover
+      ? 'common.operations.charity.sourceBrowser.manageKey'
+      : 'common.operations.charity.sourceBrowser.viewKey';
   const [addMode, setAddMode] = useState<'single' | 'group'>('single');
   const [groupVisited, setGroupVisited] = useState(false);
   const [, setParams] = useSearchState();
   const pager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'charity-binding-order',
+    initialPage: returnTo?.page,
     scopeKey: `${accountId}:${model.id}`,
   });
   const [orderDraft, setOrderDraft] = useState<{ revision: string; ids: string[] } | null>(null);
@@ -980,13 +1041,65 @@ function BindingsPanel({
     bindings.data &&
     orderedBindings.some((entry, index) => entry.id !== bindings.data.bindings[index]?.id),
   );
-  const bindingPage = snapshotPage(orderedBindings, pager.page, pager.pageSize);
+  const { page, pageSize, setPage } = pager;
+  const bindingPage = snapshotPage(orderedBindings, page, pageSize);
   const busy =
     disabled ||
     bindings.isFetching ||
     Boolean(bindings.error) ||
     order.isPending ||
     remove.isPending;
+  useEffect(() => {
+    if (!returnTo || restored.current) return;
+    if (bindings.error || !canOpenDonation || mutationCapabilityLost) {
+      restored.current = true;
+      return;
+    }
+    if (busy || !bindings.data) return;
+    const items = bindings.data.bindings;
+    const frame = requestAnimationFrame(() => {
+      const panel = returnPanel.current;
+      const active = panel?.ownerDocument.activeElement;
+      restored.current = true;
+      if (!panel?.isConnected || panel.closest('[hidden], [inert]')) return;
+      if (
+        active &&
+        active !== panel.ownerDocument.body &&
+        active !== panel.closest('.nb-detail-target')
+      )
+        return;
+      const trigger = returnButton.current;
+      if (trigger) {
+        if (!trigger.matches(':disabled')) focusAndReveal(trigger, 'center');
+        return;
+      }
+      // A newer binding order or a changed page size can move the row.
+      const index = items.findIndex(
+        (item) =>
+          item.id === returnTo.binding &&
+          (item.targets.length ? item.targets : [item]).some(
+            (source) =>
+              source.donation_id === returnTo.donation && source.donation_key_id === returnTo.key,
+          ),
+      );
+      const next = String(1 + Math.floor(index / pageSize));
+      if (index >= 0 && next !== page) {
+        restored.current = false;
+        setPage(next);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    bindings.data,
+    bindings.error,
+    busy,
+    canOpenDonation,
+    mutationCapabilityLost,
+    page,
+    pageSize,
+    returnTo,
+    setPage,
+  ]);
   if (capabilityLost || mutationCapabilityLost) {
     return (
       <Card>
@@ -998,24 +1111,10 @@ function BindingsPanel({
   }
   return (
     <>
-      {showAdaptation ? (
-        <Fold
-          lazy
-          title={t('requestAdaptation.model.title')}
-          summary={t('requestAdaptation.model.saveHelp')}
-        >
-          <RequestAdaptationEditor
-            key={`${accountId}:${role}:${model.id}`}
-            url={`${role === 'admin' ? '/admin/api' : '/api/steward'}/charity-models/${encodeURIComponent(model.id)}/request-adaptation`}
-            scope="charity-model"
-            gatewayCacheDefaults={Boolean(
-              targetConnectors?.length && targetConnectors.every(isAISDKGateway),
-            )}
-            editable={canEditAdaptation}
-          />
-        </Fold>
-      ) : null}
-      <Card>
+      {renderModelAdaptation(
+        Boolean(targetConnectors?.length && targetConnectors.every(isAISDKGateway)),
+      )}
+      <Card className="charity-model-bindings">
         <ConfirmDialog
           open={removal !== null}
           danger
@@ -1041,15 +1140,29 @@ function BindingsPanel({
         {bindings.data?.coverage && !bindings.error ? (
           <ModelBindingCoverage coverage={bindings.data.coverage} />
         ) : null}
-        <div {...pager.results(t('common.operations.charity.orderedBindings'))}>
+        <div ref={returnPanel} {...pager.results(t('common.operations.charity.orderedBindings'))}>
           {bindings.isPending ? (
             <LoadingState />
           ) : bindings.error ? (
             <ErrorState error={bindings.error} onRetry={() => void bindings.refetch()} />
           ) : bindings.data.bindings.length === 0 ? (
             <EmptyState
-              title={t(charityCopyKey(role, 'noBindings'))}
-              body={t('common.operations.charity.noBindingsBody')}
+              title={
+                bindings.data.can_reorder === false
+                  ? t('common.operations.charity.noVisibleSources')
+                  : t(charityCopyKey(role, 'noBindings'))
+              }
+              body={
+                bindings.data.can_reorder === false
+                  ? t('common.operations.charity.sourceVisibility')
+                  : !canManage
+                    ? t('common.operations.charity.noConnectedSources')
+                    : manageKeys
+                      ? t('common.operations.charity.noBindingsBody')
+                      : t('common.operations.charity.addGroupSource', {
+                          mode: t('common.connections.combineSources'),
+                        })
+              }
             />
           ) : (
             <div className="nb-wide-table-region charity-bindings-table">
@@ -1078,14 +1191,13 @@ function BindingsPanel({
                             <div key={target.id} className="charity-binding-target">
                               <div className="charity-binding-target__head">
                                 <strong>{target.upstream_model_id}</strong>
+                                <span className="nb-small nb-muted">
+                                  {t('common.bindingBatch.keyNumber', {
+                                    id: target.donation_key_id,
+                                  })}
+                                </span>
                                 {target.availability ? (
-                                  <StatusBadge tone={bindingHealthTone(target.availability)}>
-                                    {t(
-                                      target.availability.state === 'available'
-                                        ? 'common.resourceHealth.bindingAvailable'
-                                        : serviceStateLabel(target.availability.state),
-                                    )}
-                                  </StatusBadge>
+                                  <BindingStatusBadge value={target.availability} />
                                 ) : null}
                               </div>
                               {target.binding_guide ? (
@@ -1204,7 +1316,10 @@ function BindingsPanel({
                     : []),
                   {
                     key: 'actions',
-                    header: t(charityCopyKey(role, 'actions')),
+                    header:
+                      canOpenDonation || canManage || showAdaptation
+                        ? t(charityCopyKey(role, 'actions'))
+                        : t('common.operations.charity.sourceBrowser.keyId'),
                     cell: 'action',
                     render: (entry) => {
                       const sourceKeys = entry.targets.length
@@ -1252,30 +1367,53 @@ function BindingsPanel({
                             )}
                           </div>
                           <div className="nb-actions">
-                            {sourceKeys.map((sourceKey) => (
-                              <button
-                                key={sourceKey.donation_key_id}
-                                className="nb-btn nb-btn--secondary nb-btn--sm"
-                                type="button"
-                                disabled={busy || orderChanged}
-                                onClick={() =>
-                                  setParams((current) => {
-                                    const next = new URLSearchParams(current);
-                                    next.set('charity_section', 'donations');
-                                    next.set('donation_id', sourceKey.donation_id);
-                                    next.set('donation_key', sourceKey.donation_key_id);
-                                    next.set('donation_from', 'models');
-                                    next.delete('donation_keys_page');
-                                    next.delete('donation_keys_page_size');
-                                    return next;
-                                  })
-                                }
-                              >
-                                {t('common.operations.charity.sourceBrowser.manageKey', {
-                                  id: sourceKey.donation_key_id,
-                                })}
-                              </button>
-                            ))}
+                            {sourceKeys.map((sourceKey) =>
+                              canOpenDonation ? (
+                                <button
+                                  key={sourceKey.donation_key_id}
+                                  ref={
+                                    returnTo?.binding === entry.id &&
+                                    returnTo.donation === sourceKey.donation_id &&
+                                    returnTo.key === sourceKey.donation_key_id
+                                      ? returnButton
+                                      : undefined
+                                  }
+                                  className="nb-btn nb-btn--secondary nb-btn--sm"
+                                  type="button"
+                                  disabled={busy || orderChanged}
+                                  onClick={() => {
+                                    const bindingOrigin = {
+                                      model: model.id,
+                                      binding: entry.id,
+                                      donation: sourceKey.donation_id,
+                                      key: sourceKey.donation_key_id,
+                                      page: bindingPage.pagination.page,
+                                    };
+                                    setParams(
+                                      (current) => {
+                                        const next = new URLSearchParams(current);
+                                        next.set('charity_section', 'donations');
+                                        next.set('donation_id', sourceKey.donation_id);
+                                        next.set('donation_key', sourceKey.donation_key_id);
+                                        next.set('donation_from', 'models');
+                                        next.delete('donation_keys_page');
+                                        next.delete('donation_keys_page_size');
+                                        return next;
+                                      },
+                                      { state: { ...location.state, bindingOrigin } },
+                                    );
+                                  }}
+                                >
+                                  {t(keyAction, { id: sourceKey.donation_key_id })}
+                                </button>
+                              ) : (
+                                <span className="nb-small" key={sourceKey.donation_key_id}>
+                                  {t('common.bindingBatch.keyNumber', {
+                                    id: sourceKey.donation_key_id,
+                                  })}
+                                </span>
+                              ),
+                            )}
                             {showAdaptation ? (
                               <button
                                 className="nb-btn nb-btn--secondary nb-btn--sm"
@@ -1359,7 +1497,12 @@ function BindingsPanel({
               open={editingBinding === id}
               keepMounted
               size="lg"
-              title={t('common.connections.editBindingSources') + ' · ' + model.full_name}
+              title={
+                <>
+                  {t('common.connections.editBindingSources')} ·{' '}
+                  <CharityCallName value={model.full_name} />
+                </>
+              }
               description={t('common.connections.bindingEditScope')}
               closeLabel={t('common.connections.returnToBindings')}
               onClose={() => setEditingBinding('')}
@@ -1377,10 +1520,10 @@ function BindingsPanel({
           <section hidden={Boolean(editingBinding)} className="nb-stack">
             <Field
               label={t('common.connections.addBindingMode')}
-              help={t('common.connections.addBindingModeHelp')}
+              help={manageKeys ? t('common.connections.addBindingModeHelp') : undefined}
             >
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   disabled={disabled}
                   value={addMode}
@@ -1389,22 +1532,31 @@ function BindingsPanel({
                     setAddMode(mode);
                     if (mode === 'group') setGroupVisited(true);
                   }}
-                >
-                  <option value="single">{t('common.connections.addSeparateSources')}</option>
-                  <option value="group">{t('common.connections.combineSources')}</option>
-                </select>
+                  options={[
+                    { value: 'single', label: t('common.connections.addSeparateSources') },
+                    { value: 'group', label: t('common.connections.combineSources') },
+                  ]}
+                />
               )}
             </Field>
             <div hidden={addMode !== 'single'}>
-              <BindingAddForm
-                role={role}
-                accountId={accountId}
-                model={model}
-                disabled={disabled}
-                refresh={refresh}
-                onCapabilityLoss={onCapabilityLoss}
-                renderKeyManager={renderKeyManager}
-              />
+              {manageKeys ? (
+                <BindingAddForm
+                  role={role}
+                  accountId={accountId}
+                  model={model}
+                  disabled={disabled}
+                  refresh={refresh}
+                  onCapabilityLoss={onCapabilityLoss}
+                  renderKeyManager={renderKeyManager}
+                />
+              ) : (
+                <Note>
+                  {t('common.connections.sourceAccess', {
+                    permission: t('management.permissions.labels.donations_manage_keys'),
+                  })}
+                </Note>
+              )}
             </div>
             {groupVisited ? (
               <div hidden={addMode !== 'group'}>
@@ -1421,6 +1573,15 @@ function BindingsPanel({
       </Card>
     </>
   );
+}
+
+function modelListParams(params: URLSearchParams) {
+  const raw = oneParam(params, 'model_enabled');
+  return {
+    model_q: oneParam(params, 'model_q').trim(),
+    model_enabled: raw === 'true' || raw === 'false' ? raw : '',
+    charity_model: selectedID(params, 'charity_model'),
+  };
 }
 
 export function ModelsPanel({
@@ -1470,11 +1631,22 @@ export function ModelsPanel({
   const manageTriggerId = useId();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const query = oneParam(params, 'model_q').trim();
+  const {
+    model_q: query,
+    model_enabled: enabled,
+    charity_model: selectedId,
+  } = modelListParams(params);
   const queryValid = validManagementSearch(query);
-  const rawEnabled = oneParam(params, 'model_enabled');
-  const enabled = ['true', 'false'].includes(rawEnabled) ? rawEnabled : '';
-  const selectedId = selectedID(params, 'charity_model');
+  const filtered = Boolean(query || enabled);
+  const { hasDonationScope } = useDonationActionAccess();
+  const canAddBindings = canManageBindings && hasDonationScope;
+  const canEditModel = (model: CharityModel | undefined) =>
+    canEditSettings ||
+    canEditPricing ||
+    canEditAffinity ||
+    canEditAdaptation ||
+    canAddBindings ||
+    (canManageBindings && model && supportsChatRequests(model.model_types));
   const managedDonation = selectedID(params, 'managed_donation');
   const managedKey = selectedID(params, 'managed_key');
   const origin = modelOrigin(params);
@@ -1489,22 +1661,19 @@ export function ModelsPanel({
     pageParam: 'models_page',
     pageSizeParam: 'models_page_size',
   });
-  const updateFilters = (nextQuery: string, nextEnabled = enabled) => {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      for (const [name, value] of [
-        ['model_q', nextQuery],
-        ['model_enabled', nextEnabled],
-      ]) {
-        next.delete(name);
+  const updateFilters = (changes: Partial<Record<'model_q' | 'model_enabled', string>>) => {
+    setParams((next) => {
+      // The other control may have submitted a newer value before this render.
+      for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value);
+        else next.delete(name);
       }
       next.set('models_page', '1');
       return next;
     });
   };
-  const setSelected = (id: string) => {
-    if (id) remember();
+  const setSelected = (id: string, trigger?: HTMLButtonElement) => {
+    if (id) remember(trigger);
     const returnTo = id ? undefined : origin;
     setParams(
       (current) => {
@@ -1543,7 +1712,7 @@ export function ModelsPanel({
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
-        for (const [name, value] of Object.entries(desired)) {
+        for (const [name, value] of Object.entries(modelListParams(current))) {
           next.delete(name);
           if (value) next.set(name, value);
         }
@@ -1586,7 +1755,10 @@ export function ModelsPanel({
     : selectedId && origin
       ? [selectedId, 'from', origin.donation, origin.key].join(':')
       : selectedId;
-  const { listRef, detailRef, remember } = useDetailNavigation(viewID, navigationReady);
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    creating ? 'new' : viewID,
+    creating ? 'after-layout' : !canRead || navigationReady,
+  );
   const capabilityLost = [models.error, detail.error].some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
@@ -1626,8 +1798,8 @@ export function ModelsPanel({
   }
   return (
     <div
-      className={selectedId ? 'nb-stack nb-detail-target' : 'nb-stack'}
-      ref={selectedId ? detailRef : listRef}
+      className={creating || selectedId ? 'nb-stack nb-detail-target' : 'nb-stack'}
+      ref={creating || selectedId ? detailRef : listRef}
       tabIndex={-1}
     >
       <SectionHead
@@ -1635,13 +1807,15 @@ export function ModelsPanel({
           creating
             ? t('common.workflow.newModel')
             : selectedId && !managingKey
-              ? `${t('common.workflow.editModel')} #${selectedId}`
+              ? `${t(canEditModel(selected) ? 'common.workflow.editModel' : 'common.workflow.viewModel')} #${selectedId}`
               : t('common.workflow.models')
         }
         description={
-          managingKey && selected && !detail.error
-            ? `${selected.full_name} · #${selected.id}`
-            : undefined
+          managingKey && selected && !detail.error ? (
+            <>
+              <CharityCallName value={selected.full_name} /> · #{selected.id}
+            </>
+          ) : undefined
         }
         back={
           logReturnTo && !origin && (!managingKey || !selected || detail.error) ? (
@@ -1667,16 +1841,18 @@ export function ModelsPanel({
         actions={
           canCreate && !creating && !selectedId ? (
             <button
+              id={manageTriggerId + '-new'}
               type="button"
               className="nb-btn nb-btn--primary"
-              onClick={() =>
+              onClick={(event) => {
+                remember(event.currentTarget);
                 setParams((current) => {
                   const next = new URLSearchParams(current);
                   next.set('model_workspace', 'new');
                   next.delete('charity_model');
                   return next;
-                })
-              }
+                });
+              }}
             >
               {t('common.workflow.newModel')}
             </button>
@@ -1713,26 +1889,27 @@ export function ModelsPanel({
             activeCount={[query, enabled].filter(Boolean).length}
             onReset={() => {
               setQueryDraft('');
-              updateFilters('', '');
+              updateFilters({ model_q: '', model_enabled: '' });
             }}
-            onSubmit={(term) => updateFilters(term)}
+            onSubmit={(term) => updateFilters({ model_q: term })}
             label={t('common.operations.charity.searchModels')}
-            placeholder={t('common.workflow.modelSearch')}
+            searchHelp={t('common.workflow.modelSearch')}
             value={queryDraft}
             onChange={setQueryDraft}
             trim
           >
-            <Field label={t(charityCopyKey(role, 'enabled'))} size="short">
+            <Field label={t('common.status')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={enabled}
-                  onChange={(event) => updateFilters(query, event.target.value)}
-                >
-                  <option value="">{t('common.all')}</option>
-                  <option value="true">{t(charityCopyKey(role, 'enabled'))}</option>
-                  <option value="false">{t(charityCopyKey(role, 'disabled'))}</option>
-                </select>
+                  onChange={(event) => updateFilters({ model_enabled: event.target.value })}
+                  options={[
+                    { value: '', label: t('common.all') },
+                    { value: 'true', label: t(charityCopyKey(role, 'enabled')) },
+                    { value: 'false', label: t(charityCopyKey(role, 'disabled')) },
+                  ]}
+                />
               )}
             </Field>
           </TextFilterBar>
@@ -1743,8 +1920,18 @@ export function ModelsPanel({
               <ErrorState error={models.error} onRetry={() => void models.refetch()} />
             ) : models.data.data.length === 0 ? (
               <EmptyState
-                title={t(charityCopyKey(role, 'noModels'))}
-                body={t(charityCopyKey(role, 'noModelsBody'))}
+                title={
+                  filtered ? t('common.workflow.noModels') : t(charityCopyKey(role, 'noModels'))
+                }
+                body={
+                  filtered
+                    ? t('common.workflow.trySearch')
+                    : !canCreate
+                      ? t('common.operations.charity.noModelsInScope')
+                      : canAddBindings
+                        ? t(charityCopyKey(role, 'noModelsBody'))
+                        : t('common.operations.charity.createModelHelp')
+                }
               />
             ) : (
               <DataTable
@@ -1827,9 +2014,13 @@ export function ModelsPanel({
                         id={manageTriggerId + '-' + model.id}
                         type="button"
                         disabled={models.isFetching}
-                        onClick={() => setSelected(model.id)}
+                        onClick={(event) => setSelected(model.id, event.currentTarget)}
                       >
-                        {t('common.operations.charity.manage')}
+                        {t(
+                          canEditModel(model)
+                            ? 'common.operations.charity.manage'
+                            : 'common.operations.charity.view',
+                        )}
                       </Button>
                     ),
                   },
@@ -1964,7 +2155,10 @@ function CharityModelDetailTabs({
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const defaultTab: 'connections' | 'settings' =
-    !canManageBindings && (canEditSettings || canEditPricing) ? 'settings' : 'connections';
+    !canManageBindings &&
+    (canEditSettings || canEditPricing || (canEditAffinity && !canEditAdaptation))
+      ? 'settings'
+      : 'connections';
   const paramTab = params.get('model_tab');
   const activeTab: 'connections' | 'settings' =
     paramTab === 'settings' || paramTab === 'connections' ? paramTab : defaultTab;
@@ -1984,7 +2178,7 @@ function CharityModelDetailTabs({
       <div className="nb-card nb-between charity-model-summary-bar">
         <div className="nb-inline">
           <h3 className="nb-m0" id={`charity-model-settings-${selected.id}`}>
-            {selected.full_name}
+            <CharityCallName value={selected.full_name} />
           </h3>
           <StatusBadge tone={selected.enabled ? 'ok' : 'neutral'}>
             {t(charityCopyKey(role, selected.enabled ? 'enabled' : 'disabled'))}

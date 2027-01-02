@@ -7,6 +7,7 @@ import userCopy from '../../src/user/i18n/en.json' with { type: 'json' };
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertResponsiveOperationTables,
+  assertReadableSelection,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -14,6 +15,13 @@ import {
   userSession,
 } from './support';
 import { expect, test, type Page } from './test';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 
 type Locale = 'en' | 'zh';
 const NOW = 1_800_000_000;
@@ -371,6 +379,34 @@ for (const [timezoneId, expectedTime] of [
       ).toBeVisible();
       guard.assertNone();
     });
+  });
+}
+
+for (const locale of ['en', 'zh'] as const) {
+  test(`personal service counts stay in view on an enlarged tablet (${locale})`, async ({
+    page,
+  }) => {
+    const guard = await prepare(page, 'user', locale);
+    await mockConnectionResources(page);
+    await page.goto(USER_ORIGIN + '/endpoints');
+    const table = page.locator('.services-page .nb-table-wrap');
+    const service = table.getByRole('link', { name: 'Browser connection', exact: true });
+    await expect(service).toBeVisible();
+    for (const width of [768, 960, 1280]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectWholeWords(service);
+        for (const key of ['entries', 'credentials']) {
+          const count = table.locator(`td[data-column="${key}"]`);
+          await expect(count).toHaveText('1');
+          await expectControlsInFrame(count, '.nb-table-wrap');
+        }
+        expect(
+          await table.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await fitsPage(page);
+      });
+    }
+    guard.assertNone();
   });
 }
 
@@ -877,7 +913,7 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
             .map((entry) => ({
               id: entry.connection_id,
               name: entry.note,
-              display_name: entry.note,
+              display_name: entry.note + ' · service ' + entry.connection_id,
               primary_entry: { id: entry.id, base_url: entry.base_url, note: entry.note },
               note: '',
               revision: '1',
@@ -932,6 +968,8 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
   await serviceSearch.fill('Endpoint 50 —');
   await expect(service.locator('option')).toHaveCount(2);
   await service.selectOption('50');
+  await expect(service.locator('option:checked')).toHaveText(/ · service 50$/);
+  await assertReadableSelection(service);
   const keys = picker.getByRole('region', { name: 'Keys', exact: true });
   await expect(keys.locator('.personal-binding-picker__choice')).toHaveCount(50);
   await keys.getByRole('button', { name: 'Next', exact: true }).click();
@@ -946,9 +984,13 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
   await expect(service.locator('option')).toHaveCount(51);
   await servicePages.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(service.locator('option')).toHaveCount(13);
+  await expect(service.locator('option:checked')).toHaveText(/ · service 50$/);
+  await assertReadableSelection(service);
   await serviceSearch.fill('Endpoint 61 —');
   await expect(service.locator('option')).toHaveCount(3);
   await service.selectOption('61');
+  await expect(service.locator('option:checked')).toHaveText(/ · service 61$/);
+  await assertReadableSelection(service);
   await keys.getByRole('button', { name: /^Key 1 ·/ }).click();
   await expect(results.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled();
   await results.getByRole('checkbox', { name: /^model-2-/ }).check();
@@ -1553,7 +1595,7 @@ test.describe('donation selection expiry in UTC', () => {
     const firstKey = composer.getByRole('listitem').filter({ hasText: 'Endpoint 20 —' });
     const options = userCopy.user.workflows.donationOptions;
     const sharing = commonCopy.common.connections.shareExactVersion.replace('{{version}}', '1');
-    await firstKey.getByText(options, { exact: true }).click();
+    await clickDisclosure(firstKey.getByText(options, { exact: true }));
     await expect(firstKey.getByText(sharing, { exact: true })).toBeVisible();
     const expiry = firstKey.getByLabel('Expiry for head…0001', { exact: true });
     await expiry.fill('2027-02-01T12:00');
@@ -1585,7 +1627,7 @@ test.describe('donation selection expiry in UTC', () => {
     await done.click();
     await expect(expiry).toHaveValue('2027-02-01T12:00');
     const secondKey = composer.getByRole('listitem').filter({ hasText: 'Endpoint 1 —' });
-    await secondKey.getByText(options, { exact: true }).click();
+    await clickDisclosure(secondKey.getByText(options, { exact: true }));
     await expect(secondKey.getByText(sharing, { exact: true })).toBeVisible();
     await page
       .getByRole('textbox', { name: 'Donation description', exact: true })
@@ -1689,6 +1731,96 @@ for (const locale of ['en', 'zh'] as const)
       .getByRole('button', { name: locale === 'en' ? 'Show users' : '展开用户', exact: true })
       .click();
     await expect(page.locator('.nb-table .nb-table')).toHaveCount(1);
+    const search = page.getByRole('searchbox', {
+      name: locale === 'en' ? /part of a base URL/ : /基础 URL 或其中一段/,
+    });
+    await expect(search).toBeVisible();
+    const filters = page.locator('.nb-filter').filter({ has: search });
+    await expect(
+      filters.getByRole('textbox', { name: locale === 'en' ? 'Site user ID' : '站内用户 ID' }),
+    ).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await search.fill(locale === 'en' ? 'Sky' : '天空');
+      await expectControlsInFrame(search, '.nb-filter');
+      await expectControlsInFrame(
+        filters.getByRole('status').filter({ hasText: /Search|搜索/ }),
+        '.nb-filter',
+      );
+      await expectSingleLineActions(filters.locator('.nb-filter__actions button'), 2);
+      await search.fill('');
+    });
+    const original = page.viewportSize();
+    const tags = page.locator('.endpoint-tag-cell summary').first();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, font] of [
+      [1440, 16],
+      [320, 32],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size + 'px';
+      }, font);
+      const layout = await tags.evaluate((summary) => {
+        const label = summary.closest('.endpoint-tag-cell')!.querySelector('.endpoint-tag-badges')!;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const title = summary.querySelector('strong')!.getBoundingClientRect();
+        const box = summary.getBoundingClientRect();
+        const frame = summary.closest('.nb-table-wrap')!.getBoundingClientRect();
+        const arrow = getComputedStyle(summary, '::after');
+        const stacked = getComputedStyle(summary).display === 'grid';
+        const room = stacked ? box.bottom - title.bottom : box.right - title.right;
+        const size = parseFloat(stacked ? arrow.height : arrow.width);
+        return {
+          lines: range.getClientRects().length,
+          inside: box.left >= frame.left - 1 && box.right <= frame.right + 1,
+          arrow: arrow.content !== 'none' && size > 0 && room >= size,
+        };
+      });
+      expect(layout).toEqual({ lines: 1, inside: true, arrow: true });
+      await tags.click();
+      await expect(page.locator('.endpoint-tag-cell button').first()).toBeVisible();
+      await tags.click();
+    }
+    await withEnlargedView(page, 320, 'both', async () => {
+      const cell = page.locator('.endpoint-tag-cell').first();
+      await expectWholeWords(cell.locator('.endpoint-tag-badges'));
+      await tags.press('Enter');
+      const buttons = cell.getByRole('button');
+      await expect(buttons).toHaveCount(9);
+      await expectWholeWords(
+        buttons,
+        locale === 'zh'
+          ? '第三方|社区公益站|非经营性|聚合网关|自建网关|主流渠道|及其衍生'
+          : undefined,
+      );
+      await tags.press('Enter');
+      await expect(cell.getByRole('button').first()).toBeHidden();
+      await expectWholeWords(page.locator('td[data-column="expand"] a'));
+      const counts = page.locator(
+        'td[data-column="endpoint_count"][data-label], td[data-column="enabled_count"][data-label]',
+      );
+      await expect(counts).toHaveCount(5);
+      const broken = await counts.evaluateAll(
+        (cells) =>
+          cells.filter((cell) => {
+            const label = getComputedStyle(cell, '::before');
+            const lines = cell.getAttribute('data-column') === 'enabled_count' ? 2 : 1;
+            const height = parseFloat(label.height);
+            return !(height > 0 && height <= lines * parseFloat(label.lineHeight) + 1);
+          }).length,
+      );
+      expect(broken).toBe(0);
+      const overflow = await cell.evaluate((el) => {
+        const frame = el.closest('.nb-table-wrap')!;
+        return frame.scrollWidth - frame.clientWidth;
+      });
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    if (original) await page.setViewportSize(original);
     await assertResponsiveOperationTables(page);
     await mockJson(page, {
       origin: ADMIN_ORIGIN,
@@ -1770,3 +1902,68 @@ for (const locale of ['en', 'zh'] as const)
     await assertResponsiveOperationTables(page);
     guard.assertNone();
   });
+
+test('rule-managed endpoint tags fit beside a long URL', async ({ page }) => {
+  const guard = await prepare(page, 'admin', 'en');
+  const tags = ['noncommercial_gateway', 'mainstream'];
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
+    path: '/admin/api/overview/endpoints?page=1&page_size=20',
+    body: numberedResponse(
+      [
+        {
+          base_url: 'https://api.example.test/' + 'long-resource-path/'.repeat(12) + 'v1',
+          tags: ['user_gateway', ...tags],
+          manual_tags: ['user_gateway'],
+          tag_rules: [{ pattern: '*.example.test', action: 'add', tags }],
+          user_count: '2',
+          endpoint_count: '12',
+          key_count: '120',
+          users: [
+            { user_id: '1', endpoint_count: '6', key_count: '60', enabled_count: '5' },
+            { user_id: '2', endpoint_count: '6', key_count: '60', enabled_count: '6' },
+          ],
+        },
+      ],
+      '1',
+      20,
+    ),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(ADMIN_ORIGIN + '/endpoints');
+  const badges = page.locator('.endpoint-tag-badges .nb-badge');
+  await expect(badges).toHaveCount(3);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await badges.evaluateAll((items) =>
+      items
+        .filter((item) => {
+          const bounds = item.closest('.endpoint-tag-cell')!.getBoundingClientRect();
+          const box = item.getBoundingClientRect();
+          return (
+            box.right > bounds.right + 1 ||
+            box.left < bounds.left - 1 ||
+            item.scrollWidth > item.clientWidth + 1
+          );
+        })
+        .map((item) => item.textContent),
+    );
+    expect(overflow).toEqual([]);
+    const summary = page.locator('.endpoint-tag-cell summary');
+    await summary.click();
+    await expect(page.locator('.endpoint-rule-sources')).toContainText('*.example.test');
+    await summary.click();
+  }
+  await withEnlargedView(page, 320, 'both', async () => {
+    const summary = page.locator('.endpoint-tag-cell summary');
+    await summary.press('Enter');
+    const sources = page.locator('.endpoint-rule-sources');
+    await expect(sources.locator('code')).toHaveText('*.example.test');
+    await expectWholeWords(sources);
+    await summary.press('Enter');
+    await expect(sources).toBeHidden();
+  });
+  guard.assertNone();
+});

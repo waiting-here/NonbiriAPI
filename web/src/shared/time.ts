@@ -102,6 +102,16 @@ function wallSeconds(local: string): number | undefined {
   return millis / 1000;
 }
 
+/** Format complete native input values without interpreting them in the browser's time zone. */
+export function calendarInputLabel(
+  type: 'date' | 'datetime-local',
+  value: string,
+): string | undefined {
+  if (!value) return undefined;
+  const local = type === 'date' ? value + 'T00:00:00' : canonicalText(value, 'second');
+  return wallSeconds(local) === undefined ? undefined : value.replace('T', ' ');
+}
+
 export async function fetchTimeZones(
   station: TimeStation,
   signal?: AbortSignal,
@@ -301,9 +311,15 @@ export interface TimeDraft {
   errorKey?: string;
 }
 
+// A saved filter can start partway through a minute. Keep empty inputs and
+// whole minutes easy to enter without hiding seconds from a linked search.
+export function timePrecisionFor(...epochs: (number | null | undefined)[]): TimePrecision {
+  return epochs.some((epoch) => epoch != null && epoch % 60 !== 0) ? 'second' : 'minute';
+}
+
 export function createTimeDraft(
   epoch: number | null = null,
-  precision: TimePrecision = 'minute',
+  precision: TimePrecision = timePrecisionFor(epoch),
   browserZone = browserTimeZone(),
 ): TimeDraft {
   const zone = browserZone ?? 'UTC';
@@ -338,6 +354,10 @@ export function editTimeDraft(draft: TimeDraft, text: string, invalidInput = fal
   };
 }
 
+export function usesUtcFallback(draft: TimeDraft): boolean {
+  return draft.mode === 'browser' && draft.zone === 'UTC' && draft.browserZone !== 'UTC';
+}
+
 export function rezoneTimeDraft(
   draft: TimeDraft,
   browserZone: string | null,
@@ -358,7 +378,10 @@ export function rezoneTimeDraft(
     originalText,
     text: draft.text === draft.originalText ? originalText : draft.text,
     needsUTCConfirmation: !supported,
-    zoneChanged: draft.zoneChanged || draft.browserZone !== browserZone || draft.zone !== zone,
+    // A missing registry entry already asks for UTC confirmation. It does not
+    // mean the browser changed its time zone while the form was open.
+    zoneChanged:
+      draft.zoneChanged || draft.browserZone !== browserZone || (supported && draft.zone !== zone),
     resolved: undefined,
     errorKey: undefined,
   };

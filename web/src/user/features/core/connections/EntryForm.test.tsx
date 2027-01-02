@@ -137,6 +137,29 @@ async function renderForm(fetchMock: typeof fetch, onChanged?: () => void) {
 }
 
 describe('mainstream entry suggestions', () => {
+  it('limits chat path guidance to the applicable service protocol and exact path', async () => {
+    const view = await renderForm(async () => json(options(false)));
+    const base = screen.getByRole('textbox', { name: 'Endpoint URL' });
+    const hint = /Check \/chat\/completions/;
+    for (const url of [
+      'not-a-host/chat/completions',
+      'ftp://example.com/chat/completions',
+      'https://example.com/v1?redirect=/chat/completions',
+      'https://example.com/v1/chat/completions-proxy',
+      'https://example.com/v1/chat/completions/models/custom',
+    ]) {
+      fireEvent.change(base, { target: { value: url } });
+      expect(base).not.toHaveAccessibleDescription(hint);
+    }
+    const chat = 'https://example.com/v1/CHAT/completions/?private=example';
+    fireEvent.change(base, { target: { value: chat } });
+    expect(base).toHaveAccessibleDescription(hint);
+    expect(base).not.toHaveAccessibleDescription(/private/);
+    await view.user.selectOptions(screen.getByLabelText('Protocol'), 'anthropic-compatible');
+    expect(base).not.toHaveAccessibleDescription(hint);
+    expect(base).toHaveValue(chat);
+  });
+
   it('shows every match and explicitly adopts only the chosen entry with its revision and all protocol services', async () => {
     const writes: { body: Record<string, unknown>; key: string | null }[] = [];
     const view = await renderForm(async (input, init) => {

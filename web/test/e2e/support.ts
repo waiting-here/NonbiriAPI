@@ -1,5 +1,6 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { TestRole as UnitTestRole, TestStation } from '../unit/support';
+import { MFA_FIXTURE_SESSION } from '../fixtures/mfa';
 import { ADMIN_ORIGIN, FIXTURE_ORIGIN, USER_ORIGIN } from './ports';
 import { numberedResponse } from './numbered-fixtures';
 
@@ -11,6 +12,132 @@ const ALLOWED_WEBSOCKET_ORIGINS = new Set(
   [...ALLOWED_BROWSER_ORIGINS].map((origin) => origin.replace(/^http:/, 'ws:')),
 );
 const URL_OBSERVER_BINDING = '__NONBIRI_REPORT_URL_HIT__';
+
+export async function assertVisibleTabRoundTrip(start: Locator, steps: number) {
+  const page = start.page();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 0);
+  });
+  await start.focus();
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let step = 1; step <= steps; step++) {
+      await page.keyboard.press(key);
+      const result = await page.evaluate(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const active = document.activeElement!;
+        const target =
+          active.closest('.nb-toggle')?.querySelector('.nb-toggle__indicator') ??
+          active.closest('.nb-wrapping-select') ??
+          active;
+        const box = target.getBoundingClientRect();
+        const label = active.closest('.nb-field')?.querySelector('.nb-field__label');
+        const header = document.querySelector('.site-header')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          top: box.top,
+          bottom: box.bottom,
+          header: header.bottom,
+          height: innerHeight,
+          labelTop: label?.getBoundingClientRect().top,
+          visible: target.contains(hit) || active.closest('.nb-toggle')?.contains(hit) === true,
+        };
+      });
+      const note = key + ' step ' + step;
+      expect(result.top, note).toBeGreaterThanOrEqual(result.header + 3);
+      if (result.labelTop !== undefined)
+        expect(result.labelTop, note).toBeGreaterThanOrEqual(result.header);
+      expect(result.bottom, note).toBeLessThanOrEqual(result.height - 3);
+      expect(result.visible, note).toBe(true);
+    }
+  }
+  await expect(start).toBeFocused();
+}
+
+export async function assertReadablePlaceholder(control: Locator) {
+  await expect(control).toBeVisible();
+  const hint = await control.evaluate(async (input: HTMLInputElement) => {
+    await document.fonts.ready;
+    const style = getComputedStyle(input, '::placeholder');
+    const box = getComputedStyle(input);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    // Chromium already excludes padding from some text fields' clientWidth.
+    const content =
+      input.offsetWidth -
+      parseFloat(box.borderLeftWidth) -
+      parseFloat(box.borderRightWidth) -
+      parseFloat(box.paddingLeft) -
+      parseFloat(box.paddingRight);
+    let reserved = 0;
+    if (input.type === 'search' || input.type === 'number') {
+      // Measure the native clear button or stepper without changing the real input.
+      const probe = document.createElement('input');
+      probe.style.cssText = 'position:fixed;inset:0 auto auto 0;visibility:hidden;width:4em';
+      probe.style.font = [box.fontStyle, box.fontWeight, box.fontSize, box.fontFamily].join(' ');
+      probe.style.appearance = box.appearance;
+      probe.value = '12345678901234567890';
+      document.body.append(probe);
+      try {
+        const plain = probe.scrollWidth;
+        probe.type = input.type;
+        reserved = Math.max(0, probe.scrollWidth - plain);
+      } finally {
+        probe.remove();
+      }
+    }
+    return {
+      text: input.placeholder,
+      width: context.measureText(input.placeholder).width,
+      available: Math.min(input.clientWidth, content) - reserved,
+    };
+  });
+  expect(hint.text).not.toBe('');
+  expect(hint.width, hint.text).toBeLessThanOrEqual(hint.available + 1);
+}
+
+/** Compare the visible text with the browser's actual form selection, including its suffix. */
+export async function assertReadableSelection(control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+  const layout = await control.evaluate(async (element: HTMLSelectElement) => {
+    await document.fonts.ready;
+    const label = element.selectedOptions[0].label;
+    const box = element.getBoundingClientRect();
+    const mirror = element.nextElementSibling;
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (mirror?.getAttribute('aria-hidden') === 'true' && mirror.clientWidth > 0) {
+      const range = document.createRange();
+      range.selectNodeContents(mirror);
+      const fits = Array.from(range.getClientRects()).every(
+        (r) =>
+          r.left >= box.left - 1 &&
+          r.right <= box.right + 1 &&
+          r.top >= box.top - 1 &&
+          r.bottom <= box.bottom + 1,
+      );
+      return { actual: mirror.textContent, label, clickable: hit === element, fits };
+    }
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    // A custom arrow already sits in the padding.
+    const arrow = style.appearance === 'none' ? 0 : 17;
+    const space =
+      element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
+    return {
+      actual: label,
+      label,
+      clickable: hit === element,
+      fits: context.measureText(label).width <= space + 1,
+    };
+  });
+  expect(layout).toEqual({
+    actual: layout.label,
+    label: layout.label,
+    clickable: true,
+    fits: true,
+  });
+}
 
 export async function assertResponsiveOperationTables(
   page: Page,
@@ -139,6 +266,7 @@ interface JsonFixture {
   path: string;
   body: unknown;
   status?: number;
+  headers?: Record<string, string>;
 }
 
 function canonicalMethod(method: string): string {
@@ -175,7 +303,7 @@ export async function mockJson(page: Page, fixture: JsonFixture): Promise<void> 
     }
     await route.fulfill({
       status: fixture.status ?? 200,
-      headers: JSON_HEADERS,
+      headers: { ...JSON_HEADERS, ...fixture.headers },
       body: JSON.stringify(fixture.body),
     });
   });
@@ -480,7 +608,13 @@ export async function mockRoleSession(
   if (role === 'admin')
     throw new Error('The user station cannot receive an administrator session.');
   const body = userSession(role);
-  await mockJson(page, { origin, method: 'GET', path, body });
+  await mockJson(page, {
+    origin,
+    method: 'GET',
+    path,
+    body,
+    headers: { 'X-MFA-Session': MFA_FIXTURE_SESSION },
+  });
   // Both endpoints return the same complete profile for the signed-in account.
   await mockJson(page, { origin, method: 'GET', path: '/api/me', body });
   await mockJson(page, {
@@ -743,6 +877,10 @@ export function collectConsoleViolations(page: Page, allowedWarning?: string | R
     assertSingleResourceError(status: number) {
       expect(violations).toHaveLength(1);
       expect(resourceErrors).toEqual([status]);
+    },
+    assertResourceErrors(statuses: number[]) {
+      expect(violations).toHaveLength(statuses.length);
+      expect(resourceErrors).toEqual(statuses);
     },
   };
 }

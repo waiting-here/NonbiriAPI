@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { privacyCopy, termsCopy } from '../i18n/legalCopy';
@@ -97,13 +98,7 @@ function LegalContent({
       {override !== undefined && (
         <LegalLayout
           documentKey={documentKey}
-          help={
-            documentKey === 'terms' && window.location.hash === '#contact'
-              ? override
-                ? 'published'
-                : 'template'
-              : undefined
-          }
+          help={documentKey === 'terms' ? (override ? 'published' : 'template') : undefined}
         >
           {override === '' ? children : <LegalSections override={override} />}
         </LegalLayout>
@@ -118,9 +113,36 @@ export function LegalLayout({
   help,
 }: DocumentProps & { help?: 'published' | 'template' }) {
   const { t, i18n } = useTranslation();
+  const layout = useRef<HTMLDivElement>(null);
+  const mobile = useRef<HTMLDivElement>(null);
+  const beforeFocus = useRef<{ next: HTMLElement; top: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const hint = useRef<HTMLDivElement>(null);
+  const [showHelp, setShowHelp] = useState(() => window.location.hash === '#contact');
+  useLayoutEffect(() => {
+    const element = layout.current;
+    if (!element) return;
+    const viewport = window.visualViewport;
+    const measure = () => {
+      // Keep the sticky directory inside the visible page, including CSS zoom.
+      const zoom =
+        element.currentCSSZoom || parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const height = Math.min(window.innerHeight, viewport?.height || Infinity);
+      element.style.setProperty('--legal-screen', Math.floor(height / zoom) + 'px');
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(document.documentElement);
+    window.addEventListener('resize', measure);
+    viewport?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      viewport?.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, []);
   useLayoutEffect(() => {
     const nodes = Array.from(body.current?.querySelectorAll<HTMLHeadingElement>('h2, h3') ?? []);
     // New named sections should not renumber previously shared links.
@@ -154,18 +176,84 @@ export function LegalLayout({
         headings.find(({ text }) => /申诉|申訴|复核|覆核|\bappeals?\b/i.test(text)))
       : undefined;
   useLayoutEffect(() => {
-    // On a direct visit the browser can try the fragment before the site text
-    // arrives. Wait until both the headings and the directory occupy space.
-    const section =
-      window.location.hash === '#contact'
-        ? contact
-        : headings.find(({ id }) => window.location.hash === '#' + id);
-    if (!section) return;
-    const target = document.getElementById(section.id);
-    if (!target || !body.current?.contains(target)) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'start' });
-  }, [contact, headings]);
+    const root = layout.current;
+    const article = body.current;
+    if (!root || !article || (!headings.length && article.querySelector('h2, h3'))) return;
+    // Some browsers navigate back to the fragment even after the reader
+    // scrolled past it. Keep offsets only for this mounted document.
+    const positions = new Map<string, { hash: string; top: number; size: string }>();
+    // Namespace this in-memory map across remounts. These local history
+    // labels never identify a request or leave the page.
+    const scope = Math.random().toString(36);
+    let nextEntry = 0;
+    const measure = () => `${article.clientWidth}x${article.clientHeight}`;
+    let enteredAt = measure();
+    const remember = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !(event.target instanceof Element)
+      )
+        return;
+      const link = event.target.closest<HTMLAnchorElement>('.legal-toc a, .legal-heading-anchor');
+      const hash = window.location.hash;
+      if (!link || !hash || link.hash === hash) return;
+      const state = window.history.state;
+      if (
+        state !== null &&
+        (typeof state !== 'object' || Object.getPrototypeOf(state) !== Object.prototype)
+      )
+        return;
+      try {
+        // Repeated visits to the same section need distinct history entries.
+        const key = `${scope}-${++nextEntry}`;
+        window.history.replaceState({ ...state, nbLegalEntry: key }, '');
+        positions.set(key, {
+          hash,
+          top: window.scrollY,
+          size: enteredAt === measure() ? enteredAt : '',
+        });
+        if (positions.size > 32) positions.delete(positions.keys().next().value!);
+      } catch {
+        // Leave the normal link and native history behavior available.
+      }
+    };
+    const followSection = (event?: HashChangeEvent) => {
+      const hash = window.location.hash;
+      const closingHint = hint.current && hash !== '#contact';
+      // A missing contact section adds a note above the directory. Update
+      // it before positioning the next heading, including on Back.
+      if (event && help && (hash === '#contact' || event.oldURL.endsWith('#contact'))) {
+        if (!contact) flushSync(() => setShowHelp(hash === '#contact'));
+        else setShowHelp(hash === '#contact');
+      }
+      enteredAt = measure();
+      const section = hash === '#contact' ? contact : headings.find(({ id }) => hash === '#' + id);
+      const target = section ? document.getElementById(section.id) : hint.current;
+      if (!target || (section && !article.contains(target))) return;
+      target.focus({ preventScroll: true });
+      const saved = positions.get(window.history.state?.nbLegalEntry);
+      // A position measured before a reflow may point into a different section.
+      if (event && saved?.hash === hash && saved.size === enteredAt) {
+        if (Math.abs(window.scrollY - saved.top) > 1)
+          window.scrollTo({ top: saved.top, behavior: 'instant' });
+      } else if (!event || saved?.hash === hash || hash === '#contact' || closingHint) {
+        // The contact link has no fixed heading ID in published translations.
+        target.scrollIntoView?.({ block: 'start' });
+      }
+    };
+    followSection();
+    root.addEventListener('click', remember);
+    window.addEventListener('hashchange', followSection);
+    return () => {
+      root.removeEventListener('click', remember);
+      window.removeEventListener('hashchange', followSection);
+    };
+  }, [contact, headings, help, i18n.resolvedLanguage]);
   const links = (
     <ol>
       {headings.map((heading) => (
@@ -185,19 +273,44 @@ export function LegalLayout({
   );
   return (
     <>
-      {help && !contact ? (
-        <Note>
-          {help === 'template' ? t('user.legal.helpTemplate') : t('user.legal.helpSearch')}
-        </Note>
+      {showHelp && help && !contact ? (
+        <div ref={hint} tabIndex={-1}>
+          <Note>
+            {help === 'template' ? t('user.legal.helpTemplate') : t('user.legal.helpSearch')}
+          </Note>
+        </div>
       ) : null}
-      <div className="legal-layout">
+      <div
+        className="legal-layout"
+        ref={layout}
+        onBlur={(event) => {
+          // Keyboard focus can scroll the document even when the directory
+          // is already pinned. Preserve only the outer scroll position.
+          const next = event.relatedTarget;
+          const menu = mobile.current;
+          beforeFocus.current =
+            menu &&
+            next instanceof HTMLElement &&
+            menu.contains(next) &&
+            Math.abs(menu.getBoundingClientRect().top) < 1
+              ? { next, top: window.scrollY }
+              : null;
+        }}
+        onFocus={(event) => {
+          const previous = beforeFocus.current;
+          beforeFocus.current = null;
+          if (previous?.next === event.target && previous.top !== window.scrollY) {
+            window.scrollTo({ top: previous.top, behavior: 'instant' });
+          }
+        }}
+      >
         {headings.length > 0 && (
           <>
             <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
               <h2>{t('user.legal.contents')}</h2>
               {links}
             </nav>
-            <div className="legal-toc legal-toc--mobile">
+            <div className="legal-toc legal-toc--mobile" ref={mobile}>
               <Fold
                 title={t('user.legal.contents')}
                 open={directoryOpen}

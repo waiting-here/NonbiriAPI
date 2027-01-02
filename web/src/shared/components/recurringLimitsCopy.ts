@@ -44,6 +44,8 @@ export interface RecurringLimitsCopy {
   currentOffset: string;
   limitPlaceholder: string;
   selectZone: string;
+  zonePrompt: string;
+  localUnavailable: string;
   save: string;
   saving: string;
   saveSuccess: string;
@@ -73,6 +75,9 @@ export interface RecurringLimitsCopy {
   unknownBody: string;
   retryOriginal: string;
   retryAuthority: string;
+  staleUsage: string;
+  staleDraft: string;
+  pausedRead: string;
   discardChanges: string;
   authorityUnavailable: string;
   useCurrent: string;
@@ -160,6 +165,8 @@ const en: RecurringLimitsCopy = {
   currentOffset: 'Current offset',
   limitPlaceholder: 'Required',
   selectZone: 'Search an IANA time zone',
+  zonePrompt: 'Choose a time zone from the list to see local time.',
+  localUnavailable: 'This browser cannot show local time.',
   save: 'Save recurring limits',
   saving: 'Saving…',
   saveSuccess: 'Recurring limits saved.',
@@ -194,6 +201,9 @@ const en: RecurringLimitsCopy = {
     'The request may have been accepted, but its response was lost. Retry the exact same save to safely replay it.',
   retryOriginal: 'Retry the same save',
   retryAuthority: 'Reload current server rules',
+  staleUsage: 'Could not refresh the limits. Rules and usage are from the last successful read.',
+  staleDraft: 'Your draft is here. Retry before saving.',
+  pausedRead: 'Reading is paused. It will resume when you reconnect.',
   discardChanges: 'Discard changes',
   authorityUnavailable:
     'The latest server rules could not be loaded. Keep the draft and retry the comparison.',
@@ -231,10 +241,9 @@ const en: RecurringLimitsCopy = {
   weekStartValue: (day) => (day === null ? 'not set' : en.weekValue(day)),
   waitingFirstSuccess:
     'Waiting for the first successful charity call. A dispatch or HTTP header does not start this period.',
-  naturalPeriod:
-    "The selected time zone defines this rule's business time. The browser-local time is shown for reference.",
+  naturalPeriod: 'This rule resets at calendar boundaries in the selected time zone.',
   firstSuccessPeriod:
-    'This period starts at the first successful charity call in the selected time zone. The browser-local time is shown for reference.',
+    'This period starts at the first successful charity call in the selected time zone.',
   slidingRecovery:
     'Capacity returns as old usage leaves this sliding window. No fixed reset time is promised.',
   slidingStart: 'Rolling window; no fixed start',
@@ -264,8 +273,7 @@ const zh: RecurringLimitsCopy = {
   accessLost: '当前会话已无法访问这些循环限量，请重新登录后继续。',
   charityOnly:
     '本站的捐赠限量只统计公益调用，不包含自用调用。同一密钥同时用于自用时，实际消耗可能高于本站记录的公益用量，影响限额控制。建议将捐赠密钥与自用密钥分开使用。',
-  privacyNote:
-    '管理员及拥有额度管理权限的协管可以编辑限额。捐赠人可查看自己密钥的限额。',
+  privacyNote: '管理员及拥有额度管理权限的协管可以编辑限额。捐赠人可查看自己密钥的限额。',
   ruleCount: (count) => `${count}/16 条规则`,
   noRules: '此密钥尚未配置循环规则。',
   addRule: '添加循环规则',
@@ -293,6 +301,8 @@ const zh: RecurringLimitsCopy = {
   currentOffset: '当前偏移',
   limitPlaceholder: '必填',
   selectZone: '搜索 IANA 时区',
+  zonePrompt: '从列表选择时区后可查看当地时间。',
+  localUnavailable: '当前浏览器无法显示当地时间。',
   save: '保存循环限量',
   saving: '保存中…',
   saveSuccess: '循环限量已保存。',
@@ -323,6 +333,9 @@ const zh: RecurringLimitsCopy = {
   unknownBody: '请求可能已经接受，但响应丢失。请重试完全相同的保存，以安全重放。',
   retryOriginal: '重试相同保存',
   retryAuthority: '重新读取服务器当前规则',
+  staleUsage: '暂时无法更新循环限量，规则和用量仍是上次读取的结果。',
+  staleDraft: '草稿已保留，重试成功后再保存。',
+  pausedRead: '读取暂停，联网后会自动继续。',
   discardChanges: '取消修改',
   authorityUnavailable: '无法加载服务器最新规则。草稿已保留，请重试比较。',
   useCurrent: '使用服务器当前规则',
@@ -347,13 +360,13 @@ const zh: RecurringLimitsCopy = {
     ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][day - 1] ?? `第 ${day} 天`,
   weekStartValue: (day) => (day === null ? '未设置' : zh.weekValue(day)),
   waitingFirstSuccess: '等待首次成功公益调用；发送或 HTTP 头都不会启动此周期。',
-  naturalPeriod: '所选时区决定此规则的业务时间；同时显示浏览器当地时间供参考。',
-  firstSuccessPeriod: '此周期从所选时区内首次成功公益调用开始；同时显示浏览器当地时间供参考。',
+  naturalPeriod: '刷新时间按规则所选时区的日历计算。',
+  firstSuccessPeriod: '此周期从所选时区内首次成功公益调用开始。',
   slidingRecovery: '旧用量移出滑动窗口后容量恢复，不承诺固定重置时间。',
   slidingStart: '滑动窗口；无固定起算',
   deleteEffect: '删除规则会停止它对新发送调用的约束；已有用量和账务保留。',
   preserveUsage: '已发出的请求仍按原规则结算。',
-  browserZone: (zone) => `当前浏览器时区：${zone}`,
+  browserZone: (zone) => `浏览器时区：${zone}`,
   zoneExample: (zone, offset, local) => `${zone} · 当前偏移 ${offset} · 当地示例 ${local}`,
   periodValue: (business, browser) => `${business} · ${browser}`,
   transitionValue: (business, browser) => `${business} · ${browser}`,

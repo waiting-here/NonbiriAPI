@@ -24,7 +24,7 @@ import {
   usePopover,
 } from 'react-aria';
 import { OverlayPortal } from './OverlayPortal';
-import { focusPanelStart, overlayState } from './overlayBehavior';
+import { focusPanelStart, focusReturnTarget, overlayState } from './overlayBehavior';
 
 // React Aria marks siblings of the open surface inert. Moving its portal into
 // or out of fullscreen changes those siblings while preserving the form DOM.
@@ -52,6 +52,7 @@ export function ModalSurface({
   backdropClassName = 'dialog-backdrop nb-dialog-backdrop',
   initialFocusRef,
   returnFocusRef,
+  triggerRef,
   children,
   ...props
 }: Omit<DialogProps, 'children'> & {
@@ -62,6 +63,8 @@ export function ModalSurface({
   backdropClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /** A dismissed sheet can return to its row without moving it to the top. */
+  triggerRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -95,11 +98,12 @@ export function ModalSurface({
         if (restore.version !== version) return;
         const target = restore.target;
         restore.target = null;
-        if (!focusPanelStart(returnFocusRef) && target?.isConnected)
+        if (triggerRef) focusReturnTarget(triggerRef, 'nearest');
+        else if (!focusPanelStart(returnFocusRef) && target?.isConnected)
           target.focus({ preventScroll: true });
       });
     };
-  }, [open, returnFocusRef]);
+  }, [open, returnFocusRef, triggerRef]);
   useEffect(() => {
     if (open) (initialFocusRef?.current ?? ref.current)?.focus({ preventScroll: true });
   }, [open, initialFocusRef]);
@@ -188,6 +192,21 @@ export function AnchoredSurface({ open, onClose, triggerRef, children, className
     },
     overlayState(open, onClose),
   );
+  useLayoutEffect(() => {
+    const surface = localRef.current;
+    if (!open || !surface) return;
+    // A CSS-scaled portal would scale the measured trigger coordinates a second time.
+    const root = surface.ownerDocument.documentElement;
+    const updatePlacement = () => {
+      const zoom = surface.currentCSSZoom || parseFloat(getComputedStyle(root).zoom) || 1;
+      surface.toggleAttribute('data-scaled', zoom !== 1);
+    };
+    updatePlacement();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updatePlacement);
+    observer?.observe(root);
+    return () => observer?.disconnect();
+  }, [open, localRef]);
   if (!open) return null;
   return (
     <OverlayPortal>
@@ -223,12 +242,17 @@ export function SuggestionSurface({
     const trigger = triggerRef.current;
     const surface = ref.current;
     if (!open || !trigger || !surface) return;
+    const root = surface.ownerDocument.documentElement;
     const resize = () => {
+      // React Aria measures in viewport pixels. Only the list content should inherit page zoom.
+      const zoom = root.currentCSSZoom || parseFloat(getComputedStyle(root).zoom) || 1;
+      surface.style.setProperty('--nb-suggestion-zoom', String(zoom));
       surface.style.width = String(trigger.getBoundingClientRect().width) + 'px';
     };
     resize();
     const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     sizeObserver?.observe(trigger);
+    sizeObserver?.observe(root);
     const visibilityObserver =
       typeof IntersectionObserver === 'undefined'
         ? null
@@ -245,9 +269,11 @@ export function SuggestionSurface({
   return (
     <OverlayPortal>
       <FocusScope restoreFocus>
-        <section {...mergeProps(overlayProps, positionProps)} ref={ref} className={className}>
-          {content}
-        </section>
+        <div className="nb-suggestions-viewport">
+          <section {...mergeProps(overlayProps, positionProps)} ref={ref} className={className}>
+            {content}
+          </section>
+        </div>
       </FocusScope>
     </OverlayPortal>
   );

@@ -1,6 +1,8 @@
+import { hasOwn } from '../utils/hasOwn';
 import { LogReadError, logAccessLost } from './logReadAccess';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Fold } from '@shared/components/ui/Fold';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import {
@@ -15,8 +17,22 @@ import {
 } from './api';
 import type { FormattedError } from './formatError';
 import { sourceFlagLabel, sourceQualityLabel } from './sourceLabels';
-import { fieldLabel, riskCopy } from '@shared/riskAudit/copy';
+import { fieldLabel } from '@shared/riskAudit/copy';
 import './observability.css';
+
+const sourceTerms = [
+  '来源',
+  '详情',
+  '暂不可用',
+  '记录',
+  '请求头',
+  '客户端',
+  '自报',
+  '线索',
+  '可信',
+  '代理',
+  '地址',
+] as const;
 
 export function RequestSource(props: { role: DiagnosticRole; requestID: string }) {
   return <ScopedRequestSource key={props.role + ':' + props.requestID} {...props} />;
@@ -24,7 +40,6 @@ export function RequestSource(props: { role: DiagnosticRole; requestID: string }
 
 function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; requestID: string }) {
   const { t } = useTranslation();
-  const labels = riskCopy(t);
   const report = useContext(LogReadError);
   const [source, setSource] = useState<SourceFacts | null>();
   const [error, setError] = useState(false);
@@ -41,36 +56,79 @@ function ScopedRequestSource({ role, requestID }: { role: DiagnosticRole; reques
       });
     return () => controller.abort();
   }, [role, requestID, report]);
-  if (error) return <p role="status">{t('common.diagnostics.sourceDetailsAreUnavailable')}</p>;
+  if (error)
+    return (
+      <p role="status">
+        {withWordBreaks(t('common.diagnostics.sourceDetailsAreUnavailable'), sourceTerms)}
+      </p>
+    );
   if (source === undefined)
     return (
       <p role="status" aria-busy="true">
         {t('common.loading')}
       </p>
     );
-  if (source === null) return <p>{t('common.diagnostics.noSourceDetailsRecorded')}</p>;
+  if (source === null)
+    return <p>{withWordBreaks(t('common.diagnostics.noSourceDetailsRecorded'), sourceTerms)}</p>;
+  return <RequestSourceDetails source={source} />;
+}
+
+/** Show source addresses as plain text. Let the browser wrap at host labels
+ * without inserting whitespace into a selection or changing the recorded value. */
+function SourceAddress({ value }: { value: string }) {
+  const prefix = value.match(/^https?:\/\//u)?.[0];
+  if (!prefix) return value;
+  const parts = value.slice(prefix.length).split(/(?=[./])/u, 17);
+  // Avoid creating a node per character for a punctuation-heavy header.
+  if (parts.length === 17) return value;
+  return (
+    <>
+      {prefix}
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          <wbr />
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+export function RequestSourceDetails({ source }: { source: SourceFacts }) {
+  const { t } = useTranslation();
+  const labels = { ip: t('common.riskAudit.ip'), quality: t('common.riskAudit.quality') };
+  const fields = Object.entries(source).filter(([key]) => key !== 'quality');
+  // An invalid or fully truncated header can have quality flags but no stored value.
+  for (const [key, flags] of Object.entries(source.quality ?? {})) {
+    if (!hasOwn(source, key) && Object.values(flags).some(Boolean)) fields.push([key, '']);
+  }
   return (
     <section className="request-diagnostics" aria-label={t('common.diagnostics.requestSource')}>
-      <p>{t('common.diagnostics.clientHeadersAreSelfreportedClues')}</p>
-      <dl>
-        {Object.entries(source)
-          .filter(([key]) => key !== 'quality')
-          .map(([key, value]) => (
+      <p>
+        {withWordBreaks(t('common.diagnostics.clientHeadersAreSelfreportedClues'), sourceTerms)}
+      </p>
+      <dl className="nb-facts nb-facts--inline request-source-fields">
+        {fields.map(([key, value]) => {
+          const flags = Object.entries(source.quality?.[key] ?? {})
+            .filter(([, flag]) => flag)
+            .map(([flag]) => sourceFlagLabel(flag, t))
+            .join(' · ');
+          return (
             <div key={key}>
               <dt>{key === 'ip_quality' ? labels.quality : fieldLabel(key, labels)}</dt>
               <dd>
-                {key === 'ip_quality' ? sourceQualityLabel(String(value), t) : String(value)}{' '}
-                {source.quality?.[key] && (
-                  <span>
-                    {Object.entries(source.quality[key])
-                      .filter(([, flag]) => flag)
-                      .map(([flag]) => sourceFlagLabel(flag, t))
-                      .join(', ')}
-                  </span>
+                {key === 'ip_quality' ? (
+                  withWordBreaks(sourceQualityLabel(String(value), t), sourceTerms)
+                ) : key === 'origin' || key === 'referer' || key === 'http_referer' ? (
+                  <SourceAddress value={String(value)} />
+                ) : (
+                  String(value)
                 )}
+                {flags && <span className="nb-small">{value ? ` (${flags})` : flags}</span>}
               </dd>
             </div>
-          ))}
+          );
+        })}
       </dl>
     </section>
   );
@@ -251,6 +309,47 @@ function LazyErrorBody({
   );
 }
 
+// Only interpret a small, complete problem response that was explicitly loaded.
+// Keep arbitrary server text and URLs out of the hint and its actions.
+function reportedCloudflareLimit(body: ErrorBody, size: number) {
+  if (
+    body.http_status !== 429 ||
+    body.save_state !== 'saved' ||
+    body.truncated ||
+    body.failure_reason ||
+    body.encoding !== 'utf-8' ||
+    size > 16 * 1024 ||
+    !/^application\/(?:problem\+)?json(?:\s*;|$)/i.test(body.content_type)
+  )
+    return;
+  let problem: unknown;
+  try {
+    problem = JSON.parse(body.body);
+  } catch {
+    return;
+  }
+  if (!problem || typeof problem !== 'object' || Array.isArray(problem)) return;
+  const fields = problem as Record<string, unknown>;
+  if (
+    fields.status !== 429 ||
+    fields.error_code !== 1015 ||
+    fields.error_name !== 'rate_limited' ||
+    typeof fields.type !== 'string' ||
+    !fields.type.startsWith('https://developers.cloudflare.com/')
+  )
+    return;
+  const seconds = fields.retry_after;
+  return {
+    seconds:
+      fields.retryable === true &&
+      typeof seconds === 'number' &&
+      Number.isSafeInteger(seconds) &&
+      seconds > 0
+        ? seconds
+        : null,
+  };
+}
+
 export function RawErrorViewer({
   body,
   domainPrivacy = false,
@@ -263,7 +362,11 @@ export function RawErrorViewer({
     try {
       const bytes = errorBytes(body);
       let text: string | undefined;
-      return { bytes, text: () => (text ??= new TextDecoder().decode(bytes)) };
+      return {
+        bytes,
+        text: () => (text ??= new TextDecoder().decode(bytes)),
+        limit: reportedCloudflareLimit(body, bytes.length),
+      };
     } catch {
       return null;
     }
@@ -347,6 +450,13 @@ export function RawErrorViewer({
               ? 'common.diagnostics.logPrivacyRedacted'
               : 'common.diagnostics.ipv4Redacted',
           )}
+        </p>
+      )}
+      {decoded.limit && (
+        <p role="status">
+          {decoded.limit.seconds === null
+            ? t('common.diagnostics.cloudflareRateLimit')
+            : t('common.diagnostics.cloudflareRateLimitWait', { seconds: decoded.limit.seconds })}
         </p>
       )}
       {synthetic && (

@@ -47,10 +47,10 @@ const reasonKeys = {
 export function TokenBuckets({ row }: { row: TokenBucketValues }) {
   const { t } = useTranslation();
   const entries = [
-    { label: t('logs.bucketUncachedInputShort'), value: row.uncached_input_tokens },
-    { label: t('logs.bucketCacheWriteShort'), value: row.cache_write_input_tokens },
-    { label: t('logs.bucketCacheReadShort'), value: row.cache_read_input_tokens },
-    { label: t('logs.bucketOutputShort'), value: row.output_tokens },
+    { label: t(usageKeys.uncached_input), value: row.uncached_input_tokens },
+    { label: t(usageKeys.cache_write_input), value: row.cache_write_input_tokens },
+    { label: t(usageKeys.cache_read_input), value: row.cache_read_input_tokens },
+    { label: t(usageKeys.output), value: row.output_tokens },
   ];
   return (
     <div className="nb-stack">

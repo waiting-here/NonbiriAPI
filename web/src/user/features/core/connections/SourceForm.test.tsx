@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DISCOVERY_FORMATS } from '@shared/connections';
 import common from '@shared/i18n/common/en.json';
@@ -9,7 +9,12 @@ import { SourceForm } from './SourceForm';
 const copy = common.common.connections;
 
 describe('complete model list addresses', () => {
-  it.each(DISCOVERY_FORMATS)('saves an explicit %s request URL unchanged', async (format) => {
+  it.each(
+    DISCOVERY_FORMATS.flatMap((format) => [
+      { format, explicit: 'https://catalog.example/custom/model-directory/' },
+      { format, explicit: 'https://catalog.example/custom/chat/completions/models/' },
+    ]),
+  )('saves the explicit $format URL $explicit unchanged', async ({ format, explicit }) => {
     const address = 'https://catalog.example/custom/model-directory/';
     const writes: Record<string, unknown>[] = [];
     const saved = vi.fn();
@@ -58,13 +63,18 @@ describe('complete model list addresses', () => {
     expect(screen.getByLabelText(copy.discoveryBaseURL)).toHaveAccessibleDescription(
       copy.independentDiscovery,
     );
+    const field = screen.getByLabelText(copy.discoveryBaseURL);
+    fireEvent.change(field, { target: { value: explicit } });
+    expect(field).toHaveAccessibleDescription(
+      format === 'openai' && explicit !== address ? copy.chatPathInList : copy.independentDiscovery,
+    );
     await view.user.click(
       screen.getByRole('button', { name: user.user.services.saveListSettings }),
     );
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(writes).toEqual([
-      { name: '', base_url: address, list_format: format, credential_id: '8', enabled: true },
+      { name: '', base_url: explicit, list_format: format, credential_id: '8', enabled: true },
     ]);
-    expect(saved.mock.calls[0]![0].models_url).toBe(address);
+    expect(saved.mock.calls[0]![0].models_url).toBe(explicit);
   });
 });

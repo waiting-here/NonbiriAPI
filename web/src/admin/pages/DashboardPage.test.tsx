@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardPage } from './DashboardPage';
 import { renderWithProviders } from '../../../test/unit/support';
-import { getDonationBadge } from '@shared/operations/charity';
+import { charityKeys, getDonationBadge } from '@shared/operations/charity';
 import { adminPageKeys } from '../features/operations/adminPages';
 
 vi.mock('../features/operations/core', async (importOriginal) => ({
@@ -75,13 +75,18 @@ describe('dashboard endpoint overview', () => {
           : response(overview(0, 0));
       }),
     );
-    const { user } = await renderWithProviders(<DashboardPage />, {
+    const { user, queryClient } = await renderWithProviders(<DashboardPage />, {
       station: 'admin',
       locale: 'en',
     });
     const alert = await screen.findByRole('alert');
     await user.click(within(alert).getByRole('button', { name: /retry/i }));
     expect(await screen.findByText('4', { exact: true })).toBeVisible();
+    expect(
+      queryClient.getQueryData(charityKeys.badge('admin', 'admin:dashboard-admin')),
+    ).toMatchObject({
+      pending_count: '4',
+    });
     // The promotions switch only controls the legacy daily list.
     expect(screen.getByRole('link', { name: 'View active accounts' })).toHaveAttribute(
       'href',

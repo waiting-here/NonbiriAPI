@@ -1,0 +1,57 @@
+.steward-permission-update {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
+
+.steward-permission-message,
+.steward-permission-required {
+  word-break: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.steward-permission-message {
+  display: block;
+}
+
+.steward-permission-required {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5em;
+  margin-block-start: 0.35em;
+}
+
+.steward-permission-message:has(wbr),
+.steward-permission-required > span:has(wbr) {
+  word-break: keep-all;
+}
+
+.nb-btn.steward-permission-return {
+  max-inline-size: 100%;
+  white-space: normal;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(var(--nb-space-3), 4%);
+}
+@container (width < max(10rem, 170px)) {
+  .nb-note:has(.steward-permission-message) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 2%;
+    gap: 0;
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+  .nb-note:has(.steward-permission-message) > .nb-note__icon {
+    display: none;
+  }
+  .nb-btn.steward-permission-return {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+}
+@container (width < 170px) {
+  .nb-note:has(.steward-permission-message) {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+  .nb-btn.steward-permission-return {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}

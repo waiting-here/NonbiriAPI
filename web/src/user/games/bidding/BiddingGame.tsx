@@ -3,6 +3,7 @@ import { AIActionLog } from './AIPlayers';
 import { Link } from 'react-router';
 import { useAIText } from '@shared/aiPlayers';
 import { GameToolbar } from '../common/GameToolbar';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
@@ -15,13 +16,14 @@ import { LeaderboardTabs } from '../ranking/LeaderboardTabs';
 import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
 import { GamePayment } from '../common/GamePayment';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel } from '../common/duel/api';
-import { useDuelText } from '../common/duel/copy';
+import { useQueryCountdown } from '../common/countdown';
+import { duelKeys, useDuel } from '../common/duel/api';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
+import { RankingText } from '../common/RankingText';
 import { useGameCopy } from '../copy';
 import { DuelDialog } from '../common/duel/Dialog';
-import { DuelFeedback, DuelProfile } from '../common/duel/Feedback';
-import { entryMessage, entryProblem } from '../common/duel/availability';
+import { DuelEntryLabel, DuelFeedback, DuelProfile } from '../common/duel/Feedback';
+import { entryProblem } from '../common/duel/availability';
 import { DuelFinance, DuelTerms } from '../common/duel/Finance';
 import { DuelHistory } from '../common/duel/History';
 import type { DuelLobbyContext } from '../common/duel/types';
@@ -63,6 +65,7 @@ export function BiddingGame({
   const { text: gameCopy } = useGameCopy();
   const aiText = useAIText();
   const duel = useDuel(biddingCodec, refreshWallets);
+  useRankingDestination(duel.query.isPending);
   const [mode, setMode] = useState<string>(
     BIDDING_MODES.find((key) => !entryProblem({ config, accepting }, key)) ?? 'tier1',
   );
@@ -82,7 +85,8 @@ export function BiddingGame({
     now: (home?.serverNow ?? 0) * 1000,
     ready: !!home,
   });
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(biddingCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,
@@ -146,8 +150,9 @@ export function BiddingGame({
         entryProblem={unavailable}
         error={duel.error ?? duel.query.error}
         pending={duel.pending || duel.query.isPending}
+        refreshing={duel.retryingRead}
         uncertain={duel.uncertain}
-        onRetry={duel.uncertain ? duel.retry : duel.refresh}
+        onRetry={duel.uncertain ? duel.retry : duel.retryRead}
       />
       <BiddingPresentation home={home} onCue={audio.sound.play} />
       {current ? (
@@ -335,7 +340,7 @@ export function BiddingGame({
                     {text('bidding.tier')} {index + 1} {text('bidding.message2')}
                   </span>
                   <strong>
-                    <GameMoney value={config.modes[key]?.ticket ?? '0'} />
+                    <GameMoney value={config.modes[key]?.ticket ?? '0'} wrapThousands />
                   </strong>
                   <small>
                     {!entryProblem({ config, accepting }, key)
@@ -346,18 +351,14 @@ export function BiddingGame({
               ))}
             </div>
             {selected && <DuelTerms mode={selected} />}
-            <GameActionBar cost={<GameMoney value={selected?.ticket ?? '0'} />}>
+            <GameActionBar cost={<GameMoney value={selected?.ticket ?? '0'} wrapThousands />}>
               <button
                 type="button"
                 className="nb-btn nb-btn--primary"
                 disabled={duel.blocked || !!unavailable || !enough}
                 onClick={() => duel.run({ kind: 'queue', mode, termsHash: selected.termsHash })}
               >
-                {unavailable
-                  ? entryMessage(unavailable, text)
-                  : !enough
-                    ? text('bidding.insufficientCredits')
-                    : text('bidding.payEntryAndFindAMatch')}
+                <DuelEntryLabel problem={unavailable} enough={enough} />
               </button>
             </GameActionBar>
           </section>
@@ -377,17 +378,17 @@ export function BiddingGame({
         </>
       )}
       {rules && <BiddingRules onClose={closeRules} />}
-      <div id="game-rankings">
+      <div id="game-rankings" tabIndex={-1}>
         <LeaderboardTabs
           items={[
             {
               id: 'net-profit',
-              label: text('bidding.biddingMasters'),
+              label: <RankingText name={duelCopyKeys['bidding.biddingMasters']} />,
               content: <Leaderboard board="bidding_net_profit" />,
             },
             {
               id: 'profit',
-              label: text('bidding.biddingProfits'),
+              label: <RankingText name={duelCopyKeys['bidding.biddingProfits']} />,
               content: <Leaderboard board="bidding" />,
             },
           ]}

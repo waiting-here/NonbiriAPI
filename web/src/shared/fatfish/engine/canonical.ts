@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { concatBytes, decodeHex, hex, sha256, utf8 } from './sha256';
 import {
   TURN_DENOMINATOR_V3,
@@ -48,7 +49,7 @@ export function strictJSON(
         whitespace();
         if (source[position] !== '"') throw new Error('JSON object key must be a string');
         const key = stringValue();
-        if (Object.hasOwn(result, key)) throw new Error(`duplicate JSON key ${key}`);
+        if (hasOwn(result, key)) throw new Error(`duplicate JSON key ${key}`);
         whitespace();
         if (source[position++] !== ':') throw new Error('missing JSON colon');
         result[key] = value(depth + 1);
@@ -210,8 +211,8 @@ function digestMotion(state: EngineState, denominator: number, requireMotion: bo
         motion === null ||
         typeof motion !== 'object' ||
         Object.keys(motion).length !== 2 ||
-        !Object.hasOwn(motion, 'turn_remainder') ||
-        !Object.hasOwn(motion, 'ambiguous_turn_dir') ||
+        !hasOwn(motion, 'turn_remainder') ||
+        !hasOwn(motion, 'ambiguous_turn_dir') ||
         ![motion.turn_remainder, motion.ambiguous_turn_dir, fish.turn_dir].every(
           (value) => Number.isSafeInteger(value) && !Object.is(value, -0),
         ) ||

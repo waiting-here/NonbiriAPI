@@ -8,6 +8,40 @@ import (
 	"time"
 )
 
+func TestManagementHistoryIdentifiesRejectedStewardAccountChange(t *testing.T) {
+	f := newActivityWireFixture(t)
+	const base = "/admin/api/management-operations"
+	const route = "/api/steward/donations/1/keys/2/model-limits"
+	const expected = "untrusted-page-identity"
+	host := f.cfg.UserHost
+	active := f.users[3]
+	response := testApplicationRequest(t, f.app.Load().handler, "PUT", host, route, "{}", []*http.Cookie{active.Cookie}, map[string]string{
+		"Origin": "http://" + host, "Content-Type": "application/json",
+		"Idempotency-Key": "change-steward-model-history", "X-Expected-User-ID": expected,
+	})
+	if response.Code != 409 || !strings.Contains(response.Body.String(), `"account_changed"`) {
+		t.Fatalf("unexpected wire status %d", response.Code)
+	}
+	rows := f.call("GET", base+"?view=operations&action=keys.model-limits.update", nil, f.adminCookie, true)["operations"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("got %d attempts, want 1", len(rows))
+	}
+	row := rows[0].(map[string]any)
+	if row["outcome"] != "rejected" || row["code"] != "account_changed" || row["succeeded"] != "0" || row["actor"].(map[string]any)["id"] != active.ID {
+		t.Fatalf("unexpected rejection outcome %v, code %v, successes %v", row["outcome"], row["code"], row["succeeded"])
+	}
+	path := base + "/" + row["id"].(string)
+	detail := f.call("GET", path, nil, f.adminCookie, true)
+	items := f.call("GET", path+"/items?page=1&page_size=20", nil, f.adminCookie, true)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["code"] != "account_changed" || items[0].(map[string]any)["outcome"] != "rejected" || detail["code"] != "account_changed" {
+		t.Fatal("detail and target must retain the rejection reason")
+	}
+	encoded, err := json.Marshal([]any{row, detail, items})
+	if err != nil || strings.Contains(string(encoded), expected) {
+		t.Fatal("history must not contain the user-supplied account claim")
+	}
+}
+
 func TestManagementHistoryRoutesAndCleanupWorker(t *testing.T) {
 	f := newActivityWireFixture(t)
 	const base = "/admin/api/management-operations"

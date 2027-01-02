@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
@@ -143,7 +144,7 @@ export function CredentialImpactPanel({
                           }
                           state={{ returnTo: location.pathname + location.search }}
                         >
-                          {t('common.connections.viewScope')}
+                          {actionLabel(t('common.connections.viewScope'))}
                         </Link>
                       ),
                     },

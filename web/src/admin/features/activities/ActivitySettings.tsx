@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Amount } from '@shared/components/Amount';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { useLoanText } from '@shared/components/loanCopy';
 import {
   Affix,
@@ -248,7 +249,7 @@ export function ActivitySettings({
                   }
                 >
                   {(props) => (
-                    <Affix
+                    <NumberEntry
                       {...props}
                       unit={gameCredits}
                       disabled={disabled}
@@ -406,12 +407,14 @@ export function ActivitySettings({
                             {text('到账', 'Receive')}{' '}
                             <Amount
                               value={BigInt(value) * loanMilli(normalized.loan_a)}
+                              wrapThousands
                               unit={gameCredits}
                             />
                             <br />
                             {text('扣除', 'Deduct')}{' '}
                             <Amount
                               value={BigInt(value) * loanMilli(normalized.loan_b)}
+                              wrapThousands
                               unit={text('通用积分', 'general credits')}
                             />
                           </>
@@ -420,7 +423,7 @@ export function ActivitySettings({
                       label={t('common.operations.management.loanTier', { tier: index + 1 })}
                     >
                       {(props) => (
-                        <Affix
+                        <NumberEntry
                           {...props}
                           unit={t('admin.activities.units.credits')}
                           inputMode="numeric"

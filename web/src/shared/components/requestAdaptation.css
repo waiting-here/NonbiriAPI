@@ -1,0 +1,26 @@
+.request-adaptation,
+.request-adaptation .core-form {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.request-adaptation legend {
+  max-inline-size: 100%;
+}
+
+.request-adaptation .nb-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+}
+
+@media (width < 40rem) {
+  .core-card.request-adaptation,
+  .request-adaptation .nb-btn {
+    padding-inline: min(var(--nb-space-2), 2.5vw);
+  }
+}

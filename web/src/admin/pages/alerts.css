@@ -45,6 +45,26 @@
   margin: 0;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+@container (width < 14rem) {
+  .alerts-page .inspection-list > .card {
+    padding-inline: 3%;
+  }
+}
+/* Leave space for long alert kinds next to the arrow. Narrower
+   selectors already use the shared wrapping select sizes. */
+@container (200px <= width < 256px) {
+  .alerts-bulk-bar .nb-wrapping-select__label {
+    font-size: min(1rem, 24px);
+  }
+}
+@container (width < 200px) {
+  .alerts-bulk-bar > .time-context-notice {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
 }
 .alerts-page .alert-actions button,
 .alerts-page summary,
@@ -118,7 +138,7 @@
     max-width: none;
   }
   .alerts-page .alert-actions > button {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .alerts-page .nb-table td[data-cell='status'] {
     max-width: 9rem;
@@ -183,4 +203,40 @@
 }
 .alerts-storage :is(dd, strong) {
   white-space: nowrap;
+}
+
+@container admin-frame (width < 21rem) {
+  .alerts-page .alerts-storage-toggle {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: min(0.5em, 5%);
+    gap: 0.25em;
+  }
+  .alerts-storage-toggle > span {
+    grid-column: 1;
+    text-wrap: balance;
+  }
+  .alerts-storage-toggle > span + span {
+    grid-column: 1 / -1;
+  }
+  .alerts-storage-toggle > svg {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@container admin-frame (width < 14rem) {
+  .alerts-page .alerts-storage-toggle,
+  .alerts-storage {
+    font-size: min(1rem, 17px);
+  }
+  .alerts-storage .nb-small {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .alerts-storage :is(dd, strong) {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

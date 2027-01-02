@@ -1,41 +1,33 @@
-import { useProfileVisibility } from './useProfileVisibility';
-import { Toggle } from '@shared/components/ui/Toggle';
-import { useEffect, useRef } from 'react';
-import { Link, useLocation } from 'react-router';
-import { ErrorState } from '@shared/components/States';
-import { useGameCopy } from '../copy';
+import { useUserSession } from '../../data';
+import { ProfileVisibility } from './ProfileVisibility';
+import { GameSectionLink } from './GameSectionLink';
+import { useRankingDestination } from './rankingNavigation';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from './RankingText';
 
-export function GamePrivacyControl() {
-  const { session, save, visible } = useProfileVisibility('game_profile_public');
-  const { text } = useGameCopy();
-  const location = useLocation();
-  const control = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (location.hash !== '#game-privacy' || !control.current) return;
-    control.current.scrollIntoView({ block: 'center' });
-    control.current.focus({ preventScroll: true });
-  }, [location.key, location.hash, session.data?.user.id]);
-  if (!session.data?.user || session.error) return null;
+export function GamePrivacyControl({ layoutPending }: { layoutPending?: boolean }) {
+  const session = useUserSession(false);
+  useRankingDestination(session.isPending, { id: 'game-privacy', layoutPending });
+  if (!session.data?.user) return null;
   return (
-    <div className="game-privacy-control" id="game-privacy" ref={control} tabIndex={-1}>
-      <Toggle
-        label={text('common.anonymous')}
-        description={text('common.anonymousHelp')}
-        checked={!visible}
-        disabled={save.isPending}
-        onChange={(checked) => save.mutate(!checked)}
+    <div className="game-privacy-control" id="game-privacy" tabIndex={-1}>
+      <ProfileVisibility
+        field="game_profile_public"
+        label={<RankingText name={gameCopyKeys['common.anonymous']} />}
+        description={<RankingText name={gameCopyKeys['common.anonymousHelp']} />}
       />
-      {save.error ? <ErrorState error={save.error} /> : null}
     </div>
   );
 }
 
-export function GamePrivacyLink() {
+export function GamePrivacyLink({ pending }: { pending: boolean }) {
   const { text } = useGameCopy();
   return (
     <p className="game-privacy-control">
-      {text('common.sharedPrivacy')}{' '}
-      <Link to="/games#game-privacy">{text('common.anonymousSettings')}</Link>
+      <RankingText name={gameCopyKeys['common.sharedPrivacy']} />{' '}
+      <GameSectionLink to="/games#game-privacy" restorePending={pending}>
+        {text('common.anonymousSettings')}
+      </GameSectionLink>
     </p>
   );
 }

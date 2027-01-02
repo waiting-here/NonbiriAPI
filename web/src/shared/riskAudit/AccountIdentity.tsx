@@ -53,7 +53,7 @@ export function AccountIdentity({
           type="button"
           className="nb-btn nb-btn--secondary nb-btn--sm"
           data-review-id={account.user_id}
-          onClick={() => inspect(account.user_id)}
+          onClick={(event) => inspect(account.user_id, event.currentTarget)}
         >
           {t('common.riskAudit.inspect')}
         </button>

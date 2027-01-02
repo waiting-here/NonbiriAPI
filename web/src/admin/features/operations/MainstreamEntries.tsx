@@ -2,11 +2,14 @@ import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { RERANK_FORMAT_LABEL_KEYS } from '@shared/nativeServices';
 import { Button, Field, Fold, Note, Toggle } from '@shared/components/ui';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import {
+  chatPathInBase,
   configurationOptions,
   DISCOVERY_FORMATS,
+  discoveryAddressHelp,
   type DiscoveryPreset,
   type MainstreamEntry,
   type ModelMapping,
@@ -113,7 +116,17 @@ export function MainstreamEntries({
                     />
                   )}
                 </Field>
-                <Field label={t('common.connections.entryURL')}>
+                <Field
+                  label={t('common.connections.entryURL')}
+                  help={
+                    chatPathInBase(
+                      entry.base_url,
+                      metadata?.configuration_type ?? entry.connector_type,
+                    )
+                      ? t('common.connections.chatPathInBase')
+                      : undefined
+                  }
+                >
                   {(props) => (
                     <input
                       {...props}
@@ -246,7 +259,12 @@ export function MainstreamEntries({
           <>
             <Field
               label={t('common.connections.discoveryBaseURL')}
-              help={t('common.connections.independentDiscovery')}
+              help={t(
+                discoveryAddressHelp(
+                  value.discovery_source.base_url,
+                  value.discovery_source.list_format,
+                ),
+              )}
             >
               {(props) => (
                 <input
@@ -266,30 +284,16 @@ export function MainstreamEntries({
                 />
               )}
             </Field>
-            <Field label={t('common.connections.listFormat')}>
-              {(props) => (
-                <select
-                  {...props}
-                  value={value.discovery_source!.list_format}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      discovery_source: {
-                        ...value.discovery_source!,
-                        list_format: event.target.value as DiscoveryPreset['list_format'],
-                      },
-                    })
-                  }
-                >
-                  {DISCOVERY_FORMATS.map((format) => (
-                    <option key={format} value={format}>
-                      {t(`common.connections.discoveryFormats.${format}`)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            <DiscoveryFormatField
+              value={value.discovery_source!.list_format}
+              disabled={disabled}
+              onChange={(list_format) =>
+                onChange({
+                  ...value,
+                  discovery_source: { ...value.discovery_source!, list_format },
+                })
+              }
+            />
           </>
         ) : null}
       </Fold>

@@ -1,6 +1,38 @@
 import { useTranslation } from 'react-i18next';
 import type { CloudflareProxyMode } from '@shared/cloudflareProxy';
 import { Toggle } from './ui';
+import { withWordBreaks } from './messageText';
+import './CloudflareProxyField.css';
+
+const terms = [
+  '密钥',
+  '模型',
+  '列表',
+  '探测',
+  '上游',
+  '转发',
+  '调用',
+  '直连',
+  '开关',
+  '开启',
+  '关闭',
+  '配置',
+  '拉取',
+  '路由',
+  '端点',
+  '匹配',
+  '站点',
+  '服务',
+  '生效',
+  '接口',
+  '官方',
+  '访问',
+  '连通性',
+];
+
+export function ForwardingText({ children }: { children: string }) {
+  return <span className="nb-forwarding-text">{withWordBreaks(children, terms)}</span>;
+}
 
 const modeKeys = {
   worker: 'common.cloudflareProxy.worker',
@@ -10,9 +42,10 @@ const modeKeys = {
 
 function useCloudflareStatus(enabled: boolean, mode?: CloudflareProxyMode) {
   const { t } = useTranslation();
-  return enabled
-    ? t(mode ? modeKeys[mode] : 'common.cloudflareProxy.new')
-    : t('common.cloudflareProxy.off');
+  if (enabled) return t(mode ? modeKeys[mode] : 'common.cloudflareProxy.new');
+  if (mode === 'worker') return t('common.cloudflareProxy.offWorker');
+  if (mode === 'legacy') return t('common.cloudflareProxy.offLegacy');
+  return t('common.cloudflareProxy.off');
 }
 
 export function CloudflareProxyField({
@@ -31,7 +64,7 @@ export function CloudflareProxyField({
   return (
     <Toggle
       label={t('common.cloudflareProxy.label')}
-      description={status}
+      description={<ForwardingText>{status}</ForwardingText>}
       checked={enabled}
       disabled={disabled}
       onChange={onChange}
@@ -51,7 +84,9 @@ export function CloudflareProxySummary({
   return (
     <div>
       <dt>{t('common.cloudflareProxy.label')}</dt>
-      <dd>{status}</dd>
+      <dd>
+        <ForwardingText>{status}</ForwardingText>
+      </dd>
     </div>
   );
 }

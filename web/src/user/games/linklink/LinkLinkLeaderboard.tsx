@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { useGameCopy } from '../copy';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from '../common/RankingText';
 import { LINKLINK_SPECS, type LinkLinkSpec } from '../common/types';
 import { formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
@@ -24,7 +25,9 @@ export function LinkLinkLeaderboard({
   return (
     <Card className="linklink-leaderboard">
       <div className="rank-heading__top">
-        <h2>{text('linklink.leaderboard.title', { days })}</h2>
+        <h2>
+          <RankingText name={gameCopyKeys['linklink.leaderboard.title']} values={{ days }} />
+        </h2>
         <button
           type="button"
           className="nb-btn nb-btn--secondary nb-btn--sm"

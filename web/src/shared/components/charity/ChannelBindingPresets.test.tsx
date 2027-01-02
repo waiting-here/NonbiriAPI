@@ -16,7 +16,11 @@ const channel = {
   mapping_count: '0',
 };
 
-async function openList(search: string) {
+async function openList(
+  search: string,
+  upstreamIDs: string[] = [],
+  target: string | null = '[公益]reef/main',
+) {
   const requests: URL[] = [];
   vi.stubGlobal(
     'fetch',
@@ -26,9 +30,27 @@ async function openList(search: string) {
         'https://example.test',
       );
       requests.push(url);
+      if (
+        url.pathname === '/admin/api/charity-binding-presets/' + channel.channel_id &&
+        upstreamIDs.length
+      ) {
+        return Response.json({
+          channel_id: channel.channel_id,
+          channel_revision: '1',
+          preset_revision: '1',
+          mappings: upstreamIDs.map((upstream_model_id) => ({
+            upstream_model_id,
+            charity_model_id: '7',
+            full_name: target,
+            binding_revision: target === null ? null : '1',
+          })),
+        });
+      }
       if (url.pathname !== '/admin/api/charity-binding-presets')
         return new Response('', { status: 404 });
-      return Response.json(numberedPage([channel], url.searchParams));
+      return Response.json(
+        numberedPage([{ ...channel, mapping_count: String(upstreamIDs.length) }], url.searchParams),
+      );
     }),
   );
   const view = await renderWithProviders(
@@ -37,6 +59,53 @@ async function openList(search: string) {
   );
   return { user: view.user, requests };
 }
+
+it('keeps a deleted target distinct from its editable upstream ID', async () => {
+  await openList('preset_channel=' + channel.channel_id, ['source/unchanged'], null);
+  expect(await screen.findByText('Charity model deleted')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Upstream model ID 1' })).toHaveValue(
+    'source/unchanged',
+  );
+  expect(screen.getByRole('button', { name: 'Change charity model' })).toBeEnabled();
+});
+
+it('keeps pasted IDs intact and marks the exact mapping that needs attention', async () => {
+  const { user } = await openList('preset_channel=' + channel.channel_id, ['first', 'second']);
+  const input = await screen.findByRole('textbox', { name: 'Upstream model ID 2' });
+  const targets = screen.getAllByText('[公益]reef/main');
+  expect(targets).toHaveLength(2);
+  expect(targets[0]!.textContent).toBe('[公益]reef/main');
+  const paste = async (text: string) => {
+    await user.clear(input);
+    await user.paste(text);
+    expect(input).toHaveValue(text);
+  };
+  const save = () => screen.getByRole('button', { name: 'Save' });
+  for (const [text, message] of [
+    ['a'.repeat(513), /512/],
+    ['  upstream', /space/],
+    ['upstream\u3000', /space/],
+    ['one\ntwo', /line break/],
+    ['a\tb', /control/],
+    ['first', /already/],
+  ] as const) {
+    await paste(text);
+    expect(input).toHaveAccessibleDescription(message);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('textbox', { name: 'Upstream model ID 1' })).not.toHaveAttribute(
+      'aria-invalid',
+    );
+    expect(save()).toBeDisabled();
+  }
+  await user.clear(input);
+  expect(input).toHaveAccessibleDescription(/Enter/);
+  expect(save()).toBeDisabled();
+  for (const text of ['🐟'.repeat(512), 'model name', 'a'.repeat(510) + '🐟尾']) {
+    await paste(text);
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(save()).toBeEnabled();
+  }
+});
 
 describe('channel preset links', () => {
   it('requires an explicit search and state instead of choosing the first value', async () => {

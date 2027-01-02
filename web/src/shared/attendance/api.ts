@@ -1,5 +1,6 @@
 import { apiFetch } from '@shared/query/http';
-import { idempotentOptions, queryPath } from '@shared/operations/api';
+import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
+import { decodeAttendancePage, decodeSavedAttendance, decodeSignInResult } from './decode';
 import type { PageSize, PageMetadata } from '@shared/operations/pageNumbers';
 import type { Item, Result } from '@shared/rewards/api';
 
@@ -76,27 +77,43 @@ export const attendanceKeys = {
     [admin ? 'admin' : 'user', 'attendance', account] as const,
   entry: (account: string) => ['user', 'attendance-entry', account] as const,
 };
-export const getAttendanceEntry = (signal?: AbortSignal) =>
-  apiFetch<AttendanceEntryState>('/api/attendance/entry', { signal });
+export const getAttendanceEntry = (account: string, signal?: AbortSignal) =>
+  apiFetch<AttendanceEntryState>('/api/attendance/entry', {
+    headers: { 'X-Expected-User-ID': account },
+    signal,
+  });
 export const listAttendance = (
-  admin: boolean,
+  viewer: 'admin' | { account: string },
   page: string,
   size: PageSize,
   signal?: AbortSignal,
   status?: AttendanceListStatus,
 ) =>
-  apiFetch<AttendancePage>(
-    queryPath((admin ? '/admin' : '') + '/api/attendance', {
+  decoded(
+    queryPath((viewer === 'admin' ? '/admin' : '') + '/api/attendance', {
       page,
       page_size: size,
-      ...(admin && status ? { status } : {}),
+      ...(viewer === 'admin' && status ? { status } : {}),
     }),
-    { signal },
+    decodeAttendancePage,
+    { headers: viewer === 'admin' ? undefined : { 'X-Expected-User-ID': viewer.account }, signal },
   );
-export const signIn = (id: string, siteDate: string, key: string, signal?: AbortSignal) =>
-  apiFetch<SignInResult>(
+export const signIn = (
+  id: string,
+  siteDate: string,
+  key: string,
+  account: string,
+  signal?: AbortSignal,
+) =>
+  decoded(
     '/api/attendance/' + encodeURIComponent(id) + '/sign-in',
-    idempotentOptions(key, { method: 'POST', json: { site_date: siteDate }, signal }),
+    (value) => decodeSignInResult(value, id, siteDate),
+    idempotentOptions(key, {
+      method: 'POST',
+      headers: { 'X-Expected-User-ID': account },
+      json: { site_date: siteDate },
+      signal,
+    }),
   );
 export const saveAttendance = (
   input: AttendanceInput,
@@ -104,8 +121,9 @@ export const saveAttendance = (
   period?: Pick<AttendancePeriod, 'id' | 'revision'>,
   signal?: AbortSignal,
 ) =>
-  apiFetch<AttendancePeriod>(
+  decoded(
     '/admin/api/attendance' + (period ? '/' + encodeURIComponent(period.id) : ''),
+    (value) => decodeSavedAttendance(value, period?.id),
     idempotentOptions(key, {
       method: period ? 'PUT' : 'POST',
       json: { ...input, ...(period ? { expected_revision: period.revision } : {}) },

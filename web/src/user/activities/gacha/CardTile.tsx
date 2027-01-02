@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, MouseEventHandler } from 'react';
 import { Artwork } from './Artwork';
 import { ArtworkBadge } from '@shared/artwork/ArtworkImage';
 import type { Card } from './types';
@@ -15,7 +15,7 @@ export function CardTile({
   card: Card;
   owned?: boolean;
   note?: string;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   index?: number;
   english?: boolean;
   showRating?: boolean;

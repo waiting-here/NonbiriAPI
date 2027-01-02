@@ -2,6 +2,7 @@ import { FieldLabelContext } from './FieldLayoutContext';
 import { useEffect, useContext, useRef, type InputHTMLAttributes, type RefObject } from 'react';
 import { ComboBox, ComboBoxStateContext, Input, ListBox, ListBoxItem } from 'react-aria-components';
 import { SuggestionSurface } from '../OverlaySurface';
+import { BreakablePathText } from '../BreakablePathText';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> & {
   value: string;
@@ -24,7 +25,7 @@ function Suggestions({
     <ListBox className="nb-suggestions-list">
       {(item: { id: string }) => (
         <ListBoxItem id={item.id} textValue={item.id}>
-          {item.id}
+          <BreakablePathText value={item.id} />
         </ListBoxItem>
       )}
     </ListBox>

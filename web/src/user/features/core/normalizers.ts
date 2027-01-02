@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import {
   exactTextIssue,
   exceedsCodePointLimit,
@@ -18,6 +19,7 @@ import { normalizeSessionHeaders } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
 import { normalizeModelTypes } from '@shared/modelTypes';
+import { NATIVE_SERVICES } from '@shared/nativeServices';
 import { automaticRestrictions } from '@shared/operations/restrictions';
 import { cursor as wireCursor, oneOf } from '@shared/operations/wire';
 import { ApiError } from '@shared/query/http';
@@ -1049,9 +1051,7 @@ export function normalizeEndpoint(value: unknown): Endpoint {
   const endpointID = id(record.id, 'endpoint id');
   const enabled = exactBoolean(record.enabled, 'endpoint enabled state');
   const keyCount = decimal(record.key_count, 'endpoint key count');
-  const browse = Object.hasOwn(record, 'browse')
-    ? normalizeEndpointBrowse(record.browse)
-    : undefined;
+  const browse = hasOwn(record, 'browse') ? normalizeEndpointBrowse(record.browse) : undefined;
   return {
     connection_id:
       record.connection_id === null ? null : id(record.connection_id, 'endpoint connection'),
@@ -1091,7 +1091,7 @@ export function normalizeEndpointKey(value: unknown): EndpointKey {
   if (updatedAt < createdAt) invalid('endpoint key update time');
   const endpointID = id(record.endpoint_id, 'endpoint owner id');
   const keyID = id(record.id, 'endpoint key id');
-  const browse = Object.hasOwn(record, 'browse')
+  const browse = hasOwn(record, 'browse')
     ? normalizeEndpointKeyBrowse(record.browse, endpointID, keyID)
     : undefined;
   return {
@@ -1459,7 +1459,7 @@ export function normalizeModel(value: unknown): Model {
   if (updatedAt < createdAt) invalid('logical model update time');
   const modelID = id(record.id, 'logical model id');
   const bindingCount = decimal(record.binding_count, 'binding count');
-  const browse = Object.hasOwn(record, 'browse')
+  const browse = hasOwn(record, 'browse')
     ? normalizeModelBrowse(record.browse, modelID, bindingCount)
     : undefined;
   return {
@@ -1841,10 +1841,24 @@ export function normalizeAuthorizationURL(value: unknown): string {
   return httpsURL(record.authorization_url, 'elevation authorization URL');
 }
 
+// Options are a read-only editing hint. A malformed hint must not hide the
+// stored selection or let an unchecked service become selected.
+function bindingServiceOptions(value: unknown, selected: BindingTarget['native_services']) {
+  if (!Array.isArray(value) || value.length > NATIVE_SERVICES.length) return;
+  const options = NATIVE_SERVICES.filter((service) => value.includes(service));
+  if (options.length === value.length && selected.every((service) => options.includes(service)))
+    return options;
+}
+
 export function normalizeBindingTarget(value: unknown): BindingTarget {
   const source = asRecord(value, 'binding target');
+  const projection = normalizeServiceProjection(value);
+  const options = projection.capabilities.can_bind
+    ? bindingServiceOptions(source.available_native_services, projection.native_services)
+    : undefined;
   return {
-    ...normalizeServiceProjection(value),
+    ...projection,
+    ...(options ? { available_native_services: options } : {}),
     connection_name:
       typeof source.connection_name === 'string' ? source.connection_name : undefined,
     endpoint_note: typeof source.endpoint_note === 'string' ? source.endpoint_note : undefined,

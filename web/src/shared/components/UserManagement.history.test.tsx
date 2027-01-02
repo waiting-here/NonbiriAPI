@@ -171,8 +171,11 @@ it('distinguishes an incomplete numeric limit from inheritance and applies each 
   await view.user.click(screen.getByText('Edit selected users’ inference limits'));
   const mode = screen.getByRole('combobox', { name: 'Global RPM per user action' });
   const save = screen.getByRole('button', { name: 'Apply to selected users' });
+  const displayed = () => mode.parentElement?.querySelector('.nb-wrapping-select__label');
+  expect(displayed()).toHaveTextContent('No change');
   expect(within(mode).getByRole('option', { name: 'Inherit default' })).toBeDisabled();
   await view.user.selectOptions(mode, 'set');
+  expect(displayed()).toHaveTextContent('Set a value');
   const field = screen.getByRole('textbox', { name: 'Global RPM per user' });
   expect(field).toHaveAttribute('aria-invalid', 'true');
   expect(field).toHaveAccessibleDescription(/whole number from 1 to 27/);
@@ -408,7 +411,7 @@ it('hides the old user rows when a new search is loading while retaining them on
   );
   const first = await screen.findByRole('checkbox', { name: 'Select member-7 for limits' });
   await view.user.click(first);
-  const field = screen.getByLabelText('Search users');
+  const field = screen.getByLabelText('Search by username or Discord ID');
   await view.user.type(field, 'member-8{Enter}');
   await waitFor(() => expect(reads.mock.calls.at(-1)?.[3]).toBe('member-8'));
   try {

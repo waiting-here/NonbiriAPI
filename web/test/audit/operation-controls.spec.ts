@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { clickDisclosure, setControlChecked, withEnlargedView } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
@@ -47,6 +47,70 @@ async function read(context: BrowserContext, path: string) {
   return response.json();
 }
 
+test('an administrator can check the entire credit amount while previewing a narrow policy form', async ({
+  browser,
+}) => {
+  const context = await administrator(browser);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/inactivity-policy');
+    await setControlChecked(page.getByRole('switch', { name: 'Enable inactivity policy' }), true);
+    await setControlChecked(page.getByRole('switch', { name: 'Enable credit decay' }), true);
+    const form = page.locator('.inactivity-workspace form');
+    const days = form.getByLabel('Inactive days', { exact: true });
+    await days.fill('1');
+    await form.getByLabel('Interval', { exact: true }).fill('1');
+    const section = form.getByRole('region', { name: 'General credits' });
+    await setControlChecked(section.getByRole('switch'), true);
+    await section.getByLabel('Calculation').selectOption('fixed');
+    const input = section.getByLabel('Decay per period', { exact: true });
+    const exact = '170141183460469231731687303715884105.727';
+    await input.fill(exact);
+    await section.getByLabel('Balance floor').fill('0');
+    await withEnlargedView(page, 320, 'text', async () => {
+      const reading = section.locator('.nb-number-entry__reading').filter({ hasText: '105.727' });
+      await expect(reading).toBeVisible();
+      await expect(reading).toHaveText(
+        'Entered 170,141,183,460,469,231,731,687,303,715,884,105.727',
+      );
+      await expect(reading).toHaveAttribute('aria-hidden', 'true');
+      const valueInSummary = page
+        .locator('.inactivity-summary .nb-number-groups')
+        .filter({ hasText: '105.727' });
+      await expect(valueInSummary).toHaveText(
+        '170,141,183,460,469,231,731,687,303,715,884,105.727',
+      );
+      await expect(valueInSummary.locator('span').last()).toHaveText('105.727');
+      await expect(input).toHaveValue(exact);
+      await expect
+        .poll(() =>
+          page.locator('.inactivity-sidebar').evaluate((el) => el.scrollWidth - el.clientWidth),
+        )
+        .toBeLessThanOrEqual(1);
+    });
+    const [result] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/admin/api/inactivity-policy/preview' &&
+          r.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Preview accounts', exact: true }).click(),
+    ]);
+    expect(result.ok()).toBe(true);
+    expect(result.request().postDataJSON().policy.decay.assets.general.value).toBe(
+      exact.replace('.', ''),
+    );
+    await expect(input).toHaveValue(exact);
+    await section.getByLabel('Calculation').selectOption('percent');
+    await expect(input).toHaveValue('');
+    await expect(
+      section.locator('.nb-number-entry__reading').filter({ hasText: '105.727' }),
+    ).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('administrator loads inactivity execution records and opens the persisted configuration audit', async ({
   browser,
 }, info) => {
@@ -67,6 +131,31 @@ test('administrator loads inactivity execution records and opens the persisted c
     const page = await context.newPage();
     await page.goto(origin + '/inactivity-policy');
     await page.getByLabel('Execution time (optional)', { exact: true }).fill('12:00');
+    const form = page.locator('.inactivity-workspace form');
+    const summary = page.locator('.inactivity-sidebar');
+    for (const [width, zoom] of [
+      [1140, 'page'],
+      [1440, 'text'],
+      [320, 'text'],
+    ] as const) {
+      await withEnlargedView(page, width, zoom, async () => {
+        const main = (await form.boundingBox())!;
+        const aside = (await summary.boundingBox())!;
+        expect(main.width).toBeGreaterThan(240);
+        expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height - 1);
+        await expect(page.getByLabel('Execution time (optional)', { exact: true })).toHaveValue(
+          '12:00',
+        );
+        expect(
+          await form
+            .locator('input[type="time"]')
+            .evaluate(
+              (e) => e.closest('.nb-field')!.scrollWidth - e.closest('.nb-field')!.clientWidth,
+            ),
+        ).toBeLessThanOrEqual(1);
+      });
+    }
+    await form.scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: 'Preview accounts', exact: true }).click();
     await expect(
       page.getByRole('table', { name: 'Candidate policy preview', exact: true }),
@@ -301,20 +390,43 @@ test('charity ranking stays visible beside desktop models and below mobile model
       ]);
       await context.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
       const page = await context.newPage();
-      await page.goto(state.user_url + '/charity');
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/charity/models?view=catalog&**', async (route) => {
+        await held;
+        await route.continue();
+      });
       const ranking = page.getByRole('complementary');
-      await expect(
-        ranking.getByRole('heading', { name: 'True Charity', exact: true }),
-      ).toBeVisible();
-      const board = await ranking.boundingBox();
-      const catalog = await page.locator('.economy-catalog-card').boundingBox();
-      expect(board).not.toBeNull();
-      expect(catalog).not.toBeNull();
-      if (width === 1440) expect(board!.x).toBeGreaterThan(catalog!.x + catalog!.width - 1);
-      else expect(board!.y).toBeGreaterThanOrEqual(catalog!.y + catalog!.height - 1);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true);
+      async function checkLayout() {
+        await expect(
+          ranking.getByRole('heading', { name: 'True Charity', exact: true }),
+        ).toBeVisible();
+        // A catalog response can move the board between two separate boundingBox calls.
+        const { horizontalGap, verticalGap, overflow } = await ranking.evaluate((element) => {
+          const board = element.getBoundingClientRect();
+          const catalog = document.querySelector('.economy-catalog-card')!.getBoundingClientRect();
+          return {
+            horizontalGap: board.left - catalog.right,
+            verticalGap: board.top - catalog.bottom,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+          };
+        });
+        expect(width === 1440 ? horizontalGap : verticalGap).toBeGreaterThanOrEqual(0);
+        expect(overflow).toBeLessThanOrEqual(0);
+      }
+      const results = page.locator('.economy-catalog-results');
+      try {
+        await page.goto(state.user_url + '/charity');
+        await expect(results).toHaveAttribute('aria-busy', 'true');
+        await checkLayout();
+      } finally {
+        release();
+      }
+      await expect(results.locator('.charity-model-name').first()).toBeVisible();
+      await expect(results).toHaveAttribute('aria-busy', 'false');
+      await checkLayout();
       await page.screenshot({
         path: info.outputPath(`charity-ranking-${width}.png`),
         fullPage: true,
@@ -449,7 +561,9 @@ test('administrator confirms one automatic client-rule consequence and removes t
     await page.getByRole('combobox', { name: 'Ban duration', exact: true }).selectOption('hours');
     await page.getByLabel('Automatic ban enabled', { exact: true }).check();
     await page.getByLabel('Ban duration (Hours)', { exact: true }).fill('2');
-    await page.getByText('Risk classification and supporting evidence', { exact: true }).click();
+    await clickDisclosure(
+      page.getByText('Risk classification and supporting evidence', { exact: true }),
+    );
     await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const dialog = page.getByRole('alertdialog', {

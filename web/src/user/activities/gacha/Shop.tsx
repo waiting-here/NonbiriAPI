@@ -1,8 +1,8 @@
 import { CreditNumber } from '@shared/components/CreditNumber';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { SectionHead } from '@shared/components/States';
-import { shardTicketOffers } from './ticketOffers';
+import { shardTicket, shardTicketOffers } from './ticketOffers';
 import './shop.css';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
@@ -45,12 +45,14 @@ export function Shop({
   english,
   act,
   inspect,
+  feedback,
 }: {
   state: Snapshot;
   busy: boolean;
   english: boolean;
   act: (action: Action, message: string) => void;
-  inspect: (card: Card) => void;
+  inspect: (card: Card, trigger: HTMLButtonElement) => void;
+  feedback?: { product: string; content: ReactNode };
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const s = state.shop;
@@ -59,15 +61,41 @@ export function Shop({
     gameBalance: state.credits.game,
   });
   const bulkInsufficient = available.total < creditsToMilli(bulkTicketPrice);
-  const [category, setCategory] = useState<'tickets' | 'cards'>('tickets');
   const ticketOffers = shardTicketOffers(s);
+  const monthlyLimitReached = english ? (
+    'Monthly limit reached'
+  ) : (
+    <span>
+      本月额度
+      <wbr />
+      不足
+    </span>
+  );
+  const [byTabs, setByTabs] = useState(false);
   const redeem = (
     product: string,
     message = t('兑换成功，抽奖券已到账', 'Exchange complete. Tickets added.'),
-  ) => act({ action: 'redeem', product, revision: s.revision }, message);
+  ) => {
+    setByTabs(false);
+    act({ action: 'redeem', product, revision: s.revision }, message);
+  };
   const limited = new Set(
     state.pools.filter((p) => poolOpen(p, state.server_time)).flatMap((p) => p.featured),
   );
+  const offeredCards = cards.filter((card) =>
+    card.source === 'permanent'
+      ? card.rarity === 'SSR'
+      : card.source === 'shop' || limited.has(card.id),
+  );
+  const cardId = offeredCards.find((card) => card.id === feedback?.product)?.id;
+  const [category, setCategory] = useState<'tickets' | 'cards'>(cardId ? 'cards' : 'tickets');
+  const ticketId =
+    shardTicket(feedback?.product)?.id ??
+    bulkTicketOffers.find(({ id }) => id === feedback?.product)?.id;
+  // Keep a single notice reachable when the user changes tabs, a pool
+  // closes or the item is no longer listed after a price refresh.
+  const visibleId = byTabs ? undefined : category === 'tickets' ? ticketId : cardId;
+  const feedbackFor = (id?: string) => (id === visibleId ? feedback?.content : null);
   return (
     <div className="gacha-shop">
       <SectionHead
@@ -93,7 +121,10 @@ export function Shop({
       <Tabs
         label={t('商店分类', 'Shop categories')}
         value={category}
-        onChange={setCategory}
+        onChange={(next) => {
+          setByTabs(true);
+          setCategory(next);
+        }}
         tabs={[
           {
             value: 'tickets',
@@ -109,6 +140,7 @@ export function Shop({
           },
         ]}
       />
+      {feedbackFor()}
       <div
         id="gacha-shop-tickets"
         role="tabpanel"
@@ -191,7 +223,7 @@ export function Shop({
                               onClick={() => redeem(offer.id + (unlimited ? '-unlimited' : ''))}
                             >
                               {!unlimited && !monthlyAvailable
-                                ? t('本月额度不足', 'Monthly limit reached')
+                                ? monthlyLimitReached
                                 : insufficient
                                   ? t('碎片不足', 'Need more shards')
                                   : unlimited
@@ -202,6 +234,7 @@ export function Shop({
                         );
                       })}
                     </div>
+                    {feedbackFor(offer.id)}
                     {monthlyAvailable && (
                       <p className="gacha-ticket-exchange__hint">
                         {t('月限量还可兑换 ', 'The monthly offer still has ')}
@@ -258,8 +291,8 @@ export function Shop({
                     <Button
                       disabled={busy || used || bulkInsufficient}
                       onClick={() =>
-                        act(
-                          { action: 'redeem', product: offer.id, revision: s.revision },
+                        redeem(
+                          offer.id,
                           t(
                             '购买成功，' + bulkTicketQuantity + '张抽奖券已到账',
                             'Purchase complete. ' + bulkTicketQuantity + ' tickets added.',
@@ -273,6 +306,7 @@ export function Shop({
                           ? t('积分不足', 'Need more credits')
                           : t('购买', 'Buy')}
                     </Button>
+                    {feedbackFor(offer.id)}
                   </div>
                 );
               })}
@@ -313,14 +347,8 @@ export function Shop({
             <h3>{section.title}</h3>
             <p>{section.sub}</p>
             <div className="gacha-catalog">
-              {cards
-                .filter(
-                  (card) =>
-                    card.source === section.source &&
-                    (card.source === 'permanent'
-                      ? card.rarity === 'SSR'
-                      : card.source === 'shop' || limited.has(card.id)),
-                )
+              {offeredCards
+                .filter((card) => card.source === section.source)
                 .map((card) => {
                   const owned = !!state.owned[card.id],
                     cost =
@@ -339,7 +367,7 @@ export function Shop({
                         card={card}
                         english={english}
                         owned={owned}
-                        onClick={() => inspect(card)}
+                        onClick={(event) => inspect(card, event.currentTarget)}
                       />
                       <p className="gacha-shop-card__price">
                         {t('兑换需要：', 'Cost: ')}
@@ -375,6 +403,7 @@ export function Shop({
                             ? t('碎片不足', 'Need more shards')
                             : t('兑换收藏', 'Add to collection')}
                       </Button>
+                      {feedbackFor(card.id)}
                     </div>
                   );
                 })}

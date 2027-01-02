@@ -438,10 +438,6 @@
       filter 0.35s ease;
   }
 
-  .cabin-bed-anchor:enabled:hover {
-    transform: translateY(-3px) scale(1.018);
-  }
-
   .cabin-bed-anchor:disabled {
     cursor: default;
   }
@@ -534,11 +530,7 @@
   }
 
   .whale-speech--dream {
-    top: -42px;
-    left: 52%;
-    max-width: min(290px, 76vw);
-    background: rgba(244, 250, 255, 0.94);
-    border-color: rgba(147, 197, 253, 0.9);
+    --speech-border: #93c5fd;
   }
 
   .cabin-bed__pill.is-active {
@@ -674,55 +666,17 @@
    WHALE ACTORS, SPEECH & DIEGETIC PROPS
    ========================================================= */
   .whale-actor {
-    position: absolute;
-    left: 53%;
-    bottom: var(--whale-base);
-    transform: translateX(-50%);
+    position: relative;
     z-index: 9;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition:
-      left 0.45s cubic-bezier(0.22, 1, 0.36, 1),
-      bottom 0.35s ease,
-      opacity 0.3s ease;
   }
-
-  /* Slightly nudge whale left when right desktop drawer opens so she stays in full spotlight */
-  .ocean-frame.is-drawer-open .whale-actor {
-    left: 41%;
-  }
-
-  .whale-actor--shifted {
-    left: 46%;
-  }
-
-  .whale-actor--shifted-two {
-    left: 41%;
-  }
-
-  .ocean-frame.is-drawer-open .whale-actor--shifted {
-    left: 34%;
-  }
-
-  .ocean-frame.is-drawer-open .whale-actor--shifted-two {
-    left: 28%;
-  }
-
-  /* Smooth Walk-to-Bed & Wake-from-Bed Choreography */
   .whale-actor.is-bed-walking {
-    transition:
-      left 0.9s ease-in-out,
-      bottom 0.9s ease-in-out;
+    transition: transform 0.9s ease-in-out;
   }
-
-  .whale-actor.no-transition {
-    transition: none !important;
-  }
-
   .whale-actor.is-at-bed {
-    left: 21% !important;
-    bottom: 124px;
+    transform: translate(var(--bed-x), var(--bed-y));
   }
 
   .whale-speech {
@@ -793,13 +747,11 @@
     pointer-events: auto;
     cursor: pointer;
     transition:
-      transform 0.16s ease,
       border-color 0.16s ease,
       box-shadow 0.16s ease;
   }
 
   .whale-speech--interactive:hover {
-    transform: translateX(-50%) translateY(-2px);
     --speech-border: var(--sky-blue);
     box-shadow: var(--nb-shadow-float);
   }
@@ -981,53 +933,13 @@
   }
 
   .guest-actor {
-    position: absolute;
-    right: 14.5%;
-    bottom: 94px;
-    z-index: 10;
+    position: relative;
     cursor: pointer;
-    transition:
-      transform 0.35s ease,
-      opacity 0.35s ease,
-      right 0.45s ease,
-      bottom 0.35s ease;
+    border-radius: var(--nb-radius-control);
+    transition: filter 0.2s ease;
   }
-
-  .guest-actor--slot-0 {
-    right: 13.5%;
-    bottom: 90px;
-    z-index: 10;
-  }
-
-  .guest-actor--slot-1 {
-    right: 28.5%;
-    bottom: 122px;
-    z-index: 8;
-  }
-
-  .whale-speech--guest-back {
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-
-  .whale-speech--guest-back.whale-speech--party,
-  .guest-actor--slot-1:hover .whale-speech--guest-back {
-    opacity: 1;
-    bottom: calc(100% + 12px);
-  }
-
-  .ocean-frame.is-drawer-open .guest-actor,
-  .ocean-frame.is-drawer-open .guest-actor--slot-0 {
-    right: 39%;
-  }
-
-  .ocean-frame.is-drawer-open .guest-actor--slot-1 {
-    right: 50%;
-  }
-
-  .guest-actor:hover {
-    transform: scale(1.04);
-    z-index: 12;
+  .guest-actor:enabled:hover {
+    filter: drop-shadow(0 0 5px var(--sky-blue));
   }
 
   .guest-actor.is-leaving {
@@ -1225,8 +1137,12 @@
     right: 3.5%;
   }
 
-  .diegetic-prop:hover {
-    transform: translateY(-4px) scale(1.03);
+  .diegetic-prop[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  .diegetic-prop:enabled:hover:not([aria-disabled='true']) {
+    filter: drop-shadow(0 0 5px var(--champagne-gold));
   }
 
   .diegetic-prop.is-ready .diegetic-prop__img {
@@ -1867,13 +1783,10 @@
     font-size: 0.77rem;
     font-weight: 700;
     box-shadow: var(--nb-shadow-card);
-    transition:
-      transform 0.16s ease,
-      background 0.16s ease;
+    transition: background 0.16s ease;
   }
 
-  .floating-action-pill:hover {
-    transform: translateY(-2px);
+  .floating-action-pill:enabled:hover {
     background: var(--nb-color-accent-quiet);
   }
 
@@ -1987,30 +1900,37 @@
 
   /* Pure View Restore Pill */
   .pure-exit-pill {
-    position: absolute;
-    top: 16px;
-    right: 18px;
+    position: relative;
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
     z-index: 26;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.4rem;
-    padding: 0.4rem 0.85rem;
-    border-radius: 999px;
-    border: 1px solid var(--glass-border);
-    background: var(--glass-bg);
-    backdrop-filter: blur(12px);
-    color: var(--glass-text);
+    min-width: 0;
+    max-width: 94%;
+    margin: min(16px, 3cqi);
+    padding: 0.4rem min(0.85rem, 4cqi);
+    border-radius: 1.3rem;
+    border: 1px solid var(--nb-color-border-strong);
+    background: var(--nb-color-surface-raised);
+    color: var(--nb-color-text);
     font-size: 0.78rem;
     font-weight: 700;
-    opacity: 0.65;
-    transition:
-      opacity 0.2s ease,
-      transform 0.2s ease;
+    transition: background 0.2s ease;
   }
-
+  .pure-exit-pill span {
+    min-width: 0;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
   .pure-exit-pill:hover {
-    opacity: 1;
-    transform: scale(1.03);
+    background: var(--nb-color-accent-quiet);
   }
 
   /* =========================================================
@@ -2124,12 +2044,13 @@
     transition: all 0.16s ease;
   }
 
-  .nb-btn:hover:not(:disabled) {
+  .nb-btn:hover:not(:disabled, [aria-disabled='true']) {
     border-color: var(--nb-color-accent);
     background: var(--nb-color-accent-quiet);
   }
 
-  .nb-btn:disabled {
+  .nb-btn:disabled,
+  .nb-btn[aria-disabled='true'] {
     opacity: 0.5;
     cursor: not-allowed;
   }
@@ -2677,10 +2598,6 @@
       transform: translateX(-50%);
     }
 
-    .cabin-bed-anchor:enabled:hover {
-      transform: translateX(-50%) translateY(-2px) scale(1.02);
-    }
-
     .decor-jelly {
       top: 96px;
       left: 8%;
@@ -2734,37 +2651,6 @@
       --toolbar-height: 44px;
     }
 
-    .whale-actor {
-      left: 50%;
-      z-index: 11;
-    }
-
-    .whale-actor.is-at-bed {
-      left: 48% !important;
-      bottom: 42.5%;
-    }
-
-    .whale-actor--shifted {
-      left: 34%;
-    }
-
-    .whale-actor--shifted-two {
-      left: 31%;
-    }
-
-    .guest-actor,
-    .guest-actor--slot-0 {
-      right: 8%;
-      bottom: 174px;
-      z-index: 13;
-    }
-
-    .guest-actor--slot-1 {
-      right: 33%;
-      bottom: 232px;
-      z-index: 14;
-    }
-
     .guest-tag {
       font-size: 0.66rem;
       padding: 0.14rem 0.46rem;
@@ -2784,51 +2670,6 @@
       line-height: 1.4;
     }
 
-    .whale-actor--shifted .whale-speech,
-    .whale-actor--shifted-two .whale-speech {
-      left: 0;
-      transform: none;
-      max-width: min(210px, 56vw);
-    }
-
-    .whale-actor--shifted .whale-speech::after,
-    .whale-actor--shifted-two .whale-speech::after {
-      left: 34%;
-    }
-
-    .guest-actor .whale-speech,
-    .guest-actor--slot-0 .whale-speech {
-      left: auto;
-      right: 0;
-      transform: none;
-      max-width: min(204px, 54vw);
-    }
-
-    .guest-actor .whale-speech::after,
-    .guest-actor--slot-0 .whale-speech::after {
-      left: auto;
-      right: 26%;
-      transform: rotate(45deg);
-    }
-
-    .guest-actor--slot-1 .whale-speech {
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%);
-      max-width: min(206px, 56vw);
-    }
-
-    .guest-actor--slot-1 .whale-speech::after {
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%) rotate(45deg);
-    }
-
-    .whale-speech--dream {
-      left: 50%;
-      max-width: min(236px, 68vw);
-    }
-
     .away-sign {
       bottom: 162px;
       width: min(316px, calc(100% - 28px));
@@ -2840,10 +2681,6 @@
       bottom: calc(68px + env(safe-area-inset-bottom, 0px));
       transform: scale(0.72);
       transform-origin: bottom center;
-    }
-
-    .diegetic-prop:hover {
-      transform: translateY(-2px) scale(0.74);
     }
 
     .diegetic-prop--left {
@@ -3045,25 +2882,6 @@
 
     .ocean-frame {
       --whale-base: 146px;
-    }
-
-    .whale-actor--shifted {
-      left: 33%;
-    }
-
-    .whale-actor--shifted-two {
-      left: 29%;
-    }
-
-    .guest-actor,
-    .guest-actor--slot-0 {
-      right: 6%;
-      bottom: 168px;
-    }
-
-    .guest-actor--slot-1 {
-      right: 32%;
-      bottom: 226px;
     }
 
     .diegetic-prop {

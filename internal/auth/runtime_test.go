@@ -138,9 +138,8 @@ func TestSessionIdleAbsoluteBanDeleteAndLogout(t *testing.T) {
 	if touch.Code != http.StatusOK {
 		t.Fatalf("touch=%d %s", touch.Code, touch.Body.String())
 	}
-	renewed := responseCookie(t, touch, UserSessionCookieName)
-	if renewed.Value != cookie.Value || renewed.Expires.Unix() != authTestNow+int64((3*time.Minute)/time.Second) {
-		t.Fatalf("renewed cookie=%+v", renewed)
+	if countSessionCookies(touch.Result(), UserSessionCookieName) != 0 {
+		t.Fatal("a non-login response must not reinstall the session")
 	}
 	f.clock.Add(91 * time.Second)
 	expired := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, "https://user.example/api/session", "", []*http.Cookie{cookie}, nil)

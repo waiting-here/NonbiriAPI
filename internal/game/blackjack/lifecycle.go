@@ -35,7 +35,11 @@ func (s *Service) exportTx(ctx context.Context, tx *sql.Tx, user, now int64, lim
 	}
 	// Export is a safe snapshot; it cannot drive gameplay or disclose a shoe.
 	if _, err := currentEntry(ctx, tx, user); err == nil {
-		home, err := s.homeTx(ctx, tx, Identity{UserID: user}, now)
+		cfg, err := s.config(ctx, tx)
+		if err != nil {
+			return out, err
+		}
+		home, err := s.homeTx(ctx, tx, Identity{UserID: user}, now, cfg)
 		if err != nil {
 			return out, err
 		}

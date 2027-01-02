@@ -1,5 +1,6 @@
 import { mapConcurrent } from '@shared/query/mapConcurrent';
-import { useEffect, useRef, useState } from 'react';
+import { UpstreamModelID } from '../UpstreamModelID';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -23,7 +24,14 @@ import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { isManagementForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import {
+  isForbidden,
+  isNotFoundError,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
+import { StewardPermissionNotice } from '../StewardPermissionNotice';
+import { useDonationActionAccess } from './donationActionAccess';
 import { getManagedBindingCandidatesPage } from '@shared/operations/charityPages';
 import { ConfirmDialog } from '../ConfirmDialog';
 import {
@@ -31,12 +39,15 @@ import {
   type CandidateFilters,
   type CharitySelection,
 } from '../CharityBindingPicker';
+import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
+import { BindingMapping, BindingModelName } from './BindingModelName';
 import { BindingServiceEditor } from './BindingRouteGuide';
+import { BindingSelectionSearch } from './BindingSelectionSearch';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { CharityModelScope } from '../CharityModelScope';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '../States';
-import { Button, DataTable, Field, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
+import { Button, DataTable, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
 
 interface Selection extends BindingResultLabel {
@@ -68,8 +79,10 @@ export function MultiTargetBindingWorkflow({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const { createModels } = useDonationActionAccess();
   const [, setParams] = useSearchState();
   const keyModels = useRef<HTMLDivElement>(null);
+  const targetTriggerId = useId();
   const initialApplied = useRef('');
   const matching = useRef<AbortController | null>(null);
   useEffect(() => () => matching.current?.abort(), []);
@@ -81,10 +94,13 @@ export function MultiTargetBindingWorkflow({
   const [basket, setBasket] = useState<Record<string, Selection>>({});
   const [basketSearch, setBasketSearch] = useState('');
   const basketSearchInput = useRef<HTMLInputElement>(null);
+  const targetSearchInput = useRef<HTMLInputElement>(null);
+  const backToTargets = useRef<HTMLButtonElement>(null);
   const [donationRevision, setDonationRevision] = useState(item.donation_revision);
   const [q, setQ] = useState('');
   const [draft, setDraft] = useState('');
   const [pickerBlocked, setPickerBlocked] = useState(true);
+  const [candidateDenied, setCandidateDenied] = useState(false);
   const candidateFilters = useState<CandidateFilters>();
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<{ error: unknown; task: 'match' | 'recheck' } | null>(
@@ -135,15 +151,21 @@ export function MultiTargetBindingWorkflow({
     refresh,
     charityKeys.root(role),
   );
-  const lost = [models.error, initial.error, add.error, readError?.error].some(
-    (error) => isManagementForbidden(error) || isUnauthorized(error),
-  );
+  const failures = [models.error, initial.error, add.error, readError?.error];
+  const lost = failures.some((error) => isForbidden(error) || isUnauthorized(error));
+  const denied =
+    role === 'steward' && (candidateDenied || failures.some(isStewardPermissionDenied));
+  // A rejected write already rechecks the session in useRetainedOperation.
+  const refreshAccess = denied && !isStewardPermissionDenied(add.error);
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
-  }, [lost, onCapabilityLoss]);
+    else if (refreshAccess)
+      void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
+  }, [client, lost, onCapabilityLoss, refreshAccess]);
   const locked =
     add.isPending || add.outcome === 'unknown' || add.outcome === 'refresh-failed' || reading;
   const entries = Object.entries(basket);
+  if (!entries.length && basketSearch) setBasketSearch('');
   const addLabel =
     entries.length === 1
       ? t('common.workflow.addOne')
@@ -157,7 +179,7 @@ export function MultiTargetBindingWorkflow({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'multi-target-binding-draft',
     scopeKey: `${accountId}:${item.key_id}`,
-    resetKey: basketSearch,
+    resetKey: entries.length ? basketSearch : undefined,
   });
   const basketPages = Math.max(1, Math.ceil(filteredEntries.length / basketPager.pageSize));
   const basketPage = Math.min(Number(basketPager.page), basketPages);
@@ -401,6 +423,15 @@ export function MultiTargetBindingWorkflow({
     entries.some(([, entry]) => entry.unavailable) ||
     (Boolean(target) && pickerBlocked);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
+  if (denied)
+    return (
+      <div className="nb-stack">
+        <StewardPermissionNotice />
+        <Button type="button" variant="ghost" onClick={onBack}>
+          {t('common.workflow.returnDonation')}
+        </Button>
+      </div>
+    );
   return (
     <div className="nb-form" ref={listRef} tabIndex={-1}>
       <DraftLeaveGuard
@@ -423,11 +454,19 @@ export function MultiTargetBindingWorkflow({
           submitBasket();
         }}
       >
-        <ul>
+        <ul className="nb-workflow-id nb-binding-mappings">
           {entries.map(([id, row]) => (
             <li key={id}>
-              {row.full_name} ← {row.upstream_model_id} ·{' '}
-              {row.candidate.selected_native_services?.join(', ')}
+              <BindingMapping model={row.full_name} upstream={row.upstream_model_id} />{' '}
+              <span
+                className="nb-binding-services"
+                title={row.candidate.selected_native_services?.join(', ')}
+              >
+                ·{' '}
+                {row.candidate.selected_native_services
+                  ?.map((service) => t(NATIVE_SERVICE_LABEL_KEYS[service]))
+                  .join(', ')}
+              </span>
             </li>
           ))}
         </ul>
@@ -452,18 +491,28 @@ export function MultiTargetBindingWorkflow({
             >
               {addLabel}
             </Button>
-            <Button type="button" disabled={locked} onClick={onCreate}>
-              {t('common.workflow.createThenBind')}
-            </Button>
+            {createModels ? (
+              <Button type="button" disabled={locked} onClick={onCreate}>
+                {t('common.workflow.createThenBind')}
+              </Button>
+            ) : null}
           </>
         }
       />
       {target ? (
         <div className="nb-form" ref={detailRef} tabIndex={-1}>
-          <Button type="button" variant="ghost" disabled={locked} onClick={() => setTarget(null)}>
+          <Button
+            ref={backToTargets}
+            type="button"
+            variant="ghost"
+            disabled={locked}
+            onClick={() => setTarget(null)}
+          >
             {t('common.bindingBatch.backTargets')}
           </Button>
-          <h2 className="nb-workflow-id">{target.full_name}</h2>
+          <h2>
+            <BindingModelName value={target.full_name} />
+          </h2>
           <CharityModelScope modelID={role === 'steward' ? target.charity_model_id : undefined}>
             <CharityBindingPicker
               key={target.charity_model_id}
@@ -476,6 +525,7 @@ export function MultiTargetBindingWorkflow({
               selected={selected}
               locked={locked || add.outcome === 'conflict'}
               onReadStateChange={setPickerBlocked}
+              onCandidateDenied={() => setCandidateDenied(true)}
               onCapabilityLoss={onCapabilityLoss}
               onInspectBindings={() => {
                 setParams((previous) => {
@@ -522,6 +572,7 @@ export function MultiTargetBindingWorkflow({
       ) : (
         <>
           <TextFilterBar
+            inputRef={targetSearchInput}
             appliedValue={q}
             query={models}
             activeCount={q ? 1 : 0}
@@ -531,7 +582,7 @@ export function MultiTargetBindingWorkflow({
             }}
             onSubmit={changeSearch}
             label={t('common.operations.charity.searchModels')}
-            placeholder={t('common.workflow.modelSearch')}
+            searchHelp={t('common.workflow.modelSearch')}
             value={draft}
             onChange={setDraft}
             trim
@@ -573,7 +624,9 @@ export function MultiTargetBindingWorkflow({
                         )
                       }
                     />
-                    {row.full_name} ← {row.upstream_model_id}
+                    <span className="nb-binding-proposal nb-workflow-id">
+                      <BindingMapping model={row.full_name} upstream={row.upstream_model_id} />
+                    </span>
                   </label>
                 );
               })}
@@ -619,7 +672,9 @@ export function MultiTargetBindingWorkflow({
                         mobileLabel: t('common.workflow.model'),
                         cell: 'title',
                         render: (row) => (
-                          <strong className="nb-workflow-id">{row.full_name}</strong>
+                          <strong>
+                            <BindingModelName value={row.full_name} />
+                          </strong>
                         ),
                       },
                       {
@@ -641,10 +696,11 @@ export function MultiTargetBindingWorkflow({
                         align: 'action',
                         render: (row) => (
                           <Button
+                            id={targetTriggerId + '-' + row.charity_model_id}
                             type="button"
                             disabled={locked || models.isFetching}
-                            onClick={() => {
-                              remember();
+                            onClick={(event) => {
+                              remember(event.currentTarget);
                               setTarget(row);
                             }}
                           >
@@ -679,18 +735,13 @@ export function MultiTargetBindingWorkflow({
               capacity: MAX_MANUAL_BINDINGS,
             })}
           </p>
-          <Field label={t('common.bindingBatch.searchSelected')}>
-            {(props) => (
-              <input
-                {...props}
-                type="search"
-                placeholder={t('common.bindingBatch.searchPlaceholder')}
-                ref={basketSearchInput}
-                value={basketSearch}
-                onChange={(event) => setBasketSearch(event.target.value)}
-              />
-            )}
-          </Field>
+          <BindingSelectionSearch
+            includeTargets
+            value={basketSearch}
+            onChange={setBasketSearch}
+            inputRef={basketSearchInput}
+            noMatches={filteredEntries.length === 0}
+          />
           {filteredEntries.length ? (
             <>
               <div {...basketPager.results(t('common.bindingBatch.selected'))}>
@@ -709,7 +760,7 @@ export function MultiTargetBindingWorkflow({
                       cell: 'title',
                       render: ([, row]) => (
                         <span className="nb-workflow-id">
-                          {row.full_name}
+                          <BindingModelName value={row.full_name} />
                           {row.unavailable ? ` · ${t('common.bindingPresets.deletedTarget')}` : ''}
                         </span>
                       ),
@@ -721,7 +772,10 @@ export function MultiTargetBindingWorkflow({
                       cell: 'meta',
                       render: ([id, row]) => (
                         <div className="nb-stack nb-stack--sm">
-                          <span className="mono nb-workflow-id">{row.upstream_model_id}</span>
+                          <UpstreamModelID
+                            className="mono nb-workflow-id"
+                            value={row.upstream_model_id}
+                          />
                           <BindingServiceEditor
                             guide={row.candidate.binding_guide}
                             source={row.candidate}
@@ -763,7 +817,17 @@ export function MultiTargetBindingWorkflow({
                                 Object.entries(previous).filter(([key]) => key !== id),
                               ),
                             );
-                            basketSearchInput.current?.focus();
+                            if (entries.length > 1) {
+                              basketSearchInput.current?.focus();
+                            } else if (target) {
+                              backToTargets.current?.focus();
+                            } else {
+                              const trigger = document.getElementById(
+                                targetTriggerId + '-' + row.target.charity_model_id,
+                              );
+                              if (trigger && !trigger.matches(':disabled')) trigger.focus();
+                              else targetSearchInput.current?.focus();
+                            }
                           }}
                         >
                           {t('common.operations.charity.remove')}
@@ -784,12 +848,7 @@ export function MultiTargetBindingWorkflow({
                 busy={locked}
               />
             </>
-          ) : (
-            <EmptyState
-              title={t('common.bindingBatch.noSelectedMatches')}
-              body={t('common.bindingBatch.noSelectedMatchesHelp')}
-            />
-          )}
+          ) : null}
         </section>
       ) : null}
       {add.outcome === 'conflict' ? (

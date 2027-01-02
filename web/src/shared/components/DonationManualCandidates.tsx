@@ -2,12 +2,13 @@ import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/text
 import { Button } from '@shared/components/ui/Button';
 import { Field, TextFilterBar, FormActions } from './ui';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   addDonationManualModels,
-  getDonationKeyModels,
+  donationKeyModelPages,
+  donationKeyModelsQuery,
   removeDonationManualModel,
   type ManualCatalog,
 } from '@shared/operations/donationKeyModels';
@@ -16,9 +17,10 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { ErrorState, LoadingState } from './States';
 import { useCharityModelScope } from './charityModelScopeContext';
+import { useDonationActionAccess } from './charity/donationActionAccess';
 
 interface Props {
   role: CharityRole;
@@ -40,10 +42,11 @@ export function DonationManualCandidates({
   accountId,
   donationId,
   keyId,
-  editable = true,
+  editable: active = true,
   onCapabilityLoss,
 }: Props) {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const scope = useCharityModelScope();
   const [params, setParams] = useSearchState();
   const prefix = `key_candidates_${keyId}`;
@@ -59,21 +62,8 @@ export function DonationManualCandidates({
     pageSizeParam: `${prefix}_page_size`,
   });
   const query = useQuery({
-    queryKey: [
-      ...charityKeys.root(role),
-      'manual-candidates',
-      accountId,
-      donationId,
-      keyId,
-      scope,
-      q,
-      pager.page,
-      pager.pageSize,
-    ],
-    queryFn: ({ signal }) =>
-      getDonationKeyModels(role, donationId, keyId, pager.page, pager.pageSize, signal, scope, q),
+    ...donationKeyModelsQuery(role, accountId, donationId, keyId, pager, scope, q),
     enabled: queryValid,
-    retry: false,
   });
   const mutation = useRetainedOperation<Intent, ManualCatalog>(
     (intent, operationKey, context) =>
@@ -100,12 +90,18 @@ export function DonationManualCandidates({
           ),
     async (_intent, _error, context) => {
       context.assertCurrent();
-      const result = await query.refetch();
+      // All searches and model scopes for this key share one catalog revision.
+      // Don't let an earlier in-flight page repopulate a stale revision.
+      const pages = { queryKey: donationKeyModelPages(role, accountId, donationId, keyId) };
+      await client.cancelQueries(pages);
       context.assertCurrent();
-      if (result.error) throw result.error;
+      await client.invalidateQueries(pages, { throwOnError: true });
+      context.assertCurrent();
     },
     charityKeys.root(role),
   );
+  const { manageBindings } = useDonationActionAccess();
+  const editable = active && manageBindings && !isStewardPermissionDenied(mutation.error);
   const lost =
     isUnauthorized(query.error) ||
     isForbidden(query.error) ||
@@ -123,6 +119,12 @@ export function DonationManualCandidates({
     entries.length > 100 ||
     entries.some((name) => exceedsCodePointLimit(name, 512) || /\p{Cc}/u.test(name));
   const revision = query.data?.manual_catalog_revision;
+  const submit = (intent: Intent) =>
+    mutation.mutate(intent, {
+      onSuccess: () => {
+        if ('entries' in intent) setNames('');
+      },
+    });
   const busy =
     mutation.isPending ||
     mutation.outcome === 'unknown' ||
@@ -165,7 +167,10 @@ export function DonationManualCandidates({
       <div {...pager.results(t('common.manualCandidates.title'))} className="nb-stack">
         {queryValid && query.isPending ? <LoadingState /> : null}
         {query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          <ErrorState
+            error={query.error}
+            onRetry={() => void query.refetch({ cancelRefetch: false })}
+          />
         ) : null}
         {query.data?.candidates ? (
           <>
@@ -189,9 +194,7 @@ export function DonationManualCandidates({
                         type="button"
                         variant="ghost"
                         disabled={busy}
-                        onClick={() =>
-                          mutation.mutate({ remove: candidate.manual_entry_id!, revision })
-                        }
+                        onClick={() => submit({ remove: candidate.manual_entry_id!, revision })}
                       >
                         {t('common.manualCandidates.remove', { name: candidate.display_name })}
                       </Button>
@@ -235,35 +238,52 @@ export function DonationManualCandidates({
               type="button"
               variant="primary"
               disabled={entries.length === 0 || invalidNames}
-              onClick={() =>
-                revision &&
-                mutation.mutate({ entries, revision }, { onSuccess: () => setNames('') })
-              }
+              onClick={() => revision && submit({ entries, revision })}
             >
               {t('common.manualCandidates.add')}
             </Button>
           </FormActions>
         </fieldset>
       ) : (
-        <p>{t('common.operations.charity.terminalKeyImmutable')}</p>
+        <p>
+          {active
+            ? t('common.manualCandidates.permission', {
+                permission: t('management.permissions.labels.charity_manage'),
+              })
+            : t('common.operations.charity.terminalKeyImmutable')}
+        </p>
       )}
       {mutation.error ? <ErrorState error={mutation.error} /> : null}
-      {mutation.outcome === 'conflict' ? <p>{t('common.manualCandidates.conflictHelp')}</p> : null}
-      {mutation.outcome === 'unknown' && mutation.variables ? (
+      {mutation.outcome === 'conflict' ? (
+        <p>
+          {t(
+            mutation.variables && 'remove' in mutation.variables
+              ? 'common.manualCandidates.removeConflictHelp'
+              : 'common.manualCandidates.conflictHelp',
+          )}
+        </p>
+      ) : null}
+      {editable && mutation.outcome === 'unknown' && mutation.variables ? (
         <>
           <p>{t('common.donationReview.unknown')}</p>
           <Button
             type="button"
-
-            onClick={() => mutation.variables && mutation.mutate(mutation.variables)}
+            disabled={mutation.isPending || query.isFetching}
+            onClick={() => mutation.variables && submit(mutation.variables)}
           >
             {t('common.donationReview.retrySame')}
           </Button>
         </>
       ) : null}
-      {mutation.isSuccess ? <p role="status">{t('common.manualCandidates.saved')}</p> : null}
-      {mutation.refreshError ? (
-        <ErrorState error={mutation.refreshError} onRetry={() => void mutation.refresh()} />
+      {/* Each visible list owns its read error and retry, even after a rejected write. */}
+      {mutation.isSuccess ? (
+        <p role="status">
+          {t(
+            mutation.refreshError && query.error
+              ? 'common.operation.refreshFailed'
+              : 'common.manualCandidates.saved',
+          )}
+        </p>
       ) : null}
     </section>
   );

@@ -1,22 +1,25 @@
 import { useLongPending } from './QueryFeedback';
-import { Button } from '@shared/components/ui/Button';
+import { RetryButton } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import type { ReactElement, ReactNode } from 'react';
+import { useId, type ReactElement, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  HttpStatusError,
   isApiError,
   isForbidden,
   isUnauthorized,
   isStewardPermissionDenied,
 } from '@shared/query/http';
 import { usePublicConfig } from '@shared/query/publicConfig';
+import { actionLabel } from './actionLabel';
+import { withWordBreaks } from './messageText';
 import { Icon, type IconName } from './Icon';
 import { Illustration, type IllustrationName } from './Illustration';
 
 interface PageHeaderProps {
   eyebrow?: string;
   title: string | ReactElement;
-  description?: string;
+  description?: string | ReactElement;
   actions?: ReactNode;
   icon?: IconName;
   back?: ReactNode;
@@ -62,12 +65,14 @@ export function PageHeader({
 /** Heading for a section embedded in another page, which already owns the h1. */
 export function SectionHead({
   title,
+  headingRef,
   description,
   actions,
   back,
 }: {
   title: string;
-  description?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  description?: string | ReactElement;
   actions?: ReactNode;
   back?: ReactNode;
 }) {
@@ -75,7 +80,9 @@ export function SectionHead({
     <div className="nb-section-head">
       <div className="nb-section-head__copy">
         {back ? <div className="nb-page-header__back">{back}</div> : null}
-        <h2>{title}</h2>
+        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+          {title}
+        </h2>
         {description ? <p className="nb-small nb-muted">{description}</p> : null}
       </div>
       {actions ? <div className="nb-section-head__actions">{actions}</div> : null}
@@ -87,7 +94,7 @@ export function LoadingState({ label }: { label?: string }) {
   const { t } = useTranslation();
   const long = useLongPending(true);
   return (
-    <div className="state-panel nb-state" role="status" aria-live="polite">
+    <div className="state-panel nb-state nb-state--loading" role="status" aria-live="polite">
       <span className="nb-state__icon">
         <Icon name="spark" />
       </span>
@@ -122,7 +129,18 @@ export function EmptyState({ title, body, action, illustration = 'empty' }: Empt
   );
 }
 
-export function RequestErrorText({ error }: { error: unknown }) {
+export function RequestErrorText({
+  error,
+  keepTogether,
+}: {
+  error: unknown;
+  keepTogether?: readonly string[];
+}) {
+  const text = useRequestErrorMessage(error);
+  return keepTogether ? withWordBreaks(text, keepTogether) : text;
+}
+
+function useRequestErrorMessage(error: unknown) {
   const { t: translate, i18n } = useTranslation();
   const language = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
   if (isUnauthorized(error)) return translate('common.authRequired');
@@ -179,6 +197,12 @@ export function RequestErrorText({ error }: { error: unknown }) {
         return translate(codes[error.code]);
       }
       default:
+        if (error instanceof HttpStatusError && error.status > 0) {
+          return translate(
+            error.status === 405 ? 'common.responseErrors.method' : 'common.responseErrors.http',
+            { status: error.status },
+          );
+        }
         // The server message is already bounded and control-character cleaned
         // by the HTTP boundary. It remains useful for a stable, human-safe API
         // validation message without exposing diagnostic text by default.
@@ -195,27 +219,56 @@ interface ErrorDetail {
 
 export function ErrorState({
   error,
+  title,
   onRetry,
+  retryRef,
+  retryPending,
   retryLabel,
+  keepTogether,
   detail,
 }: {
   error: unknown;
+  title?: string;
   onRetry?: () => void;
+  retryRef?: Ref<HTMLButtonElement>;
+  retryPending?: boolean;
   retryLabel?: string;
+  keepTogether?: readonly string[];
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
 }) {
   const { t } = useTranslation();
+  const titleID = useId();
   const unauthorized = isUnauthorized(error);
+  const retryTerms =
+    onRetry && isApiError(error) && error.code === 'network_error'
+      ? ['网络', '请求', '失败', '检查', '连接', '重试']
+      : onRetry &&
+          error instanceof HttpStatusError &&
+          (error.code === 'method_not_allowed' || error.code === 'http_error')
+        ? ['不支持', '请求方式', '请求失败']
+        : undefined;
   return (
-    <div className="state-panel error-state nb-state nb-state--error" role="alert">
+    <div
+      className={`state-panel error-state nb-state nb-state--error${unauthorized ? ' nb-state--guest' : ''}`}
+      role="alert"
+    >
       <span className="state-icon nb-state__icon" aria-hidden="true">
         <Icon name="error" />
       </span>
       <div>
-        <h2>{unauthorized ? t('common.authRequiredTitle') : t('common.error')}</h2>
+        <h2 id={title ? titleID : undefined}>
+          {unauthorized
+            ? withWordBreaks(t('common.authRequiredTitle'), ['需要', '登录'])
+            : (title ?? t('common.error'))}
+        </h2>
         <p>
-          <RequestErrorText error={error} />
+          <RequestErrorText
+            error={error}
+            keepTogether={
+              unauthorized ? ['当前', '会话', '登录', '继续'] : (keepTogether ?? retryTerms)
+            }
+          />
         </p>
         {unauthorized && (
           <a
@@ -231,9 +284,15 @@ export function ErrorState({
           </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
-          <Button type="button" onClick={onRetry}>
+          <RetryButton
+            ref={retryRef}
+            type="button"
+            pending={retryPending}
+            onClick={onRetry}
+            aria-describedby={title ? titleID : undefined}
+          >
             {retryLabel ?? t('common.retry')}
-          </Button>
+          </RetryButton>
         ) : null}
       </div>
     </div>
@@ -246,15 +305,28 @@ export function AuthRequired({ station }: { station: 'user' | 'admin' }) {
   const href = station === 'user' ? '/api/auth/discord/start' : undefined;
   const registrationClosed = station === 'user' && config.data?.registrationOpen === false;
   return (
-    <div className="auth-panel nb-state" role="status">
+    <div className="auth-panel nb-state nb-state--guest" role="status">
       <span className="auth-mark nb-state__icon" aria-hidden="true">
         <Icon name="account" />
       </span>
       <div>
-        <h2>{t('common.authRequiredTitle')}</h2>
-        <p>{station === 'user' ? t('common.userSignInBody') : t('common.adminSignInBody')}</p>
+        <h2>{withWordBreaks(t('common.authRequiredTitle'), ['需要', '登录'])}</h2>
+        <p>
+          {withWordBreaks(
+            station === 'user' ? t('common.userSignInBody') : t('common.adminSignInBody'),
+            ['使用', '登录', '管理', '服务', '模型'],
+          )}
+        </p>
         {registrationClosed ? (
-          <p className="inline-notice">{t('common.registrationClosed')}</p>
+          <p className="inline-notice">
+            {withWordBreaks(t('common.registrationClosed'), [
+              '注册',
+              '关闭',
+              '已有',
+              '账号',
+              '登录',
+            ])}
+          </p>
         ) : null}
         {href ? (
           <a className="nb-btn nb-btn--primary" href={href}>
@@ -284,8 +356,21 @@ export function StatusBadge({
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`card ${className}`}>{children}</section>;
+export function Card({
+  children,
+  className = '',
+  ...label
+}: {
+  children: ReactNode;
+  className?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}) {
+  return (
+    <section className={`card ${className}`} {...label}>
+      {children}
+    </section>
+  );
 }
 
 export function ReadOnlyValue({ value }: { value: string }) {
@@ -326,8 +411,8 @@ export function NoticePage({
         </span>
       )}
       <div>
-        <h1>{t(titleKey)}</h1>
-        <p>{t(bodyKey)}</p>
+        <h1>{actionLabel(t(titleKey))}</h1>
+        <p>{withWordBreaks(t(bodyKey))}</p>
         {actions ? <div className="state-actions">{actions}</div> : null}
       </div>
     </div>

@@ -1,0 +1,7 @@
+.donation-key-catalog > summary .nb-fold__title > strong,
+.donation-key-catalog p.nb-small.nb-muted {
+  text-wrap: balance;
+}
+.donation-key-catalog > summary .nb-fold__title > strong:has(wbr) {
+  word-break: keep-all;
+}

@@ -15,13 +15,16 @@
   color: var(--nb-color-text-muted);
 }
 .duel-rates > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--nb-space-1);
-  white-space: nowrap;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .duel-terms {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--nb-space-1);
   border-block: 1px solid var(--nb-color-border);
   margin-block: var(--nb-space-3);
@@ -32,9 +35,38 @@
 .duel-terms p {
   margin: 0;
 }
+.duel-terms .game-money {
+  white-space: normal;
+}
 .duel-terms p:last-child {
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
+}
+@container user-shell (width < 6rem) {
+  :is(.bidding-game, .likes-game) .game-actionbar > button {
+    font-size: min(1rem, 25px);
+  }
+  .duel-terms p:last-child:lang(en) {
+    font-size: min(var(--nb-font-size-xs), 20px);
+  }
+}
+@container user-shell (width < 8rem) {
+  .duel-entry-label[data-problem='unavailable']:lang(en) {
+    font-size: min(1em, max(16px, 0.7rem));
+  }
+}
+@container user-shell (width < 6rem) {
+  .duel-entry-label[data-problem='unavailable']:lang(en) {
+    font-size: min(1em, 16px);
+  }
+}
+.duel-entry-label {
+  min-width: 0;
+  max-width: 100%;
+  word-break: normal;
+}
+.duel-entry-term {
+  white-space: nowrap;
 }
 .duel-profile {
   display: inline-flex;
@@ -58,7 +90,7 @@
   border: 1px solid var(--nb-color-border-strong);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 4%);
   margin-block: var(--nb-space-3);
 }
 .duel-finance {
@@ -141,7 +173,12 @@
 }
 .duel-dialog {
   width: min(56rem, calc(100vw - 2rem));
-  max-height: 85dvh;
+  /* A scaled document can fit less than the viewport units suggest. */
+  max-width: calc(100% - 0.75rem);
+  max-height: min(var(--duel-dialog-height, 85dvh), calc(100% - 0.75rem));
+  overscroll-behavior: contain;
+  container: duel-dialog / inline-size;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--nb-color-border);
@@ -178,6 +215,16 @@
   min-height: 44px;
   min-width: 44px;
 }
+.duel-feedback > .nb-btn,
+.duel-dialog .duel-actions > button {
+  max-width: 100%;
+  min-width: min(100%, 44px);
+  padding-inline: min(3%, 0.85rem);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .duel-round {
   padding: var(--nb-space-3) 0;
   border-bottom: 1px solid var(--nb-color-border);
@@ -212,6 +259,8 @@
 .duel-history-list button:hover {
   background: var(--nb-color-surface-muted);
 }
+/* On return, the pointer can still hover a different result under the old Back button. */
+.duel-history-list button:focus,
 .duel-dialog :focus-visible {
   outline: 3px solid var(--nb-color-focus);
   outline-offset: 3px;
@@ -223,5 +272,35 @@
   .duel-dialog > header,
   .duel-dialog__body {
     padding: var(--nb-space-4);
+  }
+}
+@container duel-dialog (width < 25rem) {
+  .duel-dialog > header,
+  .duel-dialog > .duel-dialog__body {
+    padding: 0.6rem min(4%, 1rem);
+  }
+  .duel-dialog > header {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .duel-dialog > header h2 {
+    font-size: var(--nb-font-size-lg);
+    text-wrap: balance;
+    line-height: 1.35;
+  }
+  .duel-dialog > header button {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+    white-space: normal;
+  }
+}
+@container duel-dialog (width < 15rem) {
+  .duel-dialog > header {
+    position: static;
+  }
+}
+@media (height < 32rem) {
+  .duel-dialog > header {
+    position: static;
   }
 }

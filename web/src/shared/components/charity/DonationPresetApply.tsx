@@ -29,6 +29,7 @@ import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapsh
 import { EmptyState, ErrorState, LoadingState } from '../States';
 import { Button, DataTable, TextFilterBar, Fold, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
+import { BindingMapping } from './BindingModelName';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 
 interface Submission {
@@ -155,7 +156,7 @@ function CustomPresetApply(props: {
           pager.reset();
         }}
         label={t('common.bindingPresets.searchChannels')}
-        placeholder={t('common.bindingPresets.searchPlaceholder')}
+        searchHelp={t('common.bindingPresets.searchHelp')}
         value={search}
         onChange={setSearch}
         trim
@@ -271,13 +272,9 @@ function ApplyBody({
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
-  const locked =
-    busy ||
-    reading ||
-    preset.isFetching ||
-    apply.isPending ||
-    apply.outcome === 'unknown' ||
-    apply.outcome === 'refresh-failed';
+  const working = busy || reading || preset.isFetching || apply.isPending || apply.isChecking;
+  const refreshFailed = apply.outcome === 'refresh-failed';
+  const locked = working || apply.outcome === 'unknown' || refreshFailed;
   const reread = async () => {
     setReading(true);
     setReadError(null);
@@ -336,17 +333,18 @@ function ApplyBody({
       {preset.isPending ? (
         <LoadingState />
       ) : preset.error ? (
-        <ErrorState error={preset.error} onRetry={() => void preset.refetch()} />
+        refreshFailed ? null : (
+          <ErrorState error={preset.error} onRetry={() => void preset.refetch()} />
+        )
       ) : (
         <>
           <p>
             {t('common.bindingPresets.applyHelp', { name, count: preset.data.mappings.length })}
           </p>
-          <ul>
+          <ul className="nb-workflow-id nb-binding-mappings">
             {preset.data.mappings.map((mapping) => (
               <li key={JSON.stringify([mapping.charity_model_id, mapping.upstream_model_id])}>
-                {mapping.full_name ?? t('common.bindingPresets.deletedTarget')} ←{' '}
-                {mapping.upstream_model_id}
+                <BindingMapping model={mapping.full_name} upstream={mapping.upstream_model_id} />
               </li>
             ))}
           </ul>
@@ -371,11 +369,11 @@ function ApplyBody({
             ? { kind: 'conflict', reload: () => void reread() }
             : apply.outcome === 'unknown'
               ? { kind: 'unknown' }
-              : apply.outcome === 'refresh-failed'
+              : refreshFailed
                 ? { kind: 'savedRefreshFailed', recheck: () => void apply.refresh() }
                 : { kind: 'idle' }
         }
-        busy={locked}
+        busy={working}
       />
       {apply.outcome === 'unknown' && apply.variables ? (
         <Button

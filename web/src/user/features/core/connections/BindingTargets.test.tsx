@@ -84,7 +84,10 @@ it('loads bindings once, keeps a folded draft, and adopts only a refreshed confl
         }
         expect(body.expected_binding_revision).toBe(revision);
         revision = String(Number(revision) + 1);
-        return json({ binding_revision: revision });
+        const receipt = { binding_id: '10', binding_revision: revision };
+        // A second tab writes between the response and the refresh.
+        if (writes.length === 3) revision = '5';
+        return json(receipt);
       }
       if (path === '/api/models/' + model.id + '/bindings') {
         reads += 1;
@@ -154,6 +157,17 @@ it('loads bindings once, keeps a folded draft, and adopts only a refreshed confl
   await view.user.click(screen.getByRole('button', { name: 'Save call combination' }));
   await waitFor(() => expect(writes).toHaveLength(3));
   expect(writes.map((row) => row.expected_binding_revision)).toEqual(['1', '2', '3']);
+  const newer = await screen.findByRole('button', { name: 'Continue with current revision' });
+  await waitFor(() => expect(newer).toBeEnabled());
+  const save = screen.getByRole('button', { name: 'Save call combination' });
+  expect(save).toBeDisabled();
+  expect(draft).toHaveValue('draft-model');
+  await view.user.click(newer);
+  expect(writes).toHaveLength(3);
+  await view.user.click(save);
+  await waitFor(() => expect(writes).toHaveLength(4));
+  expect(writes[3]?.expected_binding_revision).toBe('5');
+  expect(writes[3]?.targets).toEqual(writes[2]?.targets);
   expect(writes[2]?.targets).toEqual([
     {
       endpoint_key_id: '2',

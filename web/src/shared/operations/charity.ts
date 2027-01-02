@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { defaultBindingServices } from '../nativeServices';
 import { codePointEnd } from '@shared/utils/textLimits';
@@ -839,10 +840,10 @@ export function normalizeCharityPriceConfig(
   let pricing: CharityModel['pricing'];
   if (mode !== 'per_token') {
     if (
-      !Object.hasOwn(pricingRoot, 'user_price') ||
-      !Object.hasOwn(pricingRoot, 'donor_reward') ||
-      Object.hasOwn(pricingRoot, 'user_prices') ||
-      Object.hasOwn(pricingRoot, 'donor_rewards')
+      !hasOwn(pricingRoot, 'user_price') ||
+      !hasOwn(pricingRoot, 'donor_reward') ||
+      hasOwn(pricingRoot, 'user_prices') ||
+      hasOwn(pricingRoot, 'donor_rewards')
     )
       invalidResponse(`${label} request pricing`);
     pricing = {
@@ -852,10 +853,10 @@ export function normalizeCharityPriceConfig(
     };
   } else {
     if (
-      !Object.hasOwn(pricingRoot, 'user_prices') ||
-      !Object.hasOwn(pricingRoot, 'donor_rewards') ||
-      Object.hasOwn(pricingRoot, 'user_price') ||
-      Object.hasOwn(pricingRoot, 'donor_reward')
+      !hasOwn(pricingRoot, 'user_prices') ||
+      !hasOwn(pricingRoot, 'donor_rewards') ||
+      hasOwn(pricingRoot, 'user_price') ||
+      hasOwn(pricingRoot, 'donor_reward')
     )
       invalidResponse(`${label} token pricing`);
     pricing = {

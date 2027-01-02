@@ -61,6 +61,7 @@ func TestAttendanceRoutesAutomaticAwardsExportAndDeletion(t *testing.T) {
 	if code, _ := request(body, "https://untrusted.example", "attendance-csrf-key-00001"); code != http.StatusForbidden {
 		t.Fatal("CSRF accepted", code)
 	}
+	rewardRequest(t, f, "POST", path, body, "attendance-sign-in-key-0001", 409, f.users[1].ID)
 	code, raw := request(body, "http://"+f.cfg.UserHost, "attendance-sign-in-key-0001")
 	var result attendance.SignInResult
 	if code != http.StatusOK || json.Unmarshal(raw, &result) != nil || result.AlreadySigned || len(result.Awards) != 1 || len(result.Awards[0].Results) != 4 || !result.Period.RewardsComplete || result.Period.CanSignIn {

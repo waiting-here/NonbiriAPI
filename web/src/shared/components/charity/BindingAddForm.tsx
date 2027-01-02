@@ -116,7 +116,7 @@ export function BindingAddForm({
   };
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
-    <section className="nb-form" aria-label={t('common.workflow.addConnections')}>
+    <section className="nb-form binding-add-form" aria-label={t('common.workflow.addConnections')}>
       <h3 className="nb-workflow-id">
         {t('common.workflow.targetModel', { name: model.full_name })}
       </h3>

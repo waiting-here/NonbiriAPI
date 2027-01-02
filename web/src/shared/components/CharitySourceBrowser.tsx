@@ -1,12 +1,14 @@
 import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
+import { useSourceDenialHandler } from './charity/donationActionAccess';
 import { DonationQuotaNotice, DonationQuotaValues } from './DonationQuota';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { ServiceHealth } from './ResourceHealth';
-import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
+import { HealthLabel, ServiceHealth } from './ResourceHealth';
+import { withWordBreaks } from './messageText';
+import { keyHealthDeadlines, serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
-import { Field, RepeatedFilterError, TextFilterBar, StatusBadge } from './ui';
+import { Field, RepeatedFilterError, TextFilterBar, StatusBadge, WrappingSelect } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { Fold } from '@shared/components/ui/Fold';
@@ -220,7 +222,7 @@ function SourceSummary({
 }: {
   source: DonationSourceSummary;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (trigger: HTMLButtonElement) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -231,7 +233,7 @@ function SourceSummary({
         className="charity-source-browser__source-button"
         aria-current={selected ? 'true' : undefined}
         disabled={disabled}
-        onClick={onSelect}
+        onClick={(event) => onSelect(event.currentTarget)}
       >
         <span className="charity-source-browser__source-heading">
           <strong>{sourceLabel(source.safe_source, t)}</strong>
@@ -239,9 +241,11 @@ function SourceSummary({
             <GatewayConnectorLabel value={source.safe_source.connector_type} />
           </span>
         </span>
-        <span className="charity-source-browser__source-address">
-          {source.safe_source.base_url}
-        </span>
+        {source.safe_source.kind === 'mainstream' && (
+          <span className="charity-source-browser__source-address">
+            {source.safe_source.base_url}
+          </span>
+        )}
         <dl className="charity-source-browser__source-counts">
           <div>
             <dt>{t('common.operations.charity.sourceBrowser.donations')}</dt>
@@ -339,6 +343,7 @@ function KeySummary({
   const { t } = useTranslation();
   const quotas = managedDonationQuotas(keyValue);
   const reason = keyReason(keyValue, t);
+  const notice = serviceCoverageNotice(keyValue.charity_state, keyValue.service_statuses);
   return (
     <article className="charity-source-browser__key">
       <header className="charity-source-browser__key-heading">
@@ -354,8 +359,8 @@ function KeySummary({
             {sourceLabel(keyValue.safe_source, t)}
           </p>
         </div>
-        <StatusBadge tone={keySummaryTone(keyValue)}>
-          {t(keyStateLabel[keyValue.charity_state])}
+        <StatusBadge tone={notice?.tone ?? keySummaryTone(keyValue)}>
+          <HealthLabel>{t(notice?.label ?? keyStateLabel[keyValue.charity_state])}</HealthLabel>
         </StatusBadge>
       </header>
       <DonationQuotaNotice state={keyValue.charity_state} rows={quotas} />
@@ -431,9 +436,14 @@ function KeySummary({
             disabled={disabled}
             onClick={() => onOpenDonation(keyValue.donation_id)}
           >
-            {t('common.operations.charity.sourceBrowser.manageDonation', {
-              id: keyValue.donation_id,
-            })}
+            <span>
+              {withWordBreaks(
+                t('common.operations.charity.sourceBrowser.manageDonation', {
+                  id: keyValue.donation_id,
+                }),
+                ['管理', '捐赠'],
+              )}
+            </span>
           </Button>
         )}
         <Button
@@ -442,7 +452,12 @@ function KeySummary({
           disabled={disabled}
           onClick={() => onOpenDonation(keyValue.donation_id, keyValue.key_id)}
         >
-          {t('common.operations.charity.sourceBrowser.manageKey', { id: keyValue.key_id })}
+          <span>
+            {withWordBreaks(
+              t('common.operations.charity.sourceBrowser.manageKey', { id: keyValue.key_id }),
+              ['管理', '捐赠', '密钥'],
+            )}
+          </span>
         </Button>
       </div>
       {detail}
@@ -601,6 +616,7 @@ export function CharitySourceBrowser({
   });
   const keyPage = readKeys ? sourceKeys.data : undefined;
   useSnapshotRefresh(sourceKeys, keyPage?.data.flatMap(keyHealthDeadlines) ?? []);
+  const onSourceDenied = useSourceDenialHandler(role, sources.error, sourceKeys.error);
   const authorityError = [sources.error, sourceKeys.error].find(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
@@ -696,6 +712,10 @@ export function CharitySourceBrowser({
     if (!authorityError || capabilityNotified.current) return;
     capabilityNotified.current = true;
     setRevoked(true);
+    if (onSourceDenied) {
+      onSourceDenied();
+      return;
+    }
     if (isUnauthorized(authorityError)) clearStationSession(client, role);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -714,7 +734,7 @@ export function CharitySourceBrowser({
       return next;
     });
     onCapabilityLoss?.();
-  }, [authorityError, client, onCapabilityLoss, role, setSearchParams]);
+  }, [authorityError, client, onCapabilityLoss, onSourceDenied, role, setSearchParams]);
 
   const updateSearch = useCallback(
     (name: string, value: string, resetOuter: boolean, resetInner: boolean) => {
@@ -748,8 +768,8 @@ export function CharitySourceBrowser({
   }, [setSearchParams]);
 
   const selectSource = useCallback(
-    (nextSourceKey: string) => {
-      remember();
+    (nextSourceKey: string, trigger: HTMLButtonElement) => {
+      remember(trigger);
       setSearchParams((previous) => {
         const next = new URLSearchParams(previous);
         next.delete(SOURCE_KEY_PARAM);
@@ -781,11 +801,7 @@ export function CharitySourceBrowser({
   if (identityTransitioning) return <LoadingState />;
 
   const choiceError = t('common.invalidFilterChoice');
-  const choicePrompt = (
-    <option value="invalid" disabled>
-      {t('common.chooseFilter')}
-    </option>
-  );
+  const choicePrompt = { value: 'invalid', label: t('common.chooseFilter'), disabled: true };
   const sourceNotFound = readKeys && isNotFoundError(sourceKeys.error);
   const selectedKeySource = keyPage?.data[0]?.safe_source;
   const selectedSourceTitle = selectedSource
@@ -842,7 +858,6 @@ export function CharitySourceBrowser({
             });
           }}
           label={t('common.operations.charity.sourceBrowser.searchSources')}
-          placeholder={t('common.operations.charity.sourceBrowser.searchSources')}
           value={sourceSearchDraft}
           onChange={setSourceSearchDraft}
           onSubmit={(query) => updateSearch(SOURCE_QUERY_PARAM, query, true, true)}
@@ -856,17 +871,19 @@ export function CharitySourceBrowser({
                 error={scope.invalid ? choiceError : undefined}
               >
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={scope.invalid ? 'invalid' : scope.value}
                     onChange={(event) => updateSearch(SCOPE_PARAM, event.target.value, true, true)}
-                  >
-                    {scope.invalid && choicePrompt}
-                    <option value="active">
-                      {t('common.operations.charity.sourceBrowser.active')}
-                    </option>
-                    <option value="all">{t('common.operations.charity.sourceBrowser.all')}</option>
-                  </select>
+                    options={[
+                      ...(scope.invalid ? [choicePrompt] : []),
+                      {
+                        value: 'active',
+                        label: t('common.operations.charity.sourceBrowser.active'),
+                      },
+                      { value: 'all', label: t('common.operations.charity.sourceBrowser.all') },
+                    ]}
+                  />
                 )}
               </Field>
               <KeyStateFilter
@@ -879,19 +896,21 @@ export function CharitySourceBrowser({
                 size="short"
               >
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={handling.invalid ? 'invalid' : handling.value}
                     onChange={(event) =>
                       updateSearch(HANDLING_PARAM, event.target.value, true, true)
                     }
-                  >
-                    {handling.invalid && choicePrompt}
-                    <option value="">{t('common.donationHandling.all')}</option>
-                    <option value="pending">
-                      {t('common.operations.charity.sourceBrowser.pendingOnly')}
-                    </option>
-                  </select>
+                    options={[
+                      ...(handling.invalid ? [choicePrompt] : []),
+                      { value: '', label: t('common.donationHandling.all') },
+                      {
+                        value: 'pending',
+                        label: t('common.operations.charity.sourceBrowser.pendingOnly'),
+                      },
+                    ]}
+                  />
                 )}
               </Field>
             </>
@@ -938,7 +957,7 @@ export function CharitySourceBrowser({
                     source={source}
                     selected={source.source_key === sourceKey}
                     disabled={sourceBusy || sourceKeysBusy}
-                    onSelect={() => selectSource(source.source_key)}
+                    onSelect={(trigger) => selectSource(source.source_key, trigger)}
                   />
                 ))}
               </div>
@@ -1004,7 +1023,6 @@ export function CharitySourceBrowser({
                   });
                 }}
                 label={t('common.operations.charity.sourceBrowser.searchKeys')}
-                placeholder={t('common.operations.charity.sourceBrowser.searchKeys')}
                 value={keySearchDraft}
                 onChange={setKeySearchDraft}
                 onSubmit={(query) => updateSearch(KEY_QUERY_PARAM, query, false, true)}
@@ -1017,24 +1035,28 @@ export function CharitySourceBrowser({
                     size="short"
                   >
                     {(field) => (
-                      <select
+                      <WrappingSelect
                         {...field}
                         value={idle.invalid ? 'invalid' : idle.value}
                         onChange={(event) =>
                           updateSearch(IDLE_PARAM, event.target.value, false, true)
                         }
-                      >
-                        {idle.invalid && choicePrompt}
-                        <option value="">
-                          {t('common.operations.charity.sourceBrowser.allBindingStates')}
-                        </option>
-                        <option value="yes">
-                          {t('common.operations.charity.sourceBrowser.idleOnly')}
-                        </option>
-                        <option value="no">
-                          {t('common.operations.charity.sourceBrowser.boundOnly')}
-                        </option>
-                      </select>
+                        options={[
+                          ...(idle.invalid ? [choicePrompt] : []),
+                          {
+                            value: '',
+                            label: t('common.operations.charity.sourceBrowser.allBindingStates'),
+                          },
+                          {
+                            value: 'yes',
+                            label: t('common.operations.charity.sourceBrowser.idleOnly'),
+                          },
+                          {
+                            value: 'no',
+                            label: t('common.operations.charity.sourceBrowser.boundOnly'),
+                          },
+                        ]}
+                      />
                     )}
                   </Field>
                 }

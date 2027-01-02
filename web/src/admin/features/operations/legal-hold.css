@@ -1,6 +1,21 @@
 .legal-hold-card--danger {
   border-color: color-mix(in srgb, var(--nb-color-danger) 42%, var(--nb-color-border));
 }
+.legal-hold-card--danger .nb-wrapping-select {
+  container: hold-choice / inline-size;
+}
+@container hold-choice (width < 9rem) {
+  .legal-hold-card--danger .nb-wrapping-select__label {
+    display: block;
+    padding-inline: 2%;
+    text-align: center;
+  }
+  .legal-hold-card--danger .nb-wrapping-select__label > svg {
+    display: inline-block;
+    margin-inline-start: 0.2rem;
+    vertical-align: middle;
+  }
+}
 .legal-hold-head {
   display: flex;
   flex-wrap: wrap;

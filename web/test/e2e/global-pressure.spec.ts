@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession } from './support';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 
@@ -53,6 +54,24 @@ for (const role of ['admin', 'level5', 'level6'] as const) {
       'aria-valuenow',
       '4',
     );
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(
+        section.locator('.global-pressure__metric, .global-pressure__heading, [role=meter]'),
+        '.global-pressure',
+      );
+      await expectControlsInFrame(
+        section.locator('.nb-fold__body small').first(),
+        '.global-pressure',
+      );
+      await expectWholeWords(
+        section.locator('.global-pressure__heading strong, .global-pressure__legend span'),
+      );
+      await expect(rpm).toHaveAttribute('aria-valuenow', '60');
+      await section.locator('summary').click();
+      await expect(rpm).toBeHidden();
+      await section.locator('summary').click();
+      await expect(rpm).toBeVisible();
+    });
     if (role === 'admin') {
       const output = process.env.NONBIRI_VISUAL_DIR ?? '../.pi/work/global-pressure/screenshots';
       await mkdir(output, { recursive: true });

@@ -8,25 +8,27 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { Trans } from 'react-i18next';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
-import { USABLE_CHARITY_FILTERS, useCharityCatalog } from '../features/economy/catalog';
+import { useHasUsableCharityModel } from '../features/economy/queries';
 import { Icon } from '@shared/components/Icon';
 import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
-import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
+import { gachaEntryKey, getGachaEntry } from '../activities/gacha/entry';
 import { attendanceKeys, getAttendanceEntry } from '@shared/attendance/api';
 import { useSiteMidnightRefetch } from '@shared/attendance/queries';
 import { PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { Stepper, type StepState, type StepperStep } from '@shared/components/ui/Stepper';
-import { apiFetch, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import { isNotFoundError, isUnauthorized } from '@shared/query/http';
 import {
   CoreErrorPanel,
   CoreLoading,
   CoreProfileGate,
+  CoreReadState,
   CoreUnavailable,
   ExactCredits,
 } from '../features/core/components';
@@ -87,12 +89,13 @@ const pageCopyKeys = {
   'user.home.getStarted': 'user.home.getStarted',
   'user.home.hide': 'user.home.hide',
   'user.home.showGuide': 'user.home.showGuide',
-  'user.home.introAddress': 'user.home.introAddress',
-  'user.home.introAddressBody': 'user.home.introAddressBody',
+  introBody: 'user.core.home.signedOutBody',
+  introAddress: 'user.home.introAddress',
+  introAddressBody: 'user.home.introAddressBody',
+  introCharityBody: 'user.home.introCharityBody',
+  introGamesBody: 'user.home.introGamesBody',
   'user.home.introCharity': 'user.home.introCharity',
-  'user.home.introCharityBody': 'user.home.introCharityBody',
   'user.home.introGames': 'user.home.introGames',
-  'user.home.introGamesBody': 'user.home.introGamesBody',
   'user.home.keyHelp': 'user.home.keyHelp',
   'user.home.keyStep': 'user.home.keyStep',
   'user.home.keyStepDone': 'user.home.keyStepDone',
@@ -171,7 +174,9 @@ async function accountScopedHomeLoad<T>(
   return result;
 }
 
-function SignedOutHome() {
+const introTerms = { term: <span className="home-intro-term" /> };
+
+export function SignedOutHome() {
   const { t } = useCoreCopy();
   // Use the shell's snapshot. Some names differ only beyond the header's ellipsis.
   const siteName = usePublicConfig(false).data?.siteName;
@@ -205,19 +210,29 @@ function SignedOutHome() {
           </p>
         ) : null}
         <h1>{t('home.signedOutTitle')}</h1>
-        <p>{t('home.signedOutBody')}</p>
+        <p>
+          <Trans i18nKey={pageCopyKeys.introBody} components={introTerms} />
+        </p>
         <div className="home-intro-points">
           <div>
             <h2>{text('user.home.introCharity')}</h2>
-            <p>{text('user.home.introCharityBody')}</p>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introCharityBody} components={introTerms} />
+            </p>
           </div>
           <div>
-            <h2>{text('user.home.introAddress')}</h2>
-            <p>{text('user.home.introAddressBody')}</p>
+            <h2>
+              <Trans i18nKey={pageCopyKeys.introAddress} components={introTerms} />
+            </h2>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introAddressBody} components={introTerms} />
+            </p>
           </div>
           <div>
             <h2>{text('user.home.introGames')}</h2>
-            <p>{text('user.home.introGamesBody')}</p>
+            <p>
+              <Trans i18nKey={pageCopyKeys.introGamesBody} components={introTerms} />
+            </p>
           </div>
         </div>
         <a className="nb-btn nb-btn--primary" href="/api/auth/discord/start">
@@ -257,14 +272,14 @@ function HomeReminders({
   const whale = useWhaleHavenAvailability(sessionReady);
   const gachaEntry = useQuery({
     queryKey: gachaEntryKey(accountId),
-    queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
+    queryFn: ({ client, signal }) => getGachaEntry(client, accountId, signal),
     enabled: sessionReady && gamesAvailable,
     retry: false,
     staleTime: 30_000,
   });
   const attendanceEntry = useQuery({
     queryKey: attendanceKeys.entry(accountId),
-    queryFn: ({ signal }) => getAttendanceEntry(signal),
+    queryFn: ({ signal }) => getAttendanceEntry(accountId, signal),
     enabled: sessionReady,
     retry: false,
   });
@@ -461,16 +476,12 @@ function useHomeOnboarding(accountId: string, sessionReady: boolean) {
   const models = useNumberedModels(accountId, firstPage, enabled, {
     connection_state: 'available',
   });
-  const charity = useCharityCatalog(
+  const charity = useHasUsableCharityModel(
     accountId,
-    {
-      ...USABLE_CHARITY_FILTERS,
-      ...firstPage,
-    },
     enabled && (models.isError || (models.isSuccess && models.data.data.length === 0)),
   );
   const keyDone = Boolean(key.data?.metadata);
-  const modelDone = Boolean(models.data?.data.length || charity.data?.models.length);
+  const modelDone = Boolean(models.data?.data.length || charity.data);
   const complete = keyDone && modelDone && clientDone;
   return { accountId, hidden, keyDone, modelDone, clientDone, complete };
 }
@@ -597,7 +608,12 @@ function useCheckinStatus(
     queryKey: coreKeys.home(accountId, asset === 'game' ? 'game-checkin' : 'checkin'),
     queryFn: ({ signal }) => {
       if (!loader) throw new CapabilityUnavailableError();
-      return accountScopedHomeLoad(queryClient, accountId, loader, signal);
+      return accountScopedHomeLoad(
+        queryClient,
+        accountId,
+        (requestSignal) => loader(accountId, requestSignal),
+        signal,
+      );
     },
     enabled: capability.state === 'available',
     retry: false,
@@ -626,7 +642,7 @@ function CheckinCard({
     mutationFn: async () => {
       if (!submitter) throw new CapabilityUnavailableError();
       if (!homeAccountCurrent(queryClient, accountId)) throw new CancelledError();
-      const result = await submitter();
+      const result = await submitter(accountId);
       if (!homeAccountCurrent(queryClient, accountId)) throw new CancelledError();
       return result;
     },
@@ -982,17 +998,11 @@ export function HomeDashboard({
 
 export function HomePage() {
   const session = useCoreSession();
-  if (session.isPending)
-    return (
-      <div className="page core-page">
-        <CoreLoading />
-      </div>
-    );
-  if (session.error) {
+  if (session.isPending || session.error) {
     if (isUnauthorized(session.error) || isNotFoundError(session.error)) return <SignedOutHome />;
     return (
       <div className="page core-page">
-        <CoreErrorPanel error={session.error} onRetry={() => void session.refetch()} />
+        <CoreReadState query={session} />
       </div>
     );
   }

@@ -7,6 +7,7 @@ import {
   Fold,
   Note,
   Segmented,
+  WrappingSelect,
   type DataColumn,
 } from '@shared/components/ui';
 import { RecordsHeader } from '../components/RecordsHeader';
@@ -19,11 +20,18 @@ import { Link, useLocation } from 'react-router';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { TimeInput } from '@shared/components/TimeInput';
+import { UtcFilterNotice } from '@shared/components/TimeZoneLabel';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DEFAULT_PAGE } from '@shared/operations/usePagePager';
-import { browserTimeZone, createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
-import { formatDateTime } from '@shared/utils/datetime';
+import {
+  browserTimeZone,
+  createTimeDraft,
+  timeDraftValue,
+  usesUtcFallback,
+  type TimeDraft,
+} from '@shared/time';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
 import { coreSessionMatchesAccount } from '../features/core/queries';
@@ -49,6 +57,7 @@ function CreditHistory({
   scopeReset?: boolean;
 }) {
   const { copy, reason } = useCreditCopy();
+  const formatDateTime = useDateTimeFormatter('second');
   const results = usePageResults(copy.title);
   const client = useQueryClient();
   const location = useLocation();
@@ -65,11 +74,11 @@ function CreditHistory({
   const [toTimeDraft, setToTimeDraft] = useState<TimeDraft>(() =>
     createTimeDraft(url.filter.to ?? null),
   );
-  const [validation, setValidation] = useState<'range' | null>(null);
+  const [checkDates, setCheckDates] = useState<'zone' | 'dates' | null>(null);
   const restoreDates = useCallback((from?: number, to?: number) => {
     setFromTimeDraft(createTimeDraft(from ?? null));
     setToTimeDraft(createTimeDraft(to ?? null));
-    setValidation(null);
+    setCheckDates(null);
   }, []);
   useEffect(() => {
     let active = true;
@@ -121,9 +130,25 @@ function CreditHistory({
   const pendingTime = [fromTimeDraft, toTimeDraft].some(
     (draft) => draft.invalidInput || draft.text !== draft.originalText,
   );
+  // Recheck the current drafts when a pending conversion completes. Only an
+  // explicit submission may replace the previously applied filters.
+  const readDates = () => {
+    const zone = browserTimeZone();
+    const from = timeDraftValue(fromTimeDraft, zone);
+    const to = timeDraftValue(toTimeDraft, zone);
+    if (fromTimeDraft.browserZone !== zone || toTimeDraft.browserZone !== zone)
+      return { issue: 'zone' } as const;
+    if (from === undefined || to === undefined) return { issue: 'time' } as const;
+    if (from !== null && to !== null && from >= to) return { issue: 'range' } as const;
+    return { issue: null, from: from ?? undefined, to: to ?? undefined };
+  };
+  const issue =
+    checkDates === 'zone' && !pendingTime
+      ? 'zone'
+      : (checkDates || pendingTime) && readDates().issue;
   const applyDates = (from?: number, to?: number) => {
     if (!url.apply({ from, to })) {
-      setValidation('range');
+      setCheckDates('dates');
       return;
     }
     // Picking the current range again can still discard an unsubmitted edit.
@@ -156,19 +181,19 @@ function CreditHistory({
   };
   const apply = () => {
     if (requestInvalid) return;
-    const from = timeDraftValue(fromTimeDraft);
-    const to = timeDraftValue(toTimeDraft);
-    if (from === undefined || to === undefined) {
-      setValidation('range');
+    const dates = readDates();
+    if (dates.issue) {
+      setCheckDates(dates.issue === 'zone' ? 'zone' : 'dates');
       return;
     }
+    const { from, to } = dates;
     const request_id = draft.trim() || undefined;
-    if (!url.apply({ from: from ?? undefined, to: to ?? undefined, request_id })) {
-      setValidation('range');
+    if (!url.apply({ from, to, request_id })) {
+      setCheckDates('dates');
       return;
     }
     setRequest({ applied: appliedRequest, draft: request_id ?? '' });
-    restoreDates(from ?? undefined, to ?? undefined);
+    restoreDates(from, to);
   };
   if (url.blocked) {
     const problems = [
@@ -192,6 +217,9 @@ function CreditHistory({
       </div>
     );
   }
+  const zone = fromTimeDraft.zone;
+  const utcFilters = usesUtcFallback(fromTimeDraft) || usesUtcFallback(toTimeDraft);
+  const zoneSplit = zone.lastIndexOf('/') + 1;
   const filters = (
     <>
       <div className="credit-history__overview" aria-label={copy.asset}>
@@ -205,7 +233,9 @@ function CreditHistory({
               key={label}
             >
               <span>{label}</span>
-              <strong>{value === '—' ? value : <ExactCredits value={value} />}</strong>
+              <strong>
+                {value === '—' ? value : <ExactCredits value={value} wrapThousands />}
+              </strong>
             </div>
           ))}
           {(['sketch_paper', 'sketch_brush'] as const).map((asset) => {
@@ -292,31 +322,29 @@ function CreditHistory({
             </Field>
             <Field label={copy.category} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={url.filter.category ?? ''}
                   onChange={(event) => url.apply({ category: event.target.value || undefined })}
-                >
-                  <option value="">{copy.all}</option>
-                  {HISTORY_CATEGORIES.map((key) => (
-                    <option key={key} value={key}>
-                      {copy[key]}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: copy.all },
+                    ...HISTORY_CATEGORIES.map((key) => ({ value: key, label: copy[key] })),
+                  ]}
+                />
               )}
             </Field>
             <Field label={copy.direction} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={url.filter.direction ?? ''}
                   onChange={(event) => url.apply({ direction: event.target.value || undefined })}
-                >
-                  <option value="">{copy.all}</option>
-                  <option value="income">{copy.income}</option>
-                  <option value="expense">{copy.expense}</option>
-                </select>
+                  options={[
+                    { value: '', label: copy.all },
+                    { value: 'income', label: copy.income },
+                    { value: 'expense', label: copy.expense },
+                  ]}
+                />
               )}
             </Field>
             <Field label={copy.from}>
@@ -345,17 +373,25 @@ function CreditHistory({
         }
       />
       <p className="credit-history__time-note">
-        {copy.localTime} ({fromTimeDraft.zone})
-        {pendingTime && !validation ? <span role="status"> {copy.pendingTime}</span> : null}
+        {utcFilters ? (
+          <UtcFilterNotice browserZone={fromTimeDraft.browserZone} />
+        ) : (
+          <>
+            {copy.localTime} ({zone.slice(0, zoneSplit)}
+            {zoneSplit > 0 && <wbr />}
+            {zone.slice(zoneSplit)})
+          </>
+        )}
+        {pendingTime && !issue ? <span role="status"> {copy.pendingTime}</span> : null}
       </p>
       {draft !== appliedRequest && !requestInvalid ? (
         <p className="nb-small" role="status">
           {copy.requestPending}
         </p>
       ) : null}
-      {validation ? (
+      {checkDates && issue ? (
         <p className="field-error" role="alert">
-          {copy.invalidRange}
+          {issue === 'range' ? copy.invalidRange : copy.checkTime}
         </p>
       ) : null}
     </>

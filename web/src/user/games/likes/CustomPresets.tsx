@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { stationSessionWrite } from '@shared/charityManagement';
@@ -58,6 +58,7 @@ function AccountCustomPresets({
   });
   const [overwrite, setOverwrite] = useState<SavedPreset | null>(null);
   const [names, setNames] = useState<Record<number, string>>({});
+  const nameHint = useId();
   const [loaded, setLoaded] = useState<number | null>(null);
   const operation = useOperation<PresetIntent, never, SavedPreset>({
     authorityRoot: presetKey,
@@ -78,6 +79,8 @@ function AccountCustomPresets({
             },
         );
         setNames((previous) => {
+          // A loadout overwrite does not submit a pending short name.
+          if (previous[saved.slot] !== saved.name) return previous;
           const next = { ...previous };
           delete next[saved.slot];
           return next;
@@ -149,6 +152,7 @@ function AccountCustomPresets({
           const catalog = item && catalogs[item.mode];
           const invalid = !!item && !!selectionProblem(catalog!, item.loadout as Selection);
           const draft = names[slot] ?? item?.name ?? '';
+          const draftHint = item && draft !== item.name ? `${nameHint}-${slot}` : undefined;
           const nameInvalid = [...draft].length > 20 || /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u.test(draft);
           const describe = (id: string, name: string | undefined) =>
             name ?? text('likes.unavailable', { id: id });
@@ -163,13 +167,21 @@ function AccountCustomPresets({
                     <span>{text('likes.name', { slotName: slotName(slot) })}</span>
                     <input
                       value={draft}
+                      aria-describedby={draftHint}
                       disabled={controlsDisabled}
                       onChange={(event) => {
                         operation.reset();
                         setLoaded(null);
-                        setNames((previous) => ({ ...previous, [slot]: event.target.value }));
+                        const value = event.currentTarget.value;
+                        setNames((previous) => {
+                          const next = { ...previous };
+                          if (value === item.name) delete next[slot];
+                          else next[slot] = value;
+                          return next;
+                        });
                       }}
                       onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                         if (event.key === 'Enter' && !nameInvalid && draft !== item.name) {
                           event.preventDefault();
                           rename(draft);
@@ -177,6 +189,7 @@ function AccountCustomPresets({
                       }}
                     />
                   </label>
+                  {draftHint && <small id={draftHint}>{text('likes.nameDraft')}</small>}
                   <div className="likes-custom-preset-actions">
                     <button
                       type="button"
@@ -234,9 +247,9 @@ function AccountCustomPresets({
                     </p>
                   )}
                 </>
-              ) : (
+              ) : slots ? (
                 <span>{text('likes.emptySlot')}</span>
-              )}
+              ) : null}
               <div className="likes-custom-preset-actions">
                 <button
                   type="button"

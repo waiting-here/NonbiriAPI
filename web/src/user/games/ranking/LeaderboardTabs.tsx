@@ -4,7 +4,7 @@ import { useDuelText } from '../common/duel/copy';
 import './ranking.css';
 type RankingTab = {
   id: string;
-  label: string;
+  label: ReactNode;
   content: ReactNode;
 };
 export function LeaderboardTabs({

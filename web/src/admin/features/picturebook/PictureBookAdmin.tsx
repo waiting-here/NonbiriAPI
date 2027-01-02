@@ -26,6 +26,7 @@ import {
   PanelBody,
   PanelHead,
   StatusBadge,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { usePictureBookText } from '@shared/picturebook/copy';
@@ -97,17 +98,26 @@ const Catalog = forwardRef<
   const draftDirty = changed.length > 0;
   const querySize = new TextEncoder().encode(filter.q).length;
   const tooLong = querySize > 128;
-  const finishSelection = (model: AdminModel | null, discard = false) => {
-    drafts.open(model, discard);
+  const browsing = useRef(false);
+  const finishSelection = (
+    model: AdminModel | null,
+    intent: 'edit' | 'browse' | 'discard' = 'edit',
+  ) => {
+    drafts.open(model, intent === 'discard');
     setPendingSelection(null);
-    if (model) requestAnimationFrame(() => revealPageResults(editorRegion.id));
+    if (!model || intent === 'browse') return;
+    const origin = document.activeElement;
+    requestAnimationFrame(() => {
+      if (document.activeElement === origin || document.activeElement === document.body)
+        revealPageResults(editorRegion.id);
+    });
   };
-  const selectModel = (model: AdminModel | null) => {
+  const selectModel = (model: AdminModel | null, intent: 'edit' | 'browse' = 'edit') => {
     if (selected && entries[selected.id]?.dirty && selected.id !== model?.id) {
       setPendingSelection({ model });
       return;
     }
-    finishSelection(model);
+    finishSelection(model, intent);
   };
   useLayoutEffect(() => {
     if (pendingSelection) prompt.current?.focus();
@@ -344,7 +354,7 @@ const Catalog = forwardRef<
               <>
                 <Field size="short" label={t('模型类型', 'Model type')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.type}
                       onChange={(event) =>
@@ -355,17 +365,18 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="image">{t('图像', 'Image')}</option>
-                      <option value="unknown">{t('未分类', 'Unknown')}</option>
-                      <option value="other">{t('其他类型', 'Other types')}</option>
-                      <option value="all">{t('全部类型', 'All types')}</option>
-                    </select>
+                      options={[
+                        { value: 'image', label: t('图像', 'Image') },
+                        { value: 'unknown', label: t('未分类', 'Unknown') },
+                        { value: 'other', label: t('其他类型', 'Other types') },
+                        { value: 'all', label: t('全部类型', 'All types') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('配置状态', 'Configuration')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.configured}
                       onChange={(event) =>
@@ -376,16 +387,17 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="all">{t('全部', 'All')}</option>
-                      <option value="true">{t('已配置', 'Configured')}</option>
-                      <option value="false">{t('未配置', 'Unconfigured')}</option>
-                    </select>
+                      options={[
+                        { value: 'all', label: t('全部', 'All') },
+                        { value: 'true', label: t('已配置', 'Configured') },
+                        { value: 'false', label: t('未配置', 'Unconfigured') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('开放状态', 'Availability')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.enabled}
                       onChange={(event) =>
@@ -396,11 +408,12 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="all">{t('全部', 'All')}</option>
-                      <option value="true">{t('已开放', 'Enabled')}</option>
-                      <option value="false">{t('未开放', 'Disabled')}</option>
-                    </select>
+                      options={[
+                        { value: 'all', label: t('全部', 'All') },
+                        { value: 'true', label: t('已开放', 'Enabled') },
+                        { value: 'false', label: t('未开放', 'Disabled') },
+                      ]}
+                    />
                   )}
                 </Field>
               </>
@@ -437,30 +450,67 @@ const Catalog = forwardRef<
             <Fields>
               <Field label={t('选择要配置的模型', 'Choose a model to configure')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     disabled={blocked}
                     value={selected?.id ?? ''}
+                    onPointerDown={() => {
+                      browsing.current = false;
+                    }}
+                    onBlur={() => {
+                      browsing.current = false;
+                    }}
+                    onKeyDown={(event) => {
+                      // A closed native select fires change for every arrow or type-ahead key.
+                      if (
+                        event.key === 'Enter' &&
+                        browsing.current &&
+                        selected &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        revealPageResults(editorRegion.id);
+                        return;
+                      }
+                      browsing.current =
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        ([
+                          'ArrowDown',
+                          'ArrowUp',
+                          'ArrowLeft',
+                          'ArrowRight',
+                          'Home',
+                          'End',
+                          'PageDown',
+                          'PageUp',
+                        ].includes(event.key) ||
+                          (event.key.length === 1 && event.key !== ' '));
+                    }}
                     onChange={(event) =>
                       selectModel(
                         models.data?.data.find((model) => model.id === event.target.value) ?? null,
+                        browsing.current ? 'browse' : 'edit',
                       )
                     }
-                  >
-                    <option value="">{t('请选择', 'Select a model')}</option>
-                    {selected && !models.data?.data.some((model) => model.id === selected.id) ? (
-                      <option value={selected.id}>{selected.upstream_model_id}</option>
-                    ) : null}
-                    {models.data?.data.map((model) => (
-                      <option value={model.id} key={model.id}>
-                        {model.upstream_model_id} ·{' '}
-                        {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
-                        {model.missing
-                          ? ` · ${t('最新目录未返回', 'Missing from latest catalog')}`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: t('请选择', 'Select a model') },
+                      ...(selected && !models.data?.data.some((model) => model.id === selected.id)
+                        ? [{ value: selected.id, label: selected.upstream_model_id }]
+                        : []),
+                      ...(models.data?.data.map((model) => ({
+                        value: model.id,
+                        label: [
+                          model.upstream_model_id,
+                          model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled'),
+                          ...(model.missing
+                            ? [t('最新目录未返回', 'Missing from latest catalog')]
+                            : []),
+                        ].join(' · '),
+                      })) ?? []),
+                    ]}
+                  />
                 )}
               </Field>
             </Fields>
@@ -508,7 +558,7 @@ const Catalog = forwardRef<
                   <Button
                     variant="secondary"
                     disabled={blocked}
-                    onClick={() => finishSelection(pendingSelection.model, true)}
+                    onClick={() => finishSelection(pendingSelection.model, 'discard')}
                   >
                     {t('放弃草稿并切换', 'Discard draft and switch')}
                   </Button>

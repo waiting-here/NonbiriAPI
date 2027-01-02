@@ -1,5 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { gachaSnapshot } from '../fixtures/gacha';
+import { limitedActivity } from '../fixtures/limitedActivities';
+import { loanActivity } from '../fixtures/loans';
+import { attendancePage } from '../unit/attendance';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -126,6 +137,7 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
       });
     }
     if (url.pathname === '/api/model-preflight') {
+      expect(route.request().method()).toBe('GET');
       expect(url.searchParams.get('model')).toBe(model.full_name);
       return route.fulfill({
         json: {
@@ -150,6 +162,10 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
       });
     }
     if (url.pathname === '/api/charity/models') {
+      if (url.searchParams.get('view') === 'has_usable_model') {
+        expect(url.search).toBe('?view=has_usable_model');
+        return route.fulfill({ json: { has_usable_model: state.charity } });
+      }
       expect(url.searchParams.get('view')).toBe('catalog');
       expect(url.searchParams.get('page_size')).toBe('10');
       expect(url.searchParams.get('allowed_for_me')).toBe('true');
@@ -231,6 +247,107 @@ async function capture(page: Page, name: string, locale: string, metrics: unknow
       });
     }
 }
+test('the home reminder lands on sign-in after late cards unless the reader moved on', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await mockHome(page, { key: false, models: false, charity: false, posts: 0, reads: [] }, 'en');
+  await page.route(USER_ORIGIN + '/api/attendance/entry', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        signable_count: 1,
+        first_title: 'Autumn days',
+        site_date: '2026-11-03',
+        timezone_offset_minutes: 480,
+      },
+    }),
+  );
+  await page.route(USER_ORIGIN + '/api/events', (route) =>
+    route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
+  );
+  await page.route(USER_ORIGIN + '/api/activities', (route) =>
+    route.fulfill({ json: loanActivity() }),
+  );
+  await page.route(USER_ORIGIN + '/api/gacha/entry', (route) =>
+    route.fulfill({ json: { enabled: true, entered: true, pools: [] } }),
+  );
+  let enters = 0;
+  const snapshot = gachaSnapshot();
+  await page.route(USER_ORIGIN + '/api/gacha/actions', (route) => {
+    expect(route.request().postDataJSON().action).toBe('enter');
+    enters++;
+    return route.fulfill({ json: { snapshot } });
+  });
+  await page.route(USER_ORIGIN + '/api/gacha/state', (route) => route.fulfill({ json: snapshot }));
+  await page.route(USER_ORIGIN + '/api/attendance?*', (route) =>
+    route.fulfill({ json: attendancePage() }),
+  );
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/attendance'))
+      writes.push(request.method());
+  });
+  const heading = page.getByRole('heading', { name: 'Sign-in activities', exact: true });
+  const reminder = page.locator('.home-reminder[href="/activities#attendance"]');
+  const visibleHeading = async () => {
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        heading.evaluate(
+          (node) =>
+            node.getBoundingClientRect().top -
+            document.querySelector('.site-header')!.getBoundingClientRect().bottom,
+        ),
+      )
+      .toBeGreaterThanOrEqual(0);
+  };
+  for (const interrupt of [false, true]) {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      USER_ORIGIN + '/api/limited-activities',
+      async (route) => {
+        await ready;
+        await route.fulfill({ json: [limitedActivity({ visible: true })] });
+      },
+      { times: 1 },
+    );
+    await page.goto(USER_ORIGIN);
+    await reminder.press('Enter');
+    try {
+      await visibleHeading();
+      if (interrupt) {
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
+      }
+    } finally {
+      release();
+    }
+    await expect(page.locator('a[href="/activities/picture-book"]')).toBeVisible();
+    if (interrupt) {
+      await expect(page.getByRole('button', { name: 'Sign in today' })).toBeFocused();
+    } else {
+      await visibleHeading();
+      const collection = page.getByRole('link', { name: 'Open the collection', exact: true });
+      await collection.click();
+      await expect(page.locator('#gacha-pool-title')).toBeInViewport();
+      await page.goBack();
+      await expect(page).toHaveURL(USER_ORIGIN + '/activities#attendance');
+      await expect(collection).toBeInViewport({ ratio: 1 });
+      await expect(heading).not.toBeInViewport();
+    }
+  }
+  expect(enters).toBe(1);
+  expect(writes).toEqual([]);
+});
+
 test('setup stays in place after completing the final step', async ({ page }) => {
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');
@@ -334,6 +451,105 @@ test('home only advertises Whale Haven after the effective switch is confirmed',
   await expect(entry).toHaveCount(0);
 });
 for (const locale of ['en', 'zh'] as const) {
+  test(`model directory keeps the selected API readable across debugging and back ${locale}`, async ({
+    page,
+  }) => {
+    const zh = locale === 'zh';
+    await page.addInitScript((language) => localStorage.setItem('nb.lang', language), locale);
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    const state: State = {
+      key: true,
+      models: true,
+      charity: true,
+      active: true,
+      posts: 0,
+      reads: [],
+    };
+    await mockHome(page, state, locale);
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/debug/session',
+      body: { active: false },
+    });
+    await page.goto(USER_ORIGIN + '/models?page_size=10');
+    const preflight = page.getByRole('button', {
+      name: zh ? '接入与预检' : 'Connect & preflight',
+      exact: true,
+    });
+    await preflight.click();
+    const sheet = page.getByRole('dialog', {
+      name: zh ? '接入指引与调用前预检' : 'Client setup & preflight check',
+    });
+    await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+    await sheet.locator('.api-client-presets .nb-seg label').filter({ hasText: 'cURL' }).click();
+    const example = sheet.locator('.api-model-example');
+    await expect(example).toContainText('/v1/chat/completions');
+    for (const width of [305, 320]) {
+      await withEnlargedView(page, width, 'page', async () => {
+        await expectWholeWords(example.locator('.nb-wrapping-select__label'));
+        const path = example.locator(':scope > p code');
+        await expect(path).toHaveText('/v1/chat/completions');
+        await expectWholeWords(path);
+        for (const area of [sheet, sheet.locator('.nb-sheet__body'), example]) {
+          expect(await area.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+            1,
+          );
+        }
+      });
+    }
+    if (zh)
+      await withEnlargedView(page, 540, 'page', async () => {
+        await expectWholeWords(sheet.locator('.nb-sheet__title h2'), '预检');
+      });
+    const select = example.locator('select');
+    await select.selectOption('embeddings');
+    await expect(example).toContainText('/v1/embeddings');
+    const open = sheet.getByRole('link', { name: zh ? '打开请求调试' : 'Open request debugging' });
+    await expect(open).toHaveAttribute('href', /model_type=embeddings/);
+    await open.click();
+    await expect(page).toHaveURL(/\/debug.*model_type=embeddings/);
+    const command = page.locator('main .api-model-example');
+    await expect(command.locator('select')).toHaveValue('embeddings');
+    await expect(command).toContainText('/v1/embeddings');
+    const back = page.getByRole('button', {
+      name: zh ? '返回接入页' : 'Back to setup',
+      exact: true,
+    });
+    await withEnlargedView(page, 305, 'page', async () => {
+      const controls = page.locator('main form .nb-actions').filter({ has: back });
+      await expectControlsInFrame(controls.locator('button,a'), '.nb-fold');
+      await expectWholeWords(controls.locator('button,a'));
+      await expectWholeWords(command.locator('.nb-wrapping-select__label'));
+      await expect(command.locator('select')).toHaveValue('embeddings');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+    if (zh) await back.click();
+    else await page.goBack();
+    await expect(select).toHaveValue('embeddings');
+    await expect(example).toContainText('/v1/embeddings');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(preflight).toBeFocused();
+
+    const search = page.locator('.models-workspace input[type="search"]').first();
+    await search.fill('my');
+    await search.press('Enter');
+    await expect(page).toHaveURL(/[?&]q=my(&|$)/);
+    await preflight.click();
+    await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+    await page.goBack();
+    await expect(search).toHaveValue('');
+    await expect(sheet).toHaveCount(0);
+    await page.goForward();
+    await expect(search).toHaveValue('my');
+    await expect(sheet).toHaveCount(0);
+    expect(state.posts).toBe(0);
+  });
+
   test(`home checklist and client instructions follow real state ${locale}`, async ({
     context,
     page,
@@ -374,7 +590,18 @@ for (const locale of ['en', 'zh'] as const) {
         .filter((path) => path.startsWith('/api/models?'))
         .every((path) => path.includes('page=1') && path.includes('page_size=10')),
     ).toBe(true);
+    await expect
+      .poll(() => state.reads.filter((path) => path.startsWith('/api/charity/models')))
+      .toEqual(['/api/charity/models?view=has_usable_model']);
     await capture(page, 'home-new', locale, metrics);
+    await withEnlargedView(page, 305, 'page', async () => {
+      const checklist = page.locator('.home-checklist a.nb-btn');
+      await expectWholeWords(checklist, '[A-Za-z]{3,}|接入我的服务|查看填写方法');
+      await expectWholeWords(page.locator('.home-announcements__archive'));
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+        .toBeLessThanOrEqual(1);
+    });
     await page.evaluate(() => {
       (window as unknown as { failCopy: boolean }).failCopy = true;
     });
@@ -392,26 +619,58 @@ for (const locale of ['en', 'zh'] as const) {
       page.getByRole('heading', { name: locale === 'zh' ? '欢迎使用本站' : 'Welcome to the site' }),
     ).toBeVisible();
     await capture(page, 'home-active', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(
+        page.locator('.home-announcement-meta time'),
+        '\\d+:\\d{2}(?:\\s*[AP]M)?',
+      );
+    });
 
     state.key = true;
     await page.reload();
     await expect(page.getByText(progress(1), { exact: true })).toBeVisible();
     await capture(page, 'home-key-no-model', locale, metrics);
-    await page
-      .getByRole('link', { name: locale === 'zh' ? '查看填写方法' : 'See client instructions' })
-      .click();
-    await expect(page).toHaveURL(`${USER_ORIGIN}/keys#client`);
-    await expect(page.locator('#client')).toContainText(`${USER_ORIGIN}/v1`);
+    await withEnlargedView(page, 568, 'page', async () => {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page
+        .getByRole('link', { name: locale === 'zh' ? '查看填写方法' : 'See client instructions' })
+        .press('Enter');
+      await expect(page).toHaveURL(`${USER_ORIGIN}/keys#client`);
+      const instructions = page.locator('#client');
+      await expect(instructions).toContainText(`${USER_ORIGIN}/v1`);
+      await expect(instructions.locator('.nb-panel__head p')).toBeInViewport({ ratio: 0.99 });
+      await expect(instructions).toBeFocused();
+    });
     expect(await page.evaluate(() => localStorage.getItem('nb.onboarding.1.client'))).toBe('1');
-    await page
-      .getByRole('button', { name: locale === 'zh' ? '复制API 地址' : 'Copy API address' })
-      .click();
-    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
-      `${USER_ORIGIN}/v1`,
-    );
+    await withEnlargedView(page, 320, 'page', async () => {
+      const address = page.locator('#client .home-address-copy');
+      const value = address.locator('code');
+      const copy = address.getByRole('button', {
+        name: locale === 'zh' ? '复制API 地址' : 'Copy API address',
+      });
+      await copy.click();
+      await expect(copy).toHaveText(locale === 'zh' ? '已复制' : 'Copied');
+      await expect(value).toHaveText(`${USER_ORIGIN}/v1`);
+      await expectControlsInFrame(address.locator('button, code'), '.home-address-copy');
+      expect((await value.boundingBox())!.width).toBeGreaterThan(
+        (await address.boundingBox())!.width * 0.8,
+      );
+      expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
+        `${USER_ORIGIN}/v1`,
+      );
+    });
     await capture(page, 'api-existing', locale, metrics);
     const picker = page.getByRole('button', {
       name: locale === 'zh' ? '选择模型' : 'Choose a model',
+    });
+    await withEnlargedView(page, 768, 'page', async () => {
+      await expectSingleLineActions(picker);
+      await expectSingleLineActions(page.locator('.api-key-summary > button'));
+    });
+    await withEnlargedView(page, 320, 'page', async () => {
+      const times = page.locator('.api-key-facts time');
+      await expect(times).toHaveCount(2);
+      await expectWholeWords(times, '\\d+年\\d+月\\d+日|\\d+:\\d{2}(?:\\s*[AP]M)?');
     });
     const readCount = state.reads.length;
     await picker.click();
@@ -448,6 +707,13 @@ for (const locale of ['en', 'zh'] as const) {
       state.reads.slice(readCount).some((path) => path.includes('available_for_me=true')),
     ).toBe(true);
     await capture(page, 'api-model-names', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(dialog.locator('.api-model-option'));
+      await expectControlsInFrame(
+        dialog.locator('.api-model-browser button:visible'),
+        '.nb-sheet__body',
+      );
+    });
     const copyTarget = await nameButton.boundingBox();
     expect(copyTarget?.height).toBeGreaterThanOrEqual(44);
     expect(copyTarget?.width).toBeGreaterThanOrEqual(44);
@@ -459,29 +725,78 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(
       page.getByRole('button', { name: locale === 'zh' ? '更换模型' : 'Change model' }),
     ).toBeFocused();
-    await page
-      .getByText(locale === 'zh' ? '支持的接口' : 'Supported APIs', { exact: true })
-      .click();
+    const preflightReads = () =>
+      state.reads.slice(readCount).filter((path) => path.startsWith('/api/model-preflight?'));
+    expect(preflightReads()).toHaveLength(0);
+    await clickDisclosure(
+      page.getByText(locale === 'zh' ? '支持的接口' : 'Supported APIs', { exact: true }),
+    );
     await expect(page.getByText('/v1/embeddings', { exact: true })).toBeVisible();
-    await page
-      .getByText(locale === 'zh' ? '检查 API 接入' : 'Check API access', { exact: true })
+    const checks = page.getByRole('region', {
+      name: locale === 'zh' ? '调用前检查' : 'Before you call',
+    });
+    await expect(checks).toContainText(
+      locale === 'zh' ? '有可用的服务密钥' : 'A provider key is available',
+    );
+    expect(preflightReads()).toHaveLength(1);
+    await checks
+      .getByRole('button', { name: locale === 'zh' ? '重新预检' : 'Check again' })
       .click();
+    await expect.poll(() => preflightReads().length).toBe(2);
+    await expect(checks).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByText('GET /v1/models', { exact: false })).toBeVisible();
+    await clickDisclosure(
+      page.getByText(locale === 'zh' ? '检查 API 接入' : 'Check API access', { exact: true }),
+    );
     const check = page.locator('.api-access-check');
     await expect(check).toContainText('$NONBIRI_KEY');
     await expect(check).toContainText(`${USER_ORIGIN}/v1/models`);
     await expect(check).not.toContainText('my/model');
     await expect(check).not.toContainText(secret);
     await capture(page, 'api-curl', locale, metrics);
-    await page
-      .getByText(
+    await clickDisclosure(
+      page.getByText(
         locale === 'zh'
           ? '用脚本批量导入密钥和模型（进阶）'
           : 'Import keys and models with scripts (advanced)',
         { exact: true },
-      )
-      .click();
+      ),
+    );
     await expect(page.locator('.personal-automation-guide details')).toHaveAttribute('open', '');
     await capture(page, 'api-automation', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      const usage = page.locator('.api-model-example');
+      const type = usage.getByRole('combobox');
+      await expectWholeWords(usage.locator('.nb-wrapping-select__label'));
+      await type.selectOption('embeddings');
+      await expect(usage).toContainText('/v1/embeddings');
+      await type.press('ArrowUp');
+      await expect(usage).toContainText('/v1/chat/completions');
+
+      const snippets = page.locator('.personal-automation-guide .core-copy-value');
+      await expect(snippets.first()).toBeVisible();
+      expect(
+        await snippets.evaluateAll((items) =>
+          items.every((item) => {
+            const code = item.querySelector('code')!.getBoundingClientRect();
+            return code.width >= item.getBoundingClientRect().width - 1;
+          }),
+        ),
+      ).toBe(true);
+      const presets = page.locator('.api-client-presets');
+      await presets.locator('.nb-seg label').last().click();
+      const badges = presets.locator('.nb-badge');
+      await expect(badges).toHaveCount(2);
+      await expectWholeWords(badges);
+      await expectControlsInFrame(badges, '.api-client-preset-card');
+      await expectControlsInFrame(
+        page.locator('.api-client-row .nb-fold__body > a.nb-btn'),
+        '.nb-fold__body',
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        321,
+      );
+    });
 
     state.models = true;
     await page.goto(USER_ORIGIN);
@@ -546,6 +861,27 @@ for (const locale of ['en', 'zh'] as const) {
   });
 }
 for (const locale of ['en', 'zh'] as const) {
+  test(`the client instructions link leads to the address on first load ${locale}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('nb.lang', value), locale);
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    await mockHome(
+      page,
+      { key: false, models: false, charity: false, posts: 0, reads: [] },
+      locale,
+    );
+    await page.goto(`${USER_ORIGIN}/keys#client`);
+    await expect(page.locator('#client')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      page.getByRole('button', {
+        name: locale === 'zh' ? '复制API 地址' : 'Copy API address',
+      }),
+    ).toBeFocused();
+  });
+
   test(`logged-out home stays public ${locale}`, async ({ page }) => {
     const violations: string[] = [];
     page.on('console', (message) => {
@@ -576,6 +912,28 @@ for (const locale of ['en', 'zh'] as const) {
       }),
     ).toBeVisible();
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
+    for (const width of [305, 320, 920]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        const panel = page.locator('.home-intro');
+        const controls = panel.locator('h1, h2, .home-intro-site, .nb-btn');
+        await expectWholeWords(controls, '[A-Za-z]{2,}|公益|模型|统一|调用|地址|游戏|活动|登录');
+        await expectWholeWords(
+          panel.locator('p'),
+          '[A-Za-z]{3,}|大家|密钥|捐赠|公益|价格|条件|签到|领奖|收藏册|溢出港|夜班',
+        );
+        await expectControlsInFrame(controls, '.home-intro');
+        await expectControlsInFrame(panel.locator('p'), '.home-intro');
+        await expect(panel.locator('h2').nth(1)).toHaveText(
+          locale === 'zh' ? '统一调用地址' : 'One API address',
+        );
+        await expect(panel.locator('a')).toHaveAttribute('href', '/api/auth/discord/start');
+      });
+    }
+    await withEnlargedView(page, 320, 'text', async () => {
+      const login = page.locator('.home-intro > .nb-btn');
+      await expectWholeWords(login, '[A-Za-z]{3,}|登录');
+      await expect(login).toHaveAttribute('href', '/api/auth/discord/start');
+    });
     const metrics: unknown[] = [];
     await capture(page, 'home-logged-out', locale, metrics);
     const brand = page.getByRole('link', { name, exact: true });

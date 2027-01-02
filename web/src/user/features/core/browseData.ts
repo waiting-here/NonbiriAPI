@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   isPageNumber,
@@ -30,7 +31,7 @@ function exactRecord(value: unknown, allowed: readonly string[], label: string):
   const allowedKeys = new Set(allowed);
   if (
     Object.keys(record).some((key) => !allowedKeys.has(key)) ||
-    allowed.some((key) => !Object.hasOwn(record, key))
+    allowed.some((key) => !hasOwn(record, key))
   ) {
     invalidRequest(label);
   }
@@ -96,7 +97,7 @@ function numberedBindingPage(
   }
   const record = value as UnknownRecord;
   const allowed = ['data', 'next_cursor', 'pagination'] as const;
-  if (allowed.some((key) => !Object.hasOwn(record, key))) {
+  if (allowed.some((key) => !hasOwn(record, key))) {
     invalidResponse('key binding page');
   }
   if (record.next_cursor !== null) invalidResponse('key binding cursor');

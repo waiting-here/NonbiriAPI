@@ -44,7 +44,11 @@ function show(draw = receipt(), prefs = preferences, onAgain?: () => void) {
         audio={audio}
         english
         onClose={close}
-        onAgain={onAgain}
+        repeat={
+          onAgain
+            ? { poolName: 'Summer Fireworks', cost: '1 limited ticket', run: onAgain }
+            : undefined
+        }
       />,
     ),
   };
@@ -118,13 +122,38 @@ it('skip preserves all ten results without cue replay, draw-again, or automatic 
   expect(screen.getByRole('dialog', { name: cardById['a-chatgpt'].name_en })).toBeVisible();
 });
 
+it('announces a pause instead of offering an action that cannot run', () => {
+  show(receipt([item('l-chatgpt')]));
+  const status = () => document.querySelector('footer [aria-live]')?.textContent;
+  const pauseAndResume = (playing: string, paused: string) => {
+    expect(status()).toBe(playing);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(status()).toBe(paused);
+    advance(10000);
+    expect(status()).toBe(paused);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(status()).toBe(playing);
+  };
+  pauseAndResume('An encounter draws near', 'Paused');
+  deal(1);
+  advance(900);
+  expect(phase()).toBe('prelude');
+  pauseAndResume('1 / 1 · Playing automatically', '1 / 1 · Paused');
+  advance(1800);
+  pauseAndResume('1 / 1 · Your first encounter · let her finish', '1 / 1 · Paused');
+  advance(4800);
+  pauseAndResume('1 / 1 · Click anywhere to continue', '1 / 1 · Paused');
+});
+
 it('retains remaining scene time while the document is hidden', () => {
   show();
   advance(900);
   background(true);
+  expect(screen.getByText('Paused')).toBeInTheDocument();
   advance(10000);
   expect(phase()).toBe('gather');
   background(false);
+  expect(screen.getByText('An encounter draws near')).toBeInTheDocument();
   advance(1299);
   expect(phase()).toBe('gather');
   advance(1);
@@ -193,12 +222,24 @@ it('card-back hints are optional and N/R never expose their rarity early', () =>
 
 it('reduced motion opens the final receipt without cues or haptics and supports draw again', () => {
   const again = vi.fn();
-  show(receipt(), { ...preferences, reduced: true }, again);
+  show(receipt([item('a-chatgpt')]), { ...preferences, reduced: true }, again);
   expect(phase()).toBe('done');
   expect(cue).not.toHaveBeenCalled();
   expect(vibrate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Draw again' }));
+  expect(screen.getByText('1 new card · 0 reunion shards')).toBeInTheDocument();
+  const repeat = screen.getByRole('button', { name: 'Draw again' });
+  expect(repeat).toHaveAccessibleDescription('Summer Fireworks · 1 limited ticket');
+  expect(again).not.toHaveBeenCalled();
+  fireEvent.click(repeat);
   expect(again).toHaveBeenCalledTimes(1);
+});
+
+it('summarizes a single reunion without offering a new draw', () => {
+  show(receipt([item('a-chatgpt', true)]), { ...preferences, reduced: true });
+  expect(screen.getByText('0 new cards · 1 reunion shard')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Draw again|Draw ten more/ }),
+  ).not.toBeInTheDocument();
 });
 
 it('starts the gather cue once after strict lifecycle setup', () => {
@@ -246,6 +287,8 @@ it('holds every first rare encounter across skip, close, escape, card and surfac
   advance(2600);
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   expect(phase()).toBe('closeup');
+  const dialog = screen.getByRole('dialog');
+  dialog.scrollTop = 160;
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   advance(10000);
   expect(screen.getByRole('button', { name: 'Skip · view all' })).toBeDisabled();
@@ -254,6 +297,7 @@ it('holds every first rare encounter across skip, close, escape, card and surfac
   advance(10000);
   background(false);
   advance(2199);
+  expect(dialog.scrollTop).toBe(160);
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
   advance(1);
   fireEvent.click(screen.getByRole('button', { name: 'Skip · view all' }));
@@ -271,8 +315,12 @@ it('reduced motion keeps first encounters and every line without audiovisual eff
   advance(1800);
   expect(document.querySelector('.gacha-voice-after')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  const dialog = screen.getByRole('dialog');
+  dialog.scrollTop = 360;
   advance(4800);
+  expect(dialog.scrollTop).toBe(360);
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(dialog.scrollTop).toBe(0);
   expect(document.querySelector('.gacha-cinema__encounter')).toHaveAttribute(
     'data-card-id',
     'g-chatgpt',

@@ -3,6 +3,16 @@
   font-size: 0.875rem;
   min-width: 0;
 }
+.random-proof .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.random-proof .nb-btn {
+  white-space: normal;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: min(4%, var(--nb-space-4));
+}
 .random-proof p {
   margin-block: 0.7rem;
 }

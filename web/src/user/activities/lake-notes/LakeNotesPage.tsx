@@ -1,11 +1,15 @@
 import { CreditText } from '@shared/components/CreditText';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { GameBackLink } from '../../games/common/GameBackLink';
+import { useGameCenterReturn } from '../../components/directoryNavigation';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Note } from '@shared/components/ui/Note';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
@@ -48,6 +52,7 @@ import {
   type Quote,
 } from './api';
 
+import '../../games/games.css';
 import './platform.css';
 
 function RulesReload({ text }: { text: LakeText }) {
@@ -141,9 +146,11 @@ export function LakeExchange({
     setError(null);
     setReceipt(null);
   };
+  const disabled = refreshing || view.readonly || !available || quoting;
   const preview = async () => {
-    if (locked || refreshing || view.readonly || !available || quoting || !validQuantity) return;
-    resetPreview();
+    if (locked || disabled || !validQuantity) return;
+    // Preserve the space below the form while the next quote loads. Shrinking
+    // a page scrolled to the end would move the button between clicks.
     setQuoting(true);
     try {
       const result = await economySessionRequest(
@@ -160,8 +167,10 @@ export function LakeExchange({
         result.wallet.game_milli !== view.wallet.game_milli
       )
         await client.invalidateQueries({ queryKey: lakeKeys(account) });
+      resetPreview();
       setProposal(result);
     } catch (e) {
+      resetPreview();
       setError(e);
     } finally {
       setQuoting(false);
@@ -172,8 +181,7 @@ export function LakeExchange({
       operation.mutate(operation.variables);
       return;
     }
-    if (!quote || view.readonly || refreshing || locked || !available || insufficientAllowance)
-      return;
+    if (!quote || disabled || locked || insufficientAllowance) return;
     operation.mutate({
       direction: quote.direction,
       quantity: quote.quantity,
@@ -193,7 +201,6 @@ export function LakeExchange({
   const rate = available && !unknown ? settings.exchanges[direction] : null;
   const rateUnits = rate ? directionUnits[direction] : null;
   const conflict = stale || operation.outcome === 'conflict';
-  const disabled = refreshing || view.readonly || !available;
   const sourceBalance = rateUnits
     ? rateUnits[0] === 'coins'
       ? view.profile.coins
@@ -205,6 +212,7 @@ export function LakeExchange({
       {rate && rateUnits ? (
         <p>
           <CreditText
+            wrapThousands
             i18nKey="user.lakeNotes.exchangeHelp"
             amounts={{
               sourceAmount: formatCredits(unitsToNatural(rate.source_amount, rateUnits[0])),
@@ -217,6 +225,7 @@ export function LakeExchange({
       {rateUnits && sourceBalance !== null ? (
         <p className="lake-source-balance">
           <CreditText
+            wrapThousands
             i18nKey="user.lakeNotes.sourceBalance"
             amounts={{ amount: formatCredits(unitsToNatural(sourceBalance, rateUnits[0])) }}
             values={{ unit: text(rateUnits[0]) }}
@@ -227,6 +236,7 @@ export function LakeExchange({
         rate.daily_source_limit ? (
           <p>
             <CreditText
+              wrapThousands
               i18nKey="user.lakeNotes.dailyLimit"
               amounts={{
                 amount: formatCredits(unitsToNatural(rate.daily_source_limit, rateUnits[0])),
@@ -240,6 +250,7 @@ export function LakeExchange({
       ) : null}
       <form
         className="lake-form"
+        aria-busy={quoting || undefined}
         onChange={resetPreview}
         noValidate
         onSubmit={(e) => {
@@ -247,25 +258,21 @@ export function LakeExchange({
           void preview();
         }}
       >
-        <fieldset disabled={locked || refreshing || view.readonly || quoting}>
+        <fieldset disabled={locked || refreshing || view.readonly}>
           <Field label={text('direction')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
-                value={direction}
+                value={direction ?? ''}
+                disabled={quoting}
+                options={[
+                  ...(!available && direction
+                    ? [{ value: direction, label: text(direction), disabled: true }]
+                    : []),
+                  ...enabled.map((d) => ({ value: d, label: text(d) })),
+                ]}
                 onChange={(e) => setDirection(e.target.value as Direction)}
-              >
-                {!available && direction ? (
-                  <option value={direction} disabled>
-                    {text(direction)}
-                  </option>
-                ) : null}
-                {enabled.map((d) => (
-                  <option key={d} value={d}>
-                    {text(d)}
-                  </option>
-                ))}
-              </select>
+              />
             )}
           </Field>
           <Field label={text('batches')} error={validQuantity ? undefined : text('batchInvalid')}>
@@ -274,6 +281,7 @@ export function LakeExchange({
                 {...props}
                 inputMode="numeric"
                 value={quantity}
+                readOnly={quoting}
                 onChange={(e) => setQuantity(e.target.value)}
                 required
               />
@@ -283,6 +291,8 @@ export function LakeExchange({
             type="submit"
             className="nb-btn nb-btn--secondary"
             disabled={!available || !validQuantity}
+            aria-disabled={quoting || undefined}
+            aria-busy={quoting || undefined}
           >
             {text('quote')}
           </button>
@@ -291,6 +301,7 @@ export function LakeExchange({
       {summary && pair ? (
         <p className="lake-quote" role="status">
           <CreditText
+            wrapThousands
             i18nKey={receipt ? 'user.lakeNotes.receiptAmounts' : 'user.lakeNotes.quoteAmounts'}
             amounts={{
               sourceAmount: formatCredits(unitsToNatural(summary.source_amount, pair[0])),
@@ -304,6 +315,7 @@ export function LakeExchange({
         <div className="lake-daily-allowance">
           <p>
             <CreditText
+              wrapThousands
               i18nKey="user.lakeNotes.dailyRemaining"
               amounts={{
                 amount: formatCredits(
@@ -313,7 +325,11 @@ export function LakeExchange({
               values={{ unit: text(allowanceUnit) }}
             />
           </p>
-          <p>{text('dailyReset', { time: formatTime(allowance.daily_reset_at) })}</p>
+          <p>
+            <BreakableDateText
+              value={text('dailyReset', { time: formatTime(allowance.daily_reset_at) })}
+            />
+          </p>
           {insufficientAllowance ? <p role="status">{text('dailyLimitReached')}</p> : null}
         </div>
       ) : null}
@@ -330,7 +346,7 @@ export function LakeExchange({
           <p role="status">{text('directionClosed')}</p>
         ) : conflict ? (
           <p role="status">{text(fishing ? 'exchangeFishing' : 'exchangeConflict')}</p>
-        ) : !quote && !quoting && validQuantity ? (
+        ) : !quote && validQuantity ? (
           <p className="lake-exchange-hint">{text('previewFirst')}</p>
         ) : null
       ) : null}
@@ -352,6 +368,7 @@ export function LakeExchange({
 
 function LakeContent({ account }: { account: string }) {
   const navigate = useNavigate();
+  const returnState = useGameCenterReturn();
   const { t: text, language } = useLakeCopy(),
     client = useQueryClient();
   const query = useQuery({
@@ -469,11 +486,7 @@ function LakeContent({ account }: { account: string }) {
     return (
       <div className="page lake-page">
         <PageHeader
-          back={
-            <Link className="game-back-link lake-back" to="/games">
-              {text('back')}
-            </Link>
-          }
+          back={<GameBackLink className="game-back-link lake-back" label={text('back')} />}
           title={text('title')}
         />
         {reload ? (
@@ -589,11 +602,7 @@ function LakeContent({ account }: { account: string }) {
   return (
     <div className="page lake-page">
       <PageHeader
-        back={
-          <Link className="game-back-link lake-back" to="/games">
-            {text('back')}
-          </Link>
-        }
+        back={<GameBackLink className="game-back-link lake-back" label={text('back')} />}
         title={text('title')}
         actions={
           <GameWallets
@@ -638,7 +647,7 @@ function LakeContent({ account }: { account: string }) {
           resume,
           pause,
           checkSaved,
-          exit: () => void navigate('/games'),
+          exit: () => void navigate('/games', { state: returnState }),
           notice: notice(),
           blocked: () => blocked,
           busy: () =>

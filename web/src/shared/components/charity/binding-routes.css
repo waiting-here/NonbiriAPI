@@ -60,6 +60,12 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
+.binding-routes__interface li > span {
+  display: inline-block;
+  max-width: 100%;
+  word-break: keep-all;
+  text-wrap: balance;
+}
 .binding-routes__attention {
   display: inline-block;
   margin-inline-start: var(--nb-space-2);

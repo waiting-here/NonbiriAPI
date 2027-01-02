@@ -27,6 +27,11 @@
   backdrop-filter: blur(14px);
 }
 
+.site-header[data-inline] {
+  position: relative;
+  top: auto;
+}
+
 .site-actions {
   display: flex;
   align-items: center;
@@ -127,6 +132,13 @@
   text-transform: uppercase;
 }
 
+@container (width < 14rem) {
+  .nb-page-header__back {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
 .nb-page-header__back a:not(.game-back-link) {
   display: inline-flex;
   align-items: center;
@@ -135,6 +147,12 @@
   color: var(--nb-color-text-muted);
   text-decoration: none;
   min-height: 32px;
+}
+@container (width < 9rem) {
+  .nb-page-header__back a:not(.game-back-link) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    gap: 0.2em;
+  }
 }
 .nb-page-header__back a:not(.game-back-link)::before {
   content: '←' / '';
@@ -653,7 +671,8 @@ tr:first-child td {
 }
 
 .pagination > span {
-  min-width: 5rem;
+  min-width: min(5rem, 100%);
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
   font-size: 0.86rem;
   text-align: center;
@@ -824,6 +843,7 @@ tr:first-child td {
 }
 
 .auth-shell {
+  container: admin-auth / inline-size;
   min-height: 100vh;
   background-color: var(--nb-color-bg);
   background-image: var(--nb-portal-glow);
@@ -832,6 +852,7 @@ tr:first-child td {
 
 .auth-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: calc(100vh - 3.85rem);
   place-items: center;
   padding: 2rem 1rem 4rem;
@@ -851,6 +872,7 @@ tr:first-child td {
 
 .login-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-top: 1.25rem;
 }
@@ -858,10 +880,146 @@ tr:first-child td {
 .login-form .error-state {
   min-height: auto;
 }
+.login-form > .field-error {
+  text-wrap: balance;
+}
+.login-card h1 {
+  text-wrap: balance;
+}
+.login-card :is(.page-description, .field-error):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container admin-auth (width < 11rem) {
+  .login-card h1 {
+    font-size: clamp(1.25rem, 16cqi, 1.75rem);
+  }
+}
+/* WebKit can resolve cqi before root zoom. Use the lower bound when
+ * the actual card would otherwise wrap inside the first word. */
+@container admin-auth (width < 8rem) {
+  .login-card h1 {
+    font-size: 1.25rem;
+  }
+}
+@container admin-auth (width < 5rem) {
+  .login-card h1 {
+    font-size: min(1.25rem, 32px);
+  }
+  .login-card .eyebrow {
+    font-size: min(0.76rem, 20px);
+    letter-spacing: 0.03em;
+  }
+  .login-card :is(.page-description, .field-error, .nb-field__label):lang(en) {
+    font-size: min(0.84rem, 22px);
+  }
+}
 
-.shell-error {
-  width: 100%;
-  padding: 0.8rem 1rem 0;
+@container admin-auth (width < 12rem) {
+  .login-card .login-form > .field-error {
+    font-size: min(0.84rem, 16px);
+    line-height: 1.35;
+  }
+}
+/* Prioritize the field and its feedback even when the viewport grows
+ * past the compact breakpoint. The page reserves space for the header. */
+.login-form .nb-field input[aria-describedby]:focus-visible {
+  scroll-margin-block-start: 0;
+}
+@media (height <= 32rem) {
+  .login-form {
+    gap: min(1rem, 10px);
+  }
+  .login-form :is(.nb-input, .nb-btn) {
+    min-height: min(2.5rem, 48px);
+    font-size: min(1rem, 18px);
+    padding-block: 0.25em;
+  }
+  .login-card .login-form > .field-error {
+    font-size: min(0.84rem, 16px);
+    line-height: 1.35;
+  }
+  @container admin-auth (width < 7rem) {
+    .login-card .login-form > .field-error {
+      font-size: min(0.84rem, 14px);
+      line-height: 1.22;
+    }
+  }
+}
+
+/* A custom site name may take several lines. Show the title first
+ * when the skip link lands in a shallow window. */
+@media (height <= 38rem) {
+  .auth-main,
+  .login-card {
+    padding-top: 0.5rem;
+  }
+  .login-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .login-card h1 {
+    order: -1;
+    margin-bottom: 0.25rem;
+    font-size: min(1.5rem, 32px);
+  }
+}
+
+@container admin-auth (width < 17rem) {
+  .auth-main {
+    padding-inline: 3%;
+  }
+  .login-card {
+    padding-inline: 2%;
+  }
+  .login-form .nb-input {
+    padding-inline: min(0.75rem, 5%);
+    min-width: 0;
+  }
+  .login-form > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: min(1rem, 4%);
+  }
+}
+
+.nb-signout-warning {
+  container: signout / inline-size;
+  min-width: 0;
+  scroll-margin-block: var(--nb-header-height, 0px) min(2vh, 8px);
+  padding: min(var(--nb-space-3), 8px) min(var(--nb-space-4), 4%);
+  border: 1px solid color-mix(in srgb, var(--nb-color-warning) 35%, transparent);
+  border-radius: min(var(--nb-radius-md), 12px);
+  background: var(--nb-color-warning-soft);
+  overflow-wrap: anywhere;
+}
+
+.nb-user-shell > .nb-signout-warning {
+  width: min(94%, var(--nb-content-readable));
+  margin: min(2vh, var(--nb-space-4)) auto 0;
+}
+.login-card > .nb-signout-warning {
+  order: -2;
+  margin-bottom: var(--nb-space-3);
+}
+.nb-signout-warning p {
+  margin: 0;
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.4;
+}
+.nb-signout-warning p:first-child {
+  font-weight: 600;
+  text-wrap: balance;
+}
+.nb-signout-warning p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container signout (width < 14rem) {
+  .nb-signout-warning p {
+    font-size: min(var(--nb-font-size-sm), 14px);
+    line-height: 1.25;
+  }
 }
 
 .shell-overlay {
@@ -992,7 +1150,14 @@ tr:first-child td {
   display: grid;
   gap: 0.15rem;
   font-size: 0.82rem;
-  white-space: nowrap;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.token-buckets :is(.token-bucket-label, .mono) {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 
 .token-bucket-label {

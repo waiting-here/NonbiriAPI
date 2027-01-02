@@ -68,6 +68,48 @@ vi.mock('./useConnectionOperation', () => ({
   }),
 }));
 describe('directory model batch', () => {
+  it('identifies different grants of the same endpoint even with identical display names', async () => {
+    const entry = {
+      id: '11',
+      note: 'Shared entry',
+      connector_type: 'openai-compatible',
+    } as Endpoint;
+    const grant = (id: string) =>
+      ({
+        id,
+        endpoint_id: entry.id,
+        note: 'Same label',
+        display_head: 'head',
+        display_tail: 'tail',
+        native_services: ['chat_completions'],
+      }) as EndpointKey;
+    const view = await renderWithProviders(
+      <PresetModelRow
+        accountId="1"
+        editableUpstream
+        grantsByEntry
+        mapping={{
+          model_id: 'same-model',
+          entries: ['21', '22'].map((entry_id) => ({
+            entry_id,
+            upstream_model_id: 'same-model',
+            native_services: [],
+          })),
+        }}
+        entries={{ '21': entry, '22': entry }}
+        grants={{ '21': grant('21'), '22': grant('22') }}
+      />,
+      { station: 'user', role: 'user' },
+    );
+    const first = screen.getByRole('checkbox', { name: /Shared entry.*#21.*Same label/ });
+    const second = screen.getByRole('checkbox', { name: /Shared entry.*#22.*Same label/ });
+    await view.user.click(first);
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+    expect(screen.queryByRole('textbox', { name: /Shared entry.*#21/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Shared entry.*#22/ })).toHaveValue('same-model');
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
   it('uses only compatible Chat in editable mappings and allows manual Responses', async () => {
     mocks.connector = 'openai-chat-completions';
     const view = await renderWithProviders(

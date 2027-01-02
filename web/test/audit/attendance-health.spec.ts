@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import type { AttendancePeriod, SignInResult } from '../../src/shared/attendance/api';
 
 test.skip(process.env.NONBIRI_V136_BROWSER !== '1', 'Requires the isolated v1.3.6 fixture.');
@@ -18,7 +24,11 @@ type Fixture = {
 const fixture = () =>
   JSON.parse(readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8')) as Fixture;
 
-async function session(browser: Browser, role: 'owner' | 'admin' | 'steward') {
+async function session(
+  browser: Browser,
+  role: 'owner' | 'admin' | 'steward',
+  language: 'zh' | 'en' = 'en',
+) {
   const f = fixture();
   const origin = role === 'admin' ? f.admin_url : f.user_url;
   const cookie =
@@ -40,10 +50,10 @@ async function session(browser: Browser, role: 'owner' | 'admin' | 'steward') {
       sameSite: 'Lax',
     },
   ]);
-  await context.addInitScript(() => {
-    localStorage.setItem('nb.lang', 'en');
+  await context.addInitScript((lang) => {
+    localStorage.setItem('nb.lang', lang);
     localStorage.setItem('nb.theme', 'light');
-  });
+  }, language);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -133,6 +143,55 @@ test('owner, admin and steward release cooldowns and show consistent station tim
   }
 });
 
+test('Chinese activity switches keep the last two characters together at large text sizes', async ({
+  browser,
+}) => {
+  const { page, context, origin } = await session(browser, 'admin', 'zh');
+  try {
+    await page.goto(origin + '/activities');
+    const heading = page.locator('.nb-toggle__text strong').filter({ hasText: /^启用低保活动$/ });
+    await expect(heading).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      const lines = await heading.evaluate((el) => {
+        const text = el.firstChild!;
+        const range = document.createRange();
+        range.setStart(text, text.textContent!.length - 2);
+        range.setEnd(text, text.textContent!.length);
+        return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+      });
+      expect(lines).toBe(1);
+      await expectControlsInFrame(heading, '.nb-toggle');
+      const toggle = page.locator('.nb-toggle').filter({ has: heading });
+      const track = toggle.locator('.nb-toggle__indicator');
+      const control = toggle.getByRole('switch');
+      const initial = await control.isChecked();
+      const knobGap = () =>
+        track.evaluate((el) => {
+          const knob = getComputedStyle(el, '::after');
+          const box = el.getBoundingClientRect();
+          const top = parseFloat(knob.top);
+          const x =
+            parseFloat(knob.left) +
+            new DOMMatrix(knob.transform === 'none' ? '' : knob.transform).e;
+          const bottom = box.height - top - parseFloat(knob.height);
+          const side = el.parentElement!.hasAttribute('data-selected')
+            ? box.width - x - parseFloat(knob.width)
+            : x;
+          return Math.max(top, bottom, side) - Math.min(top, bottom, side);
+        });
+      await expect.poll(knobGap).toBeLessThan(1);
+      await heading.click();
+      await expect(control).toBeChecked({ checked: !initial });
+      await expect.poll(knobGap).toBeLessThan(1);
+      await track.click();
+      await expect(control).toBeChecked({ checked: initial });
+      await expect.poll(knobGap).toBeLessThan(1);
+    });
+  } finally {
+    await context.close();
+  }
+});
+
 test('admin configures sparse periods and the seventh independent sign-in automatically awards', async ({
   browser,
 }) => {
@@ -144,29 +203,107 @@ test('admin configures sparse periods and the seventh independent sign-in automa
     await expect(
       admin.page.getByRole('switch', { name: 'Master enabled', exact: true }),
     ).toBeChecked();
+    const saveSettings = admin.page.getByRole('button', {
+      name: 'Save activity settings',
+      exact: true,
+    });
+    await withEnlargedView(admin.page, 320, 'text', async () => {
+      const destinations = admin.page.locator('.activities-admin-page .nb-page-header .nb-btn');
+      await expectWholeWords(destinations);
+      await expectControlsInFrame(destinations, '.activities-admin-page');
+      const dates = admin.page.locator('.activity-thursday-time > span');
+      await expect(dates).toHaveCount(2);
+      await expectControlsInFrame(dates, '.activity-thursday-time');
+      const actions = admin.page.locator('.nb-savebar__actions button');
+      await expect(actions).toHaveCount(2);
+      await expectWholeWords(actions);
+      await expectControlsInFrame(actions, '.nb-savebar');
+      await actions.first().focus();
+      await admin.page.keyboard.press('Tab');
+      await expect(saveSettings).toBeFocused();
+      await expect(saveSettings).toBeInViewport();
+    });
     const [enabled] = await Promise.all([
       admin.page.waitForResponse(
         (r) => r.url().endsWith('/admin/api/activities/config') && r.request().method() === 'PATCH',
       ),
-      admin.page.getByRole('button', { name: 'Save activity settings', exact: true }).click(),
+      saveSettings.click(),
     ]);
     expect(enabled.ok()).toBe(true);
     const management = admin.page.getByRole('region', { name: 'Sign-in activities', exact: true });
     await expect(management.getByText('No sign-in activities', { exact: true })).toBeVisible();
     await management.getByRole('button', { name: 'Create activity', exact: true }).click();
     const dialog = admin.page.getByRole('dialog');
+    const tiers = dialog.locator('.attendance-editor__tiers');
+    const amount = tiers.locator('.reward-item input');
+    await expect(amount).toHaveValue('100');
+    for (const mode of ['text', 'page', 'both'] as const) {
+      await withEnlargedView(admin.page, 320, mode, async () => {
+        await expectReadableNumbers(tiers.locator('input'), '.attendance-editor__tier');
+        await expectControlsInFrame(tiers.locator('button'), '.attendance-editor__tiers');
+        await expectWholeWords(tiers.locator('button, label'));
+        const overflow = await dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(1);
+        await amount.fill('8999999999999.125');
+        const reading = tiers.locator('.nb-number-entry__reading');
+        await expect(reading).toContainText('8,999,999,999,999.125');
+        await expectControlsInFrame(reading, '.attendance-editor__tier');
+        await expect(amount).toHaveValue('8999999999999.125');
+        await amount.fill('100');
+        await expect(reading).toHaveCount(0);
+      });
+    }
     const title = 'Slow afternoons · Seven days together';
     await dialog.getByRole('textbox', { name: 'Activity title' }).fill(title);
     await dialog
       .getByRole('textbox', { name: 'Description', exact: true })
       .fill('A daily moment with our five companions. **Rewards arrive with your sign-in.**');
+    const starts = dialog.getByLabel('Start date', { exact: true });
+    const ends = dialog.getByLabel('End date', { exact: true });
+    const firstDay = await starts.inputValue();
+    const lastDay = await ends.inputValue();
+    const extend = dialog.getByRole('button', { name: 'Extend to ' + lastDay });
+    // Inserting the extension action must not collapse the controls needed to fix the dates.
+    for (const automatic of [false, true]) {
+      await ends.fill(firstDay);
+      await expect(extend).toBeVisible();
+      await expect(starts).toBeVisible();
+      await expect(ends).toBeVisible();
+      if (automatic) await extend.click();
+      else await ends.fill(lastDay);
+      await expect(extend).toHaveCount(0);
+      await expect(starts).toBeVisible();
+      await expect(starts).toHaveValue(firstDay);
+      await expect(ends).toBeVisible();
+      await expect(ends).toHaveValue(lastDay);
+    }
     await dialog.getByRole('spinbutton', { name: 'Required days' }).fill('8');
     await dialog.getByRole('button', { name: 'Save activity' }).click();
     await expect(dialog).toContainText('the date range must cover the highest reward day');
     await expect(dialog.getByRole('textbox', { name: 'Activity title' })).toHaveValue(title);
     await dialog.getByRole('spinbutton', { name: 'Required days' }).fill('1');
+    const originalSize = admin.page.viewportSize()!;
+    await admin.page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole('button', { name: 'Add milestone' }).click();
-    await dialog.getByRole('spinbutton', { name: 'Required days' }).nth(1).fill('7');
+    const newTier = tiers.locator('.attendance-editor__tier').nth(1);
+    const days = newTier.getByRole('spinbutton', { name: 'Required days' });
+    await expect(days).toBeFocused();
+    await days.fill('7');
+    await newTier.getByRole('button', { name: 'Add reward' }).click();
+    const items = newTier.locator('.reward-item');
+    const added = items.nth(1).getByLabel('Quantity');
+    await expect(added).toBeFocused();
+    await expect(added).toBeInViewport({ ratio: 0.98 });
+    expect(
+      await added.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+      }),
+    ).toBe(true);
+    await items.nth(1).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toBeFocused();
+    await admin.page.setViewportSize(originalSize);
     await dialog.getByRole('checkbox', { name: 'Day 7', exact: true }).check();
     await dialog.getByLabel('Image source').selectOption('collection');
     await dialog.getByLabel('Image', { exact: true }).selectOption('r');

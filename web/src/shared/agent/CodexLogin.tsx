@@ -24,7 +24,7 @@ export function CodexLogin({ login }: { login: Login }) {
             {(props) => (
               <input
                 {...props}
-                className="mono"
+                className="mono agent-login-code"
                 readOnly
                 value={login.user_code ?? ''}
                 autoComplete="off"

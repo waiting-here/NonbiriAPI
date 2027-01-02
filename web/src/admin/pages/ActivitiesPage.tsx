@@ -1,4 +1,5 @@
 import { useFundStatus } from '../features/creditfund/useFundStatus';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { useLocation } from 'react-router';
 import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
 import { ActivityFeedback } from '../features/activities/ActivityFeedback';
@@ -39,6 +40,7 @@ import {
   PanelHead,
   SaveBar,
   StatusBadge,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { formatCredits } from '../../user/games/common/strict';
@@ -817,7 +819,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           }
                         >
                           {(props) => (
-                            <Affix
+                            <NumberEntry
                               {...props}
                               unit={t('admin.activities.units.credits')}
                               inputMode="decimal"
@@ -1046,34 +1048,36 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 <>
                   <Field size="short" label={t('admin.activities.pools.filterType')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={poolType}
                         disabled={!scopeReady}
                         onChange={(event) =>
                           commitPoolFilters(event.target.value as '' | Pool['pool_type'], poolState)
                         }
-                      >
-                        <option value="">{t('admin.activities.pools.allTypes')}</option>
-                        <option value="welfare">{poolTypeLabels.welfare}</option>
-                        <option value="thursday">{poolTypeLabels.thursday}</option>
-                      </select>
+                        options={[
+                          { value: '', label: t('admin.activities.pools.allTypes') },
+                          { value: 'welfare', label: poolTypeLabels.welfare },
+                          { value: 'thursday', label: poolTypeLabels.thursday },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field size="short" label={t('admin.activities.pools.filterState')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={poolState}
                         disabled={!scopeReady}
                         onChange={(event) =>
                           commitPoolFilters(poolType, event.target.value as '' | Pool['state'])
                         }
-                      >
-                        <option value="">{t('admin.activities.pools.allStates')}</option>
-                        <option value="open">{poolStateLabels.open}</option>
-                        <option value="closed">{poolStateLabels.closed}</option>
-                      </select>
+                        options={[
+                          { value: '', label: t('admin.activities.pools.allStates') },
+                          { value: 'open', label: poolStateLabels.open },
+                          { value: 'closed', label: poolStateLabels.closed },
+                        ]}
+                      />
                     )}
                   </Field>
                   {poolType || poolState ? (

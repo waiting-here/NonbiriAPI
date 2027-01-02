@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { Icon, type IconName } from '@shared/components/Icon';
 import { GameMoney } from '../common/GameMoney';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameWallets } from '../common/GameWallets';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameToolbar } from '../common/GameToolbar';
@@ -20,6 +21,7 @@ import { CatchLeaderboard } from './Leaderboard';
 import { CatchCatalog, CatchDialog } from './CatchDialogs';
 import { CatchHelp } from './CatchHelp';
 import { useCatchText } from './copy';
+import { useCatchViewport } from './useCatchViewport';
 import '../games.css';
 import './catch.css';
 import './polish.css';
@@ -227,6 +229,7 @@ function Round({
   const terminal = !!session?.terminal,
     active = !!session?.active,
     counting = session?.countdown != null;
+  useCatchViewport(field, (counting || active) && !session?.error);
   const title =
     result?.status === 'completed'
       ? t('这回换你，稳稳接住了！', 'Your turn to save the day!')
@@ -311,44 +314,6 @@ function Round({
               audio={audio}
               onCatch={onCatch}
             />
-            <div className="stage-top">
-              <span>
-                {
-                  [
-                    t('第一幕 · 温柔的开场', 'Act I · A gentle opening'),
-                    t('第二幕 · 不是雨，是八股', 'Act II · Raining phrases'),
-                    t('第三幕 · 极其极其极其', 'Act III · Extremely extreme'),
-                  ][Math.min(2, Math.floor(state.tick / HZ / 30))]
-                }
-              </span>
-              <span className="combo">
-                {!session
-                  ? t('接物机待命', 'Ready to catch')
-                  : state.combo
-                    ? state.combo +
-                      t(' 连击 · ×', ' combo · ×') +
-                      (1 + Math.min(2, Math.floor(state.combo / 5)))
-                    : t('连击从下一句开始', 'A new combo starts next')}
-              </span>
-            </div>
-            <div className="effect-bar" aria-label={t('生效中的道具', 'Active power-ups')}>
-              {(['shield', 'slow', 'magnet', 'double'] as const)
-                .filter((key) => state.effects[key] > state.tick)
-                .map((key, index) => (
-                  <span className="effect-pill" key={key}>
-                    {
-                      [
-                        t('护盾', 'Shield'),
-                        t('降速', 'Slow'),
-                        t('磁吸', 'Magnet'),
-                        t('双倍', 'Double'),
-                      ][(['shield', 'slow', 'magnet', 'double'] as const).indexOf(key)]
-                    }{' '}
-                    {Math.ceil((state.effects[key] - state.tick) / HZ)}s
-                    <span className="sr-only">{index + 1}</span>
-                  </span>
-                ))}
-            </div>
             {counting && (
               <div key={session?.countdown} className="catch-countdown" aria-live="assertive">
                 {session?.countdown === 0 ? t('接！', 'Go!') : session?.countdown}
@@ -401,7 +366,7 @@ function Round({
                           {entry && (
                             <>
                               {' '}
-                              · <GameMoney value={entry.price} />
+                              · <GameMoney value={entry.price} wrapThousands />
                             </>
                           )}
                         </>
@@ -552,8 +517,11 @@ function Round({
               <span className="ability-symbol">
                 <Icon name="shield" />
               </span>
-              <span>
+              <span className="ability-copy">
                 <b>{t('稳稳护场', 'Steady shield')}</b>
+                <span className="ability-count" aria-hidden="true">
+                  {state.charge} / 10
+                </span>
                 <small>
                   {state.charge >= 10
                     ? coarse
@@ -570,6 +538,46 @@ function Round({
                 style={{ width: Math.min(100, state.charge * 10) + '%' }}
               />
             </button>
+          </div>
+          <div className="play-info">
+            <div className="stage-top">
+              <span>
+                {
+                  [
+                    t('第一幕 · 温柔的开场', 'Act I · A gentle opening'),
+                    t('第二幕 · 不是雨，是八股', 'Act II · Raining phrases'),
+                    t('第三幕 · 极其极其极其', 'Act III · Extremely extreme'),
+                  ][Math.min(2, Math.floor(state.tick / HZ / 30))]
+                }
+              </span>
+              <span className="combo">
+                {!session
+                  ? t('接物机待命', 'Ready to catch')
+                  : state.combo
+                    ? state.combo +
+                      t(' 连击 · ×', ' combo · ×') +
+                      (1 + Math.min(2, Math.floor(state.combo / 5)))
+                    : t('连击从下一句开始', 'A new combo starts next')}
+              </span>
+            </div>
+            <div className="effect-bar" aria-label={t('生效中的道具', 'Active power-ups')}>
+              {(['shield', 'slow', 'magnet', 'double'] as const)
+                .filter((key) => state.effects[key] > state.tick)
+                .map((key, index) => (
+                  <span className="effect-pill" key={key}>
+                    {
+                      [
+                        t('护盾', 'Shield'),
+                        t('降速', 'Slow'),
+                        t('磁吸', 'Magnet'),
+                        t('双倍', 'Double'),
+                      ][(['shield', 'slow', 'magnet', 'double'] as const).indexOf(key)]
+                    }{' '}
+                    {Math.ceil((state.effects[key] - state.tick) / HZ)}s
+                    <span className="sr-only">{index + 1}</span>
+                  </span>
+                ))}
+            </div>
           </div>
           <p className="below-note">
             <Icon name="spark" />
@@ -730,6 +738,7 @@ export function SteadyCatchGame() {
     modalResume = useRef<Promise<void> | null>(null),
     modalSequence = useRef(0);
   const [audio] = useState(() => new CatchAudio());
+  useRankingDestination(snapshot.isPending || catalog.isPending || current.isPending);
   const [catalogScope, setCatalogScope] = useState<'all' | 'round'>('all');
   const [catalogCaught, setCatalogCaught] = useState<string[]>([]);
   useEffect(() => () => audio.dispose(), [audio]);
@@ -794,7 +803,7 @@ export function SteadyCatchGame() {
   const settings = snapshot.data?.steadycatch;
   const enabled = !!(snapshot.data?.gamesEnabled && settings?.enabled && settings.available);
   return (
-    <main className="game-page catch-game">
+    <div className="game-page catch-game">
       <div className="app">
         <div className="catch-navigation">
           <GameBackLink className="catch-back" />
@@ -912,6 +921,6 @@ export function SteadyCatchGame() {
         )}
         <CatchHelp open={dialog === 'help'} onClose={closeDialog} />
       </div>
-    </main>
+    </div>
   );
 }

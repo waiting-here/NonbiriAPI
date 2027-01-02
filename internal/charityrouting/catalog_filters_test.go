@@ -2,6 +2,7 @@ package charityrouting
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
@@ -60,6 +62,10 @@ func TestCatalogIndependentLevelPersonalAndResourceFilters(t *testing.T) {
 		{"denied to me", CatalogFilter{AllowedForMe: &no}, []string{"b", "c"}},
 		{"resources available", CatalogFilter{CurrentlyAvailable: &yes}, []string{"a", "b"}},
 		{"resources unavailable", CatalogFilter{CurrentlyAvailable: &no}, []string{"c", "d"}},
+		{"both available", CatalogFilter{CurrentlyAvailable: &yes, AvailableForMe: &yes}, []string{"a"}},
+		{"denied despite supply", CatalogFilter{CurrentlyAvailable: &yes, AvailableForMe: &no}, []string{"b"}},
+		{"no supply for either", CatalogFilter{CurrentlyAvailable: &no, AvailableForMe: &no}, []string{"c", "d"}},
+		{"cannot use missing supply", CatalogFilter{CurrentlyAvailable: &no, AvailableForMe: &yes}, []string{}},
 		{"page defaults", CatalogFilter{AllowedForMe: &yes, CurrentlyAvailable: &yes}, []string{"a"}},
 		{"denied but resources available", CatalogFilter{AllowedForMe: &no, CurrentlyAvailable: &yes}, []string{"b"}},
 		{"allowed but resources unavailable", CatalogFilter{AllowedForMe: &yes, CurrentlyAvailable: &no}, []string{"d"}},
@@ -108,6 +114,9 @@ func TestCatalogFilteredCountAndProjectionFollowResourceChangesWithoutWrites(t *
 		var before, after int64
 		if err := env.store.DB().QueryRow(`SELECT total_changes()`).Scan(&before); err != nil {
 			t.Fatal(err)
+		}
+		if usable, err := env.service.hasUsableModel(ctx, env.caller); err != nil || usable != want {
+			t.Fatalf("onboarding: got %v want %v err=%v", usable, want, err)
 		}
 		for _, available := range []bool{false, true} {
 			page, err := env.service.Catalog(ctx, env.caller, CatalogFilter{CurrentlyAvailable: &available}, pagination.Default())
@@ -410,6 +419,12 @@ func TestCatalogFiltersSiteAndCallerOperationsBeforePaging(t *testing.T) {
 			t.Fatalf("vector: %+v", model)
 		}
 	}
+	// A missing operation does not rule out other operations on that model.
+	for _, model := range check(CatalogFilter{ModelType: &vector, AvailableForMe: &no}, "13", "2", 3) {
+		if model.AvailableForMe || !reflect.DeepEqual(model.UsableTypes, modeltype.Default()) {
+			t.Fatalf("personal vector filter lost another operation: %+v", model)
+		}
+	}
 	check(CatalogFilter{ModelType: &responses, CurrentlyAvailable: &yes}, "13", "2", 3)
 	other := check(CatalogFilter{ModelType: &chat, AvailableForMe: &yes}, "11", "2", 1)
 	if !other[0].AvailableForMe || !other[0].CurrentlyAvailable || other[0].Model != "demo12" {
@@ -433,16 +448,68 @@ func TestCatalogFiltersSiteAndCallerOperationsBeforePaging(t *testing.T) {
 	}
 }
 
+func TestCatalogDonorRecheckStaysWithinPage(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	owner := env.seedUser(t, false, nil)
+	_, otherKey, _ := env.seedCandidate(t, owner, 'o', "upstream")
+	_, ownKey, _ := env.seedCandidate(t, env.caller, 'p', "upstream")
+	other := catalogCreate(t, env, 'a', "another", nil, true)
+	own := catalogCreate(t, env, 'b', "mine", nil, true)
+	otherID := catalogBind(t, env, other, otherKey, 'e')
+	ownID := catalogBind(t, env, own, ownKey, 'f')
+	// An unbound key counts towards the scan budget as well.
+	env.seedCandidate(t, env.caller, 'q', "upstream")
+	check := func(want map[int64]bool) {
+		t.Helper()
+		tx, err := env.store.ReadDB().BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		got, err := catalogModelsWithoutOwnTx(t.Context(), tx, env.caller, []int64{ownID, otherID})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("donor lookup %v, want %v, err=%v", got, want, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		page, err := env.service.Catalog(t.Context(), env.caller, CatalogFilter{}, pagination.Default())
+		if err != nil || len(page.Models) != 2 {
+			t.Fatalf("catalog %+v, err=%v", page, err)
+		}
+		first, last := page.Models[0], page.Models[1]
+		if first.Model != "another" || !first.CurrentlyAvailable || !first.AvailableForMe ||
+			len(first.UsableTypes) == 0 || !reflect.DeepEqual(first.AvailableTypes, first.UsableTypes) ||
+			last.Model != "mine" || !last.CurrentlyAvailable || last.AvailableForMe || len(last.UsableTypes) != 0 {
+			t.Fatalf("caller availability changed: %+v", page.Models)
+		}
+		first.UsableTypes[0] = ""
+		if first.AvailableTypes[0] == "" {
+			t.Fatal("personal and site operations share storage")
+		}
+	}
+	check(map[int64]bool{otherID: true})
+	env.seedCandidate(t, env.caller, 'r', "upstream")
+	check(nil)
+}
+
 func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	env := newRoutingTestEnv(t)
 	env.seedUser(t, true, nil)
 	owner := env.seedUser(t, false, nil)
+	level := int64(2)
+	firstOwner := env.seedUser(t, false, &level)
 	model := catalogCreate(t, env, 'A', "many-candidates", nil, true)
 	modelID, _ := parsePositiveID(model.ID)
 	selections := make([]BindingSelection, 0, MaxRuntimeCandidates+1)
 	var firstKey int64
 	for i := 0; i <= MaxRuntimeCandidates; i++ {
-		_, key, _ := env.seedCandidateWithConnector(t, owner, fmt.Sprintf("ceiling-%d", i), "upstream", "openai-compatible")
+		donor := owner
+		if i == 0 {
+			donor = firstOwner
+		}
+		_, key, _ := env.seedCandidateWithConnector(t, donor, fmt.Sprintf("ceiling-%d", i), "upstream", "openai-compatible")
 		if i == 0 {
 			firstKey = key
 		}
@@ -455,6 +522,39 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	page, err := env.service.Catalog(context.Background(), env.caller, CatalogFilter{CurrentlyAvailable: &yes}, pagination.Default())
 	if err != nil || page.Pagination.TotalItems != "0" {
 		t.Fatalf("oversized candidate set counted as available: %+v %v", page, err)
+	}
+	for userID, want := range map[int64]bool{env.caller: false, firstOwner: true} {
+		if got, err := env.service.hasUsableModel(t.Context(), userID); err != nil || got != want {
+			t.Fatalf("model usability at the candidate cap: got %v want %v err=%v", got, want, err)
+		}
+	}
+	// Removing just the reader's own binding puts the same operation back
+	// under the cap. A site-wide negative does not prove a personal negative.
+	no := false
+	donorPage, err := env.service.Catalog(t.Context(), firstOwner, CatalogFilter{
+		CurrentlyAvailable: &no, AvailableForMe: &yes,
+	}, pagination.Default())
+	if err != nil || donorPage.Pagination.TotalItems != "1" || len(donorPage.Models) != 1 ||
+		donorPage.Models[0].CurrentlyAvailable || !donorPage.Models[0].AvailableForMe ||
+		len(donorPage.Models[0].AvailableTypes) != 0 || !donorPage.Models[0].UsableTypes.Supports(connectorcontract.OperationChatCompletions) {
+		t.Fatalf("donor at the personal ceiling: %+v %v", donorPage, err)
+	}
+	// Even with a single operation, removing the caller's key can make the
+	// difference between an oversized site pool and a usable personal pool.
+	chat := connectorcontract.OperationChatCompletions
+	if _, err := env.store.DB().Exec("UPDATE charity_models SET model_types=? WHERE id=?", modeltype.Set{chat}, modelID); err != nil {
+		t.Fatal(err)
+	}
+	single, err := env.service.Catalog(t.Context(), firstOwner, CatalogFilter{
+		ModelType: &chat, CurrentlyAvailable: &no, AvailableForMe: &yes,
+	}, pagination.Default())
+	if err != nil || len(single.Models) != 1 || len(single.Models[0].AvailableTypes) != 0 ||
+		!reflect.DeepEqual(single.Models[0].UsableTypes, modeltype.Set{chat}) {
+		t.Fatalf("single operation at the personal ceiling: %+v %v", single, err)
+	}
+	single.Models[0].UsableTypes[0] = connectorcontract.OperationEmbeddings
+	if !single.Models[0].ModelTypes.Supports(chat) {
+		t.Fatal("personal operations alias the configured model types")
 	}
 	if _, err := env.service.snapshot(context.Background(), modelID, env.clock.Load(), false, nil, connectorcontract.OperationChatCompletions); !errors.Is(err, ErrResourceLimit) {
 		t.Fatalf("runtime ceiling: %v", err)
@@ -474,5 +574,37 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	}
 	if _, err := env.service.snapshot(context.Background(), modelID, env.clock.Load(), false, nil, connectorcontract.OperationChatCompletions); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCatalogAndOnboardingTimingsStaySeparate(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	performance := observability.NewPerformance()
+	ctx := performance.Context(t.Context())
+	for range 2 {
+		if usable, err := env.service.hasUsableModel(ctx, env.caller); err != nil || usable {
+			t.Fatalf("empty catalog check: usable=%v err=%v", usable, err)
+		}
+	}
+	if _, err := env.service.Catalog(ctx, env.caller, CatalogFilter{Query: "example"}, pagination.Default()); err != nil {
+		t.Fatal(err)
+	}
+
+	counts := make(map[string]int64)
+	for _, row := range performance.Drain() {
+		if row.Active != 0 || row.Failures != 0 || row.Canceled != 0 {
+			t.Fatalf("unfinished or failed read: %+v", row)
+		}
+		counts[row.Route] += row.Completed
+	}
+	want := map[string]int64{
+		"connection.catalog":        1,
+		"transaction.catalog":       1,
+		"connection.catalog_check":  2,
+		"transaction.catalog_check": 2,
+	}
+	if !reflect.DeepEqual(counts, want) {
+		t.Fatalf("catalog timings = %v, want %v", counts, want)
 	}
 }

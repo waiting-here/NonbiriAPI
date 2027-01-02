@@ -1,10 +1,12 @@
 import { formatCount } from '@shared/utils/formatNumber';
+import { UpstreamModelID } from '../UpstreamModelID';
 import { useTranslation } from 'react-i18next';
 import type { BindingMatrixReceipt } from '@shared/operations/charityBindingBatch';
 import type { CharityRole } from '@shared/operations/charity';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { DataTable, Note } from '../ui';
+import { BindingModelName } from './BindingModelName';
 
 const bindingStatusCopy = {
   added: 'common.bindingBatch.status.added',
@@ -74,14 +76,16 @@ export function BindingBatchResults({
               header: t('common.workflow.model'),
               mobileLabel: t('common.workflow.model'),
               cell: 'meta',
-              render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
+              render: (row) => <BindingModelName value={row.full_name} />,
             },
             {
               key: 'upstream',
               header: t('common.bindingBatch.upstream'),
               mobileLabel: t('common.bindingBatch.upstream'),
               cell: 'meta',
-              render: (row) => <span className="mono nb-workflow-id">{row.upstream_model_id}</span>,
+              render: (row) => (
+                <UpstreamModelID className="mono nb-workflow-id" value={row.upstream_model_id} />
+              ),
             },
             {
               key: 'status',

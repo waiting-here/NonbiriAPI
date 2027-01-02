@@ -51,10 +51,10 @@ export function useAttendancePage(
       : [...attendanceKeys.root(admin, account), pager.page, pager.pageSize],
     queryFn: ({ signal }) =>
       admin
-        ? listAttendance(true, pager.page, pager.pageSize, signal, status)
+        ? listAttendance('admin', pager.page, pager.pageSize, signal, status)
         : economySessionRequest(
             client,
-            () => listAttendance(false, pager.page, pager.pageSize, signal),
+            () => listAttendance({ account }, pager.page, pager.pageSize, signal),
             account,
           ),
     enabled: enabled && !!account,

@@ -14,6 +14,7 @@ import (
 )
 
 type donationHeldReadStub struct {
+	write func(*sql.Tx) error
 	allow bool
 	calls int
 	id    int64
@@ -25,13 +26,76 @@ func (stub *donationHeldReadStub) AuthorizeStewardHeldDonationRead(ctx context.C
 
 func (stub *donationHeldReadStub) AuthorizeHeldDonationRead(
 	_ context.Context,
-	_ *sql.Tx,
+	tx *sql.Tx,
 	donationID int64,
 	_ int64,
 ) (bool, error) {
 	stub.calls++
 	stub.id = donationID
+	if stub.write != nil {
+		if err := stub.write(tx); err != nil {
+			return false, err
+		}
+	}
 	return stub.allow, nil
+}
+
+func TestFailureSelectionCommitsHeldReadAndExpiry(t *testing.T) {
+	e := newDonationTestEnv(t)
+	e.seedUser(t, "", nil, true)
+	level := int64(6)
+	steward := e.seedUser(t, "selection-held-steward", &level, false)
+	owner := e.seedUser(t, "selection-held-owner", nil, false)
+	_, key := e.seedEndpointKey(t, owner, 'k')
+	item := e.createDonation(t, owner, key)
+	id := parseTestID(t, item.ID)
+	mutation := donationMutation(t, 'H', http.MethodPost, routeWithdraw, []int64{id}, map[string]any{"expected_revision": 1})
+	if _, err := e.service.Withdraw(t.Context(), owner, id, mutation, RevisionInput{ExpectedRevision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// Observe the authorizer's transaction without duplicating lifecycle policy.
+	if _, err := e.store.DB().Exec("CREATE TEMP TABLE hold_effects (effect TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	effect := "read"
+	hook := &donationHeldReadStub{allow: true, write: func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO hold_effects VALUES(?)", effect); err != nil {
+			return err
+		}
+		if effect == "error" {
+			return ErrUnavailable
+		}
+		return nil
+	}}
+	if err := e.service.AttachAdminHeldReadAuthorizer(hook); err != nil {
+		t.Fatal(err)
+	}
+	view := failureSelection{View: "donation_keys", DonationID: id}
+	read := func(role reviewerRole, actor int64, want error) {
+		t.Helper()
+		page, err := e.service.selectFailureReset(t.Context(), role, actor, view, "")
+		if !errors.Is(err, want) || err == nil && len(page.Items) != 1 || err != nil && len(page.Items) != 0 {
+			t.Fatalf("selection: %+v, %v, want %v", page, err, want)
+		}
+	}
+	read(reviewerAdmin, 0, nil)
+	if hook.calls != 0 {
+		t.Fatal("ordinary selection used a hold")
+	}
+	e.clock.Add(terminalRetention)
+	read(reviewerAdmin, 0, nil)
+	read(reviewerSteward, steward, nil)
+	effect = "error"
+	read(reviewerAdmin, 0, ErrUnavailable)
+	effect, hook.allow = "expiry", false
+	read(reviewerSteward, steward, ErrNotFound)
+	var effects string
+	if err := e.store.DB().QueryRow("SELECT COALESCE(group_concat(effect ORDER BY rowid),'') FROM hold_effects").Scan(&effects); err != nil {
+		t.Fatal(err)
+	}
+	if effects != "read,read,expiry" {
+		t.Fatalf("committed effects = %q", effects)
+	}
 }
 
 func TestDonationOrdinaryCutoffAndKnownIDHeldRead(t *testing.T) {

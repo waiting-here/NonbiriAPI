@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@shared/query/http';
+import { apiFetch, isApiError } from '@shared/query/http';
 import {
   captureStationSession,
   stationSessionMatches,
@@ -25,9 +25,11 @@ export function AppearanceProvider({
   port,
   children,
   backdropInShell = false,
+  synchronizeTabs = false,
 }: {
   port: AppearancePort | null;
   backdropInShell?: boolean;
+  synchronizeTabs?: boolean;
   children: ReactNode;
 }) {
   const client = useQueryClient();
@@ -35,14 +37,47 @@ export function AppearanceProvider({
   const key = appearanceKey(scope);
   const query = useQuery({
     queryKey: key,
-    queryFn: () => port!.load(),
+    queryFn: ({ signal }) => port!.load(signal),
     enabled: port !== null,
     staleTime: 60_000,
     retry: false,
   });
+  const updates = useRef(0);
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!synchronizeTabs || !port) return;
+    const refreshPeer = async () => {
+      updates.current++;
+      const filters = { queryKey: appearanceKey(scope), exact: true };
+      await client.cancelQueries(filters);
+      await client.invalidateQueries(filters);
+    };
+    try {
+      const peer = new BroadcastChannel('nb.appearance');
+      channel.current = peer;
+      peer.onmessage = ({ data }) => {
+        if (data === 'changed') void refreshPeer();
+      };
+      return () => {
+        channel.current = null;
+        peer.close();
+      };
+    } catch {
+      window.addEventListener('focus', refreshPeer);
+      return () => window.removeEventListener('focus', refreshPeer);
+    }
+  }, [client, port, scope, synchronizeTabs]);
   const mutation = useMutation({
     mutationFn: ({ id, moment }: { id: string; moment?: string }) => port!.select(id, moment),
-    onSuccess: (state) => client.setQueryData(key, state),
+    onMutate: () => ++updates.current,
+    onSuccess: async (state, _selection, started) => {
+      const filters = { queryKey: key, exact: true };
+      await client.cancelQueries(filters);
+      // Two writes can have the same timestamp. A late reply needs a fresh read.
+      if (started === updates.current) client.setQueryData(key, state);
+      else await client.invalidateQueries(filters);
+      channel.current?.postMessage('changed');
+    },
   });
   const state = port && !query.error ? (query.data ?? defaults) : defaults;
   const policy = useArtworkPolicy();
@@ -101,30 +136,45 @@ export function AccountAppearance({
   const client = useQueryClient();
   const port = useMemo<AppearancePort | null>(() => {
     if (!account) return null;
-    const bound = async (run: () => Promise<AppearanceState>) => {
-      const owner = client.getQueryData<{ user: { id: string } }>(['user', 'session']);
+    const sessionKey = ['user', 'session'] as const;
+    const bound = async (
+      selection?: { selected: string; moment?: string },
+      signal?: AbortSignal,
+    ) => {
+      const owner = client.getQueryData<{ user: { id: string } }>(sessionKey);
       if (owner?.user.id !== account) throw new StationSessionChangedError();
       const session = captureStationSession(client, 'steward');
-      const state = await run();
-      if (!stationSessionMatches(client, 'steward', session))
-        throw new StationSessionChangedError();
-      return state;
+      try {
+        const state = await apiFetch<AppearanceState>('/api/appearance', {
+          headers: { 'X-Expected-User-ID': account },
+          method: selection ? 'POST' : 'GET',
+          json: selection,
+          signal,
+        });
+        if (!stationSessionMatches(client, 'steward', session))
+          throw new StationSessionChangedError();
+        return state;
+      } catch (error) {
+        if (
+          isApiError(error) &&
+          error.status === 409 &&
+          stationSessionMatches(client, 'steward', session)
+        ) {
+          // Another tab signed in to a different account. Refresh identity, never replay a choice.
+          void client.invalidateQueries({ queryKey: sessionKey, exact: true });
+        }
+        throw error;
+      }
     };
     return {
       scope: account,
-      load: () => bound(() => apiFetch<AppearanceState>('/api/appearance')),
-      select: (selected, moment) =>
-        bound(() =>
-          apiFetch<AppearanceState>('/api/appearance', {
-            method: 'POST',
-            json: { selected, moment },
-          }),
-        ),
+      load: (signal) => bound(undefined, signal),
+      select: (selected, moment) => bound({ selected, moment }),
     };
   }, [account, client]);
   return (
     <ConfiguredArtworkPolicy>
-      <AppearanceProvider backdropInShell key={account ?? 'anonymous'} port={port}>
+      <AppearanceProvider backdropInShell synchronizeTabs key={account ?? 'anonymous'} port={port}>
         {children}
       </AppearanceProvider>
     </ConfiguredArtworkPolicy>

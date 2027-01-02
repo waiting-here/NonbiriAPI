@@ -43,3 +43,12 @@
     top: auto;
   }
 }
+@media (width >= 80rem) {
+  @container user-shell (width < 62rem) {
+    html:not([data-background-view='true'])
+      .nb-user-shell:not([data-layout='game'])
+      > .nb-art-stage[data-lunar][data-composition='portrait'] {
+      top: auto;
+    }
+  }
+}

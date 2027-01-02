@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 const messages = {
   title: 'admin.activityStats.title',
@@ -145,7 +146,7 @@ export function useStatsCopy() {
   const { t, language } = useRegisteredCopy(messages);
   const label = (key: string, group = false) => {
     const id = ((group ? 'group_' : 'source_') + key) as keyof typeof messages;
-    return Object.hasOwn(messages, id) ? t(id) : key;
+    return hasOwn(messages, id) ? t(id) : key;
   };
   return { tr: t, language, label };
 }

@@ -5,6 +5,7 @@ import { publicConfigOptions } from './publicConfig';
 import {
   ApiError,
   apiFetch,
+  apiSignOut,
   isForbidden,
   isTemporaryReadError,
   isUnauthorized,
@@ -12,6 +13,87 @@ import {
 } from './http';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ['user', '/api/auth/logout'],
+  ['admin', '/admin/api/logout'],
+] as const)(
+  'only accepts the direct sign-out confirmation from the %s station',
+  async (station, path) => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetch);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(apiSignOut(station)).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({ method: 'POST', redirect: 'manual', credentials: 'same-origin' }),
+    );
+    for (const response of [
+      new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
+      new Response('<html>Login</html>', { headers: { 'Content-Type': 'text/html' } }),
+      new Response(null, { status: 202 }),
+      Object.defineProperty(Response.error(), 'type', { value: 'opaqueredirect' }),
+    ]) {
+      fetch.mockResolvedValueOnce(response);
+      await expect(apiSignOut(station)).rejects.toMatchObject({
+        code: 'invalid_response',
+        status: response.status,
+      });
+    }
+    fetch.mockRejectedValueOnce(new TypeError('Connection lost'));
+    await expect(apiSignOut(station)).rejects.toMatchObject({ code: 'network_error' });
+    expect(fetch).toHaveBeenCalledTimes(6);
+  },
+);
+
+it('accepts an MFA session check only from the session challenge response header', async () => {
+  const check = 'x'.repeat(43);
+  for (const [path, header, expected] of [
+    ['/api/session', check, check],
+    ['/api/session', '', undefined],
+    ['/api/session', 'invalid', undefined],
+    ['/api/models', check, undefined],
+  ] as const) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: 'mfa_required', message: 'Verify first.', mfaSession: check },
+            }),
+            {
+              status: 403,
+              headers: { 'content-type': 'application/json', 'X-MFA-Session': header },
+            },
+          ),
+      ),
+    );
+    await expect(apiFetch(path)).rejects.toMatchObject({
+      code: 'mfa_required',
+      mfaSession: expected,
+    });
+  }
+});
+
+it('keeps station reads uncached and preserves caller headers without requesting cookie renewal', async () => {
+  const original = new Headers({ 'Idempotency-Key': 'same-request' });
+  const sent: Headers[] = [];
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers));
+    return Response.json({});
+  });
+  for (const path of ['/api/session', '/admin/api/session']) {
+    await apiFetch(path, { headers: original });
+  }
+  expect(sent).toHaveLength(2);
+  for (const headers of sent) {
+    expect(headers.has('X-Session-Renewal')).toBe(false);
+    expect(headers.get('Cache-Control')).toBe('no-store');
+    expect(headers.get('Idempotency-Key')).toBe('same-request');
+  }
+  expect(original.has('X-Session-Renewal')).toBe(false);
+});
 
 it('keeps an open editor only for a temporary failure of the same read', () => {
   for (const status of [0, 408, 429, 500, 503])

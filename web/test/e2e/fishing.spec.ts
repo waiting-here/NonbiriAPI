@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { clickControlEdge, expectWholeWords, withEnlargedView } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -98,6 +99,7 @@ function jsonResponse(body: unknown, status = 200) {
 async function installFishingRoutes(
   page: import('@playwright/test').Page,
   fixture: FishingFixture,
+  settlement = RESULT,
 ) {
   // Keep the public avatar path exercised while satisfying the suite's
   // no-external-network boundary with one exact, synthetic image response.
@@ -125,10 +127,10 @@ async function installFishingRoutes(
       if (fixture.settlePending && fixture.state.settlement_pending) {
         fixture.settlePending = false;
         fixture.settlements += 1;
-        fixture.balance = RESULT.balance;
+        fixture.balance = settlement.balance;
         fixture.state = {
           settlement_pending: null,
-          unrevealed: RESULT,
+          unrevealed: settlement,
           has_more_unrevealed: false,
         };
       }
@@ -331,10 +333,23 @@ for (const width of [320, 390, 1440]) {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '120%';
       });
-    await page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const bait = page.locator('.fishing-choice-grid button');
+    await clickControlEdge(bait.nth(1), 'bottom');
+    await expect(bait.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await clickControlEdge(bait.first(), 'bottom');
+    await expect(bait.first()).toHaveAttribute('aria-pressed', 'true');
+    await clickControlEdge(
+      page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }),
+      'bottom',
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const bar = page.locator('.game-actionbar');
     await expect(bar).toContainText('25,000');
-    await bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }).click();
+    await clickControlEdge(
+      bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }),
+      'top',
+    );
     if (offline) {
       const retry = bar.getByRole('button', { name: 'Refresh price' });
       await expect(retry).toBeInViewport();
@@ -457,6 +472,161 @@ for (const appearance of ['default', 'celestial'])
         guard.assertNone();
       });
 
+test('a privacy save survives a trip back to the fishing page', async ({ page }) => {
+  const guard = collectConsoleViolations(page);
+  await installUserShell(page);
+  await installFishingRoutes(page, fixtureWith());
+  const session = userSession('level4');
+  session.user.game_profile_public = false;
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  await page.route('**/api/{me,session}', async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') {
+      expect(request.headers()['x-expected-user-id']).toBe(session.user.id);
+      expect(request.postDataJSON()).toEqual({ game_profile_public: true });
+      writes += 1;
+      await ready;
+      session.user.game_profile_public = true;
+    }
+    await route.fulfill(jsonResponse(session));
+  });
+  await page.goto(USER_ORIGIN + '/games/fishing');
+  const link = page.getByRole('link', { name: 'Edit game privacy' });
+  await link.click();
+  const anonymity = page.getByRole('switch', { name: 'Hide my name and avatar' });
+  await expect(anonymity).toBeChecked();
+  await anonymity.locator('xpath=ancestor::label[1]').click();
+  await expect.poll(() => writes).toBe(1);
+  try {
+    await page.goBack();
+    await expect(link).toBeFocused();
+    await page.goForward();
+    await expect(anonymity).toBeDisabled();
+    await expect(page.locator('#game-privacy')).toContainText('Saving your privacy setting');
+  } finally {
+    release();
+  }
+  await expect(anonymity).toBeEnabled();
+  await expect(anonymity).not.toBeChecked();
+  await page.reload();
+  await expect(anonymity).not.toBeChecked();
+  expect(writes).toBe(1);
+  guard.assertNone();
+});
+
+test('a late privacy response cannot undo a newer choice in a second tab', async ({
+  context,
+  page,
+}) => {
+  const peer = await context.newPage();
+  const session = userSession('level4');
+  session.user.game_profile_public = false;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const choices: boolean[] = [];
+  const control = (tab: typeof page) => tab.locator('#game-privacy').getByRole('switch');
+  const toggle = (tab: typeof page) => control(tab).locator('xpath=ancestor::label[1]').click();
+  for (const tab of [page, peer]) {
+    await installUserShell(tab);
+    await installFishingRoutes(tab, fixtureWith());
+    await tab.route('**/api/{me,session}', async (route) => {
+      const request = route.request();
+      if (request.method() === 'PATCH') {
+        const choice = request.postDataJSON().game_profile_public;
+        choices.push(choice);
+        session.user.game_profile_public = choice;
+        const receipt = jsonResponse(session);
+        if (choices.length === 1) await waiting;
+        return route.fulfill(receipt);
+      }
+      return route.fulfill(jsonResponse(session));
+    });
+    await tab.goto(USER_ORIGIN + '/games#game-privacy');
+    await expect(control(tab)).toBeChecked();
+  }
+
+  try {
+    await toggle(page);
+    await expect.poll(() => choices).toEqual([true]);
+    await peer.reload();
+    await expect(control(peer)).not.toBeChecked();
+    await toggle(peer);
+    await expect(control(peer)).toBeEnabled();
+    await expect(control(peer)).toBeChecked();
+    expect(choices).toEqual([true, false]);
+  } finally {
+    release();
+  }
+  await expect(control(page)).toBeEnabled();
+  await expect(control(page)).toBeChecked();
+  const status = page.locator('#game-privacy').getByRole('status');
+  await expect(status).toContainText('The switch shows the current setting');
+  await toggle(page);
+  await expect(control(peer)).not.toBeChecked();
+  await expect(status).toHaveCount(0);
+  await expect(control(peer)).toBeEnabled();
+  expect(choices).toEqual([true, false, true]);
+});
+
+for (const delivered of [true, false]) {
+  test(`checking privacy after two lost responses preserves only an unresolved retry (delivered: ${delivered})`, async ({
+    page,
+  }) => {
+    await installUserShell(page);
+    await installFishingRoutes(page, fixtureWith());
+    const session = userSession('level4');
+    session.user.game_profile_public = false;
+    let interruptRead = false;
+    const operations: string[] = [];
+    await page.route('**/api/{me,session}', async (route) => {
+      const request = route.request();
+      if (request.method() === 'PATCH') {
+        const key = request.headers()['idempotency-key'];
+        expect(key).toBeTruthy();
+        operations.push(key);
+        if (delivered || operations.length > 1)
+          session.user.game_profile_public = request.postDataJSON().game_profile_public;
+        if (operations.length === 1) {
+          interruptRead = true;
+          return route.abort('connectionreset');
+        }
+      } else if (interruptRead && new URL(request.url()).pathname === '/api/session') {
+        interruptRead = false;
+        return route.abort('connectionreset');
+      }
+      return route.fulfill(jsonResponse(session));
+    });
+
+    await page.goto(USER_ORIGIN + '/games#game-privacy');
+    const area = page.locator('#game-privacy');
+    const control = area.getByRole('switch');
+    const toggle = () => control.locator('xpath=ancestor::label[1]').click();
+    await expect(control).toBeChecked();
+    await toggle();
+    await area.getByRole('button', { name: 'Check current setting' }).click();
+    await expect(control).toBeEnabled();
+    await expect(control).toBeChecked({ checked: !delivered });
+    expect(operations).toHaveLength(1);
+    if (delivered) {
+      await expect(area.getByRole('alert')).toHaveCount(0);
+      await toggle();
+      await expect(control).toBeEnabled();
+      await expect(control).toBeChecked();
+    }
+    await toggle();
+    await expect(control).toBeEnabled();
+    await expect(control).not.toBeChecked();
+    expect(operations).toHaveLength(delivered ? 3 : 2);
+    expect(new Set(operations).size).toBe(delivered ? 3 : 1);
+  });
+}
+
 test('fishing uses desktop space, fits mobile results, and retains the anonymity preference', async ({
   page,
 }) => {
@@ -489,15 +659,22 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
     expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   }
   await expect(page.getByRole('link', { name: 'API access', exact: true })).toBeVisible();
-  const anonymity = page.getByRole('switch', { name: 'Stay anonymous on leaderboards' });
+  const anonymity = page.getByRole('switch', { name: 'Hide my name and avatar' });
   await expect(anonymity).toHaveCount(0);
-  await page.getByRole('link', { name: 'Manage game anonymity' }).click();
+  await page.getByRole('link', { name: 'Edit game privacy' }).click();
   await expect(page).toHaveURL(`${USER_ORIGIN}/games#game-privacy`);
   await expect(anonymity.locator('xpath=ancestor::label[1]')).toBeInViewport();
   await expect(anonymity).toBeChecked();
   await anonymity.locator('xpath=ancestor::label[1]').click();
   await expect.poll(() => writes).toBe(1);
   await expect(anonymity).not.toBeChecked();
+  await expect(anonymity).toBeEnabled();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Edit game privacy' })).toBeFocused();
+  await page.goForward();
+  await expect(page.locator('#game-privacy')).toBeFocused();
+  await expect(anonymity).not.toBeChecked();
+  expect(writes).toBe(1);
   await page.reload();
   await expect(anonymity).not.toBeChecked();
   await page.goto(`${USER_ORIGIN}/games/fishing`);
@@ -643,6 +820,56 @@ const ARTWORK_OUTCOMES = [...fishArtwork, ...junkArtwork, ...treasureArtwork].ma
     rake: { platform: '0', welfare: '0', thursday: '0' },
   };
 });
+
+for (const language of ['en', 'zh'] as const) {
+  test(`the ${language} fishing receipt keeps its sign and amount together at large text sizes`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await installUserShell(page, language);
+    const fixture = fixtureWith();
+    const amount = '10000.125';
+    await installFishingRoutes(page, fixture, {
+      ...RESULT,
+      balance: '5009997.625',
+      payout_total: amount,
+      net_payout_total: amount,
+      outcomes: [{ ...RESULT.outcomes[0]!, reward: amount, net_reward: amount }],
+    });
+    await page.goto(USER_ORIGIN + '/games/fishing');
+    await page
+      .getByRole('button', { name: language === 'zh' ? '开始垂钓' : 'Start fishing', exact: true })
+      .click();
+    await expect(page.locator('[data-phase="pending"]')).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      fixture.settlePending = true;
+      await page.clock.fastForward(2300);
+      const notice = page.locator('.nb-toast--success');
+      const value = notice.locator('.credit-number');
+      await expect(notice).toContainText('+10,000.125');
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expectWholeWords(notice, '通用积分|[A-Za-z]{3,}');
+      const rows = await value.evaluate((number) => {
+        const range = document.createRange();
+        range.selectNodeContents(number);
+        return new Set(
+          Array.from(range.getClientRects())
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        ).size;
+      });
+      expect(rows).toBe(1);
+      const close = notice.getByRole('button');
+      await close.focus();
+      await page.clock.fastForward(1200);
+      await expect.poll(() => fixture.acks).toBe(1);
+      await clickControlEdge(close, 'bottom');
+      await expect(notice).toHaveCount(0);
+      expect(fixture.starts).toBe(1);
+      expect(fixture.settlements).toBe(1);
+    });
+  });
+}
 
 test('Fishing pending survives reload, settles from authority, auto-ACKs, and permits a new batch', async ({
   context,
@@ -897,18 +1124,55 @@ test('Fishing remains keyboard usable in Chinese at 390px, 200% zoom, both theme
   await closeNavigation.click();
   await expect(drawer).not.toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(scrollBeforeMenu, 0);
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = '2';
-  });
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).zoom)).toBe('2');
-  const zoomLayout = await page.evaluate(() => ({
-    viewport: window.innerWidth,
-    body: document.body.scrollWidth,
-    zoom: getComputedStyle(document.documentElement).zoom,
-  }));
-  expect(zoomLayout.zoom).toBe('2');
-  expect(zoomLayout.body <= zoomLayout.viewport).toBe(true);
   const start = page.getByRole('button', { name: '开始垂钓' });
+  for (const [width, font, zoom] of [
+    [320, 32, 1],
+    [390, 16, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      ([font, zoom]) => {
+        document.documentElement.style.fontSize = font + 'px';
+        document.documentElement.style.zoom = String(zoom);
+        scrollTo(0, 0);
+      },
+      [font, zoom],
+    );
+    await expect(page.locator('html')).toHaveCSS('zoom', String(zoom));
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = document.documentElement;
+          const bar = document.querySelector<HTMLElement>('.game-actionbar')!;
+          const reserved = parseFloat(
+            getComputedStyle(root).getPropertyValue('--game-actionbar-h'),
+          );
+          return Math.abs(bar.offsetHeight - reserved);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    const tools = page.locator('.game-toolbar__button');
+    await expect(tools.last()).toBeInViewport({ ratio: 1 });
+    const sound = page.locator('.game-toolbar .nb-more button').first();
+    await sound.click();
+    const options = page.locator('.nb-more__popover');
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(options.getByRole('menuitemcheckbox').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sound).toBeFocused();
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(start).toBeInViewport({ ratio: 1 });
+    expect(
+      await start.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      }),
+    ).toBe(1);
+  }
   await tabTo(page, start);
   await expect(start).toBeFocused();
   await page.keyboard.press('Enter');
@@ -1074,6 +1338,49 @@ for (const theme of ['light', 'dark'] as const)
       ).toBeEnabled();
       await batchAction.scrollIntoViewIfNeeded();
       await capture('batch-mixed');
+      if (width === 390) {
+        await withEnlargedView(page, 320, 'both', async () => {
+          const actions = page.locator('.fishing-pond-return button');
+          await expectWholeWords(actions, '投回|放生|池塘');
+          const buttons = await actions.evaluateAll((items) =>
+            items.map((item) => {
+              const r = item.getBoundingClientRect();
+              const frame = item.parentElement!.getBoundingClientRect();
+              return (
+                r.left >= frame.left - 1 &&
+                r.right <= frame.right + 1 &&
+                r.height <= innerHeight &&
+                item.scrollWidth <= item.clientWidth + 1
+              );
+            }),
+          );
+          expect(buttons).toEqual([true, true, true, true, true]);
+          const detail = caught.first().locator('.fishing-rake-details');
+          await detail.locator('summary').click();
+          await expect(detail.locator('dl')).toBeVisible();
+          await expect(detail.locator('dd')).toHaveCount(4);
+          await detail.locator('summary').press('Space');
+          await expect(detail.locator('dl')).not.toBeVisible();
+          const table = page.locator('.fishing-table-wrap');
+          await expect(table.locator('tbody tr')).toHaveCount(3);
+          const outside = await page.locator('.fishing-page').evaluate((page) => {
+            const entries = page.querySelectorAll(
+              '.fishing-outcome, .fishing-outcome__meta, .fishing-rake-details, .fishing-table-wrap, .fishing-table-wrap td, .public-game-identity, .public-game-identity__name',
+            );
+            return Array.from(entries)
+              .filter(
+                (item) =>
+                  item.scrollWidth > item.clientWidth + 1 ||
+                  item.getBoundingClientRect().right > innerWidth + 1,
+              )
+              .map((item) => item.className || item.tagName);
+          });
+          expect(outside).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(
+            0,
+          );
+        });
+      }
       const junk = page.locator('.fishing-outcome[data-ordinal="0"]');
       await junk.getByRole('button', { name: '投回池塘', exact: true }).click();
       await expect(junk.getByRole('alert')).toContainText('还没查到结果');

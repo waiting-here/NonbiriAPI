@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -20,7 +21,7 @@ for (const scenario of [
     const conflict = station === 'user';
     const last = copy.item.replace('{{donation}}', '1').replace('{{key}}', '101');
     const jump = { name: common.pageControls.jump, exact: true };
-    await page.setViewportSize({ width: scenario.width, height: 900 });
+    await page.setViewportSize({ width: scenario.width, height: 720 });
     await page.addInitScript(({ language, theme }) => {
       localStorage.setItem('nb.lang', language);
       localStorage.setItem('nb.theme', theme);
@@ -142,7 +143,31 @@ for (const scenario of [
     await page.getByRole('menuitem', { name: operations.batchFailureReset, exact: true }).click();
     const control = page.locator('.failure-reset-control').first();
     await expect(control).toHaveAttribute('open', '');
-    await control.getByRole('button', { name: copy.all, exact: true }).click();
+    await expect(control.locator('summary').first()).toBeFocused();
+    await expect(control.locator('summary').first()).toBeInViewport({ ratio: 1 });
+    const checkNarrowPanel = async () => {
+      await page.setViewportSize({ width: 320, height: 850 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      expect(
+        await control.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.getBoundingClientRect().right <= innerWidth + 1,
+        ),
+      ).toBe(true);
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
+      await page.setViewportSize({ width: scenario.width, height: 720 });
+    };
+    await checkNarrowPanel();
+    const all = control.getByRole('button', { name: copy.all, exact: true });
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(all, '[A-Za-z]{2,}|重置|筛选|范围|全部|密钥');
+    });
+    await all.click();
     const confirmation = page.getByRole('alertdialog', { name: copy.title });
     await expect(confirmation).toContainText('101');
     const selected = confirmation.getByRole('group', { name: copy.selection, exact: true });
@@ -158,14 +183,44 @@ for (const scenario of [
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true]);
     await confirmation.getByRole('button', { name: copy.title, exact: true }).click();
     await expect(control.getByRole('button', { name: copy.resume, exact: true })).toBeVisible();
+    const progress = control.getByRole('status');
+    await expect(progress).toBeFocused();
+    await expect(progress).toBeInViewport({ ratio: 1 });
+    // The dialog returned focus to this status. The sticky header can cover
+    // the first line even when the whole element is inside the viewport.
+    for (const [width, height] of [
+      [485, 720],
+      [305, 720],
+      [1280, 720],
+      [390, 568],
+      [scenario.width, 720],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(progress).toBeFocused();
+      await expect
+        .poll(() =>
+          progress.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            return [rect.top + 4, rect.bottom - 4].every((y) =>
+              element.contains(document.elementFromPoint(x, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true, false]);
     await control.getByRole('button', { name: copy.resume, exact: true }).click();
-    await expect(control.getByRole('status')).toContainText(conflict ? '100 reset' : '重置 101 项');
+    await expect(progress).toContainText(conflict ? '100 reset' : '重置 101 项');
+    await expect(progress).toBeFocused();
+    await expect(progress).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(progress, '[0-9]+ (selected|reset|skipped|项)');
     expect(requests).toHaveLength(5);
     expect(requests[3]).toEqual(requests[2]);
     expect(requests[4].items?.[0].expected_revision).toBe('107');
     const results = control.getByRole('group', { name: copy.results, exact: true });
     await expect(results).not.toContainText(last);
+    await checkNarrowPanel();
     if (conflict) {
       const skipped = control.getByRole('button', {
         name: copy.skippedOnly.replace('{{count}}', '1'),

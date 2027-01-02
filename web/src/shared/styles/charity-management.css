@@ -10,6 +10,14 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
+.charity-model-editor .nb-unframed > .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
+.charity-management .card.charity-model-editor {
+  overflow-wrap: anywhere;
+  padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 4%);
+}
 /* A row's direct action sets the intrinsic width of its 1% column, even in nested tables. */
 :where(.charity-donations, .economy-donation-card, .charity-management .donation-key-editor)
   .nb-btn:not(td.is-action > *) {
@@ -84,8 +92,26 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
+.charity-donations .nb-fields__grid > .nb-toggle,
+.charity-model-access-routing .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
+.charity-donations .nb-fields__grid > .nb-toggle .nb-toggle__text,
+.charity-model-access-routing .nb-toggle__text {
+  flex: 1 1 6.5rem;
+  overflow-wrap: anywhere;
+}
 .charity-management .charity-model-levels {
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.charity-model-level-actions .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .charity-management .charity-model-level-actions,
 .charity-management .charity-model-level-options {
@@ -95,7 +121,15 @@
 }
 .charity-management .charity-model-level-options .nb-choice-row {
   flex: 1 1 5rem;
-  min-width: 4rem;
+  min-width: min(100%, 4rem);
+}
+.charity-management .charity-model-level-options .nb-choice-row,
+.nb-form-section > .nb-choice-row {
+  padding-inline: min(var(--nb-space-3), 4%);
+  column-gap: min(var(--nb-space-3), 4%);
+}
+.nb-form-section .checkbox-label {
+  padding-inline: min(0.65rem, 4%);
 }
 .charity-management .charity-model-level-empty {
   color: var(--nb-color-danger);
@@ -153,13 +187,69 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Let status words contribute to the table's minimum column width.
+   The narrow card layout still allows long labels to wrap. */
+@container donations-list (width >= 22rem) {
+  .charity-donations__list td:is([data-column='status'], [data-column='handling']) .nb-badge {
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+}
+/* A long description may otherwise take almost the entire desktop row. */
+@container donations-list (width >= 52rem) {
+  .charity-donations__list td[data-column='owner'] {
+    min-inline-size: clamp(7rem, 14cqi, 12rem);
+    overflow-wrap: anywhere;
+  }
+  .charity-donations__list td[data-column='status'] {
+    min-inline-size: 9rem;
+  }
+  .charity-donations__list td[data-column='handling'] .nb-badge {
+    white-space: nowrap;
+  }
+  .charity-donations__list th {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+}
+/* The availability caption shares a numeric cell. Let the English phrase use two lines
+   before the queue is wide enough for the full label beside the review action. */
+@container donations-list (52rem <= width < 66rem) {
+  .charity-donations__list .nb-table:lang(en) :is(th, td) {
+    padding-inline: var(--nb-space-2);
+  }
+  .charity-available-count:lang(en) {
+    min-inline-size: 6rem;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: normal;
+  }
+}
+@container donations-list (width >= 62rem) {
+  .charity-donations__list td[data-column='status'] .nb-badge {
+    white-space: nowrap;
+  }
+}
 @container donation-detail (width < 28rem) {
+  .nb-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Resolve percentage button padding against the available row, not the text width. */
+  :is(.nb-detail-target, .economy-donation-card) .nb-form-actions__buttons:only-child {
+    flex: 1 1 100%;
+    justify-content: inherit;
+  }
+  .charity-donations__panes .nb-detail-target .model-limits > summary {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    gap: var(--nb-space-1);
+  }
   /* Keep space for native date fields with seconds, with or without the per-key fold. */
   .charity-donations__panes
     .nb-detail-target
-    :is(.donation-key-details, .recurring-limits-disclosure)
+    :is(.donation-key-details, .recurring-limits-disclosure, .model-limits)
     > .nb-fold__body,
-  .economy-donation-card .recurring-limits-disclosure > .nb-fold__body {
+  .economy-donation-card :is(.recurring-limits-disclosure, .model-limits) > .nb-fold__body {
     padding-inline: 0;
   }
   .nb-fold.recurring-limits-disclosure {
@@ -186,6 +276,69 @@
     display: none;
   }
 }
+@container donation-detail (width < 12rem) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 20px);
+  }
+  .charity-management .donation-key-editor > p,
+  .charity-management
+    .donation-key-editor
+    :is(
+      h5,
+      .nb-kv,
+      .nb-stack > p,
+      .nb-form-section > legend,
+      .nb-form-field > small,
+      .nb-form-field > .time-input-field > label,
+      .nb-key-limits .nb-field__label
+    ) {
+    font-size: var(--nb-key-copy-size);
+    text-wrap: pretty;
+  }
+  .donation-key-editor > .nb-subcard > .nb-btn,
+  .donation-key-editor .donation-discovery > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(1rem, 18px);
+    text-wrap: balance;
+  }
+}
+@container donation-detail (width < 200px) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 16px);
+  }
+}
+@container donation-detail (width < 145px) {
+  .donation-key-editor {
+    --nb-key-copy-size: min(1rem, 14px);
+  }
+  /* Both the donation card and its selected key reserve space on each side. */
+  .charity-donations__panes
+    .nb-detail-target
+    :is(.card, .nb-subcard:not(.nb-unframed)):has(.donation-key-editor) {
+    padding-inline: 1%;
+  }
+  .donation-key-editor .nb-form-section > legend {
+    padding-inline: 0;
+    letter-spacing: -0.015em;
+  }
+}
+@container donation-detail (width < 10rem) {
+  /* In this range the switch wraps above the title even in row layout. */
+  .charity-donations .nb-fields__grid > .nb-toggle .nb-toggle__text {
+    font-size: min(1em, 20px);
+  }
+}
+@container donation-detail (width < 8rem) {
+  .nb-form-section :is(.nb-choice-row, .checkbox-label) {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding-inline: 0;
+    row-gap: var(--nb-space-1);
+    text-align: center;
+    text-wrap: balance;
+  }
+}
 @container donations-list (width < 52rem) {
   .charity-donations__list .nb-table-wrap {
     container: nb-card-table / inline-size;
@@ -201,8 +354,9 @@
   position: sticky;
   bottom: 0;
   z-index: var(--nb-z-sticky);
-  margin-inline: calc(-1 * var(--nb-space-3));
-  padding: var(--nb-space-3);
+  --review-gutter: min(var(--nb-space-3), 4%);
+  margin-inline: calc(-1 * var(--review-gutter));
+  padding: var(--nb-space-3) var(--review-gutter);
   border-top: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
   background: color-mix(in srgb, var(--nb-color-surface) 94%, transparent);
@@ -247,9 +401,118 @@
 .charity-batch-section[hidden] {
   display: none;
 }
+.charity-donations__list .charity-batch-hide {
+  max-width: 100%;
+  padding-inline: min(1rem, 4%);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .charity-management .nb-fold {
   margin-block: var(--nb-space-3);
 }
+@container donations-list (width < 8rem) {
+  .charity-donations__list .charity-batch-hide {
+    font-size: min(1rem, 18px);
+  }
+  .charity-donations__list > .card:has(> .charity-donation-toolbar) {
+    /* Reuse part of the page gutter while leaving the focus ring on screen. */
+    margin-inline: max(-0.44rem, calc(2px - var(--nb-page-gutter)));
+    padding-inline: 1%;
+  }
+}
+@container scaled-menu (width < 6rem) {
+  /* Both batch actions consist of three two-character phrases. */
+  .charity-batch-options [role='menuitem'] > span:lang(zh) {
+    display: block;
+    max-width: 4.25em;
+    text-wrap: wrap;
+  }
+}
+@container donations-list (width < 13rem) {
+  .charity-donations__list .charity-batch-menu .nb-btn,
+  .charity-donation-toolbar .nb-filter .nb-btn {
+    padding-inline: min(0.32em, 6px);
+    gap: 0.18em;
+    max-width: 100%;
+    min-height: 2.5rem;
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+}
+@container donations-list (width < 12rem) {
+  .charity-donations__list > .card > .nb-toolbar .nb-seg span {
+    padding-inline: min(1cqi, 0.35rem);
+    text-wrap: balance;
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+  .charity-donation-toolbar .nb-filter {
+    padding-inline: 0.5%;
+  }
+  .charity-donation-toolbar .nb-filter__search .nb-field__label:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+}
+@container nb-filter (width < 10rem) {
+  .donation-search-label:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 9cqi, var(--nb-font-size-sm));
+  }
+}
+@container nb-filter (width < 5rem) {
+  .donation-search-label:lang(en) {
+    letter-spacing: -0.02em;
+  }
+}
+.donation-search-label:lang(zh) {
+  display: block;
+  min-width: 0;
+  text-wrap: balance;
+}
+.donation-search-label > span {
+  display: inline;
+  white-space: nowrap;
+}
+@container donations-list (width < 9rem) {
+  .charity-donation-toolbar .nb-filter__search .nb-field__label:lang(zh) {
+    font-size: clamp(var(--nb-font-size-xs), 13cqi, var(--nb-font-size-sm));
+  }
+}
+
+@container donations-list (width < 6rem) {
+  .charity-donations__list > .card > .nb-toolbar .nb-seg {
+    padding-inline: 1px;
+  }
+  .charity-donations__list > .card > .nb-toolbar .nb-seg span:lang(en) {
+    padding-inline: 0;
+    letter-spacing: -0.02em;
+  }
+}
+@container donations-list (width < 10rem) {
+  .charity-donations__list :is(.empty-state, .error-state, .nb-state--loading).nb-state {
+    padding-inline: 4%;
+  }
+  .charity-donations__list .error-state.nb-state .nb-btn {
+    padding-inline: 2%;
+    font-size: var(--nb-font-size-sm);
+  }
+  .charity-donations__list :is(.empty-state, .error-state).nb-state h2 {
+    font-size: var(--nb-font-size-md);
+    text-wrap: balance;
+  }
+  .charity-donations__list :is(.empty-state, .error-state).nb-state h2:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 17cqi, var(--nb-font-size-sm));
+  }
+  .charity-donations__list .error-state.nb-state p:lang(zh) {
+    text-wrap: balance;
+  }
+}
+@container donations-list (width < 7rem) {
+  .charity-donations__list .nb-state--loading .nb-state__body > span:last-child,
+  .charity-donations__list :is(.empty-state, .error-state).nb-state :is(h2, p) {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+
 .charity-donation-toolbar .nb-filter__fields {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 }
@@ -263,7 +526,7 @@
   .charity-management > .nb-tabs-root > .nb-tabs > [role='tab'] {
     min-width: 0;
     max-width: 100%;
-    padding-inline: var(--nb-space-3);
+    padding-inline: min(2%, var(--nb-space-3));
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: center;
@@ -273,7 +536,16 @@
 @media (width < 32rem) {
   .charity-management > .nb-tabs-root > .nb-tabs:has(> [role='tab']:nth-child(4):last-child) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Keep two columns until enlarged labels no longer fit a full word. */
+    grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 8.5rem, 100%), 1fr));
+  }
+}
+
+@container (width < 8rem) {
+  .charity-management > .nb-tabs-root > .nb-tabs > [role='tab']:lang(zh) {
+    max-width: 4.5em;
+    justify-self: center;
+    text-wrap: wrap;
   }
 }
 
@@ -284,10 +556,16 @@
   overflow-wrap: anywhere;
 }
 .charity-model-call-name {
-  display: block;
   max-width: 100%;
   white-space: normal;
+  word-break: keep-all;
   overflow-wrap: anywhere;
+}
+.charity-model-call-name.nb-workflow-id {
+  display: block;
+}
+.nb-sheet__title:has(.charity-model-call-name) .nb-sheet__description {
+  text-wrap: balance;
 }
 .charity-bindings-table .nb-table td {
   vertical-align: top;
@@ -315,6 +593,29 @@
 }
 .charity-binding-target__head strong {
   overflow-wrap: anywhere;
+}
+.charity-target-editor {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.charity-target-editor > fieldset > legend {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.charity-target-editor > .nb-note > .nb-btn {
+  word-break: keep-all;
+}
+.charity-target-order {
+  margin-block: var(--nb-space-2) 0;
+  padding-inline-start: 0;
+  list-style-position: inside;
+}
+.charity-target-order > li {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.charity-target-order > li + li {
+  margin-top: var(--nb-space-1);
 }
 .charity-binding-source {
   margin: 0;

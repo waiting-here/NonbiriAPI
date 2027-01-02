@@ -26,7 +26,7 @@ export function DuelTerms({ mode }: { readonly mode: DuelMode }) {
       <p>
         {text('common.entryTicket')}{' '}
         <strong>
-          <GameMoney value={mode.ticket} />
+          <GameMoney value={mode.ticket} wrapThousands />
         </strong>
       </p>
       <DuelRates rates={mode.rates} />
@@ -56,7 +56,10 @@ export function DuelFinance<V, P>({ result }: { readonly result: DuelResult<V, P
       <header className="duel-finance__hero">
         <h2>{outcomeText(result.outcome, text)}</h2>
         <p className="duel-finance__score">
-          {reason} · <strong>{result.scores[result.you]} : {result.scores[1 - result.you]}</strong>
+          {reason} ·{' '}
+          <strong>
+            {result.scores[result.you]} : {result.scores[1 - result.you]}
+          </strong>
         </p>
         {result.ai && (
           <p className="duel-finance__ai">

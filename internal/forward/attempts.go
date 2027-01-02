@@ -43,6 +43,7 @@ func (service *Service) runAttempts(
 ) attemptRun {
 	var run attemptRun
 	keyLimited := false
+	retries := 0
 	var skipped requestattempt.AdmissionCause
 	var queueCandidates []claim.ClaimInput
 	remaining := append([]RouteCandidate(nil), plan.candidates...)
@@ -363,7 +364,7 @@ func (service *Service) runAttempts(
 		if service.errorScope != nil {
 			attemptContext = service.errorScope(attemptContext, accepted.ID, index+1)
 		}
-		observability.MarkChatAttempt(parent)
+		observability.MarkInferenceAttempt(parent, run.result.UpstreamStatus)
 		result := protocolConnector.Attempt(attemptContext, connector.AttemptInput{
 			Operation: attemptRequest.operation,
 			Target:    dispatch.Target(), Credential: credential, Ingress: attemptRequest.chat, Embedding: attemptRequest.embedding, Image: attemptRequest.image, Decision: attemptRequest.decision, Inference: attemptRequest.inference,
@@ -383,8 +384,13 @@ func (service *Service) runAttempts(
 		if responseStart != nil && responseStart.started {
 			run.responseStarted = true
 		}
-		if executionContext.Err() != nil && !result.Success && !result.Committed && !run.responseStarted && !connectorcontract.ValidOutcome(result.StreakDisposition, result.FailureOrigin) {
-			result = endedExecutionResult(parent, executionContext)
+		if ctxErr := executionContext.Err(); ctxErr != nil && !result.Success {
+			if ctxErr == context.DeadlineExceeded && parent.Err() == nil {
+				observability.MarkInferenceAttemptDeadline(parent)
+			}
+			if !result.Committed && !run.responseStarted && !connectorcontract.ValidOutcome(result.StreakDisposition, result.FailureOrigin) {
+				result = endedExecutionResult(parent, executionContext)
+			}
 		}
 		if !validAttemptResult(result) {
 			result = connectorcontract.AttemptResult{Failure: connectorcontract.FailureInternal, Diagnostic: "invalid connector result"}
@@ -423,11 +429,14 @@ func (service *Service) runAttempts(
 		if acceptedByCharityUpstream || run.responseStarted || result.Success || !retryable(result, plan.silentRetry) || index == len(plan.candidates)-1 {
 			break
 		}
-		if !service.backoff.wait(executionContext, index) {
+		// The candidate index also counts skipped and released claims. Only
+		// failures that trigger a retry should increase its delay.
+		if !service.backoff.wait(executionContext, retries) {
 			run.result = endedExecutionResult(parent, executionContext)
 			run.hasResult = true
 			break
 		}
+		retries++
 	}
 	if !run.dispatched && run.err == nil && run.failure == nil {
 		if executionContext.Err() != nil {
@@ -444,6 +453,9 @@ func (service *Service) runAttempts(
 				value = admissionFailure(httperr.CodeRateLimited, skipped)
 			} else if skipped == requestattempt.AdmissionMixed {
 				value = admissionFailure(value.code, skipped)
+			}
+			if value.code == httperr.CodeRateLimited {
+				observability.MarkInferenceModelDenial(parent, skipped)
 			}
 			run.failure = &value
 		}

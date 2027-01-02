@@ -43,6 +43,23 @@ html {
   overflow-x: hidden;
 }
 
+:where(#main) {
+  /* The skip link targets the container before any of its children have focus. */
+  scroll-margin-block-start: var(--nb-header-height, 0px);
+}
+
+/* The public header scrolls away with the page. It never covers a link. */
+html:where(:has(.nb-public-shell > #main)) {
+  --nb-header-height: 0px;
+}
+
+/* A return to the list may focus a button without matching :focus-visible.
+ * Explicit detail jumps and the skip link position their own non-tabbable
+ * targets. Keep measured action bar overrides more specific. */
+html:where(:has(#main :focus:not([tabindex='-1']), .nb-page-footer a:focus)) {
+  scroll-padding-block: min(45vh, calc(var(--nb-header-height, 3.85rem) + 8px)) 8px;
+}
+
 body {
   font-family: var(--nb-font-sans);
   font-size: calc(var(--nb-font-size-md) * var(--nb-font-scale));
@@ -290,7 +307,10 @@ fieldset {
   left: -9999px;
   top: 0;
   z-index: var(--nb-z-toast);
-  padding: 0.6rem 0.9rem;
+  max-width: 100%;
+  padding: 0.6em min(0.9em, 4%);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   background: var(--nb-color-accent);
   color: var(--nb-color-accent-contrast);
   border-radius: 0 0 var(--nb-radius-sm) 0;
@@ -299,6 +319,12 @@ fieldset {
 
 .skip-link:focus {
   left: 0;
+}
+
+@media (width <= 30rem), (height <= 25rem) {
+  .skip-link {
+    font-size: min(1em, 18px);
+  }
 }
 
 .sr-only {
@@ -314,16 +340,45 @@ fieldset {
 }
 
 .theme-select {
-  width: auto;
+  --nb-theme-inset: min(0.6rem, 1.2vw);
+  flex: none;
+  /* Include the widest label and arrow when the header sizes its language switch. */
+  width: calc(4.25em + var(--nb-theme-inset) + 22px);
+  min-width: 0;
+  max-width: 100%;
   min-height: 2.45rem;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-sm);
-  background: var(--nb-color-surface);
   color: var(--nb-color-text);
-  padding: 0.35rem 0.6rem;
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
+  /* Native arrow space can grow past the last letter at high zoom. */
+  appearance: none;
+  padding: 0.35rem 20px 0.35rem var(--nb-theme-inset);
+  background: conic-gradient(from -45deg at bottom, currentColor 90deg, transparent 0) right 6px
+    center / 10px 5px no-repeat var(--nb-color-surface);
+}
+
+/* The user header also needs four pixels on either side. */
+@container (width < 146px) {
+  .theme-select {
+    font-size: min(0.82rem, 21px);
+    padding-right: 17px;
+    background-position: right 3px center;
+  }
+}
+
+@media (forced-colors: active) {
+  .theme-select {
+    appearance: auto;
+    background-image: none;
+    padding-inline: 3px;
+  }
+
+  .theme-select:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

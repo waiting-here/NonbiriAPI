@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/routing"
 )
@@ -212,6 +214,51 @@ func TestUndispatchedReleaseFailureLeavesRequestForRecovery(t *testing.T) {
 	}
 }
 
+func TestRetryPerformanceExcludesSkippedCandidatesAndLastResult(t *testing.T) {
+	checkRetriedChatStatus(t, 502, 0, 0)
+	checkRetriedChatStatus(t, 429, 1, 0)
+	checkRetriedChatStatus(t, 503, 0, 1)
+}
+
+func checkRetriedChatStatus(t *testing.T, last int, limited, unavailable int64) {
+	t.Helper()
+	f := newServiceFixture(t, nil)
+	f.personal.preflight.SilentRetry = true
+	f.personal.snapshot.SilentRetry = true
+	base := f.personal.snapshot.Candidates[0]
+	f.personal.snapshot.Candidates = nil
+	f.claims.claimErrors = map[int]error{0: claim.ErrNotFound, 2: claim.ErrKeyRateLimited, 6: claim.ErrNotFound}
+	for i := range 7 {
+		candidate := base
+		candidate.EndpointKeyID += int64(i)
+		f.personal.snapshot.Candidates = append(f.personal.snapshot.Candidates, candidate)
+		if f.claims.claimErrors[i] == nil {
+			f.addDispatch(candidate)
+		}
+	}
+	for _, status := range []int{429, 0, 503, last} {
+		f.openAI.results = append(f.openAI.results, connectorcontract.AttemptResult{
+			Failure: connectorcontract.FailureUpstream, UpstreamStatus: status,
+		})
+	}
+	p := observability.NewPerformance()
+	rec := httptest.NewRecorder()
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.MarkInferenceIdentity(r.Context())
+		request := decodeChatForTest(t, `{"model":"provider/model","messages":[]}`)
+		defer request.Clear()
+		f.service.Chat(r.Context(), w, 1, request, nil, "application/json", "en")
+	})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
+	got := p.Drain()[0].Chat
+	want := map[string]int64{"status_429": 1, "no_status": 1, "status_503": 1}
+	if len(f.claims.claims) != 7 || f.openAI.calls != 4 || rec.Code != last || got == nil ||
+		got.Attempts != 4 || got.AttemptedRequests != 1 || !maps.Equal(got.RetryPreviousStatus, want) ||
+		got.Retries == nil || got.Retries.Total != 1 || got.Retries.FourOrMore != 1 ||
+		got.Retries.Upstream429 != limited || got.Retries.Upstream503 != unavailable {
+		t.Fatalf("claims=%d calls=%d status=%d counts=%+v", len(f.claims.claims), f.openAI.calls, rec.Code, got)
+	}
+}
+
 func TestSilentRetryStaysInsideFrozenCandidates(t *testing.T) {
 	fixture := newServiceFixture(t, nil)
 	fixture.personal.preflight.SilentRetry = true
@@ -332,8 +379,17 @@ func TestCharityUsesCharityPurposeAndPreservesUpstreamStatusAfterDispatch(t *tes
 	request := decodeChatForTest(t, `{"model":"[公益]care/model","messages":[{"role":"user","content":"enough"}]}`)
 	recorder := httptest.NewRecorder()
 
-	fixture.service.Chat(context.Background(), recorder, 1, request, []byte(`{}`), "application/json", "en")
+	perf := observability.NewPerformance()
+	perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.MarkInferenceIdentity(r.Context())
+		fixture.service.Chat(r.Context(), w, 1, request, []byte(`{}`), "application/json", "en")
+	})).ServeHTTP(recorder, httptest.NewRequest("POST", "/v1/chat/completions", nil))
 
+	chat := perf.Drain()[0].Chat
+	if chat.Attempts != 1 || chat.Responses[404] == nil || *chat.Responses[404] != (observability.InferenceResponses{Total: 1, Upstream: 1}) ||
+		chat.RecordedFailures[404] == nil || *chat.RecordedFailures[404] != (observability.InferenceFailureDelivery{Total: 1, SameStatus: 1}) {
+		t.Fatalf("upstream not found: %+v", chat)
+	}
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
@@ -374,6 +430,67 @@ func TestCommittedFailedStreamGetsOneTerminalErrorAndUsageUnknown(t *testing.T) 
 	terminal := fixture.claims.requestResults[0]
 	if terminal.Caller.Class != claim.ResultFailed || terminal.Caller.Status != http.StatusBadGateway || terminal.Caller.ErrorCode != httperr.CodeUpstream {
 		t.Fatalf("terminal=%+v", terminal)
+	}
+}
+
+func TestRecordedGatewayFailuresFollowRequestCompletion(t *testing.T) {
+	for _, test := range []struct {
+		name                 string
+		stream, settleFailed bool
+	}{
+		{name: "ordinary"},
+		{name: "response already started", stream: true},
+		{name: "completion left for recovery", stream: true, settleFailed: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newServiceFixture(t, nil)
+			fixture.addDispatch(fixture.personal.snapshot.Candidates[0])
+			result := connectorcontract.AttemptResult{Failure: connectorcontract.FailureUpstream, UpstreamStatus: http.StatusOK}
+			if test.stream {
+				result.Committed, result.ClientStatus = true, http.StatusOK
+				fixture.openAI.bodies = [][]byte{[]byte("data: {}\n\n")}
+			}
+			fixture.openAI.results = []connectorcontract.AttemptResult{result}
+			if test.settleFailed {
+				fixture.claims.completeError = errors.New("unconfirmed completion")
+			}
+			body := fmt.Sprintf(`{"model":"provider/model","messages":[],"stream":%t}`, test.stream)
+			request := decodeChatForTest(t, body)
+			perf := observability.NewPerformance()
+			rec := httptest.NewRecorder()
+			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkInferenceIdentity(r.Context())
+				fixture.service.Chat(r.Context(), w, 1, request, []byte(body), "application/json", "en")
+			})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
+			var chat *observability.InferencePerformance
+			for _, row := range perf.Drain() {
+				if row.Chat != nil {
+					chat = row.Chat
+				}
+			}
+			if chat == nil || chat.Attempts != 1 || len(fixture.claims.requestResults) != 1 || fixture.claims.requestResults[0].Caller.Status != 502 {
+				t.Fatalf("request: %+v, chat: %+v", fixture.claims.requestResults, chat)
+			}
+			want := observability.InferenceFailureDelivery{Total: 1}
+			if test.stream {
+				want.AfterOK = 1
+				if rec.Code != 200 || len(chat.Responses) != 0 {
+					t.Fatalf("first response changed: %d, %+v", rec.Code, chat.Responses)
+				}
+			} else {
+				want.SameStatus = 1
+				if rec.Code != 502 || chat.Responses[502] == nil || chat.Responses[502].Upstream != 1 {
+					t.Fatalf("response: %d, %+v", rec.Code, chat.Responses)
+				}
+			}
+			if test.settleFailed {
+				if len(chat.RecordedFailures) != 0 {
+					t.Fatalf("unconfirmed request was counted: %+v", chat.RecordedFailures)
+				}
+			} else if len(chat.RecordedFailures) != 1 || chat.RecordedFailures[502] == nil || *chat.RecordedFailures[502] != want {
+				t.Fatalf("recorded: %+v, want %+v", chat.RecordedFailures[502], want)
+			}
+		})
 	}
 }
 
@@ -1122,10 +1239,29 @@ func TestPreAcceptanceErrorClosedSet(t *testing.T) {
 			request := decodeChatForTest(t, `{"model":"`+model+`","messages":[]}`)
 			recorder := httptest.NewRecorder()
 
-			fixture.service.Chat(context.Background(), recorder, 1, request, []byte(`{}`), "application/json", "en")
+			perf := observability.NewPerformance()
+			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkInferenceIdentity(r.Context())
+				fixture.service.Chat(r.Context(), w, 1, request, []byte(`{}`), "application/json", "en")
+			})).ServeHTTP(recorder, httptest.NewRequest("POST", "/v1/chat/completions", nil))
 
 			if recorder.Code != test.wantHTTP || !strings.Contains(recorder.Body.String(), test.wantCode) {
 				t.Fatalf("response=%d %q", recorder.Code, recorder.Body.String())
+			}
+			chat := perf.Drain()[0].Chat
+			if test.wantHTTP == http.StatusNotFound {
+				if chat.Attempts != 0 || chat.Responses[404] == nil || *chat.Responses[404] != (observability.InferenceResponses{Total: 1, BeforeAttempt: 1}) ||
+					len(chat.RecordedFailures) != 0 {
+					t.Fatalf("preflight not found: %+v", chat)
+				}
+			}
+			codes := chat.BeforeAttempt503
+			if test.wantHTTP == http.StatusServiceUnavailable {
+				if len(codes) != 1 || codes[test.wantCode] != 1 {
+					t.Fatalf("got 503 codes %v, want only %s", codes, test.wantCode)
+				}
+			} else if codes != nil {
+				t.Fatalf("non-503 response produced 503 counts: %v", codes)
 			}
 			if test.wantText != "" {
 				var envelope httperr.Envelope

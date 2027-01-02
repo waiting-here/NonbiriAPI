@@ -8,7 +8,7 @@
 }
 .nb-md__detail {
   min-width: 0;
-  scroll-margin-block-start: 6rem;
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 
 .nb-panel {
@@ -96,6 +96,26 @@
   border-radius: var(--nb-radius-card);
   transition: background-color var(--nb-motion-micro) var(--nb-motion-ease);
 }
+/* A click on a child of summary can leave Tab and Shift+Tab stuck on the
+   same disclosure in WebKit. Let its passive text hit the summary itself. */
+.nb-fold
+  > summary
+  > :is(.nb-fold__title, .nb-fold__heading):not(
+    :has(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      label,
+      [tabindex],
+      [title],
+      [contenteditable],
+      [role='button']
+    )
+  ) {
+  pointer-events: none;
+}
 .nb-fold > summary::-webkit-details-marker {
   display: none;
 }
@@ -139,7 +159,8 @@
 .nb-fold__title strong {
   font-size: var(--nb-font-size-md);
 }
-.nb-fold__title span {
+.nb-fold__title > span {
+  text-wrap: balance;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
@@ -160,6 +181,8 @@
   gap: var(--nb-space-4);
 }
 .nb-fold--plain {
+  /* Align the text without pulling the focus outline past a narrow sheet. */
+  --nb-fold-inset: min(var(--nb-space-2), 3%);
   border: 0;
   background: transparent;
 }
@@ -172,7 +195,8 @@
   max-width: 100%;
   gap: var(--nb-space-2);
   padding: var(--nb-space-1) var(--nb-space-2);
-  margin-inline-start: calc(-1 * var(--nb-space-2));
+  padding-inline-start: var(--nb-fold-inset);
+  margin-inline-start: calc(-1 * var(--nb-fold-inset));
   border-radius: var(--nb-radius-sm);
 }
 .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) > .nb-fold__title {
@@ -223,6 +247,35 @@
   }
 }
 
+@container (width < 12rem) {
+  .nb-fold:not(.nb-fold--plain) > summary {
+    gap: 3%;
+    padding-inline: 3%;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary .nb-fold__title strong {
+    font-size: min(1rem, 16px);
+  }
+  .nb-fold > summary .nb-fold__title > span {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+@container (width < 11rem) {
+  /* A second row for the arrow leaves the whole width for the label. */
+  .nb-fold:not(.nb-fold--inline) > summary:not(:has(> .nb-fold__heading)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+    margin-inline: 0;
+    padding-inline: min(2%, 2px);
+  }
+  .nb-fold:not(.nb-fold--inline) > summary:not(:has(> .nb-fold__heading))::after {
+    margin: 0 auto 4px;
+  }
+  .nb-fold--plain > summary .nb-fold__title strong {
+    font-size: min(1rem, 16px);
+  }
+}
+
 .nb-btn {
   display: inline-flex;
   align-items: center;
@@ -241,11 +294,11 @@
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     border-color var(--nb-motion-micro) var(--nb-motion-ease),
     color var(--nb-motion-micro) var(--nb-motion-ease),
-    box-shadow var(--nb-motion-micro) var(--nb-motion-ease),
-    transform var(--nb-motion-micro) var(--nb-motion-ease);
+    box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
 }
-.nb-btn:active:not(:disabled) {
-  transform: translateY(1px);
+/* Moving the button on press can put its top edge below the pointer. */
+.nb-btn:active:not(:disabled):not(:focus-visible, [aria-busy='true']) {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 28%, transparent);
 }
 .nb-btn > .nb-icon {
   width: 1.1em;
@@ -281,10 +334,26 @@
   border-color: var(--nb-color-border-strong);
   color: var(--nb-color-text);
 }
+/* Keep the current choice visible after focus moves, even in forced colors. */
+:where(.nb-actions > .nb-btn--secondary)[aria-pressed='true'] {
+  background: var(--nb-color-accent-quiet);
+  border-color: var(--nb-color-accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 0.12em;
+  text-underline-offset: 0.16em;
+}
 .nb-btn--secondary:hover:not(:disabled) {
   background: var(--nb-color-surface-muted);
   border-color: color-mix(in srgb, var(--nb-color-text-subtle) 55%, var(--nb-color-border-strong));
   color: var(--nb-color-text);
+}
+.nb-btn.nb-btn--retry[aria-busy='true'] {
+  transform: none;
+  cursor: progress;
+  background-color: var(--nb-color-surface-muted);
+  color: var(--nb-color-text-subtle);
+  border-style: dashed;
+  border-color: currentColor;
 }
 .nb-btn--ghost,
 .nb-btn--quiet {
@@ -347,9 +416,10 @@
   position: relative;
   inset: auto;
   margin: 0;
-  min-width: 12rem;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
+  min-width: min(12rem, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   padding: var(--nb-space-1);
   background: var(--nb-color-surface-raised);
@@ -474,6 +544,19 @@
   padding: 0;
   border: 0;
 }
+/* WebKit can leave a grid fieldset's legend at its previous width after resizing.
+   The controls are already laid out by the nested grid. */
+fieldset.nb-fields {
+  display: block;
+}
+fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
+  margin-block-start: var(--nb-space-3);
+}
+@container (width < 14rem) {
+  fieldset.nb-fields > .nb-fields__legend {
+    font-size: min(var(--nb-font-size-md), 18px);
+  }
+}
 .nb-fields__legend {
   padding: 0;
   margin-bottom: var(--nb-space-2);
@@ -509,27 +592,25 @@
   flex-basis: 100%;
   max-inline-size: none;
 }
-.nb-fields--columns-2 {
-  container: nb-fields / inline-size;
-}
 .nb-fields--columns-1 > .nb-fields__grid,
 .nb-fields--columns-2 > .nb-fields__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .nb-fields--columns-2 > .nb-fields__grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A nested size container can collapse when validation adds a sibling in a fieldset.
+   * Let the grid keep two equal columns, including a vacant one, at 40rem and up. */
+  --nb-fields-column-min: min(
+    100%,
+    (max(100%, var(--nb-fields-pair-width, 40rem)) - var(--nb-space-5)) / 2
+  );
+  grid-template-columns: repeat(auto-fill, minmax(var(--nb-fields-column-min), 1fr));
 }
 :is(.nb-fields--columns-1, .nb-fields--columns-2) > .nb-fields__grid > * {
   max-inline-size: none;
 }
 :is(.nb-fields--columns-1, .nb-fields--columns-2) > .nb-fields__grid > .nb-field--span {
   grid-column: 1 / -1;
-}
-@container nb-fields (width < 40rem) {
-  .nb-fields--columns-2 > .nb-fields__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* Fields outside a grid keep a readable control width. */
@@ -573,6 +654,9 @@
   .nb-form-actions__buttons > :is(.nb-btn, button) {
     flex: 1 1 auto;
   }
+  .nb-form-actions__buttons > .nb-btn {
+    padding-inline: min(var(--nb-space-4), 5%);
+  }
 }
 .nb-grid {
   display: grid;
@@ -604,11 +688,74 @@
 
 .nb-field {
   display: grid;
+  /* An input's intrinsic width must not set the width of other rows. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   min-width: 0;
 }
+.nb-wrapping-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.nb-wrapping-select > select {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: 100%;
+}
+/* Keep the native appearance as a fallback when the current value has no label. */
+.nb-wrapping-select > select:has(+ .nb-wrapping-select__label) {
+  appearance: none;
+}
+.nb-wrapping-select__label {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: min(var(--nb-space-2), 3%);
+  pointer-events: none;
+  position: relative;
+  margin: 1px;
+  padding: 0.4rem min(0.75rem, 4%);
+  border-radius: calc(var(--nb-radius-control) - 1px);
+  background: var(--nb-color-surface-raised);
+  color: var(--nb-color-text);
+  line-height: 1.4;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.nb-wrapping-select__label > svg {
+  flex-shrink: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.nb-wrapping-select:has(> select:disabled) {
+  opacity: 0.58;
+}
+.nb-wrapping-select > select:disabled {
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .nb-wrapping-select__label {
+    background: Field;
+    color: FieldText;
+  }
+  .nb-wrapping-select > select:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+/* When moving back up a form, keep the field name above the control in view.
+ * Limit the extra space on short screens. */
+:where(#main)
+  .nb-field
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  scroll-margin-block-start: min(3rem, 16vh);
+}
 .nb-field__label {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: var(--nb-space-2);
   font-weight: 600;
@@ -642,7 +789,6 @@
   align-items: start;
 }
 .nb-field:has(> input[type='checkbox']) > .nb-field__label {
-  grid-column: 2;
   grid-row: 1;
   align-self: center;
   cursor: pointer;
@@ -656,6 +802,36 @@
   grid-column: 2;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* Let an enlarged checkbox keep its hit area without squeezing a label into a few letters. */
+.nb-field--short:has(> input[type='checkbox']) {
+  container: check-field / inline-size;
+}
+@container check-field (width < 10rem) {
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    text-wrap: balance;
+  }
+}
+@container check-field (width < 160px) {
+  .nb-field:has(> input[type='checkbox']) > input {
+    grid-column: 1/-1;
+    justify-self: center;
+  }
+  .nb-field:has(> input[type='checkbox']) > :not(input) {
+    grid-column: 1/-1;
+    text-align: center;
+  }
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    grid-row: 2;
+    justify-content: center;
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
+@container check-field (width < 100px) {
+  .nb-field:has(> input[type='checkbox']) > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
 }
 .nb-input,
 .nb-select,
@@ -694,8 +870,25 @@
   font-size: var(--nb-font-size-sm);
 }
 
+.nb-number-entry {
+  display: block;
+  min-width: 0;
+}
+.nb-number-entry__reading {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: var(--nb-space-1);
+  font-size: var(--nb-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.nb-number-groups > span {
+  display: inline-block;
+  max-width: 100%;
+}
 .nb-affix {
   display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
   align-items: stretch;
   border: 1px solid var(--nb-color-control-border);
   border-radius: var(--nb-radius-control);
@@ -707,6 +900,11 @@
   box-shadow: var(--nb-focus-ring);
 }
 .nb-affix .nb-input {
+  /* Reserve enough room for a short amount before wrapping the unit. The
+   * input takes spare space when adjacent, the unit fills its own line. */
+  flex: 1000 1 min(100%, 6rem);
+  max-inline-size: 100%;
+  padding-inline: min(0.75rem, 4%);
   border: 0;
   box-shadow: none;
   border-radius: 0;
@@ -715,11 +913,16 @@
 .nb-affix__unit {
   display: grid;
   place-items: center;
-  padding: 0 0.7rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 1.8rem;
+  padding: 0 min(0.7rem, 4%);
   background: var(--nb-color-surface-alt);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-left: 1px solid var(--nb-color-border);
 }
 
@@ -731,6 +934,11 @@
   padding: var(--nb-space-3) 0;
   cursor: pointer;
 }
+/* The native input is visually hidden. Scroll its visible switch and ring
+ * into view when the browser moves keyboard focus to the input. */
+.nb-toggle input {
+  scroll-margin-block: 1rem;
+}
 .nb-toggle + .nb-toggle {
   border-top: 1px solid var(--nb-color-border);
 }
@@ -741,6 +949,7 @@
 }
 .nb-toggle__text strong {
   font-weight: 600;
+  text-wrap: balance;
 }
 .nb-toggle__text span {
   font-size: var(--nb-font-size-sm);
@@ -765,8 +974,8 @@
 .nb-toggle__indicator::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 0.1875rem;
+  left: 0.1875rem;
   width: 1.125rem;
   height: 1.125rem;
   border-radius: 50%;
@@ -892,7 +1101,7 @@
   justify-content: space-between;
   gap: var(--nb-space-3);
   flex-wrap: wrap;
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 4%);
   margin-top: var(--nb-space-2);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
@@ -900,11 +1109,22 @@
   backdrop-filter: blur(8px);
   box-shadow: var(--nb-elevation-2);
 }
-.nb-savebar[data-inline] {
+.nb-sticky-actions[data-inline] {
   position: static;
   z-index: auto;
 }
+/* The editor can also contain links and disclosures. Keep focus clear of the
+ * actions without adding a second margin to the actions themselves. */
+:where(:has(> .nb-sticky-actions:not([data-inline])))
+  :where(:focus-visible, .nb-toggle:focus-within, .nb-seg:focus-within):not(
+    :where(.nb-sticky-actions *)
+  ) {
+  scroll-margin-block-end: var(--nb-savebar-height);
+}
 .nb-savebar__state {
+  min-width: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
@@ -913,17 +1133,28 @@
 }
 .nb-savebar__actions {
   display: flex;
+  flex-grow: 1;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--nb-space-2);
   min-width: 0;
   max-width: 100%;
+}
+.nb-savebar .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(1rem, 4%);
 }
 @media (width <= 40rem) {
   .nb-savebar__actions {
     width: 100%;
   }
   .nb-savebar__actions .nb-btn {
-    flex: 1;
+    /* Let each label claim its natural width before sharing a line. */
+    flex: 1 1 auto;
   }
 }
 
@@ -1051,7 +1282,7 @@
     font-size: var(--nb-font-size-sm);
     font-weight: var(--nb-font-weight-semibold);
   }
-  .nb-filter__fields > .time-input-field > input {
+  .nb-filter__fields > .time-input-field > .nb-date-control {
     grid-row: 2;
   }
   .nb-filter__fields > .time-input-field > .time-input-hint {
@@ -1073,6 +1304,11 @@
   flex: 1 1 11rem;
   max-inline-size: 20rem;
 }
+.nb-filter__search:has(> .nb-field--filter ~ .nb-field--filter)
+  > .nb-field--filter:has(.nb-wrapping-select) {
+  flex-basis: 16rem;
+  max-inline-size: 28rem;
+}
 .nb-filter__row:has(> .nb-filter__search > .nb-field--filter ~ .nb-field--filter):has(
     > .nb-filter__search > .nb-field--filter > .nb-field__messages:not(:empty)
   ) {
@@ -1082,7 +1318,8 @@
   .nb-filter__row:has(> .nb-filter__search > .nb-field--filter ~ .nb-field--filter):has(
       > .nb-filter__search > .nb-field--filter > .nb-field__messages:not(:empty)
     )
-    :is(> .nb-filter__search > .nb-filter__actions, > .nb-filter__more > summary) {
+    > :is(.nb-filter__search, .nb-filter__more)
+    > :is(.nb-filter__actions, summary) {
     margin-top: calc(var(--nb-font-size-sm) * 1.4 + var(--nb-space-1));
   }
 }
@@ -1148,9 +1385,16 @@
 @container nb-filter (width < 12rem) {
   .nb-filter__more > summary {
     max-width: 100%;
-    padding-inline: 0.3rem;
+    padding-inline: min(0.3rem, 4%);
     white-space: normal;
     overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .nb-filter__more > summary:lang(zh) {
+    /* Keep the action together when the count needs its own line. */
+    word-break: keep-all;
+    text-wrap: wrap;
+    font-size: clamp(var(--nb-font-size-xs), 16cqi, var(--nb-font-size-sm));
   }
 }
 @media (width < 48rem) {
@@ -1224,6 +1468,41 @@
 @container nb-filter (width < 16rem) {
   .nb-filter__search .nb-btn {
     padding-inline: min(var(--nb-space-3), 5%);
+  }
+}
+/* Reserve space for the native clear control and keep typed text at the user's size. */
+@container nb-filter (width < 250px) {
+  .nb-field--filter .nb-field__control > input:is([type='search'], [type='text']) {
+    padding-inline: 3%;
+  }
+  .nb-field--filter .nb-field__control > input:is([type='search'], [type='text'])::placeholder {
+    font-size: min(1rem, 16px);
+  }
+}
+@container nb-filter (width < 6rem) {
+  .nb-filter__search .nb-field__help,
+  .nb-filter > .nb-small[role='status'] {
+    font-size: max(0.75rem, 14px);
+    overflow-wrap: anywhere;
+  }
+}
+@container nb-filter (width < 110px) {
+  .nb-filter__search .nb-field__label:lang(zh) {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
+@container nb-filter (width < 4rem) {
+  .nb-filter__search .nb-filter__actions > .nb-btn:lang(en) {
+    flex-basis: 100%;
+    padding-inline: 2%;
+  }
+  .nb-filter__search .nb-field__label:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .nb-filter__search .nb-filter__actions > .nb-btn:lang(en),
+  .nb-filter__search .nb-field__help:lang(en),
+  .nb-filter > .nb-small[role='status']:lang(en) {
+    font-size: max(0.625rem, 14px);
   }
 }
 
@@ -1513,6 +1792,14 @@
 
 /* When even the status or a field label needs its own line, keep the reading order. */
 @container nb-card-table (width < 22rem) {
+  .nb-table:has(th.is-select) thead th.is-select {
+    padding-inline: min(var(--nb-space-4), 4%);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .nb-table th.is-select .nb-table-check {
+    gap: var(--nb-space-1);
+  }
   .nb-table tbody tr {
     padding-inline: min(var(--nb-space-4), 4%);
     grid-template-columns: minmax(0, 1fr);
@@ -1542,6 +1829,26 @@
     padding-inline: min(var(--nb-space-3), 4cqi);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+@container nb-card-table (width < 14rem) {
+  .nb-table th.is-select .nb-table-check {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    gap: 0.35em;
+    flex-wrap: wrap;
+  }
+  .nb-table th.is-select .nb-table-check > span {
+    flex: 1 1 min-content;
+  }
+}
+@container nb-card-table (width < 10rem) {
+  .nb-table th.is-select .nb-table-check > span {
+    flex-basis: 100%;
+  }
+}
+@container nb-card-table (width < 4rem) {
+  .nb-table td[data-cell='meta']::before {
+    font-size: min(1em, 24px);
   }
 }
 
@@ -1659,6 +1966,15 @@ button.nb-row:hover {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.nb-facts__time {
+  text-wrap: balance;
+  word-break: keep-all;
+}
+@container nb-facts (width < 6em) {
+  .nb-facts__time {
+    font-size: min(1em, 20px);
+  }
+}
 /* Both direct dt/dd pairs and groups using display: contents occur in cards. */
 @container nb-facts (width < 18rem) {
   .nb-facts--inline :is(dt, dd) {
@@ -1731,12 +2047,16 @@ button.nb-row:hover {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: min(var(--nb-space-3), 4vw);
   align-items: start;
-  padding: var(--nb-space-3) var(--nb-page-gutter);
+  padding: var(--nb-space-3) min(var(--nb-page-gutter), 6%);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-info-soft);
   border: 1px solid color-mix(in srgb, var(--nb-color-info) 22%, transparent);
   font-size: var(--nb-font-size-sm);
   line-height: var(--nb-line-normal);
+}
+.nb-note > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .nb-note__icon {
   font-weight: 900;
@@ -1776,9 +2096,7 @@ button.nb-row:hover {
 }
 .nb-note:has(> .nb-btn:last-child) > div {
   flex: 1 1 min(18em, calc(100% - 2em));
-  min-width: 0;
   text-wrap: pretty;
-  overflow-wrap: anywhere;
 }
 .nb-note > .nb-btn:last-child {
   max-width: 100%;
@@ -1856,15 +2174,12 @@ button.nb-row:hover {
   }
 }
 
+/* A tab can be wider than its panel even on a large screen. */
 .nb-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--nb-space-1);
   border-bottom: 1px solid var(--nb-color-border);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.nb-tabs::-webkit-scrollbar {
-  display: none;
 }
 .nb-tabs [role='tab'] {
   all: unset;
@@ -1877,7 +2192,12 @@ button.nb-row:hover {
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   cursor: pointer;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
   user-select: none;
   transition: color var(--nb-motion-micro) var(--nb-motion-ease);
 }
@@ -1892,33 +2212,11 @@ button.nb-row:hover {
   box-shadow: var(--nb-focus-ring);
   border-radius: var(--nb-radius-sm);
 }
-/* Workspace labels can outgrow both rows even at tablet and desktop widths. */
-.nb-tabs--wrap {
-  flex-wrap: wrap;
-  overflow-x: visible;
-}
-.nb-tabs--wrap [role='tab'] {
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-/* Narrow screens: wrap instead of hiding tabs behind an invisible horizontal scroll. */
 @media (width < 40rem) {
   .nb-tabs {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: var(--nb-space-1);
     padding-bottom: var(--nb-space-2);
   }
   .nb-tabs [role='tab'] {
-    min-width: 0;
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
-    text-align: center;
     padding: 0.45rem min(0.7rem, 3vw);
     margin-bottom: 0;
     border-bottom: 0;
@@ -1927,6 +2225,34 @@ button.nb-row:hover {
   .nb-tabs [role='tab'][aria-selected='true'] {
     background: var(--nb-color-accent-soft);
     color: var(--nb-color-accent);
+  }
+}
+@container (width < 18rem) {
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace {
+    padding-inline: min(2%, var(--nb-space-3));
+  }
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace > [role='tab'] {
+    font-size: var(--nb-font-size-sm);
+    padding-inline: min(2%, var(--nb-space-3));
+    text-wrap: balance;
+    min-height: 2.5rem;
+    align-content: center;
+  }
+}
+@container (width < 12rem) {
+  .nb-tabs-root > .nb-tabs > [role='tab'] {
+    font-size: min(var(--nb-font-size-md), 18px);
+    padding-inline: 2%;
+  }
+}
+@container (width < 8rem) {
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace {
+    margin-inline: -0.35rem;
+    padding-inline: 1%;
+  }
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace > [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 18px);
+    padding-inline: 1%;
   }
 }
 .nb-tabs .nb-count {
@@ -1939,11 +2265,11 @@ button.nb-row:hover {
 }
 
 [data-page-results] {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 /* Keep a page turn from dropping the list below the viewport while loading. */
 [data-page-results]:focus:has(> .nb-state[role='status']:only-child):not(.nb-sheet__body *) {
-  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  min-block-size: calc(100dvh - var(--nb-header-height, 3.85rem));
   align-content: start;
 }
 .nb-sheet__body [data-page-results] {
@@ -2030,11 +2356,15 @@ button.nb-row:hover {
   min-width: 0;
   max-width: 100%;
 }
+.nb-pager__target > .nb-number-entry {
+  max-width: 100%;
+  margin-inline-start: var(--nb-space-2);
+}
 .nb-pager__jump {
   min-width: 0;
+  max-width: 100%;
   width: 4.5rem;
   min-height: 2.1rem;
-  margin-inline-start: var(--nb-space-2);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
 .nb-pager__jump[data-long] {
@@ -2076,6 +2406,78 @@ button.nb-row:hover {
     min-width: 2.5rem;
   }
 }
+/* The two arrows belong together even if a long range or a jump field wraps. */
+.page-pagination.nb-pager:has(.nb-pager__pages) {
+  container: numbered-pager / inline-size;
+  width: 100%;
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.nb-pager__stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--nb-space-1);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.nb-pager__indices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nb-space-1);
+}
+.nb-pager__indices button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (width < 40rem) {
+  .nb-pager__indices {
+    display: none;
+  }
+}
+@container numbered-pager (width < 16rem) {
+  .nb-pager__pages,
+  .nb-pager__stepper {
+    width: 100%;
+    justify-content: center;
+  }
+  .nb-pager__stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nb-pager__stepper > button {
+    /* Let the grid size both hit areas even under zoom in WebKit. */
+    min-width: 0;
+  }
+  .nb-pager__mobile,
+  .nb-pager__indices {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    text-wrap: balance;
+  }
+  .nb-pager__size,
+  .nb-pager__target {
+    justify-content: center;
+  }
+  .nb-pager__notice {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+}
+@container numbered-pager (width < 26rem) {
+  .nb-pager__target > .nb-number-entry {
+    margin-inline-start: 0;
+  }
+  .nb-pager__jump {
+    padding-inline: min(3%, var(--nb-space-2));
+  }
+  .nb-pager__jump[data-long] {
+    width: 13ch;
+  }
+  .nb-pager__jump[data-wide] {
+    width: 23ch;
+  }
+}
 /* Inside a padded PanelBody, align pagination edges with the panel content. */
 .nb-panel__body:not(.nb-panel__body--flush) > :is(.nb-pager, .pagination.nb-pager) {
   padding-inline: 0;
@@ -2093,7 +2495,7 @@ button.nb-row:hover {
 .nb-actionbar {
   display: none;
 }
-@media (width <= 40rem) {
+@media (width < 40rem) {
   .nb-actionbar {
     position: sticky;
     bottom: 0;
@@ -2174,6 +2576,155 @@ fieldset.nb-stack.nb-stack--sm > :not([hidden], legend) + :not([hidden]) {
 span.nb-inline {
   display: inline-flex;
   vertical-align: middle;
+}
+@container (width < 14rem) {
+  .nb-panel__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-panel__head,
+  .nb-panel__body:not(.nb-panel__body--flush),
+  .nb-panel__foot {
+    padding-inline: 3%;
+  }
+  .nb-panel__head > :is(.nb-inline, .nb-actions),
+  .nb-toggle__text {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .nb-toggle__text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-panel__head > .nb-btn,
+  .nb-panel__head > .nb-inline > .nb-btn,
+  .nb-actions > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    /* Percentage padding is absent from the intrinsic width of an inline action. */
+    padding-inline: min(0.425em, 8px);
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .nb-seg label > span {
+    padding-inline: 0.35em;
+  }
+  .nb-pager .nb-pager__size select {
+    padding-inline: 4px;
+  }
+  .pagination.nb-pager:has(.nb-pager__size) {
+    padding-inline: 4%;
+  }
+  .nb-badge {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    /* Percentage padding is omitted when a status cell sizes itself to the label. */
+    padding-inline: min(0.32em, 6px);
+  }
+}
+/* Use the available layout width here. WebKit can resolve cqi before page zoom. */
+@container (width < 200px) {
+  .nb-form-actions__buttons > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .nb-field > .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 17px);
+    text-wrap: balance;
+  }
+  .nb-badge.nb-badge--multiline {
+    flex-direction: column;
+    font-size: min(var(--nb-font-size-xs), 12px);
+    text-align: center;
+    gap: 3px;
+    padding-inline: 3%;
+    border-radius: var(--nb-radius-control);
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 17px);
+  }
+  .nb-seg label > span {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .nb-pager .nb-pager__size select {
+    font-size: min(1rem, 18px);
+  }
+}
+@container (width < 150px) {
+  .nb-wrapping-select__label {
+    flex-wrap: wrap;
+    font-size: min(1rem, 15px);
+    padding-inline: 2%;
+  }
+  .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
+  .nb-chip {
+    padding-inline: 5%;
+    text-align: center;
+    border-radius: var(--nb-radius-control);
+    font-size: min(var(--nb-font-size-sm), 15px);
+    gap: 0;
+    flex-direction: column;
+  }
+}
+@container (width < 9rem) {
+  .nb-panel__head > .nb-btn,
+  .nb-panel__head > .nb-inline > .nb-btn,
+  .nb-actions > .nb-btn {
+    font-size: min(var(--nb-font-size-md), 18px);
+  }
+  /* Put the disclosure arrow beside the status, leaving the title its own row. */
+  .nb-fold:not(.nb-fold--plain) > summary:has(> .nb-fold__heading .nb-fold__meta) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 4%;
+    gap: 0.3em;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary > .nb-fold__heading:has(.nb-fold__meta) {
+    display: contents;
+  }
+  .nb-fold:not(.nb-fold--plain) > summary > .nb-fold__heading:has(.nb-fold__meta) .nb-fold__title {
+    grid-column: 1 / -1;
+    font-size: min(1rem, 18px);
+  }
+  .nb-fold:not(.nb-fold--plain)
+    > summary
+    > .nb-fold__heading:has(.nb-fold__meta)
+    .nb-fold__title
+    strong {
+    font-size: inherit;
+  }
+  .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 14px);
+    gap: 0.32em;
+  }
+  .nb-badge::before {
+    width: 0.6em;
+    height: 0.6em;
+  }
+  .nb-toggle {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nb-space-1);
+  }
+  .nb-toggle__text {
+    /* A horizontal label's flex basis must not become empty height when stacked. */
+    max-block-size: max-content;
+    font-size: min(1rem, 20px);
+  }
+  .nb-toggle__text span {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
 }
 .nb-between {
   display: flex;
@@ -2312,6 +2863,35 @@ span.nb-inline {
   scroll-padding-block: var(--nb-space-1);
   overscroll-behavior: contain;
 }
+/* Only override React Aria's inline placement when CSS zoom scales
+   viewport coordinates. Keep the entire menu inside the fixed viewport. */
+:is(.nb-account-popover, .nb-more__popover)[data-scaled] {
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto;
+  width: min(18rem, calc(100% - 16px));
+  height: fit-content;
+  max-height: calc(100% - 16px) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nb-more__popover[data-scaled] {
+  container: scaled-menu / inline-size;
+}
+.nb-more__popover[data-scaled] .nb-more__menu {
+  min-width: 0;
+  max-width: 100%;
+}
+@container scaled-menu (width < 10rem) {
+  .nb-more__menu {
+    padding-inline: 1%;
+  }
+  .nb-more__menu [role^='menuitem'] {
+    padding-inline: 2%;
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+    text-wrap: balance;
+  }
+}
 .nb-account-popover .nb-account-menu {
   position: relative;
   inset: auto;
@@ -2321,6 +2901,7 @@ span.nb-inline {
 }
 .nb-more__menu [role^='menuitem'] {
   display: block;
+  overflow-wrap: anywhere;
 }
 .nb-more__menu [role='separator'] {
   height: 1px;
@@ -2332,10 +2913,21 @@ span.nb-inline {
 }
 .nb-suggestions > input {
   width: 100%;
+  padding-inline: min(0.75rem, 4%);
+}
+/* Revealing the selected option must not scroll the page under a pressed pointer. */
+.nb-suggestions-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: var(--nb-z-dialog);
+  pointer-events: none;
 }
 .nb-suggestions-popover {
-  z-index: var(--nb-z-dialog);
-  min-width: 0;
+  pointer-events: auto;
+  zoom: calc(1 / var(--nb-suggestion-zoom, 1));
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: min(15rem, calc(100vw - 40px));
   max-width: calc(100vw - var(--nb-space-4));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
@@ -2343,16 +2935,40 @@ span.nb-inline {
   box-shadow: var(--nb-elevation-overlay);
 }
 .nb-suggestions-list {
+  zoom: var(--nb-suggestion-zoom, 1);
+  container: suggestions / inline-size;
+  min-width: 0;
+  min-height: 0;
   max-height: 18rem;
   overflow-y: auto;
-  padding: var(--nb-space-1);
+  overscroll-behavior: contain;
+  padding: min(var(--nb-space-1), 2%);
   outline: none;
 }
 .nb-suggestions-list [role='option'] {
-  padding: var(--nb-space-2) var(--nb-space-3);
+  padding: var(--nb-space-2) min(var(--nb-space-3), 3%);
   overflow-wrap: anywhere;
   border-radius: var(--nb-radius-sm);
   cursor: pointer;
+}
+@container suggestions (width < 14rem) {
+  .nb-suggestions-list [role='option'] {
+    padding-block: min(0.35rem, 6px);
+    font-size: min(1rem, 16px);
+    line-height: 1.35;
+  }
+}
+@media (height < 26rem) {
+  .nb-suggestions > input {
+    min-height: min(2.5rem, max(40px, 2.5em));
+    padding-block: min(0.5rem, 0.4em);
+  }
+  .nb-suggestions-popover {
+    min-width: min(18rem, calc(100vw - 40px));
+  }
+  .nb-suggestions-list [role='option'] {
+    padding-block: min(0.375rem, 4px);
+  }
 }
 .nb-suggestions-list [data-focused],
 .nb-suggestions-list [data-selected] {
@@ -2415,6 +3031,29 @@ span.nb-inline {
 }
 
 @media (forced-colors: active) {
+  /* Keep the selection visible when the palette replaces backgrounds and shadows. */
+  .nb-toggle__indicator,
+  .nb-toggle[data-focus-visible] .nb-toggle__indicator {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .nb-toggle__indicator::after {
+    border: 0.375rem solid ButtonText;
+  }
+  .nb-toggle[data-disabled] .nb-toggle__indicator {
+    outline-color: GrayText;
+  }
+  .nb-toggle[data-disabled] .nb-toggle__indicator::after {
+    border-color: GrayText;
+  }
+  .nb-seg label[data-selected] > span,
+  .nb-option[data-selected] > strong,
+  .nb-tabs [role='tab'][aria-selected='true'] {
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.13em;
+    text-underline-offset: 0.16em;
+  }
+
   /* Forced colors suppress the box shadows used for component focus rings. */
   :focus-visible,
   [data-focus-visible] {
@@ -2428,6 +3067,9 @@ span.nb-inline {
   }
   [data-density='compact'] .nb-fields {
     row-gap: var(--nb-space-2);
+  }
+  [data-density='compact'] fieldset.nb-fields > .nb-fields__hint + .nb-fields__grid {
+    margin-block-start: var(--nb-space-2);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

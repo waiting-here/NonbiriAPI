@@ -3,7 +3,25 @@ import { Link, useLocation } from 'react-router';
 import { formatCredits } from '@shared/utils/formatNumber';
 import { exactTextIssue } from '@shared/utils/textLimits';
 import type { RoleLogRow, UserLogRow } from './data';
+import { CreditNumber } from '../CreditNumber';
+import { withWordBreaks } from '../messageText';
 import { logResult } from './LogResult';
+
+const guidanceTerms = ['调用费', '积分', '核对', '服务商', '用量', '重发', '付费', '站务'] as const;
+
+function CallCharge({ amount }: { readonly amount: string }) {
+  const { t } = useTranslation();
+  const message = t('logs.recovery.callCharge', { amount });
+  const at = message.indexOf(amount);
+  if (at < 0) return <p>{message}</p>;
+  return (
+    <p>
+      {withWordBreaks(message.slice(0, at), guidanceTerms)}
+      <CreditNumber value={amount} wrapThousands />
+      {withWordBreaks(message.slice(at + amount.length), guidanceTerms)}
+    </p>
+  );
+}
 
 function guidance(row: RoleLogRow, hasFailureSummary: boolean) {
   if (row.rejection_detail?.suggestion) return;
@@ -118,13 +136,15 @@ export function LogRecovery({
   return (
     <>
       {charged && (unsuccessful || writeFailed) && (
-        <p>{t('logs.recovery.callCharge', { amount: formatCredits(request.usage.charge) })}</p>
+        <CallCharge amount={formatCredits(request.usage.charge)} />
       )}
-      {deduction && <p>{t('logs.recovery.shortDeduction')}</p>}
+      {deduction && <p>{withWordBreaks(t('logs.recovery.shortDeduction'), guidanceTerms)}</p>}
       {writeFailed &&
         request.caller_result_class === 'success' &&
-        request.route_kind !== 'model_discovery' && <p>{t('logs.recovery.checkReply')}</p>}
-      {hint && <p>{t(hint)}</p>}
+        request.route_kind !== 'model_discovery' && (
+          <p>{withWordBreaks(t('logs.recovery.checkReply'), guidanceTerms)}</p>
+        )}
+      {hint && <p>{withWordBreaks(t(hint), guidanceTerms)}</p>}
       {(showHistory || links.length > 0) && (
         <div className="nb-actions log-recovery-actions">
           {showHistory && (
@@ -133,12 +153,12 @@ export function LogRecovery({
               to={'/credits?request_id=' + encodeURIComponent(request.id)}
               state={{ returnTo: location.pathname + location.search }}
             >
-              {t('logs.recovery.requestCredits')}
+              {withWordBreaks(t('logs.recovery.requestCredits'), ['积分', '变动'])}
             </Link>
           )}
           {links.map(([to, label]) => (
             <Link key={to} className="nb-btn nb-btn--secondary nb-btn--sm" to={to}>
-              {t(label)}
+              {withWordBreaks(t(label), ['可用', '密钥', '服务', '模型', '设置'])}
             </Link>
           ))}
         </div>

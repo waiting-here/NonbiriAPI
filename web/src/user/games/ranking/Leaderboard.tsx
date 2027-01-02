@@ -1,35 +1,67 @@
-import { useProfileVisibility } from '../common/useProfileVisibility';
+import { ProfileVisibility } from '../common/ProfileVisibility';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Illustration } from '@shared/components/Illustration';
 import { useTranslation } from 'react-i18next';
-import { Toggle, Fold, Field } from '@shared/components/ui';
-import { useState } from 'react';
+import { Fold, Field } from '@shared/components/ui';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useUserSession } from '../../data';
-import { useDuelText } from '../common/duel/copy';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
+import { RankingText } from '../common/RankingText';
 import { formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
-import { isNetProfitBoard, loadRanking, type RankBoard, type RankWindow } from './api';
+import { useGameCopy } from '../copy';
+import {
+  isNetProfitBoard,
+  loadRanking,
+  overallRankGames,
+  type RankBoard,
+  type RankWindow,
+} from './api';
 import './ranking.css';
 function CharityPrivacy() {
-  const { session, save, visible } = useProfileVisibility('charity_profile_public');
   const text = useDuelText();
-  if (!session.data?.user || session.error) return null;
   return (
     <div className="rank-privacy">
-      <Toggle
+      <ProfileVisibility
+        field="charity_profile_public"
         label={text('ranking.stayAnonymousOnTheTrueCharityLeaderboard')}
         description={text('ranking.thisChoiceAppliesOnlyToTrueCharity')}
-        checked={!visible}
-        disabled={save.isPending}
-        onChange={(checked) => save.mutate(!checked)}
       />
-      {save.error && <ErrorState error={save.error} />}
     </div>
   );
 }
+function IncludedGames() {
+  const { t } = useTranslation();
+  const { text } = useGameCopy();
+  const heading = useId();
+  return (
+    <div className="rank-games">
+      <h3 id={heading}>
+        {withWordBreaks(t('user.games.presentation.includedGames'), ['计入', '排行', '游戏'])}
+      </h3>
+      <ul aria-labelledby={heading}>
+        {overallRankGames.map((id) => (
+          <li key={id}>
+            {withWordBreaks(text(`center.${id}.title`), [
+              '连连看',
+              '蓝鲸',
+              '昆特牌',
+              '回合制',
+              '小游戏',
+              '稳稳地',
+              '接住你',
+            ])}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function Leaderboard({
   board,
   enabled = true,
@@ -62,6 +94,8 @@ function RankingPanel({
   readonly enabled: boolean;
   readonly foldHelp: boolean;
 }) {
+  const titleId = useId();
+  const refreshId = useId();
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const text = useDuelText();
@@ -81,17 +115,29 @@ function RankingPanel({
   });
   const names = {
     charity: [text('ranking.trueCharity'), text('ranking.anonymousTruePhilanthropist')],
-    game_charity: [text('ranking.gameCharity'), text('ranking.anonymousPhilanthropist')],
-    bidding: [text('bidding.biddingProfits'), text('ranking.anonymousBidder')],
+    game_charity: [
+      <RankingText name={duelCopyKeys['ranking.gameCharity']} />,
+      text('ranking.anonymousPhilanthropist'),
+    ],
+    bidding: [
+      <RankingText name={duelCopyKeys['bidding.biddingProfits']} />,
+      text('ranking.anonymousBidder'),
+    ],
     blackjack: [text('blackjack.profitLeaderboard'), text('blackjack.anonymousCardPlayer')],
-    game_net_profit: [text('ranking.gameFortuneLeaderboard'), text('ranking.anonymousTycoon')],
+    game_net_profit: [
+      <RankingText name={duelCopyKeys['ranking.gameFortuneLeaderboard']} />,
+      text('ranking.anonymousTycoon'),
+    ],
     fishing_net_profit: [text('ranking.luckyCatchLeaderboard'), text('ranking.anonymousAngler')],
     blackjack_net_profit: [
       text('blackjack.cardMasterLeaderboard'),
       text('blackjack.anonymousCardPlayer'),
     ],
-    bidding_net_profit: [text('bidding.biddingMasters'), text('ranking.anonymousBidder')],
-  };
+    bidding_net_profit: [
+      <RankingText name={duelCopyKeys['bidding.biddingMasters']} />,
+      text('ranking.anonymousBidder'),
+    ],
+  } as const;
   const help =
     board === 'charity'
       ? text('ranking.allTimeDonationCreditsIncludingAdministratorAdjustments')
@@ -99,7 +145,7 @@ function RankingPanel({
         ? text('ranking.overTheLast724HoursReturns', {
             value:
               board === 'game_net_profit'
-                ? text('ranking.acrossAllSixGames')
+                ? text('ranking.acrossRankedGames')
                 : board === 'fishing_net_profit'
                   ? text('ranking.inPondFishing')
                   : board === 'bidding_net_profit'
@@ -111,6 +157,17 @@ function RankingPanel({
           : board === 'bidding'
             ? text('ranking.positiveProfitsBeforeFeesAcrossAllThree')
             : text('ranking.positiveProfitsBeforeFeesAreAddedSeparately');
+  const explanation = withWordBreaks(help, [
+    '返还',
+    '输赢',
+    '入场费',
+    '调账',
+    '对局',
+    '入榜',
+    '净盈利',
+    '净亏损',
+    '积分',
+  ]);
   const data = !query.error && owner ? query.data : undefined;
   const rows = [...(data?.rows ?? []), ...(data?.me ? [data.me] : [])];
   const hasPeriodSelect = board === 'bidding' || board === 'blackjack';
@@ -118,8 +175,10 @@ function RankingPanel({
     <Card className="progression-ranking">
       <div className="rank-heading">
         <div className="rank-heading__top">
-          <h2>{names[board][0]}</h2>
+          <h2 id={titleId}>{names[board][0]}</h2>
           <button
+            id={refreshId}
+            aria-labelledby={`${refreshId} ${titleId}`}
             type="button"
             className="nb-btn nb-btn--secondary nb-btn--sm"
             disabled={!owner || query.isFetching}
@@ -131,11 +190,20 @@ function RankingPanel({
         {board === 'charity' ? <CharityPrivacy /> : null}
       </div>
       {foldHelp ? (
-        <Fold plain title={t('user.games.presentation.calculation')}>
-          <p>{help}</p>
+        <Fold
+          plain
+          title={
+            <>
+              {t('user.games.presentation.calculation')}
+              <span className="sr-only"> {names[board][0]}</span>
+            </>
+          }
+        >
+          <p>{explanation}</p>
+          {board === 'game_charity' || board === 'game_net_profit' ? <IncludedGames /> : null}
         </Fold>
       ) : (
-        <p className="nb-small nb-muted">{help}</p>
+        <p className="nb-small nb-muted">{explanation}</p>
       )}
       {hasPeriodSelect ? (
         <div className="rank-actions">
@@ -189,10 +257,12 @@ function RankingPanel({
             <Illustration name="empty" className="rank-empty__art" />
             <p className="rank-empty__title">{text('ranking.noQualifyingRankingsYet')}</p>
             <p className="nb-small nb-muted">
-              {t(
-                board === 'charity'
-                  ? 'user.games.ranking.charityEmptyHint'
-                  : 'user.games.ranking.emptyHint',
+              {withWordBreaks(
+                t(
+                  board === 'charity'
+                    ? 'user.games.ranking.charityEmptyHint'
+                    : 'user.games.ranking.emptyHint',
+                ),
               )}
             </p>
           </div>
@@ -224,7 +294,7 @@ function RankingPanel({
                     />
                   </td>
                   <td data-unit={text('ranking.credits')}>
-                    <CreditNumber value={formatCredits(row.amount)} />
+                    <CreditNumber value={formatCredits(row.amount)} wrapThousands />
                   </td>
                 </tr>
               ))}

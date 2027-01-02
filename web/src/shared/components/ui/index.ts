@@ -19,3 +19,4 @@ export * from './Button';
 export * from './Sheet';
 export * from './Stepper';
 export * from './StatusBadge';
+export * from './WrappingSelect';

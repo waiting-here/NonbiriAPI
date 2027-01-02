@@ -321,10 +321,18 @@ type orphanSecretReader interface {
 }
 
 func hasOrphanSecretWork(ctx context.Context, reader orphanSecretReader, threshold int64) (bool, error) {
+	// Check the common case using two covering indexes. The credentials
+	// CHECK constraint requires deleted rows to have no current version,
+	// so a match implies the first branch of credential_version_live_references.
+	// All other cases still need the full view, including in-flight claims.
 	var pending int
 	if err := reader.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM endpoint_key_secrets s
  WHERE (s.orphaned_at IS NULL OR s.orphaned_at<=?)
+   AND NOT EXISTS(
+     SELECT 1 FROM credential_versions v JOIN credentials c ON c.current_version_id=v.id
+     WHERE v.secret_ref_id=s.id
+   )
    AND NOT EXISTS(SELECT 1 FROM secret_live_references live WHERE live.secret_ref_id=s.id)
 )`, threshold).Scan(&pending); err != nil {
 		return false, fmt.Errorf("claim: inspect orphan credential backlog: %w", err)

@@ -13,13 +13,13 @@ export function GameWallets({
       <div>
         <dt>{text('common.generalBalance')}</dt>
         <dd>
-          <GameMoney value={wallets.balance} />
+          <GameMoney value={wallets.balance} wrapThousands />
         </dd>
       </div>
       <div>
         <dt>{text('common.gameBalance')}</dt>
         <dd>
-          <GameMoney value={wallets.gameBalance} />
+          <GameMoney value={wallets.gameBalance} wrapThousands />
         </dd>
       </div>
     </dl>

@@ -55,6 +55,29 @@ function Fields({ value, draft }: { value: ImageModel; draft?: ParameterValues }
 }
 
 describe('exact dimension pairs', () => {
+  it('keeps the default and empty choices distinct when switching a parameter', async () => {
+    const value = model();
+    const name = 'high  quality / extra detail';
+    value.parameters.find((rule) => rule.key === 'quality')!.enum = ['', 'standard', name];
+    const view = await renderWithProviders(<Fields value={value} draft={{}} />, {
+      station: 'user',
+    });
+    await view.user.click(screen.getByText('Advanced parameters'));
+    const field = screen.getByRole('combobox', { name: 'Quality' });
+    const mirror = field.parentElement!.querySelector('.nb-wrapping-select__label');
+    expect(mirror).toHaveAttribute('aria-hidden', 'true');
+    expect(mirror).toHaveTextContent('Use default');
+    expect(
+      within(field)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Use default', '', 'standard', name]);
+    await view.user.selectOptions(field, name);
+    expect(field).toHaveValue(name);
+    expect(mirror?.textContent).toBe(name);
+    await view.user.selectOptions(field, 'standard');
+    expect(mirror).toHaveTextContent('standard');
+  });
   it('filters ranges, step, pixels, capability tuples and price units, then sorts and deduplicates whole pairs', () => {
     const value = model(),
       policy = value.pricing!,
@@ -146,10 +169,13 @@ describe('exact dimension pairs', () => {
       expect(select).toHaveValue('');
       expect(screen.getByText(/Choose an available size again/)).toBeVisible();
       await view.user.selectOptions(select, '512x768');
+      const label = select.parentElement!.querySelector('.nb-wrapping-select__label');
+      expect(label).toHaveTextContent('512 × 768 px');
       const next = { ...value, pricing: { ...value.pricing!, sizes: [] } };
       view.rerender(<Fields value={next} />);
       expect(screen.getByRole('combobox', { name: 'Exact size' })).toHaveValue('');
       expect(screen.getByRole('combobox', { name: 'Exact size' })).toBeDisabled();
+      expect(label).not.toHaveTextContent('512 × 768 px');
       expect(screen.getByText(/No sizes are available/)).toBeVisible();
       expect(screen.getByLabelText(/Prompt/)).toHaveValue('retained prompt');
     },

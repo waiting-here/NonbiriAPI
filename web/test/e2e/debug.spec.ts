@@ -1,6 +1,13 @@
 import { expect, test } from './test';
 import { resolve } from 'node:path';
 import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -143,6 +150,10 @@ async function installDebugFixture(page: Page, fixture: DebugFixture) {
     }
 
     if (request.method() === 'POST' && url.pathname === '/api/debug/session/stop') {
+      expect(request.postDataJSON()).toMatchObject({
+        expected_session_id: fixture.id,
+        expected_revision: fixture.revision,
+      });
       fixture.deleteCalls += 1;
       fixture.active = false;
       await route.fulfill({ status: 204, headers: { 'cache-control': 'no-store' } });
@@ -150,6 +161,10 @@ async function installDebugFixture(page: Page, fixture: DebugFixture) {
     }
 
     if (request.method() === 'POST' && url.pathname === '/api/debug/session/replace') {
+      expect(request.postDataJSON()).toMatchObject({
+        expected_session_id: fixture.id,
+        expected_revision: fixture.revision,
+      });
       fixture.startCalls += 1;
       fixture.active = true;
       fixture.id = SESSION_TWO;
@@ -238,7 +253,7 @@ async function confirmSessionAction(page: Page, trigger: string, confirm: string
 async function revealTraceMarker(page: Page, summary: RegExp) {
   const trace = page.locator('.debug-v2-trace').first();
   await trace.locator('details').first().locator('summary').first().click();
-  await trace.getByText(summary).click();
+  await clickDisclosure(trace.getByText(summary));
   await expect(trace.locator('pre.debug-v2-json')).toContainText(TRACE_MARKER);
 }
 
@@ -256,14 +271,14 @@ for (const locale of ['en', 'zh'] as const)
         const guard = await prepareDebug(context, page, locale, theme, fixture);
         await page.setViewportSize({ width, height: 900 });
         await page.goto(`${USER_ORIGIN}/debug`);
-        await page
-          .getByText(
+        await clickDisclosure(
+          page.getByText(
             locale === 'zh'
               ? '调试时客户端会收到什么？'
               : 'What does the client receive during debugging?',
             { exact: true },
-          )
-          .click();
+          ),
+        );
         await expect(page.locator('td').filter({ hasText: 'debug_live_cancelled' })).toContainText(
           '(409)',
         );
@@ -329,6 +344,39 @@ for (const locale of ['en', 'zh'] as const)
             ),
           });
         const stop = locale === 'zh' ? '停止会话' : 'Stop session';
+        if (width === 390 && theme === 'light') {
+          await trace
+            .locator('summary')
+            .filter({ hasText: locale === 'zh' ? /原始请求正文/ : /Raw request body/ })
+            .click();
+          const json = trace.locator('pre.debug-v2-json');
+          await expect(json).toBeVisible();
+          const buttons = page.locator('.debug-v2-actions button');
+          const stopButton = page.getByRole('button', { name: stop, exact: true });
+          const copy = trace.locator('.nb-actions .nb-copy-value button');
+          for (const enlarged of [320, 768]) {
+            await withEnlargedView(page, enlarged, 'page', async () => {
+              await assertViewportContract(page);
+              await expectControlsInFrame(buttons, '.card');
+              await expectWholeWords(buttons);
+              await expectWholeWords(status.locator('.nb-badge'), '[A-Za-z]{3,}|已连接');
+              await expectControlsInFrame(
+                trace.locator(
+                  '.debug-v2-sections, .debug-v2-presence, .nb-message-field pre, .debug-v2-json, .nb-actions button',
+                ),
+                '.debug-v2-trace',
+              );
+              await expectSingleLineActions(copy);
+              if (enlarged === 320) {
+                await stopButton.click();
+                await expect(page.getByRole('alertdialog')).toBeVisible();
+                await page.keyboard.press('Escape');
+                await expect(stopButton).toBeFocused();
+                expect(fixture.deleteCalls).toBe(0);
+              }
+            });
+          }
+        }
         await confirmSessionAction(page, stop, stop);
         await expect(page.locator('.debug-v2-trace')).toHaveCount(0);
         await expect(page.getByText('caller-supplied')).toHaveCount(0);
@@ -340,6 +388,38 @@ for (const locale of ['en', 'zh'] as const)
         ]);
         guard.assertNone();
       });
+
+for (const revision of ['1', '9223372036854775807']) {
+  test(`Debug dates stay paired with their labels at revision ${revision}`, async ({
+    context,
+    page,
+  }) => {
+    const fixture = makeFixture('basic-one-stream', true);
+    fixture.revision = revision;
+    const guard = await prepareDebug(context, page, 'en', 'light', fixture);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(USER_ORIGIN + '/debug');
+    await page.evaluate(() => (document.documentElement.style.fontSize = '28px'));
+    const lifetime = page.locator('.debug-v2-lifetime');
+    await expect(lifetime.locator('dt')).toHaveText(['Expires', 'Idle expiry', 'Version']);
+    const values = lifetime.locator('dd');
+    await expect(values.last()).toHaveText(revision);
+    const dates = await values.allTextContents();
+    expect(dates[0]).toMatch(/\d/);
+    expect(dates[1]).toMatch(/\d/);
+    expect(dates[0]).not.toBe(dates[1]);
+    await expectControlsInFrame(lifetime.locator('dt, dd'), '.card');
+    if (revision === '1') {
+      const label = await lifetime.locator('dt').last().boundingBox();
+      const value = await values.last().boundingBox();
+      expect(Math.max(label!.y, value!.y)).toBeLessThan(
+        Math.min(label!.y + label!.height, value!.y + value!.height),
+      );
+    }
+    await assertViewportContract(page);
+    guard.assertNone();
+  });
+}
 
 test('retries a failed Debug start and copies only the explicitly formatted trace', async ({
   context,
@@ -376,6 +456,7 @@ test('retries a failed Debug start and copies only the explicitly formatted trac
   await format.click();
   const pretty = JSON.stringify(JSON.parse(raw), null, 2);
   await expect(body).toHaveText(pretty, { useInnerText: true });
+  await expect(format).toHaveCSS('text-decoration-line', 'underline');
   await trace.getByRole('button', { name: 'Copy Request', exact: true }).click();
   await expect
     .poll(() =>
@@ -384,6 +465,7 @@ test('retries a failed Debug start and copies only the explicitly formatted trac
     .toBe(pretty);
   await format.click();
   expect(await body.innerText()).toBe(raw);
+  await expect(format).not.toHaveCSS('text-decoration-line', 'underline');
   expect(starts).toBe(2);
 });
 
@@ -442,6 +524,7 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
   expect(fixture.modeWrites).toContainEqual({
     mode: 'live',
     expected_revision: '1',
+    expected_session_id: SESSION_TWO,
     live_confirmation: true,
   });
 
@@ -454,6 +537,68 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
       (url) => ![SESSION_ONE, SESSION_TWO, TRACE_MARKER].some((token) => url.includes(token)),
     ),
   ).toBe(true);
+  await assertViewportContract(page);
+  await assertNoSensitiveBrowserPersistence(page, [SESSION_ONE, SESSION_TWO, TRACE_MARKER]);
+  consoleGuard.assertNone();
+});
+
+test('Debug retires a pending confirmation and keeps the session change notice reachable', async ({
+  context,
+  page,
+}) => {
+  const fixture = makeFixture('basic-one-stream', true);
+  const consoleGuard = await prepareDebug(context, page, 'en', 'light', fixture);
+  let end!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  await page.route(
+    '**/api/debug/events',
+    async (route) => {
+      await ready;
+      const terminal = {
+        version: 2,
+        event_id: EVENT_ONE,
+        session_id: SESSION_ONE,
+        generation: '1',
+        kind: 'session_end',
+        occurred_at: 2,
+        data: { reason: 'replaced', cancelled_inflight_count: 0 },
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `id: ${EVENT_ONE}\nevent: session_end\ndata: ${JSON.stringify(terminal)}\n\n`,
+      });
+    },
+    { times: 1 },
+  );
+  const live = page.getByRole('button', { name: 'Enable live mode' });
+  try {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto(`${USER_ORIGIN}/debug`);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '28px'));
+    await live.press('Enter');
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    fixture.scenario = 'basic-two-stream';
+    fixture.generation = '2';
+    fixture.id = SESSION_TWO;
+  } finally {
+    end();
+  }
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  const notice = page.getByRole('alert').filter({ hasText: 'The session changed' });
+  await expect(notice).toBeFocused();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.locator('.debug-v2-lifetime')).toBeVisible();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await expect(live).toBeFocused();
+  await live.press('Enter');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(live).toBeFocused();
+  expect(fixture.modeWrites).toEqual([]);
   await assertViewportContract(page);
   await assertNoSensitiveBrowserPersistence(page, [SESSION_ONE, SESSION_TWO, TRACE_MARKER]);
   consoleGuard.assertNone();

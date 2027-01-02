@@ -8,10 +8,19 @@ import { useDriverReview } from './useDriverReview';
 import { SettingsReview } from './SettingsReview';
 import type { SettingChoice } from './settingsRevision';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields,
+  FormActions,
+  Fold,
+  Note,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { useOperation } from '@shared/operations/useOperation';
 import { agentRoot } from './api';
 import { AgentError, AgentTime } from './AgentParts';
+import { OutputTokenParameterField } from './OutputTokenParameterField';
 import { ReasoningEffortField } from './ReasoningEffortField';
 import {
   changeProvider,
@@ -349,7 +358,7 @@ export function DriverProfileEditor({
           </Field>
           <Field label={t('common.agent.drivers.provider')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={draft.settings.provider}
                 onChange={(event) => {
@@ -381,12 +390,13 @@ export function DriverProfileEditor({
                   keyRef.current = undefined;
                   setExtra('{}');
                 }}
-              >
-                <option value="chat_completions">Chat Completions API</option>
-                <option value="responses">Responses API</option>
-                <option value="chatgpt">ChatGPT</option>
-                <option value="codex">Codex</option>
-              </select>
+                options={[
+                  { value: 'chat_completions', label: 'Chat Completions API' },
+                  { value: 'responses', label: 'Responses API' },
+                  { value: 'chatgpt', label: 'ChatGPT' },
+                  { value: 'codex', label: 'Codex' },
+                ]}
+              />
             )}
           </Field>
           {draft.settings.provider !== 'chatgpt' && draft.settings.provider !== 'codex' ? (
@@ -521,18 +531,10 @@ export function DriverProfileEditor({
               <>
                 {numbers.field('max_output_tokens', t('common.agent.drivers.outputHelp'))}
                 {draft.settings.provider === 'chat_completions' ? (
-                  <Field label={t('common.agent.tokenParameter')} size="short">
-                    {(props) => (
-                      <select
-                        {...props}
-                        value={draft.settings.output_token_parameter}
-                        onChange={(event) => field('output_token_parameter', event.target.value)}
-                      >
-                        <option value="max_tokens">max_tokens</option>
-                        <option value="max_completion_tokens">max_completion_tokens</option>
-                      </select>
-                    )}
-                  </Field>
+                  <OutputTokenParameterField
+                    value={draft.settings.output_token_parameter}
+                    onChange={(value) => field('output_token_parameter', value)}
+                  />
                 ) : null}
                 {numbers.field('temperature')}
                 {numbers.field('top_p')}

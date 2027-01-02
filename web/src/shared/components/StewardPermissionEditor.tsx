@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from './ConfirmDialog';
-import { Button, Field, Note, OutcomeNote, SaveBar, type OutcomePresentation } from './ui';
+import {
+  Button,
+  Field,
+  Note,
+  OutcomeNote,
+  SaveBar,
+  WrappingSelect,
+  type OutcomePresentation,
+} from './ui';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import { UserActionDescription } from './UserActionDescription';
@@ -476,19 +484,17 @@ function PermissionForm({
   };
   const nav = (
     <nav className="permission-categories" aria-label={t('management.permissions.categories')}>
-      <select
+      <WrappingSelect
         aria-label={t('management.permissions.categories')}
         value={category}
         onChange={(e) => chooseCategory(e.target.value)}
-      >
-        {categories.map(({ id, title, dirty: n, summary }) => (
-          <option key={id} value={id}>
-            {[title, summary, n ? t('management.permissions.changedHint', { count: n }) : '']
-              .filter(Boolean)
-              .join(' · ')}
-          </option>
-        ))}
-      </select>
+        options={categories.map(({ id, title, dirty: n, summary }) => ({
+          value: id,
+          label: [title, summary, n ? t('management.permissions.changedHint', { count: n }) : '']
+            .filter(Boolean)
+            .join(' · '),
+        }))}
+      />
       {categories.map(({ id, title, dirty: n, summary }) => (
         <button
           type="button"

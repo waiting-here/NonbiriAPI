@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Field, FilterBar } from '@shared/components/ui';
+import { Field, FilterBar, WrappingSelect } from '@shared/components/ui';
 import { LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PagePager } from '@shared/operations/usePagePager';
@@ -82,6 +82,11 @@ export function OperatorPicker({
                 ? t('common.agent.drivers.stewardSearch')
                 : t('common.agent.memoryOwnerSearch')
             }
+            help={
+              steward
+                ? t('common.agent.drivers.stewardHint')
+                : t('common.agent.memoryOwnerPlaceholder')
+            }
             error={tooLong ? t('common.searchTooManyBytes', { limit: 128 }) : undefined}
           >
             {(props) => (
@@ -89,11 +94,6 @@ export function OperatorPicker({
                 {...props}
                 type="search"
                 value={search}
-                placeholder={
-                  steward
-                    ? t('common.agent.drivers.stewardHint')
-                    : t('common.agent.memoryOwnerPlaceholder')
-                }
                 onChange={(event) => change(event.target.value)}
               />
             )}
@@ -103,21 +103,28 @@ export function OperatorPicker({
       <div {...pager.results(t('common.agent.operatorResults'))} className="nb-stack nb-stack--sm">
         <Field label={title}>
           {(props) => (
-            <select {...props} value={owner} onChange={(event) => select(event.target.value)}>
-              <option value="">
-                {steward ? t('common.agent.drivers.chooseSteward') : t('common.agent.myMemory')}
-              </option>
-              {owner && !names.has(owner) ? (
-                <option value={owner}>
-                  {t('common.agent.selectedOperator', { name: label(owner) })}
-                </option>
-              ) : null}
-              {items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {label(item.id)}
-                </option>
-              ))}
-            </select>
+            <WrappingSelect
+              {...props}
+              value={owner}
+              onChange={(event) => select(event.target.value)}
+              options={[
+                {
+                  value: '',
+                  label: steward
+                    ? t('common.agent.drivers.chooseSteward')
+                    : t('common.agent.myMemory'),
+                },
+                ...(owner && !names.has(owner)
+                  ? [
+                      {
+                        value: owner,
+                        label: t('common.agent.selectedOperator', { name: label(owner) }),
+                      },
+                    ]
+                  : []),
+                ...items.map((item) => ({ value: item.id, label: label(item.id) })),
+              ]}
+            />
           )}
         </Field>
         {tooLong ? null : list.error ? (

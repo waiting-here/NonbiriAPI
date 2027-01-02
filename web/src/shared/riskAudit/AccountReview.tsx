@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { DataTable, Fold } from '@shared/components/ui';
 import { queryPath } from '@shared/operations/api';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -185,7 +186,14 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
         </Fold>
         {detail.comparison.model && (
           <Fold
-            title={`${c.comparison}: ${detail.comparison.model}`}
+            title={
+              <>
+                {c.comparison}:{' '}
+                <bdi>
+                  <ModelCallName value={detail.comparison.model} />
+                </bdi>
+              </>
+            }
             plain
             className="review-comparison"
             lazy
@@ -318,8 +326,19 @@ export function UserDetail({
   const { request: requestTurn, reveal } = usePageTurnOnMount();
   const stamp = useStamp();
   const title = useRef<HTMLHeadingElement>(null);
+  const identity = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    title.current?.focus();
+    const heading = title.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    // The tabs above a deep link can wrap after their first layout. Anchor
+    // the return action too, so adding the account name won't hide either.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === heading) {
+        identity.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [userID]);
   const from = Number(params.get('audit_user_from')) || undefined;
   const to = Number(params.get('audit_user_to')) || undefined;
@@ -439,7 +458,7 @@ export function UserDetail({
     <div className="nb-stack">
       <Card className="review-controls">
         <div className="review-section-line">
-          <div className="nb-actions">
+          <div className="nb-actions review-identity" ref={identity}>
             <button type="button" className="nb-btn nb-btn--secondary nb-btn--sm" onClick={back}>
               {c.back}
             </button>
@@ -456,7 +475,10 @@ export function UserDetail({
               {selectedModel && (
                 <>
                   {' '}
-                  · {c.model} <bdi>{selectedModel}</bdi>
+                  · {c.model}{' '}
+                  <bdi>
+                    <ModelCallName value={selectedModel} />
+                  </bdi>
                 </>
               )}
             </small>

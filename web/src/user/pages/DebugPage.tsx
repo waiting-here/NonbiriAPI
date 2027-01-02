@@ -1,19 +1,22 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { MessageField, MessagesView } from '@shared/components/MessagesView';
+import { BreakableIdentifier, MessageField, MessagesView } from '@shared/components/MessagesView';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable, Fold, Note, StatusBadge } from '@shared/components/ui';
 import '@shared/operations/operations.css';
 import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKind';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ApiError } from '@shared/query/http';
-import { formatDateTime } from '@shared/utils/datetime';
-import { useMemo, useState } from 'react';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useUserSession } from '../data';
 import { RecordsHeader } from '../components/RecordsHeader';
 import '../features/debug/debug-v2.css';
 import { TestCommand } from '../features/debug/TestCommand';
-import { useDebugV2 } from '../features/debug/useDebugV2';
+import { useDebugConfirmation, useDebugV2 } from '../features/debug/useDebugV2';
 import type { DebugObserverStatus } from '../features/debug/v2stream';
 import {
   safeRequestJSON,
@@ -160,7 +163,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
       ) : null}
       {Array.isArray(root?.messages) ? (
         <MessagesView messages={root.messages} />
-      ) : root && Object.hasOwn(root, 'messages') ? (
+      ) : root && hasOwn(root, 'messages') ? (
         <dl>
           <MessageField name="messages" value={root.messages} />
         </dl>
@@ -184,7 +187,9 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
           const presence = valuePresence(value, present);
           return (
             <div key={name}>
-              <dt>{name}</dt>
+              <dt>
+                <BreakableIdentifier value={name} />
+              </dt>
               <dd>
                 <code>{t(PRESENCE_LABEL_KEYS[presence])}</code>
                 {present ? (
@@ -237,6 +242,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
 }
 
 function TraceCard({ trace }: { trace: DebugTrace }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const status = trace.caller_result?.http_status ?? trace.upstream_result?.status_code;
   const summary = [
@@ -256,8 +262,13 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
       <Fold
         plain
         lazy
-        summary={summary}
-        title={`${t(ROUTE_LABEL_KEYS[trace.request.route_kind])} · ${trace.request.model} · ${t(TRACE_STATE_LABEL_KEYS[trace.state])}`}
+        summary={<BreakableIdentifier value={summary} />}
+        title={
+          <>
+            {t(ROUTE_LABEL_KEYS[trace.request.route_kind])} ·{' '}
+            <ModelCallName value={trace.request.model} /> · {t(TRACE_STATE_LABEL_KEYS[trace.state])}
+          </>
+        }
       >
         <div className="debug-v2-sections">
           <RequestDetails trace={trace} />
@@ -275,7 +286,11 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
                 </div>
                 <div>
                   <dt>{t('user.debug.upstream.safeCode')}</dt>
-                  <dd>{trace.upstream_result.upstream_code ?? t('common.none')}</dd>
+                  <dd>
+                    <BreakableIdentifier
+                      value={trace.upstream_result.upstream_code ?? t('common.none')}
+                    />
+                  </dd>
                 </div>
                 <div>
                   <dt>{t('user.debug.upstream.safeDiagnostic')}</dt>
@@ -321,7 +336,11 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
                 </div>
                 <div>
                   <dt>{t('user.debug.caller.errorCode')}</dt>
-                  <dd>{trace.caller_result.error_code ?? t('common.none')}</dd>
+                  <dd>
+                    <BreakableIdentifier
+                      value={trace.caller_result.error_code ?? t('common.none')}
+                    />
+                  </dd>
                 </div>
                 <div>
                   <dt>{t('user.debug.caller.source')}</dt>
@@ -343,20 +362,37 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
 }
 
 function mutationErrorKey(error: unknown): string | null {
-  if (error instanceof ApiError && error.status === 409) return 'user.debug.error.sessionChanged';
+  if (error instanceof ApiError && (error.status === 409 || error.status === 404))
+    return 'user.debug.error.sessionChanged';
   if (error instanceof ApiError && error.status === 0) return 'user.debug.error.resultUnknown';
   return null;
 }
 
-type Confirmation = 'live' | 'stop' | 'replace' | null;
-
 export function DebugPage() {
+  const accountId = useUserSession(false).data?.user.id;
+  return accountId ? <AccountDebugPage key={accountId} accountId={accountId} /> : <LoadingState />;
+}
+
+function AccountDebugPage({ accountId }: { accountId: string }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
-  const debug = useDebugV2();
+  const debug = useDebugV2(accountId);
   const [searchParams] = useSearchState();
 
-  const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const session = debug.view.session;
+  const { pending, changed, setConfirmation } = useDebugConfirmation(session);
+  const confirmation = pending?.action;
+  const changedNotice = useRef<HTMLParagraphElement>(null);
+  // The replacement may arrive after the dialog has already returned focus.
+  // Restoring its status and dates can push that notice below the viewport.
+  useLayoutEffect(() => {
+    const notice = changedNotice.current;
+    if (!changed || !session.active || !notice || document.activeElement !== notice) return;
+    const bounds = notice.getBoundingClientRect();
+    if (bounds.bottom > window.innerHeight || bounds.top < 0) {
+      notice.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [changed, session.active]);
   const localizedMutationErrorKey = debug.mutationError
     ? mutationErrorKey(debug.mutationError)
     : null;
@@ -413,7 +449,7 @@ export function DebugPage() {
   }
 
   return (
-    <div className="page nb-stack">
+    <div className="page nb-stack debug-page">
       <RecordsHeader
         description={t('user.debug.description')}
         actions={
@@ -422,7 +458,10 @@ export function DebugPage() {
               className="nb-btn nb-btn--primary"
               type="button"
               disabled={debug.mutating}
-              onClick={() => void debug.start()}
+              onClick={() => {
+                setConfirmation(null);
+                void debug.start();
+              }}
             >
               {t('user.debug.actions.start')}
             </button>
@@ -483,13 +522,20 @@ export function DebugPage() {
           </div>
         </div>
         {session.active ? (
-          <p>
-            {t('user.debug.connection.expiry', {
-              expires: formatDateTime(session.expires_at),
-              idleExpiry: formatDateTime(session.idle_expires_at),
-              revision: session.revision,
-            })}
-          </p>
+          <dl className="nb-facts debug-v2-lifetime">
+            <div>
+              <dt>{t('user.debug.connection.expiry')}</dt>
+              <dd>{formatDateTime(session.expires_at)}</dd>
+            </div>
+            <div>
+              <dt>{t('user.debug.connection.idleExpiry')}</dt>
+              <dd>{formatDateTime(session.idle_expires_at)}</dd>
+            </div>
+            <div>
+              <dt>{t('user.debug.connection.revision')}</dt>
+              <dd>{session.revision}</dd>
+            </div>
+          </dl>
         ) : null}
         {debug.view.gap ? (
           <p className="inline-notice" role="status">
@@ -509,6 +555,16 @@ export function DebugPage() {
         ) : null}
       </Card>
 
+      {changed ? (
+        <p
+          ref={changedNotice}
+          tabIndex={-1}
+          role="alert"
+          className="nb-note nb-note--warn debug-v2-confirmation-change"
+        >
+          {t('user.debug.error.sessionChanged')}
+        </p>
+      ) : null}
       {session.active ? (
         <Card>
           <h2>{t('user.debug.operations.title')}</h2>
@@ -526,7 +582,7 @@ export function DebugPage() {
                 className="nb-btn nb-btn--secondary"
                 type="button"
                 disabled={debug.mutating}
-                onClick={() => setConfirmation('live')}
+                onClick={() => setConfirmation({ action: 'live', session })}
               >
                 {t('user.debug.operations.enableLive')}
               </button>
@@ -535,7 +591,10 @@ export function DebugPage() {
                 className="nb-btn nb-btn--secondary"
                 type="button"
                 disabled={debug.mutating}
-                onClick={() => void debug.setMode('dry', session.revision)}
+                onClick={() => {
+                  setConfirmation(null);
+                  void debug.setMode('dry', session);
+                }}
               >
                 {t('user.debug.operations.returnDry')}
               </button>
@@ -544,7 +603,7 @@ export function DebugPage() {
               className="nb-btn nb-btn--danger"
               type="button"
               disabled={debug.mutating}
-              onClick={() => setConfirmation('stop')}
+              onClick={() => setConfirmation({ action: 'stop', session })}
             >
               {t('user.debug.operations.stop')}
             </button>
@@ -552,12 +611,12 @@ export function DebugPage() {
               className="nb-btn nb-btn--secondary"
               type="button"
               disabled={debug.mutating}
-              onClick={() => setConfirmation('replace')}
+              onClick={() => setConfirmation({ action: 'replace', session })}
             >
               {t('user.debug.operations.startOver')}
             </button>
           </div>
-          {debug.mutationError ? (
+          {!changed && debug.mutationError ? (
             <p className="field-error" role="alert">
               {mutationErrorMessage}
             </p>
@@ -600,7 +659,10 @@ export function DebugPage() {
                 cell: 'meta',
                 render: ([, code, status]) => (
                   <>
-                    <code>{code}</code> ({status})
+                    <code>
+                      <BreakableIdentifier value={code} />
+                    </code>{' '}
+                    ({status})
                   </>
                 ),
               },
@@ -659,9 +721,10 @@ export function DebugPage() {
         )}
       </Card>
 
-      {confirmation && session.active ? (
+      {pending && confirmation && session.active ? (
         <ConfirmDialog
           open
+          returnFocusRef={changedNotice}
           title={confirmationCopy[confirmation][0]}
           description={confirmationCopy[confirmation][1]}
           confirmLabel={confirmationCopy[confirmation][2]}
@@ -670,11 +733,11 @@ export function DebugPage() {
           onCancel={() => setConfirmation(null)}
           onConfirm={() => {
             const current = confirmation;
+            const target = pending.session;
             setConfirmation(null);
-            if (current === 'live') void debug.setMode('live', session.revision);
-            else if (current === 'stop')
-              void debug.stop(session.revision, session.inflight_count > 0);
-            else void debug.replace(session.revision, session.inflight_count > 0);
+            if (current === 'live') void debug.setMode('live', target);
+            else if (current === 'stop') void debug.stop(target, target.inflight_count > 0);
+            else void debug.replace(target, target.inflight_count > 0);
           }}
         />
       ) : null}

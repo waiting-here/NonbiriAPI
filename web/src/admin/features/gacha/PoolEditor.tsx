@@ -60,7 +60,7 @@ export function PoolEditor({
   const [end, setEnd] = useState(() => createTimeDraft(base.ends_at, 'second'));
   const [dialog, setDialog] = useState<'discard' | 'publish' | null>(null);
   const [active, setActive] = useState<Section>('basics');
-  const area = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const policy = useArtworkPolicy();
   const date = usePoolDate();
   const from = preset ? null : scheduleValue(start),
@@ -108,22 +108,22 @@ export function PoolEditor({
     ['rules', t('概率', 'Rates')],
     ['review', t('校对', 'Review')],
   ];
-  function jump(section: Section) {
-    const node = area.current?.querySelector<HTMLElement>('[data-anchor="' + section + '"]');
-    const viewport = area.current;
-    if (!node || !viewport) return;
+  const jumpLabel = t('跳到设置区', 'Jump to a section');
+  function jump(section: Section | 'actions') {
+    const node = form.current?.querySelector<HTMLElement>('[data-anchor="' + section + '"]');
+    const viewport = node?.offsetParent;
+    if (!node || !(viewport instanceof HTMLElement)) return;
     node.focus({ preventScroll: true });
-    // scrollIntoView would also scroll the native dialog, taking the
-    // persistent navigation off screen and leaving a gap below the footer.
-    viewport.scrollTop +=
-      node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 16;
-    setActive(section);
+    // The scrolling panel (or the entire compact form) is the offset parent.
+    // offsetTop and scrollTop stay in the same units at any page zoom.
+    viewport.scrollTop = node.offsetTop - Math.min(16, viewport.clientHeight / 6);
+    if (section !== 'actions') setActive(section);
   }
-  function trackSection(node: HTMLDivElement) {
-    const top = node.getBoundingClientRect().top + Math.min(node.clientHeight / 3, 180);
+  function trackSection(node: HTMLElement) {
+    const top = node.scrollTop + Math.min(node.clientHeight / 3, 180);
     let current: Section = 'basics';
-    for (const heading of node.querySelectorAll<HTMLElement>('[data-anchor]')) {
-      if (heading.getBoundingClientRect().top > top) break;
+    for (const heading of node.querySelectorAll<HTMLElement>('h3[data-anchor]')) {
+      if (heading.offsetTop > top) break;
       current = heading.dataset.anchor as Section;
     }
     if (node.scrollTop + node.clientHeight >= node.scrollHeight - 2) current = 'review';
@@ -185,9 +185,7 @@ export function PoolEditor({
   );
   return (
     <GachaDialog
-      title={
-        preset ? t('编辑配置模板', 'Edit configuration template') : t('限定奖池', 'Limited pool')
-      }
+      title={preset ? t('编辑模板', 'Edit template') : t('限定奖池', 'Limited pool')}
       className="gacha-admin-dialog"
       closeLabel={t('关闭', 'Close')}
       closeDisabled={busy && !unknown}
@@ -264,7 +262,37 @@ export function PoolEditor({
           )}
         </ConfirmDialog>
       )}
+      <nav className="gacha-admin-nav" aria-label={jumpLabel}>
+        <select
+          aria-label={jumpLabel}
+          value=""
+          onChange={(event) => jump(event.currentTarget.value as Section | 'actions')}
+        >
+          <option value="" disabled>
+            {t('跳到…', 'Jump to…')}
+          </option>
+          {sections.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+          <option value="actions">{t('保存选项', 'Save options')}</option>
+        </select>
+        {sections.map(([key, label]) => (
+          <Button
+            key={key}
+            size="sm"
+            variant="ghost"
+            onClick={() => jump(key)}
+            aria-current={active === key ? 'location' : undefined}
+          >
+            {label}
+          </Button>
+        ))}
+      </nav>
       <form
+        ref={form}
+        onScroll={(e) => trackSection(e.currentTarget)}
         noValidate
         className="gacha-admin-editor"
         onChangeCapture={clearFeedback}
@@ -283,22 +311,8 @@ export function PoolEditor({
           else savePool();
         }}
       >
-        <nav className="gacha-admin-nav" aria-label={t('跳到设置区', 'Jump to a section')}>
-          {sections.map(([key, label]) => (
-            <Button
-              key={key}
-              size="sm"
-              variant="ghost"
-              onClick={() => jump(key)}
-              aria-current={active === key ? 'location' : undefined}
-            >
-              {label}
-            </Button>
-          ))}
-        </nav>
         <div
           className="gacha-admin-scroll"
-          ref={area}
           onScroll={(e) => trackSection(e.currentTarget)}
           onFocusCapture={(e) => {
             const root = e.target.closest('.gacha-admin-scroll > fieldset > section');
@@ -484,7 +498,7 @@ export function PoolEditor({
             </section>
           </fieldset>
         </div>
-        <div className="gacha-admin-footer">
+        <div className="gacha-admin-footer" tabIndex={-1} data-anchor="actions">
           {feedback}
           <div className="gacha-admin-line">
             {!invalid && (

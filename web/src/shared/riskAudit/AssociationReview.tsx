@@ -84,7 +84,12 @@ export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
                         data-review-id={row.user_id}
                         aria-label={`${c.inspect} · ${c.user} ${row.user_id}`}
                         className="nb-btn nb-btn--secondary nb-btn--sm"
-                        onClick={() => inspect(row.user_id, { ...period, kind: row.call_kind })}
+                        onClick={(event) =>
+                          inspect(row.user_id, event.currentTarget, {
+                            ...period,
+                            kind: row.call_kind,
+                          })
+                        }
                       >
                         {row.user_id}
                       </button>
@@ -258,8 +263,11 @@ export function UserIPWindows({
                         className="nb-btn nb-btn--secondary nb-btn--sm"
                         data-review-id={account.user_id}
                         aria-label={`${scope.c.inspect} · ${scope.c.user} ${account.user_id}`}
-                        onClick={() =>
-                          inspect(account.user_id, { ...period, kind: account.call_kind })
+                        onClick={(event) =>
+                          inspect(account.user_id, event.currentTarget, {
+                            ...period,
+                            kind: account.call_kind,
+                          })
                         }
                       >
                         {account.user_id}

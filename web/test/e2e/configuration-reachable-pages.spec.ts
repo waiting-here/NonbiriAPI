@@ -1,4 +1,11 @@
-import { expectStableDisclosure } from '../controls';
+import {
+  clickDisclosure,
+  expectStableDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { credentialGrant, endpointScope } from '../fixtures/resourceScopes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -417,6 +424,14 @@ test('reachable user charity shows the neutral upstream warning without the stat
     path: '/api/donations?view=current&page=1&page_size=20',
     body: numberedResponse([], '1', 20),
   });
+  for (const query of ['current&review_status=mixed', 'history', 'hidden', 'all']) {
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/donations?view=' + query + '&page=1&page_size=20',
+      body: numberedResponse([], '1', 20),
+    });
+  }
 
   await page.goto(`${USER_ORIGIN}/charity`);
   await page.locator('.nb-fold > summary').filter({ hasText: '使用前请了解' }).click();
@@ -428,7 +443,55 @@ test('reachable user charity shows the neutral upstream warning without the stat
   await expect(page.getByText('调用状态说明')).toHaveCount(0);
   await expect(page.getByText('没有匹配的公益模型')).toBeVisible();
   await page.getByRole('tab', { name: '我的捐赠', exact: true }).click();
-  await expect(page.getByText('还没有捐赠记录')).toBeVisible();
+  const owner = page.locator('.economy-owner-pages');
+  await expect(owner.getByRole('heading', { name: '暂无当前捐赠', exact: true })).toBeVisible();
+  const status = owner.getByRole('combobox', { name: '审核状态', exact: true });
+  await status.selectOption('mixed');
+  const noMatches = owner.getByRole('heading', { name: '没有匹配的捐赠', exact: true });
+  await expect(noMatches).toBeVisible();
+  await expect(owner.getByText('暂无当前捐赠')).toHaveCount(0);
+  const visible = owner
+    .locator('.nb-wrapping-select__label')
+    .filter({ hasText: '审核已完成 · 混合结果' });
+  await expect(visible).toBeVisible();
+  await withEnlargedView(page, 320, 'page', async () => {
+    await expect(visible).toHaveText(await status.locator('option:checked').innerText());
+    await expectWholeWords(visible, '审核已完成|混合结果');
+    await expectWholeWords(noMatches, '没有|匹配|捐赠');
+    await expectControlsInFrame(status, '.nb-filter');
+    expect(
+      await visible.evaluate(
+        (node) =>
+          node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+      ),
+    ).toBe(true);
+  });
+  await owner.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(status).toHaveValue('');
+  await expect(owner.getByRole('heading', { name: '暂无当前捐赠', exact: true })).toBeVisible();
+  for (const [tab, title] of [
+    ['历史', '历史中暂无捐赠'],
+    ['已收起', '暂无已收起的捐赠'],
+    ['全部', '暂无捐赠记录'],
+  ]) {
+    await owner.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(owner.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    if (tab !== '全部') {
+      const name = tab === '历史' ? '收起匹配的历史记录' : '恢复匹配的历史记录';
+      const action = owner.getByRole('button', { name, exact: true });
+      await expect(action).toBeDisabled();
+      await expectSingleLineActions(action);
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(action, '收起|恢复|匹配|历史|记录');
+        await expectControlsInFrame(action, '.economy-status-stack');
+      });
+    }
+  }
+  await owner.getByRole('tab', { name: '全部', exact: true }).press('ArrowLeft');
+  const hidden = owner.getByRole('tab', { name: '已收起', exact: true });
+  await expect(hidden).toBeFocused();
+  await expect(hidden).toHaveAttribute('aria-selected', 'true');
+  await expect(owner.getByRole('heading', { name: '暂无已收起的捐赠' })).toBeVisible();
   await assertResponsiveAndClean(page, guard);
 });
 
@@ -919,7 +982,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   await modelRow.getByRole('button', { name: 'Manage' }).click();
   await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
   const editor = await expectCharityModelSettings(page, currentCharityModel.full_name);
-  await editor.getByText('Advanced request settings', { exact: true }).click();
+  await clickDisclosure(editor.getByText('Advanced request settings', { exact: true }));
   const flatten = editor.getByRole('switch', {
     name: 'Convert tool calls to plain text (experimental, chat only)',
   });

@@ -116,24 +116,31 @@ async function mount(role: 'admin' | 'steward' = 'admin') {
   return { ...view, messageInput };
 }
 describe('Agent conversation and plans', () => {
-  it.each(['admin', 'steward'] as const)('retains the %s draft and focus on a failed refresh and hides the transcript on denial', async (role) => {
-    mocks.get.mockResolvedValue(conversation([message('1', 'user', 'Previous question')]));
-    const view = await mount(role);
-    const chatKey = [role === 'admin' ? 'admin' : 'user', 'ai', 'synthetic-operator', 'chat'];
-    await view.user.type(view.messageInput, 'Next question');
-    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
-    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
-    expect(await screen.findByText('Previous question')).toBeVisible();
-    expect(await screen.findByRole('button', { name: /retry/i })).toBeEnabled();
-    expect(view.messageInput).toHaveFocus();
-    await view.user.type(view.messageInput, ' continued');
-    expect(view.messageInput).toHaveValue('Next question continued');
-    mocks.get.mockRejectedValueOnce(new ApiError('forbidden', 'Permission denied', 403));
-    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull());
-    expect(screen.queryByText('Previous question')).toBeNull();
-    expect(mocks.send).not.toHaveBeenCalled();
-  });
+  it.each(['admin', 'steward'] as const)(
+    'retains the %s draft and focus on a failed refresh and hides the transcript on denial',
+    async (role) => {
+      mocks.get.mockResolvedValue(conversation([message('1', 'user', 'Previous question')]));
+      const view = await mount(role);
+      const chatKey = [role === 'admin' ? 'admin' : 'user', 'ai', 'synthetic-operator', 'chat'];
+      await view.user.type(view.messageInput, 'Next question');
+      mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
+      await act(async () => {
+        await view.queryClient.invalidateQueries({ queryKey: chatKey });
+      });
+      expect(await screen.findByText('Previous question')).toBeVisible();
+      expect(await screen.findByRole('button', { name: /retry/i })).toBeEnabled();
+      expect(view.messageInput).toHaveFocus();
+      await view.user.type(view.messageInput, ' continued');
+      expect(view.messageInput).toHaveValue('Next question continued');
+      mocks.get.mockRejectedValueOnce(new ApiError('forbidden', 'Permission denied', 403));
+      await act(async () => {
+        await view.queryClient.invalidateQueries({ queryKey: chatKey });
+      });
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull());
+      expect(screen.queryByText('Previous question')).toBeNull();
+      expect(mocks.send).not.toHaveBeenCalled();
+    },
+  );
   it('keeps loaded history indexes stable while composing and refreshes them for a delivered message', async () => {
     const history = Array.from({ length: 100 }, (_, index) => {
       const id = index * 3 + 1;
@@ -557,15 +564,29 @@ describe('Agent conversation and plans', () => {
     });
     const choose = () =>
       view.user.upload(screen.getByLabelText('Encrypted connection file (JSON)'), file);
+    const note = 'The site receives it on approval. Only the result goes to the assistant.';
+    const upload = () => screen.getByLabelText('Encrypted connection file (JSON)');
     await choose();
+    expect(screen.getByText(file.name)).toBeVisible();
+    expect(upload()).toHaveAccessibleDescription(file.name + ' Choose the file to import. ' + note);
+    expect(file.text).not.toHaveBeenCalled();
     await view.user.keyboard('{Escape}');
     expect(file.text).not.toHaveBeenCalled();
     await open();
+    expect(screen.queryByText(file.name)).not.toBeInTheDocument();
+    expect(upload()).toHaveAccessibleDescription('Choose the file to import. ' + note);
     const approve = within(await screen.findByRole('alertdialog')).getByRole('button', {
       name: 'Approve and run',
     });
     expect(approve).toBeDisabled();
+    const replacement = new File(['{}'], 'alternate connection file.json', {
+      type: 'application/json',
+    });
+    await view.user.upload(upload(), replacement);
+    expect(screen.getByText(replacement.name)).toBeVisible();
     await choose();
+    expect(screen.queryByText(replacement.name)).not.toBeInTheDocument();
+    expect(screen.getByText(file.name)).toBeVisible();
     await view.user.click(approve);
     await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
     expect(mocks.decide.mock.calls[0]![2]).toEqual({

@@ -144,7 +144,8 @@ export function CreditComparison({ general, game, basis, asset, disabled, change
         </table>
       )}
       <Button size="sm" variant="link" onClick={() => select(asset, '')} disabled={disabled}>
-        {t('查看全部操作', 'All operations')} · {names[asset]} →
+        <span>{t('查看全部操作', 'All operations')}</span>
+        <span>· {names[asset]} →</span>
       </Button>
     </section>
   );

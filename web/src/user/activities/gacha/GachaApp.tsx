@@ -1,9 +1,12 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { imageUrl } from '../../imageUrl';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { spansViewportBottom } from '@shared/components/ui/observeStickyActions';
 import { Button } from '@shared/components/ui/Button';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { Field } from '@shared/components/ui/Field';
@@ -11,28 +14,37 @@ import { Fold } from '@shared/components/ui/Fold';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { Note } from '@shared/components/ui/Note';
 import { ApiError } from '@shared/query/http';
-import { responseOutcomeUnknown } from '@shared/operations/api';
+import { responseOutcomeUnknown, tryOperationKey } from '@shared/operations/api';
+import { createPortal } from 'react-dom';
 import { Icon } from '@shared/components/Icon';
 import { PageHeader } from '@shared/components/States';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits, creditsToMilli } from '../../games/common/strict';
 import { spendableGameMilli } from '../../games/common/spendable';
 import { cards, cardById, themes, themeById, rarities, isRare } from './catalog';
 import { Artwork } from './Artwork';
 import { CardTile } from './CardTile';
-import { Collection } from './Collection';
+import { Collection, RestrictedProgressNote } from './Collection';
 import { collectionProgress } from './collection-progress';
+import { useActionFeedback } from '../../components/useActionFeedback';
+import { useGachaReading } from '../../components/activityNavigation';
+import { placeReceipt } from './placeReceipt';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Shop, TicketIcon } from './Shop';
+import { pendingLabel } from './pendingLabel';
 import { DrawReveal } from './DrawReveal';
 import { voiceLines } from './voice';
 import { GachaDialog } from './GachaDialog';
+import { CardName } from './CardName';
+import { isGachaAccountChange } from './session';
 import { GachaAudio } from './audio';
-import { freshPity, poolOpen } from './rules';
+import { freshPity, poolOpen, poolStatus } from './rules';
 import type {
   Action,
   Card,
   DrawReceipt,
   GachaPort,
+  Outcome,
   Preferences,
   Snapshot,
   Theme,
@@ -44,6 +56,58 @@ import { MomentFromCollection } from '../../appearance/MomentFromCollection';
 
 type Page = 'pools' | 'collection' | 'shop';
 type PendingAction = { input: Action; key: string; message: string };
+
+// Prefer a break between the date and clock, keeping the original locale separator.
+function GachaDateTime({ value }: { value: string }) {
+  const [date, space, clock] = value.split(/(\s+)(?=\d{1,2}:\d{2})/u);
+  return (
+    <>
+      <span className="gacha-date-part">
+        <BreakableDateText value={date} />
+      </span>
+      {space}
+      {clock && <span className="gacha-date-part">{clock}</span>}
+    </>
+  );
+}
+
+function resultLocation(input?: Action) {
+  switch (input?.action) {
+    case 'buy':
+    case 'redeem':
+    case 'claim':
+      return input;
+    case 'check-in':
+    case 'limited-check-in':
+      return 'checkins' as const;
+    default:
+      return null;
+  }
+}
+const noSecureKey = [
+  '浏览器无法生成安全编号。本次未提交，请更新浏览器再试。',
+  'This browser could not create a secure ID. Request not sent. Update your browser and retry.',
+] as const;
+
+function entryIdentity(scope: string) {
+  const storageKey = 'nb.gacha.enter:' + scope;
+  try {
+    const stored = sessionStorage.getItem(storageKey);
+    if (stored) return stored;
+  } catch {
+    // A blocked storage area still allows retries during this visit.
+  }
+  const key = tryOperationKey();
+  if (key) {
+    try {
+      sessionStorage.setItem(storageKey, key);
+    } catch {
+      // Keep the same key in memory even when storage is full.
+    }
+  }
+  return key;
+}
+
 function storedAction(scope: string): PendingAction | null {
   try {
     return JSON.parse(sessionStorage.getItem('nb.gacha.pending:' + scope) ?? 'null');
@@ -51,7 +115,9 @@ function storedAction(scope: string): PendingAction | null {
     return null;
   }
 }
-type Dialog = 'rules' | 'settings' | 'buy' | 'history' | null;
+type Dialog = 'rules' | 'settings' | 'buy' | 'history' | 'previous-draw' | null;
+type Rejection =
+  { scope: 'draw'; poolId: string; message: string } | { scope: 'buy' | 'page'; message: string };
 const errorCopy: Record<string, [string, string]> = {
   maintenance: [
     '站点正在维护，请稍后再来。',
@@ -97,51 +163,277 @@ function ticketPayment(input: string, unitPrice: string, spendableGame: bigint) 
   return { quantity, total, game, general: total - game };
 }
 
+function poolArtwork(pool: Snapshot['pools'][number]) {
+  return ['cover:' + pool.cover, ...pool.featured.map((id) => 'card:' + id)];
+}
+
+function canDisplayDraw(receipt: DrawReceipt) {
+  return (
+    Array.isArray(receipt?.items) &&
+    receipt.items.length > 0 &&
+    receipt.items.every(
+      (item) =>
+        typeof item?.card_id === 'string' &&
+        hasOwn(cardById, item.card_id) &&
+        typeof item.duplicate === 'boolean',
+    )
+  );
+}
+
+function matchesAction(input: Action, { draw, message }: Outcome) {
+  const expired = message === 'receipt-expired';
+  if (input.action !== 'draw') return !draw && !expired;
+  if (!draw) return expired;
+  // The current pool, name and ticket balance may all change before a replay.
+  return (
+    !expired &&
+    draw.pool_id === input.pool_id &&
+    canDisplayDraw(draw) &&
+    draw.items.length === input.quantity
+  );
+}
+
+function reviewPending(details: HTMLDivElement | null) {
+  if (!details?.isConnected) return;
+  details.focus({ preventScroll: true });
+  if (document.activeElement !== details) return;
+  const group = details.closest('.gacha-action-feedback');
+  const dialog = details.closest('dialog');
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  const available = Math.min(height, dialog?.getBoundingClientRect().height ?? height);
+  if (group && group.getBoundingClientRect().height <= available) {
+    group.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  } else {
+    details.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }
+}
+
+function showDrawFeedback(target: Element, bar: HTMLElement | null) {
+  if (bar?.contains(target)) {
+    if (getComputedStyle(bar).position === 'fixed') return;
+    const header = bar.ownerDocument.querySelector('.site-header');
+    const start = Math.max(0, header?.getBoundingClientRect().bottom ?? 0);
+    const end = bar.ownerDocument.documentElement.clientHeight;
+    const rect = bar.getBoundingClientRect();
+    // Keep the reason and the two actions together if they fit.
+    if (rect.height <= end - start) {
+      if (rect.top < start || rect.bottom > end) bar.scrollIntoView?.({ block: 'end' });
+      return;
+    }
+  }
+  target.scrollIntoView?.({ block: 'nearest' });
+}
+
 export function GachaApp({
   port,
   english = false,
   back,
   initialPoolId = 'permanent',
+  poolSelection,
 }: {
   port: GachaPort;
   english?: boolean;
   back?: ReactNode;
   initialPoolId?: string;
+  poolSelection?: readonly [id: string, change: (id: string) => void];
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
+  const drawActions = useRef<HTMLDivElement | null>(null);
+  const drawFeedback = useRef<HTMLParagraphElement | null>(null);
+  const wallet = useRef<HTMLDivElement | null>(null);
+  const cardTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnAfterReveal = useRef<HTMLElement | null>(null);
+  const exchangedBalance = useRef<HTMLButtonElement | null>(null);
+  const showReceipt = useCallback(
+    (toast: HTMLDivElement | null) => placeReceipt(toast, exchangedBalance.current),
+    [],
+  );
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
-    if (!bar || typeof ResizeObserver === 'undefined') return;
+    drawActions.current = bar;
+    if (!bar) return;
     const root = bar.ownerDocument.documentElement;
     const measure = () => {
-      const height =
-        getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().height : 0;
+      // Retest the fixed layout when the message, text size or viewport changes.
+      const wasShort = bar.dataset.inline === 'short';
+      if (wasShort) delete bar.dataset.inline;
+      let height = 0;
+      if (getComputedStyle(bar).position === 'fixed') {
+        const rect = bar.getBoundingClientRect();
+        const top = Math.max(
+          0,
+          bar.ownerDocument.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0,
+        );
+        // Leave room for the tilted preview and its focus ring between the two bars.
+        const preview = bar.closest('.gacha-app')?.querySelector('.gacha-hero-card');
+        const needed = (preview?.getBoundingClientRect().height ?? 0) + 16;
+        if (!spansViewportBottom(bar, rect)) {
+          bar.dataset.inline = '';
+        } else if (rect.top - top < Math.max(root.clientHeight / 4, needed)) {
+          bar.dataset.inline = 'short';
+        } else {
+          height = bar.offsetHeight;
+        }
+      }
       root.style.setProperty('--gacha-drawbar-h', `${height}px`);
+      const active = bar.ownerDocument.activeElement;
+      if (!wasShort && bar.dataset.inline === 'short' && active && bar.contains(active)) {
+        showDrawFeedback(active, bar);
+      }
     };
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
     measure();
-    observer.observe(bar);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    observer?.observe(bar, { box: 'border-box' });
+    window.addEventListener('resize', schedule);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
+      cancelAnimationFrame(frame);
       root.style.removeProperty('--gacha-drawbar-h');
     };
   }, []);
   const t = (zh: string, en: string) => (english ? en : zh);
   const [state, setState] = useState<Snapshot | null>(null),
     [page, setPage] = useState<Page>('pools');
-  const [poolId, setPoolId] = useState(initialPoolId),
-    [heroIndex, setHeroIndex] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
+  const openFromFooter = useRef(false);
+  useLayoutEffect(() => {
+    if (!openFromFooter.current) return;
+    openFromFooter.current = false;
+    const target = panel.current;
+    if (page !== 'collection' || !target) return;
+    // The footer button disappears. Keep keyboard navigation in the new panel
+    // without moving focus away from tabs selected in the top bar.
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target)
+      target.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }, [page]);
+  const localPool = useState(initialPoolId);
+  const [poolId, setPoolId] = poolSelection ?? localPool;
+  const [heroIndex, setHeroIndex] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null),
     [card, setCard] = useState<Card | null>(null),
     [group, setGroup] = useState<Theme | null>(null);
+  const recoveryDetails = useRef<HTMLDivElement | null>(null);
+  const dialogTrigger = useRef<{ button: HTMLButtonElement; purchase: boolean } | null>(null);
+  function openDialog(next: Exclude<Dialog, 'previous-draw' | null>, trigger: HTMLButtonElement) {
+    // A tap can open a dialog without ever focusing its button in WebKit.
+    dialogTrigger.current = { button: trigger, purchase: next === 'buy' };
+    if (next === 'history') void showHistory();
+    else setDialog(next);
+  }
   const [draw, setDraw] = useState<DrawReceipt | null>(null),
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
+  useEffect(() => {
+    const closed = dialog ? null : dialogTrigger.current;
+    if (closed) dialogTrigger.current = null;
+    // An unresolved purchase disables the wallet and replaces the summon buttons.
+    const details = closed?.purchase ? recoveryDetails.current : null;
+    const trigger =
+      closed?.purchase && !closed.button.isConnected ? wallet.current : closed?.button;
+    const target = returnAfterReveal.current ?? details ?? trigger;
+    if (!target) return;
+    returnAfterReveal.current = null;
+    // The submit or retry button may be gone when the response arrives.
+    // Finish after native dialog restoration, without leaving another open dialog.
+    queueMicrotask(() => {
+      if (!target.isConnected) return;
+      const activeDialog = document.activeElement?.closest('dialog[open]');
+      if (activeDialog && !activeDialog.contains(target)) return;
+      if (target === details) return reviewPending(details);
+      target.focus({ preventScroll: true });
+      if (target !== document.activeElement) return;
+      if (target === wallet.current && exchangedBalance.current) {
+        exchangedBalance.current.scrollIntoView?.({
+          block: 'center',
+          inline: 'nearest',
+          behavior: 'instant',
+        });
+      } else if (target === closed?.button) showDrawFeedback(target, drawActions.current);
+      else if (getComputedStyle(target).position !== 'fixed') {
+        target.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+  }, [draw, replay, dialog, card]);
+  function closePreviousDraw() {
+    returnAfterReveal.current = wallet.current;
+    setDialog(null);
+  }
   const [shopStale, setShopStale] = useState(false);
   const [openAttempt, setOpenAttempt] = useState(0);
+  const [openError, setOpenError] = useState<readonly [string, string]>();
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
+    storedAction(port.scope),
+  );
+  // Keep the message with its control only while the player remains there.
+  const [feedbackLocation, setFeedbackLocation] = useState<
+    ReturnType<typeof resultLocation> | 'page'
+  >(() => (resultLocation(pendingState?.input) ? 'page' : null));
+  const actionFeedback = useRef<HTMLDivElement>(null);
+  const anchor = typeof feedbackLocation === 'object' ? feedbackLocation : null;
+  const exchangedTicket = anchor?.action === 'buy' ? anchor.ticket : null;
+  const beginFeedback = useActionFeedback(working, () => {
+    if (exchangedTicket && !actionFeedback.current) {
+      // Keep focus off the purchase buttons, but show the balance that changed.
+      return { message: wallet.current, group: exchangedBalance.current, center: true };
+    }
+    return {
+      message: exchangedTicket
+        ? (recoveryDetails.current ?? actionFeedback.current)
+        : actionFeedback.current,
+      group: actionFeedback.current,
+    };
+  });
+  function changePage(next: Page) {
+    if (next !== page && feedbackLocation) setFeedbackLocation('page');
+    setPage(next);
+  }
+  const [rejection, setRejection] = useState<Rejection | null>(null);
+  const failedDraw = rejection?.scope === 'draw' ? rejection : null;
+  const purchaseError = rejection?.scope === 'buy' ? rejection.message : '';
+  const pageError = rejection?.scope === 'page' ? rejection.message : '';
+  const exchangeIssue = dialog === 'buy' && !pendingState ? purchaseError || error : '';
+  useEffect(() => {
+    if (dialog !== 'buy' || working || pendingState?.input.action !== 'buy') return;
+    reviewPending(recoveryDetails.current);
+  }, [dialog, pendingState, working]);
+  const exchangeFeedback = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const target = exchangeFeedback.current;
+    if (!target || !exchangeIssue) return;
+    // The submit or retry control was replaced by the progress message.
+    // Keep the returning ticket tabs from scrolling past the result.
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' });
+  }, [exchangeIssue]);
+  function clearPurchaseError() {
+    if (purchaseError) setRejection(null);
+  }
+  useEffect(() => {
+    const target = drawFeedback.current;
+    // A disabled summon or a removed retry can leave keyboard focus on the page.
+    // Do not interrupt someone who has already moved to another control.
+    if (!failedDraw || working || !target) return;
+    const bar = drawActions.current;
+    // A tap in WebKit can leave focus on the surrounding group.
+    if (
+      document.activeElement !== document.body &&
+      !(document.activeElement === bar && bar?.contains(target))
+    )
+      return;
+    target.focus({ preventScroll: true });
+    if (target === document.activeElement) showDrawFeedback(target, bar);
+  }, [failedDraw, working]);
   const [ticket, setTicket] = useState<Ticket>('permanent'),
     [quantity, setQuantity] = useState('10');
   const [preferences, setPreferences] = useState<Preferences>(() => {
@@ -161,26 +453,19 @@ export function GachaApp({
   });
   const [motion, setMotion] = useState(true);
   const [audio] = useState(() => new GachaAudio());
-  const [enterKey] = useState(() => {
-    const storageKey = 'nb.gacha.enter:' + port.scope;
-    try {
-      const key = sessionStorage.getItem(storageKey) || crypto.randomUUID();
-      sessionStorage.setItem(storageKey, key);
-      return key;
-    } catch {
-      return crypto.randomUUID();
-    }
-  });
+  const enterKey = useRef<string | null>(null);
   const inFlight = useRef(false);
-  const [pendingState, setPendingState] = useState<PendingAction | null>(() =>
-    storedAction(port.scope),
-  );
   const pending = useRef(pendingState);
+  const focusChosenPool = useRef(false);
   const mounted = useRef(true);
   const busy = working || pendingState !== null;
-  const [historyCursor, setHistoryCursor] = useState<string | undefined>();
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState('');
+  const [historyPage, setHistoryPage] = useState<{
+    phase: 'ready' | 'loading' | 'failed';
+    cursor?: string;
+  }>({ phase: 'ready' });
+  const historyRequest = useRef<AbortController | null>(null);
+  const historyFocus = useRef<string | null>(null);
+  const historyAction = useRef<HTMLButtonElement | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   function accept(snapshot: Snapshot) {
@@ -202,6 +487,7 @@ export function GachaApp({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      cancelHistory();
     };
   }, []);
   useEffect(() => {
@@ -223,35 +509,38 @@ export function GachaApp({
   }, [state, receivedAt, clock]);
   useEffect(() => {
     let cancelled = false;
-    void (
-      pending.current
-        ? port.load()
-        : port.act({ action: 'enter' }, enterKey).then((value) => {
-            try {
-              sessionStorage.removeItem('nb.gacha.enter:' + port.scope);
-            } catch {
-              /* Optional storage. */
-            }
-            return value.snapshot;
-          })
-    )
+    async function open() {
+      if (pending.current) return port.load();
+      const key = (enterKey.current ??= entryIdentity(port.scope));
+      if (!key) {
+        throw new ApiError('crypto_unavailable', 'Secure request identity is unavailable.', 0);
+      }
+      const value = await port.act({ action: 'enter' }, key);
+      try {
+        sessionStorage.removeItem('nb.gacha.enter:' + port.scope);
+      } catch {
+        /* Optional storage. */
+      }
+      return value.snapshot;
+    }
+    void open()
       .then((value) => {
         if (!cancelled) {
           setReceivedAt(Date.now());
           setState(value);
         }
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         if (!cancelled)
-          setError(
-            english ? 'Could not open the activity. Please retry.' : '暂时无法打开活动，请重试。',
+          setOpenError(
+            cause instanceof ApiError && cause.code === 'crypto_unavailable' && cause.status === 0
+              ? noSecureKey
+              : ['暂时无法打开活动，请重试。', 'Could not open the activity. Please retry.'],
           );
       });
     return () => {
       cancelled = true;
     };
-    // Language changes only affect presentation, never the entry operation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, openAttempt]);
   useEffect(() => {
     try {
@@ -289,6 +578,7 @@ export function GachaApp({
   }
   async function reloadPrices() {
     if (inFlight.current || pending.current) return;
+    if (feedbackLocation) beginFeedback();
     inFlight.current = true;
     setBusy(true);
     try {
@@ -302,19 +592,46 @@ export function GachaApp({
     if (inFlight.current) return;
     if (shopStale && (input.action === 'buy' || input.action === 'redeem')) return;
     if (pending.current && JSON.stringify(pending.current.input) !== JSON.stringify(input)) return;
-    const operation = pending.current ?? {
-      input,
-      key: input.action === 'enter' ? enterKey : crypto.randomUUID(),
-      message,
-    };
+    const previousOperation = pending.current;
+    const key = previousOperation ? previousOperation.key : tryOperationKey();
+    const target = resultLocation(input);
+    if (!previousOperation || input.action === 'buy') setFeedbackLocation(target);
+    if (target && dialog !== 'buy') beginFeedback();
+    if (!key) {
+      const reason = t(...noSecureKey);
+      setError('');
+      setNotice('');
+      setRejection(
+        input.action === 'draw'
+          ? { scope: 'draw', poolId: input.pool_id, message: reason }
+          : { scope: input.action === 'buy' && dialog === 'buy' ? 'buy' : 'page', message: reason },
+      );
+      return;
+    }
+    const operation = previousOperation ?? { input, key, message };
     remember(operation);
     inFlight.current = true;
     setBusy(true);
     setError('');
+    setRejection(null);
+    setNotice('');
     try {
       void audio.playMusic(preferences.music);
       const result = await port.act(operation.input, operation.key);
       if (!mounted.current) return;
+      if (!matchesAction(operation.input, result)) {
+        setError(
+          input.action === 'redeem' || input.action === 'buy'
+            ? t('兑换未核实。请先刷新页面。', 'Unverified. Reload first.')
+            : target
+              ? t('奖励未核实。请先刷新页面。', 'Unverified. Reload first.')
+              : t(
+                  '无法核对这次操作的明细。请刷新页面，再重试原操作。',
+                  'Could not verify the details of this action. Reload the page and retry the original action.',
+                ),
+        );
+        return;
+      }
       remember(null);
       if (input.action === 'enter') {
         try {
@@ -327,36 +644,52 @@ export function GachaApp({
       if (input.action === 'draw' || input.action === 'redeem' || input.action === 'claim')
         appearance?.refresh();
       if (result.draw) setDraw(result.draw);
-      else {
+      else if (result.message === 'receipt-expired') {
+        setNotice('');
+        setDialog('previous-draw');
+      } else {
         setNotice(
-          result.message === 'receipt-expired'
-            ? t(
-                '上次已经抽过了。明细只保留 180 天，这次没有再扣券。',
-                'The original draw went through. Details expire after 180 days. No more tickets were spent.',
-              )
-            : input.action === 'buy'
-              ? t('抽奖券已到账', 'Tickets added')
-              : operation.message || t('已完成', 'Done'),
+          input.action === 'buy'
+            ? t('抽奖券已到账', 'Tickets added')
+            : operation.message || t('已完成', 'Done'),
         );
         if (input.action === 'claim') audio.cue('theme', preferences.sound);
         if (input.action === 'buy') setDialog(null);
       }
     } catch (cause) {
       if (!mounted.current) return;
+      if (isGachaAccountChange(cause)) {
+        // The server refused this attempt. A previous attempt may already have committed.
+        if (!previousOperation) remember(null);
+        setError(
+          target
+            ? t('登录账号已切换，请刷新核对。', 'Account changed. Reload to verify.')
+            : t(
+                '登录账号已切换，请刷新页面并核对账号。',
+                'Your account changed. Reload and check which account you are using.',
+              ),
+        );
+        return;
+      }
       const code =
         cause instanceof ApiError ? cause.code : cause instanceof Error ? cause.message : '';
       const pair = errorCopy[code];
       const known = !!pair || (cause instanceof ApiError && !responseOutcomeUnknown(cause));
       if (known) {
         remember(null);
-        setError(
-          pair
-            ? t(...pair)
-            : t(
-                '本次操作未成功，请刷新后重试。',
-                'This action was not completed. Refresh and try again.',
-              ),
-        );
+        const reason = pair
+          ? t(...pair)
+          : t(
+              '本次操作未成功，请刷新后重试。',
+              'This action was not completed. Refresh and try again.',
+            );
+        if (input.action === 'draw') {
+          setRejection({ scope: 'draw', poolId: input.pool_id, message: reason });
+        } else if (code !== 'price-changed') {
+          // An unresolved purchase can also be retried from the activity page.
+          const scope = input.action === 'buy' && dialog === 'buy' ? 'buy' : 'page';
+          setRejection({ scope, message: reason });
+        }
         await refreshAfterRejection(code === 'price-changed');
       }
     } finally {
@@ -364,34 +697,82 @@ export function GachaApp({
       if (mounted.current) setBusy(false);
     }
   }
-  async function showHistory(more = false) {
+  function cancelHistory() {
+    historyRequest.current?.abort();
+    historyRequest.current = null;
+    historyFocus.current = null;
+  }
+  async function showHistory(cursor?: string) {
+    if (historyRequest.current) return;
+    const request = new AbortController();
+    historyRequest.current = request;
     setDialog('history');
-    setHistoryError('');
-    setHistoryLoading(true);
+    setHistoryPage({ cursor, phase: 'loading' });
     try {
-      const result = await port.history(more ? historyCursor : undefined);
-      if (!mounted.current) return;
-      setHistory((previous) => (more ? [...previous, ...result.items] : result.items));
-      setHistoryCursor(result.next_cursor);
+      const result = await port.history(cursor, request.signal);
+      if (historyRequest.current !== request) return;
+      if (!Array.isArray(result.items) || !result.items.every(canDisplayDraw)) {
+        setHistoryPage({ cursor, phase: 'failed' });
+        return;
+      }
+      if (historyAction.current === document.activeElement) {
+        historyFocus.current = result.items[0]?.id ?? null;
+      }
+      setHistory((previous) => (cursor ? [...previous, ...result.items] : result.items));
+      setHistoryPage({ cursor: result.next_cursor, phase: 'ready' });
     } catch {
-      if (mounted.current) setHistoryError(t('暂时无法读取记录。', 'Could not load history.'));
+      if (historyRequest.current === request) setHistoryPage({ cursor, phase: 'failed' });
     } finally {
-      if (mounted.current) setHistoryLoading(false);
+      if (historyRequest.current === request) historyRequest.current = null;
     }
   }
-  const inspect = (value: Card) => {
+  const inspect = (value: Card, trigger: HTMLButtonElement) => {
+    cardTrigger.current = trigger;
     setCard(value);
     setMotion(!preferences.reduced);
   };
-  if (!state)
+  const selectedPool = state?.pools.find((p) => p.id === poolId);
+  useGachaReading(
+    !!state || !!openError,
+    page === 'pools' &&
+      !dialog &&
+      !card &&
+      !group &&
+      !draw &&
+      !replay &&
+      !busy &&
+      !error &&
+      !notice &&
+      !rejection &&
+      selectedPool
+      ? poolId
+      : null,
+    english,
+  );
+  if (!state) {
+    const message = openError
+      ? t(...openError)
+      : t('正在打开星光收藏册…', 'Opening your book of starlight…');
     return (
       <div className="gacha-loading" role="status">
         <Icon name="spark" />
-        <p>{error || t('正在打开星光收藏册…', 'Opening your book of starlight…')}</p>
-        {error && (
+        <p>
+          {withWordBreaks(message, [
+            '打开',
+            '星光',
+            '收藏册',
+            '浏览器',
+            '生成',
+            '安全',
+            '编号',
+            '更新',
+            '再试',
+          ])}
+        </p>
+        {openError && (
           <Button
             onClick={() => {
-              setError('');
+              setOpenError(undefined);
               setOpenAttempt((n) => n + 1);
             }}
           >
@@ -400,7 +781,23 @@ export function GachaApp({
         )}
       </div>
     );
-  const pool = state.pools.find((p) => p.id === poolId) ?? state.pools[0];
+  }
+  // Keep the standard pool's rules available, but never switch a draw to it.
+  const pool = selectedPool ?? state.pools[0];
+  const summon = (trigger: HTMLButtonElement, quantity: 1 | 10) => {
+    const available = state.tickets[pool.kind];
+    if (available < quantity) {
+      setTicket(pool.kind);
+      setQuantity(String(quantity - available));
+      openDialog('buy', trigger);
+      return;
+    }
+    void act({ action: 'draw', pool_id: pool.id, quantity });
+  };
+  function selectPool(id: string) {
+    setPoolId(id);
+    setHeroIndex(0);
+  }
   const collection = collectionProgress(state, artwork.allowed);
   const pity = state.pity[pool.group] ?? freshPity(pool.rules);
   const highlighted =
@@ -427,66 +824,301 @@ export function GachaApp({
     gameBalance: state.credits.game,
   });
   const currentTime = state.server_time + Math.max(0, Math.floor((clock - receivedAt) / 1000));
-  const upcoming =
-    pool.kind === 'limited' && pool.starts_at !== null && currentTime < pool.starts_at;
+  const status = poolStatus(pool, currentTime);
+  const poolLabel = {
+    upcoming: t('限定召唤 · 尚未开始', 'LIMITED · NOT STARTED'),
+    ended: t('限定召唤 · 已结束', 'LIMITED · ENDED'),
+    paused:
+      pool.kind === 'permanent'
+        ? t('常驻召唤 · 已暂停', 'STANDARD · PAUSED')
+        : t('限定召唤 · 已暂停', 'LIMITED · PAUSED'),
+    closed: t('限定召唤 · 未开放', 'LIMITED · CLOSED'),
+    open:
+      pool.kind === 'permanent'
+        ? t('常驻召唤 · 永久开放', 'STANDARD · ALWAYS OPEN')
+        : t('限定召唤 · 限时开放', 'LIMITED · OPEN NOW'),
+  }[status];
+  const poolNotice = {
+    upcoming: t('奖池尚未开始，暂不可召唤。', 'Pool not started yet. Summoning unavailable.'),
+    ended: t('奖池已结束，不可召唤。', 'This pool has ended.'),
+    paused: t('奖池已暂停，暂不可召唤。', 'This pool is paused.'),
+    closed: t('奖池未开放，暂不可召唤。', 'This pool is closed.'),
+    open: null,
+  }[status];
+  const failedPool = failedDraw && state.pools.find((value) => value.id === failedDraw.poolId);
+  const besideDraw = page === 'pools' && failedPool?.id === poolId;
+  const failure = failedDraw && (
+    <p
+      className="gacha-draw-failure"
+      ref={drawFeedback}
+      tabIndex={-1}
+      id="gacha-draw-failure"
+      role="alert"
+    >
+      {!besideDraw && (
+        <>
+          <bdi>
+            {failedPool
+              ? english && failedPool.name_en
+                ? failedPool.name_en
+                : failedPool.name
+              : t('原奖池已不在列表中', 'Original pool no longer listed')}
+          </bdi>
+          {' · '}
+        </>
+      )}
+      {failedDraw.message}
+    </p>
+  );
+  const drawDescription =
+    [besideDraw && 'gacha-draw-failure', poolNotice && 'gacha-pool-notice']
+      .filter(Boolean)
+      .join(' ') || undefined;
   const currentState = { ...state, server_time: currentTime };
   const repeatPool = draw && state.pools.find((value) => value.id === draw.pool_id);
-  const repeatQuantity = draw?.items.length === 10 ? 10 : 1;
+  function ticketCost(kind: Ticket, count: 1 | 10) {
+    return t(
+      `${count} 张${kind === 'limited' ? '限定' : '常驻'}券`,
+      `${count} ${kind === 'limited' ? 'limited' : 'standard'} ${count === 1 ? 'ticket' : 'tickets'}`,
+    );
+  }
+  const repeatQuantity = draw?.items.length;
   const canRepeat =
     !busy &&
     repeatPool &&
+    (repeatQuantity === 1 || repeatQuantity === 10) &&
     poolOpen(repeatPool, currentTime) &&
     state.tickets[repeatPool.kind] >= repeatQuantity;
   const previous = pendingState?.input;
+  const active = working ? previous : undefined;
+  const drawing = active?.action === 'draw' && active.pool_id === pool.id ? active.quantity : null;
+  const checkingStandard = active?.action === 'check-in';
+  const checkingLimited = active?.action === 'limited-check-in';
   const originalPurchase = previous?.action === 'buy' ? previous : null;
+  const originalLabel = previous && pendingLabel(previous, english);
+  const reward = originalLabel && previous?.action !== 'redeem';
+  const pendingSummary = reward
+    ? error || t('结果待确认。不会重复领取。', 'Pending. No duplicate reward.')
+    : error
+      ? error + t('不会重复扣费。', ' No double charge.')
+      : t('结果待确认。重试不会重复扣费。', 'Pending. Retry won’t charge twice.');
+  const originalPool =
+    previous?.action === 'draw' ? state.pools.find((p) => p.id === previous.pool_id) : undefined;
   const recovery =
     pendingState && !working ? (
-      <Note tone="warn">
-        {originalPurchase ? (
-          <p>
-            <strong>
+      <Note
+        tone="warn"
+        action={
+          <Button
+            onClick={() => void act(pendingState.input, pendingState.message)}
+            aria-label={t('重试原操作', 'Retry original action')}
+          >
+            {english && (originalLabel || originalPurchase) ? (
+              <span>
+                Retry<span className="gacha-retry-detail"> original action</span>
+              </span>
+            ) : (
+              t('重试原操作', 'Retry original action')
+            )}
+          </Button>
+        }
+      >
+        <div
+          className="gacha-recovery"
+          ref={recoveryDetails}
+          tabIndex={-1}
+          role="group"
+          aria-label={t('未确认的操作', 'Pending action')}
+        >
+          {originalPurchase ? (
+            <p className="gacha-recovery__item">
+              <strong>
+                {t(
+                  `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
+                  `Exchange for ${originalPurchase.quantity} ${originalPurchase.ticket === 'limited' ? 'limited' : 'standard'} ${originalPurchase.quantity === 1 ? 'ticket' : 'tickets'}`,
+                )}
+              </strong>
+            </p>
+          ) : previous?.action === 'draw' ? (
+            <p>
+              <strong>
+                {originalPool ? (
+                  <>
+                    {t('召唤', 'Summon')}
+                    {' · '}
+                    <bdi>
+                      {english && originalPool.name_en ? originalPool.name_en : originalPool.name}
+                    </bdi>
+                    {' · '}
+                    {ticketCost(originalPool.kind, previous.quantity)}
+                  </>
+                ) : (
+                  t(
+                    `原奖池已不在列表中 · 召唤 ${previous.quantity} 次`,
+                    `Original pool no longer listed · Draw ×${previous.quantity}`,
+                  )
+                )}
+              </strong>
+            </p>
+          ) : originalLabel ? (
+            <p className="gacha-recovery__item">
+              <strong>
+                {withWordBreaks(originalLabel, [
+                  '积分',
+                  '碎片',
+                  '购买',
+                  '兑换',
+                  '常驻券',
+                  '限定券',
+                  '月限量',
+                  '不限量',
+                  '集齐',
+                  '奖励',
+                  '签到',
+                ])}
+              </strong>
+            </p>
+          ) : null}
+          {originalLabel || originalPurchase ? (
+            <p>
+              {withWordBreaks(pendingSummary, [
+                '登录',
+                '账号',
+                '核对',
+                '结果',
+                '确认',
+                '兑换',
+                '重复',
+                '扣费',
+                '核实',
+                '刷新',
+                '页面',
+                '切换',
+                '奖励',
+                '领取',
+              ])}
+            </p>
+          ) : (
+            <p>
+              {error || t('还没收到结果。', 'No result yet.')}
               {t(
-                `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
-                `Exchange for ${originalPurchase.quantity} ${originalPurchase.ticket === 'limited' ? 'limited' : 'standard'} ${originalPurchase.quantity === 1 ? 'ticket' : 'tickets'}`,
+                '重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
+                ' Retrying completes the original request if needed. You won’t be charged twice.',
               )}
-            </strong>
-          </p>
-        ) : previous?.action === 'draw' ? (
-          <p>
-            <strong>{t(`召唤 ${previous.quantity} 次`, `Draw ×${previous.quantity}`)}</strong>
-          </p>
-        ) : null}
-        <p>
-          {t(
-            '还没收到结果。重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
-            'No result yet. Retrying completes the original request if needed. You won’t be charged twice.',
+            </p>
           )}
-        </p>
-        <Button onClick={() => void act(pendingState.input, pendingState.message)}>
-          {t('重试原操作', 'Retry original action')}
-        </Button>
+        </div>
       </Note>
     ) : null;
+  const checkins = (
+    <div className="gacha-checkins" role="group" aria-label={t('每日签到', 'Daily check-in')}>
+      <Button
+        size="sm"
+        onClick={() =>
+          void act(
+            { action: 'check-in' },
+            t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
+          )
+        }
+        aria-busy={checkingStandard || undefined}
+        data-claimed={state.checked_in || undefined}
+        disabled={busy || state.checked_in}
+      >
+        <Icon name={state.checked_in ? 'check' : 'credits'} />
+        {state.checked_in
+          ? t('常驻券已领取', 'Standard claimed')
+          : checkingStandard
+            ? t('常驻券 · 领取中…', 'Claiming standard')
+            : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
+      </Button>
+      <Button
+        size="sm"
+        onClick={() =>
+          void act(
+            { action: 'limited-check-in' },
+            t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
+          )
+        }
+        aria-busy={checkingLimited || undefined}
+        data-claimed={state.limited_checked_in || undefined}
+        disabled={busy || state.limited_checked_in}
+      >
+        <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
+        {state.limited_checked_in
+          ? t('限定券已领取', 'Limited claimed')
+          : checkingLimited
+            ? t('限定券 · 领取中…', 'Claiming limited')
+            : t('签到 · 限定券 +1', 'Check in · +1 limited')}
+      </Button>
+    </div>
+  );
   const priceNotice = shopStale ? (
-    <Note tone="warn">
+    <Note
+      tone="warn"
+      action={
+        !working && (
+          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
+        )
+      }
+    >
       {working ? (
         <p role="status">{t('正在刷新价格…', 'Reloading prices…')}</p>
       ) : (
-        <>
-          <p>
-            {t(
-              '价格变了，本次没有兑换。请刷新价格后再确认。',
-              'Prices changed. Nothing was exchanged. Reload prices before confirming.',
-            )}
-          </p>
-          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
-        </>
+        <p>
+          {withWordBreaks(
+            t('价格变了，未兑换。请刷新后再确认。', 'Price changed. No exchange. Reload to check.'),
+            ['价格', '兑换', '刷新', '确认'],
+          )}
+        </p>
       )}
     </Note>
   ) : null;
+  const pageProblem = pageError || (dialog !== 'buy' && !pendingState && error);
+  const pageNotice = pageProblem ? (
+    <Note tone="bad">
+      {withWordBreaks(pageProblem, [
+        '卡牌',
+        '碎片',
+        '不足',
+        '额度',
+        '兑换',
+        '价格',
+        '刷新',
+        '集齐',
+        '主题',
+        '奖励',
+        '领取',
+        '已经',
+      ])}
+    </Note>
+  ) : dialog !== 'buy' ? (
+    (recovery ?? priceNotice)
+  ) : null;
+  const feedback =
+    feedbackLocation && pageNotice ? (
+      <div className="gacha-action-feedback" ref={actionFeedback} tabIndex={-1}>
+        {pageNotice}
+      </div>
+    ) : null;
+  const offerFeedback =
+    page === 'shop' && !shopStale && feedback && anchor?.action === 'redeem'
+      ? { product: anchor.product, content: feedback }
+      : undefined;
+  const claimFeedback =
+    page === 'collection' && feedback && anchor?.action === 'claim'
+      ? { theme: anchor.theme, content: feedback }
+      : undefined;
+  const checkinFeedback = page === 'pools' && feedbackLocation === 'checkins' && feedback;
   const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
-    <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
+    <div
+      className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}
+      onKeyDownCapture={(event) => {
+        // A ticket purchase can return focus to Summon while Enter is still held.
+        if (event.key === 'Enter' && event.repeat && event.target instanceof HTMLButtonElement)
+          event.preventDefault();
+      }}
+    >
       <PageHeader
         title={t('真·抽卡模拟器', 'The Gacha Simulator')}
         eyebrow={t('悠哉珍藏', 'NONBIRI · COLLECTION')}
@@ -497,7 +1129,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('规则', 'Rules')}
-              onClick={() => setDialog('rules')}
+              onClick={(event) => openDialog('rules', event.currentTarget)}
             >
               <Icon name="help" />
               <span>{t('规则', 'Rules')}</span>
@@ -505,7 +1137,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('声音与动效', 'Sound & motion')}
-              onClick={() => setDialog('settings')}
+              onClick={(event) => openDialog('settings', event.currentTarget)}
             >
               <Icon name="sound" />
               <span>{t('声音与动效', 'Sound & motion')}</span>
@@ -513,7 +1145,7 @@ export function GachaApp({
             <Button
               variant="ghost"
               aria-label={t('抽卡记录', 'History')}
-              onClick={() => void showHistory()}
+              onClick={(event) => openDialog('history', event.currentTarget)}
             >
               <Icon name="history" />
               <span>{t('抽卡记录', 'History')}</span>
@@ -526,7 +1158,7 @@ export function GachaApp({
           <Tabs
             label={t('活动导航', 'Activity navigation')}
             value={page}
-            onChange={setPage}
+            onChange={changePage}
             tabs={[
               {
                 value: 'pools',
@@ -562,13 +1194,20 @@ export function GachaApp({
             ]}
             panelId="gacha-panel-0"
           />
-          <div className="gacha-wallet">
+          <div
+            className="gacha-wallet"
+            ref={wallet}
+            tabIndex={-1}
+            role="group"
+            aria-label={t('抽奖券余额', 'Ticket balances')}
+          >
             <Button
               variant="ghost"
+              ref={exchangedTicket === 'permanent' ? exchangedBalance : undefined}
               disabled={busy}
-              onClick={() => {
+              onClick={(event) => {
                 setTicket('permanent');
-                setDialog('buy');
+                openDialog('buy', event.currentTarget);
               }}
               title={t('兑换常驻抽奖券', 'Buy standard tickets')}
             >
@@ -581,10 +1220,11 @@ export function GachaApp({
             </Button>
             <Button
               variant="ghost"
+              ref={exchangedTicket === 'limited' ? exchangedBalance : undefined}
               disabled={busy}
-              onClick={() => {
+              onClick={(event) => {
                 setTicket('limited');
-                setDialog('buy');
+                openDialog('buy', event.currentTarget);
               }}
               title={t('兑换限定抽奖券', 'Buy limited tickets')}
             >
@@ -601,86 +1241,70 @@ export function GachaApp({
           className="nb-tab-content"
           role="tabpanel"
           id="gacha-panel-0"
+          ref={panel}
           aria-labelledby={'gacha-tab-' + page}
           tabIndex={0}
         >
-          {error && <Note tone="bad">{error}</Note>}
-          {dialog !== 'buy' && (recovery ?? priceNotice)}
-          {page === 'pools' && (
+          {!offerFeedback && !claimFeedback && !checkinFeedback && (feedback ?? pageNotice)}
+          {!besideDraw && failure}
+          {page === 'pools' && !selectedPool && (
+            <div className="gacha-pool-nav">
+              <div className="gacha-pool-choice" role="group" aria-labelledby="gacha-pool-missing">
+                <p id="gacha-pool-missing" role="status">
+                  {t(
+                    '原奖池已不在列表中。请选择要查看的奖池。',
+                    'The original pool is no longer listed. Choose a pool to view.',
+                  )}
+                </p>
+                {state.pools.map((p) => (
+                  <Button
+                    key={p.id}
+                    onClick={() => {
+                      focusChosenPool.current = true;
+                      selectPool(p.id);
+                    }}
+                  >
+                    <span>
+                      {p.kind === 'permanent' ? t('常驻', 'Standard') : t('限定', 'Limited')}
+                      {' · '}
+                      <bdi>{english && p.name_en ? p.name_en : p.name}</bdi>
+                    </span>
+                    <ArtworkBadge artworkKey={poolArtwork(p)} />
+                  </Button>
+                ))}
+              </div>
+              {checkins}
+              {checkinFeedback}
+            </div>
+          )}
+          {page === 'pools' && selectedPool && (
             <>
               <div className="gacha-pool-nav">
                 {state.pools.length === 1 ? (
                   <div className="gacha-pool-single" id={'gacha-pool-tab-' + pool.id}>
                     <span>{english && pool.name_en ? pool.name_en : pool.name}</span>
-                    <ArtworkBadge
-                      artworkKey={[
-                        'cover:' + pool.cover,
-                        ...pool.featured.map((id) => 'card:' + id),
-                      ]}
-                    />
+                    <ArtworkBadge artworkKey={poolArtwork(pool)} />
                   </div>
                 ) : (
                   <Tabs
                     label={t('选择奖池', 'Choose a pool')}
                     value={pool.id}
-                    onChange={(id) => {
-                      setPoolId(id);
-                      setHeroIndex(0);
-                    }}
+                    onChange={selectPool}
                     tabs={state.pools.map((p) => ({
                       value: p.id,
                       id: 'gacha-pool-tab-' + p.id,
                       label: (
                         <>
                           <span>{english && p.name_en ? p.name_en : p.name}</span>
-                          <ArtworkBadge
-                            artworkKey={[
-                              'cover:' + p.cover,
-                              ...p.featured.map((id) => 'card:' + id),
-                            ]}
-                          />
+                          <ArtworkBadge artworkKey={poolArtwork(p)} />
                         </>
                       ),
                     }))}
                     panelId="gacha-panel-1"
                   />
                 )}
-                <div
-                  className="gacha-checkins"
-                  role="group"
-                  aria-label={t('每日签到', 'Daily check-in')}
-                >
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      void act(
-                        { action: 'check-in' },
-                        t('签到成功，常驻抽奖券 +1', 'Checked in · +1 standard ticket'),
-                      )
-                    }
-                    disabled={busy || state.checked_in}
-                  >
-                    <Icon name={state.checked_in ? 'check' : 'credits'} />
-                    {state.checked_in
-                      ? t('常驻券已领取', 'Standard claimed')
-                      : t('签到 · 常驻券 +1', 'Check in · +1 standard')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      void act(
-                        { action: 'limited-check-in' },
-                        t('签到成功，限定抽奖券 +1', 'Checked in · +1 limited ticket'),
-                      )
-                    }
-                    disabled={busy || state.limited_checked_in}
-                  >
-                    <Icon name={state.limited_checked_in ? 'check' : 'credits'} />
-                    {state.limited_checked_in
-                      ? t('限定券已领取', 'Limited claimed')
-                      : t('签到 · 限定券 +1', 'Check in · +1 limited')}
-                  </Button>
-                </div>
+                {checkins}
+                {checkinFeedback}
               </div>
               <div
                 className="nb-tab-content"
@@ -707,16 +1331,20 @@ export function GachaApp({
                   />
                   <div className="gacha-banner__haze" />
                   <div className="gacha-banner__copy">
-                    <span className="gacha-kicker">
-                      {pool.kind === 'permanent'
-                        ? t('常驻召唤 · 永久开放', 'STANDARD · ALWAYS OPEN')
-                        : upcoming
-                          ? t('限定召唤 · 尚未开始', 'LIMITED · NOT STARTED')
-                          : t('限定召唤 · 限时开放', 'LIMITED · OPEN NOW')}
-                    </span>
+                    <span className="gacha-kicker">{poolLabel}</span>
                     <ArtworkBadge artworkKey={'cover:' + pool.cover} />
                     <ArtworkUnavailable artworkKey={'cover:' + pool.cover} />
-                    <h2 id="gacha-pool-title">
+                    <h2
+                      id="gacha-pool-title"
+                      tabIndex={-1}
+                      ref={(heading) => {
+                        if (heading && focusChosenPool.current) {
+                          focusChosenPool.current = false;
+                          heading.focus({ preventScroll: true });
+                          heading.scrollIntoView?.({ block: 'center' });
+                        }
+                      }}
+                    >
                       {english && pool.name_en ? pool.name_en : pool.name}
                     </h2>
                     <p className="gacha-banner__tagline">
@@ -743,16 +1371,16 @@ export function GachaApp({
                         ? t('全部常驻卡牌', 'All permanent cards')
                         : t('规则相同的限定池共享保底', 'Shared pity for matching limited pools')}
                     </span>
-                    {upcoming && (
+                    {status === 'upcoming' && (
                       <p className="gacha-banner__time">
                         {t('开始时间 ', 'Starts ')}
-                        {formatDateTime(pool.starts_at)}
+                        <GachaDateTime value={formatDateTime(pool.starts_at)} />
                       </p>
                     )}
-                    {pool.ends_at && (
+                    {pool.ends_at !== null && (
                       <p className="gacha-banner__time">
-                        {t('开放至 ', 'Until ')}
-                        {formatDateTime(pool.ends_at)}
+                        {status === 'ended' ? t('结束时间 ', 'Ended ') : t('开放至 ', 'Until ')}
+                        <GachaDateTime value={formatDateTime(pool.ends_at)} />
                       </p>
                     )}
                     {state.newcomer && pool.kind === 'permanent' && (
@@ -769,7 +1397,7 @@ export function GachaApp({
                     <div className="gacha-halo" />
                     <button
                       className={'gacha-hero-card gacha-card--' + hero.rarity}
-                      onClick={() => inspect(hero)}
+                      onClick={(event) => inspect(hero, event.currentTarget)}
                       aria-label={t('查看 ', 'Inspect ') + (english ? hero.name_en : hero.name)}
                     >
                       <Artwork key={hero.id} card={hero} full />
@@ -841,61 +1469,70 @@ export function GachaApp({
                   </div>
                   <div
                     ref={measureDrawActions}
+                    tabIndex={-1}
+                    role="group"
+                    aria-labelledby="gacha-pool-title"
                     className={
-                      'gacha-draw-actions' + (upcoming ? ' gacha-draw-actions--upcoming' : '')
+                      'gacha-draw-actions' +
+                      (drawDescription ? ' gacha-draw-actions--unavailable' : '')
                     }
                   >
-                    {upcoming && (
-                      <p className="gacha-draw-actions__notice" id="gacha-upcoming-notice">
-                        {t(
-                          '奖池尚未开始，暂不可召唤。',
-                          'Pool not started yet. Summoning unavailable.',
+                    {recovery ? (
+                      <Button
+                        className="gacha-draw-actions__review"
+                        onClick={() => reviewPending(recoveryDetails.current)}
+                      >
+                        {t('查看未确认的操作', 'Review pending action')}
+                      </Button>
+                    ) : (
+                      <>
+                        {besideDraw && failure}
+                        {poolNotice && (
+                          <p className="gacha-draw-actions__notice" id="gacha-pool-notice">
+                            {poolNotice}
+                          </p>
                         )}
-                      </p>
+                        <Button
+                          aria-busy={drawing === 1 || undefined}
+                          aria-describedby={drawDescription}
+                          disabled={busy || status !== 'open'}
+                          onClick={(event) => summon(event.currentTarget, 1)}
+                        >
+                          <Icon name="spark" />
+                          <span>
+                            {drawing === 1
+                              ? t('单抽中…', 'Drawing one…')
+                              : t('召唤一次', 'Summon once')}
+                            <small>
+                              1{' '}
+                              {pool.kind === 'permanent'
+                                ? t('常驻券', 'standard ticket')
+                                : t('限定券', 'limited ticket')}
+                            </small>
+                          </span>
+                        </Button>
+                        <Button
+                          variant="primary"
+                          aria-busy={drawing === 10 || undefined}
+                          aria-describedby={drawDescription}
+                          disabled={busy || status !== 'open'}
+                          onClick={(event) => summon(event.currentTarget, 10)}
+                        >
+                          <Icon name="spark" />
+                          <span>
+                            {drawing === 10
+                              ? t('十连中…', 'Drawing ten…')
+                              : t('十次召唤', 'Summon ten')}
+                            <small>
+                              10{' '}
+                              {pool.kind === 'permanent'
+                                ? t('常驻券', 'standard tickets')
+                                : t('限定券', 'limited tickets')}
+                            </small>
+                          </span>
+                        </Button>
+                      </>
                     )}
-                    <Button
-                      aria-describedby={upcoming ? 'gacha-upcoming-notice' : undefined}
-                      disabled={busy || !poolOpen(pool, currentTime)}
-                      onClick={() =>
-                        state.tickets[pool.kind] < 1
-                          ? (setTicket(pool.kind), setQuantity('1'), setDialog('buy'))
-                          : void act({ action: 'draw', pool_id: pool.id, quantity: 1 })
-                      }
-                    >
-                      <Icon name="spark" />
-                      <span>
-                        {t('召唤一次', 'Summon once')}
-                        <small>
-                          1{' '}
-                          {pool.kind === 'permanent'
-                            ? t('常驻券', 'standard ticket')
-                            : t('限定券', 'limited ticket')}
-                        </small>
-                      </span>
-                    </Button>
-                    <Button
-                      variant="primary"
-                      aria-describedby={upcoming ? 'gacha-upcoming-notice' : undefined}
-                      disabled={busy || !poolOpen(pool, currentTime)}
-                      onClick={() =>
-                        state.tickets[pool.kind] < 10
-                          ? (setTicket(pool.kind),
-                            setQuantity(String(10 - state.tickets[pool.kind])),
-                            setDialog('buy'))
-                          : void act({ action: 'draw', pool_id: pool.id, quantity: 10 })
-                      }
-                    >
-                      <Icon name="spark" />
-                      <span>
-                        {working ? t('召唤中…', 'Summoning…') : t('十次召唤', 'Summon ten')}
-                        <small>
-                          10{' '}
-                          {pool.kind === 'permanent'
-                            ? t('常驻券', 'standard tickets')
-                            : t('限定券', 'limited tickets')}
-                        </small>
-                      </span>
-                    </Button>
                   </div>
                 </div>
                 <div className="gacha-underbar">
@@ -905,37 +1542,61 @@ export function GachaApp({
                       'One card per pull · each duplicate gives one shard. SP shares SSR shards.',
                     )}
                   </p>
-                  <Button variant="link" size="sm" onClick={() => setDialog('rules')}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={(event) => openDialog('rules', event.currentTarget)}
+                  >
                     {t('查看概率与保底规则', 'Rates & guarantees')}
                   </Button>
                 </div>
                 <div className="gacha-home-bottom">
                   <div>
-                    <span className="gacha-eyebrow">{t('下一段旅程', 'YOUR NEXT CHAPTER')}</span>
-                    <h3>{t('有些美好，要一起才完整', 'Some memories need everyone')}</h3>
+                    <span className="gacha-eyebrow">
+                      {withWordBreaks(t('下一段旅程', 'YOUR NEXT CHAPTER'), ['下一段', '旅程'])}
+                    </span>
+                    <h3>
+                      {withWordBreaks(t('有些美好，要一起才完整', 'Some memories need everyone'), [
+                        '有些',
+                        '美好',
+                        '要一起',
+                        '才完整',
+                      ])}
+                    </h3>
                     <p>
-                      {t(
-                        '集齐主题就能看完整插画，记得在收藏册里领奖。',
-                        'Complete a theme for the full illustration. Claim your reward in the collection.',
+                      {withWordBreaks(
+                        t(
+                          '集齐主题就能看完整插画，记得在收藏册里领奖。',
+                          'Complete a theme for the full illustration. Claim your reward in the collection.',
+                        ),
+                        ['集齐', '主题', '就能', '完整', '插画', '记得在', '收藏册', '领奖'],
                       )}
                     </p>
                   </div>
                   <div className="gacha-collection-summary">
-                    <Button onClick={() => setPage('collection')}>
+                    <Button
+                      onClick={() => {
+                        openFromFooter.current = true;
+                        changePage('collection');
+                      }}
+                    >
                       <Icon name="book" />
-                      {t('翻开收藏册', 'Open your collection')}
-                      <span>
+                      <span className="gacha-open-label">
+                        {english ? (
+                          'Open your collection'
+                        ) : (
+                          <>
+                            翻开
+                            <wbr />
+                            收藏册
+                          </>
+                        )}
+                      </span>
+                      <span className="gacha-open-count">
                         {collection.collected} / {collection.total}
                       </span>
                     </Button>
-                    {collection.restricted && (
-                      <p className="gacha-collection-progress-note">
-                        {t(
-                          '未开放的分级卡牌不计入收藏进度。',
-                          'Restricted cards are not included in collection progress.',
-                        )}
-                      </p>
-                    )}
+                    {collection.restricted && <RestrictedProgressNote english={english} />}
                   </div>
                 </div>
               </div>
@@ -944,6 +1605,7 @@ export function GachaApp({
           {page === 'collection' && (
             <Collection
               state={state}
+              feedback={claimFeedback}
               english={english}
               busy={busy}
               act={(a, m) => void act(a, m)}
@@ -954,6 +1616,7 @@ export function GachaApp({
           {page === 'shop' && !shopStale && (
             <Shop
               state={currentState}
+              feedback={offerFeedback}
               english={english}
               busy={busy}
               act={(a, m) => void act(a, m)}
@@ -962,21 +1625,59 @@ export function GachaApp({
           )}
           <footer className="gacha-footer">
             <p>
-              {t(
-                '抽卡没有常规积分收益，卡牌不能交易或换回积分。每集齐一个主题，可到收藏册领一次奖励。',
-                'Draws have no regular credit payout. You can’t trade cards or turn them into credits. Claim one reward per complete theme in your collection.',
+              {withWordBreaks(
+                t(
+                  '抽卡没有常规积分收益，卡牌不能交易或换回积分。每集齐一个主题，可到收藏册领一次奖励。',
+                  'Draws have no regular credit payout. You can’t trade cards or turn them into credits. Claim one reward per complete theme in your collection.',
+                ),
+                [
+                  '抽卡',
+                  '常规',
+                  '积分',
+                  '收益',
+                  '卡牌',
+                  '不能',
+                  '交易',
+                  '换回',
+                  '集齐',
+                  '主题',
+                  '收藏册',
+                  '奖励',
+                ],
               )}
             </p>
             <span>{t('悠哉 · 收集一点点开心', 'NONBIRI · COLLECT A LITTLE JOY')}</span>
           </footer>
         </div>
       </div>
-      {notice && (
-        <div className="gacha-toast" role="status">
-          <Icon name="check" />
-          {notice}
-        </div>
-      )}
+      {notice &&
+        createPortal(
+          <div
+            className="gacha-toast"
+            data-exchange={exchangedTicket || undefined}
+            role="status"
+            ref={showReceipt}
+          >
+            <Icon name="check" />
+            <span>
+              {withWordBreaks(notice, [
+                '常驻',
+                '限定',
+                '签到',
+                '抽奖券',
+                '主题',
+                '奖励',
+                '领取',
+                '兑换',
+                '到账',
+                '收藏',
+                '成功',
+                '购买',
+              ])}
+            </span>
+          </div>,
+          document.body,
+        )}
       {draw && (
         <DrawReveal
           key={draw.id}
@@ -984,12 +1685,20 @@ export function GachaApp({
           preferences={preferences}
           audio={audio}
           english={english}
-          onClose={() => setDraw(null)}
-          onAgain={
+          onClose={() => {
+            returnAfterReveal.current =
+              draw.pool_id === poolId && drawActions.current ? drawActions.current : wallet.current;
+            setDraw(null);
+          }}
+          repeat={
             canRepeat
-              ? () => {
-                  setDraw(null);
-                  void act({ action: 'draw', pool_id: draw.pool_id, quantity: repeatQuantity });
+              ? {
+                  poolName: english && repeatPool.name_en ? repeatPool.name_en : repeatPool.name,
+                  cost: ticketCost(repeatPool.kind, repeatQuantity),
+                  run: () => {
+                    setDraw(null);
+                    void act({ action: 'draw', pool_id: draw.pool_id, quantity: repeatQuantity });
+                  },
                 }
               : undefined
           }
@@ -1002,7 +1711,11 @@ export function GachaApp({
           preferences={preferences}
           audio={audio}
           english={english}
-          onClose={() => setReplay(null)}
+          onClose={() => {
+            returnAfterReveal.current = cardTrigger.current;
+            cardTrigger.current = null;
+            setReplay(null);
+          }}
           replay
         />
       )}
@@ -1010,7 +1723,12 @@ export function GachaApp({
         <GachaDialog
           title={t(card.name, card.name_en)}
           closeLabel={t('关闭', 'Close')}
-          onClose={() => setCard(null)}
+          onClose={() => {
+            // Removing the dialog can change the column count before focus returns.
+            returnAfterReveal.current = cardTrigger.current;
+            cardTrigger.current = null;
+            setCard(null);
+          }}
           className={state.owned[card.id] ? 'gacha-spotlight' : 'gacha-card-info'}
         >
           {state.owned[card.id] ? (
@@ -1018,7 +1736,9 @@ export function GachaApp({
               <Artwork key={card.id} card={card} full animated={motion && !preferences.reduced} />
               <div className="gacha-spotlight__caption">
                 <span>{card.rarity}</span>
-                <h3>{t(card.name, card.name_en)}</h3>
+                <h3>
+                  <CardName name={t(card.name, card.name_en)} />
+                </h3>
               </div>
             </div>
           ) : (
@@ -1026,21 +1746,29 @@ export function GachaApp({
               <CardTile card={card} english={english} showRating={false} />
               <h3>{t('等待与你相遇', 'Waiting to meet you')}</h3>
               <p>
-                {t('获得后解锁完整卡面欣赏。', 'Collect this card to view the full illustration.')}
+                {withWordBreaks(
+                  t('获得后可欣赏完整卡面。', 'Collect this card to view the full illustration.'),
+                  ['完整卡面'],
+                )}
               </p>
             </>
           )}
           <p>
-            {card.source === 'permanent'
-              ? t('常驻卡牌 · 可从全部奖池获得', 'Permanent · available in every pool')
-              : card.source === 'shop'
-                ? t('神秘商店专属 · 不参与抽取', 'Mystery shop exclusive · not in any pool')
-                : state.pools.some((p) => poolOpen(p, currentTime) && p.featured.includes(card.id))
-                  ? t(
-                      '限定奖池与期间神秘商店可得',
-                      'Available in an open limited pool and its shop',
-                    )
-                  : t('限定卡牌 · 当前暂无获取途径', 'Limited card · not currently available')}
+            {withWordBreaks(
+              card.source === 'permanent'
+                ? t('常驻卡牌 · 可从全部奖池获得', 'Permanent · available in every pool')
+                : card.source === 'shop'
+                  ? t('神秘商店专属 · 不参与抽取', 'Mystery shop exclusive · not in any pool')
+                  : state.pools.some(
+                        (p) => poolOpen(p, currentTime) && p.featured.includes(card.id),
+                      )
+                    ? t(
+                        '限定奖池与期间神秘商店可得',
+                        'Available in an open limited pool and its shop',
+                      )
+                    : t('限定卡牌 · 当前暂无获取途径', 'Limited card · not currently available'),
+              ['常驻', '卡牌', '奖池', '神秘商店', '专属', '抽取', '可得'],
+            )}
           </p>
           {state.owned[card.id] && (
             <p className="gacha-owned-voice">
@@ -1052,7 +1780,7 @@ export function GachaApp({
           {state.owned[card.id] && (
             <p>
               {t('初次相遇：', 'First collected: ')}
-              {formatDateTime(state.owned[card.id].at)}
+              <GachaDateTime value={formatDateTime(state.owned[card.id].at)} />
             </p>
           )}
           {state.owned[card.id] && isRare(card.rarity) && !preferences.reduced && (
@@ -1068,7 +1796,7 @@ export function GachaApp({
                   key={String(duplicate)}
                   onClick={() => {
                     setReplay({
-                      id: crypto.randomUUID(),
+                      id: 'replay-' + card.id + (duplicate ? '-again' : '-first'),
                       pool_id: card.theme,
                       pool_name: themeById[card.theme].name,
                       created_at: state.owned[card.id].at,
@@ -1110,15 +1838,23 @@ export function GachaApp({
       {dialog === 'buy' && (
         <GachaDialog
           title={t('兑换抽奖券', 'Exchange credits for tickets')}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            clearPurchaseError();
+            setDialog(null);
+          }}
           closeDisabled={working}
           closeLabel={t('关闭', 'Close')}
         >
+          {exchangeIssue && (
+            <div className="gacha-buy-feedback" ref={exchangeFeedback} tabIndex={-1}>
+              <Note tone="bad">{exchangeIssue}</Note>
+            </div>
+          )}
           {originalPurchase ? (
             working ? (
               <p role="status">{t('正在兑换抽奖券…', 'Exchanging tickets…')}</p>
             ) : (
-              recovery
+              <div className="gacha-action-feedback">{recovery}</div>
             )
           ) : priceNotice ? (
             priceNotice
@@ -1126,7 +1862,10 @@ export function GachaApp({
             <Tabs
               label={t('票券类型', 'Ticket type')}
               value={ticket}
-              onChange={setTicket}
+              onChange={(value) => {
+                clearPurchaseError();
+                setTicket(value);
+              }}
               tabs={[
                 { value: 'permanent', label: t('常驻抽奖券', 'Standard tickets') },
                 { value: 'limited', label: t('限定抽奖券', 'Limited tickets') },
@@ -1159,7 +1898,10 @@ export function GachaApp({
                     autoComplete="off"
                     required
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
+                    onChange={(e) => {
+                      clearPurchaseError();
+                      setQuantity(e.target.value);
+                    }}
                     onPaste={(event) => {
                       // Browsers strip line breaks, turning two rows into one larger count.
                       const text = event.clipboardData.getData('text');
@@ -1172,6 +1914,7 @@ export function GachaApp({
                         field.selectionEnd ?? 0,
                         'end',
                       );
+                      clearPurchaseError();
                       setQuantity(field.value);
                     }}
                   />
@@ -1217,7 +1960,6 @@ export function GachaApp({
                   'Tickets never expire and cannot be exchanged back for credits.',
                 )}
               </p>
-              {error && <Note tone="bad">{error}</Note>}
               <Button
                 variant="primary"
                 block
@@ -1323,12 +2065,15 @@ export function GachaApp({
       )}
       {dialog === 'rules' && (
         <GachaDialog
-          title={t('概率与活动规则', 'Rates and activity rules')}
+          title={t('概率与规则', 'Rates and activity rules')}
           onClose={() => setDialog(null)}
           className="gacha-rules"
           closeLabel={t('关闭', 'Close')}
         >
-          <h3>{english && pool.name_en ? pool.name_en : pool.name}</h3>
+          <h3>
+            {!selectedPool && t('常驻池 · ', 'Standard pool · ')}
+            {english && pool.name_en ? pool.name_en : pool.name}
+          </h3>
           <div className="gacha-rates">
             {rarities.map((r, i) => (
               <div key={r}>
@@ -1422,34 +2167,49 @@ export function GachaApp({
                 .filter((c) => c.source === 'permanent' || pool.featured.includes(c.id))
                 .map((c) => (
                   <p key={c.id}>
-                    <b>{c.rarity}</b> {t(c.name, c.name_en)}
+                    <b>{c.rarity}</b> <CardName name={t(c.name, c.name_en)} />
                   </p>
                 ))}
             </div>
           </Fold>
         </GachaDialog>
       )}
-      {dialog === 'history' && (
+      {dialog === 'previous-draw' && (
         <GachaDialog
-          title={t('抽卡记录', 'Draw history')}
-          onClose={() => setDialog(null)}
-          className="gacha-history"
+          title={t('上次抽卡', 'Previous draw')}
+          onClose={closePreviousDraw}
           closeLabel={t('关闭', 'Close')}
         >
           <p>
             {t(
-              '展示最近 180 天记录，关闭或跳过演出不影响结果。',
-              'Your last 180 days of draws. Skipping the animation never changes a result.',
+              '上次已经抽过了，这次没有再扣券。',
+              'Your draw went through. No more tickets were spent.',
             )}
           </p>
-          {historyError && (
-            <Note tone="bad">
-              {historyError}
-              <Button onClick={() => void showHistory()}>{t('重试', 'Retry')}</Button>
-            </Note>
-          )}
-          {historyLoading && <p role="status">{t('正在读取…', 'Loading…')}</p>}
-          {!history.length && !historyLoading && !historyError ? (
+          <p>{t('抽卡明细只保留 180 天，现已过期。', 'Draw details expire after 180 days.')}</p>
+          <Button onClick={closePreviousDraw}>{t('知道了', 'Got it')}</Button>
+        </GachaDialog>
+      )}
+      {dialog === 'history' && (
+        <GachaDialog
+          title={t('抽卡记录', 'Draw history')}
+          onClose={() => {
+            cancelHistory();
+            setDialog(null);
+          }}
+          className="gacha-history"
+          closeLabel={t('关闭', 'Close')}
+        >
+          <p>
+            {withWordBreaks(
+              t(
+                '展示最近 180 天记录，关闭或跳过演出不影响结果。',
+                'Your last 180 days of draws. Skipping the animation never changes a result.',
+              ),
+              ['展示', '最近', '记录', '关闭', '跳过', '演出', '影响', '结果'],
+            )}
+          </p>
+          {!history.length && historyPage.phase === 'ready' ? (
             <div className="gacha-empty">
               <Icon name="history" />
               <h3>{t('故事还没有开始', 'Your story is just beginning')}</h3>
@@ -1465,17 +2225,36 @@ export function GachaApp({
               <article key={receipt.id}>
                 <header>
                   <h3>{receipt.pool_name}</h3>
-                  <time>{formatDateTime(receipt.created_at)}</time>
+                  <time>
+                    <GachaDateTime value={formatDateTime(receipt.created_at)} />
+                  </time>
                 </header>
                 <div>
                   {receipt.items.map((item, i) => (
-                    <button key={i} onClick={() => inspect(cardById[item.card_id])}>
+                    <button
+                      key={i}
+                      ref={
+                        i === 0
+                          ? (node) => {
+                              if (node && receipt.id === historyFocus.current) {
+                                historyFocus.current = null;
+                                node.focus();
+                              }
+                            }
+                          : undefined
+                      }
+                      onClick={(event) => inspect(cardById[item.card_id], event.currentTarget)}
+                    >
                       <span
                         className={'gacha-rarity gacha-rarity--' + cardById[item.card_id].rarity}
                       >
                         {cardById[item.card_id].rarity}
                       </span>
-                      <span>{t(cardById[item.card_id].name, cardById[item.card_id].name_en)}</span>
+                      <span>
+                        <CardName
+                          name={t(cardById[item.card_id].name, cardById[item.card_id].name_en)}
+                        />
+                      </span>
                       <small>
                         {item.duplicate ? t('碎片 +1', '+1 shard') : t('初次相遇', 'NEW')}
                       </small>
@@ -1485,9 +2264,29 @@ export function GachaApp({
               </article>
             ))
           )}
-          {historyCursor && (
-            <Button disabled={historyLoading} onClick={() => void showHistory(true)}>
-              {t('加载更多', 'Load more')}
+          {historyPage.phase === 'failed' && (
+            <Note tone="bad">
+              {withWordBreaks(t('暂时无法读取记录。', 'Could not load history.'), [
+                '暂时',
+                '无法',
+                '读取',
+                '记录',
+              ])}
+            </Note>
+          )}
+          {(historyPage.cursor || historyPage.phase !== 'ready') && (
+            <Button
+              ref={historyAction}
+              aria-disabled={historyPage.phase === 'loading'}
+              onClick={() => void showHistory(historyPage.cursor)}
+            >
+              {historyPage.phase === 'loading' ? (
+                <span role="status">{t('正在读取…', 'Loading…')}</span>
+              ) : historyPage.phase === 'failed' ? (
+                t('重试', 'Retry')
+              ) : (
+                t('加载更多', 'Load more')
+              )}
             </Button>
           )}
         </GachaDialog>

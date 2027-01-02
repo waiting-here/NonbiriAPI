@@ -4,12 +4,18 @@ body {
 }
 body {
   min-height: 0;
+  /* Some zoomed frames report a layout width larger than their host. */
+  max-width: var(--frame-viewport-width, 100%);
 }
 dialog[open] {
   top: calc(var(--visible-top, 0px) + var(--visible-height, 100vh) / 2);
-  margin: 0 auto;
-  transform: translateY(-50%);
-  max-height: max(0px, calc(var(--visible-height, 100vh) - 32px));
+  left: calc(var(--frame-viewport-width, 100vw) / 2);
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  max-width: calc(var(--frame-viewport-width, 100vw) - 8px);
+  max-height: calc(var(--visible-height, 100vh) - min(32px, var(--visible-height, 100vh) / 12));
 }
 .result-overlay {
   position: absolute;
@@ -23,16 +29,130 @@ dialog[open] {
 .setup-note strong {
   color: var(--text);
 }
+.platform-history-status {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--text);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.platform-history-status:empty {
+  display: none;
+}
+#arena-dialog button[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+#arena-dialog:has(.platform-ledger) {
+  container-type: inline-size;
+  width: min(640px, calc(var(--frame-viewport-width, 100vw) - 12px));
+  padding: clamp(8px, calc(var(--frame-viewport-width, 100vw) / 24), 22px);
+  overflow-wrap: anywhere;
+}
+#arena-dialog:has(.platform-ledger) h2 {
+  font-size: clamp(16px, calc(var(--frame-viewport-width, 100vw) / 7), 22px);
+  text-wrap: balance;
+}
+#arena-dialog:has(.platform-ledger) .dialog-cards {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  margin: 14px 0;
+}
+#arena-dialog:has(.platform-ledger) .dialog-actions {
+  position: static;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  background: none;
+}
+#arena-dialog:has(.platform-ledger) button {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  text-wrap: balance;
+}
 .platform-ledger {
+  grid-column: 1 / -1;
+  min-width: 0;
   display: grid;
-  gap: 12px;
+  gap: 8px;
+  font-size: 14px;
 }
 .platform-history-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.platform-history-row:focus-visible,
+.platform-ledger:focus-visible {
+  outline: 2px solid var(--selected-color);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.platform-history-summary {
+  display: flex;
+  flex: 1 1 172px;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.platform-history-summary > span {
+  white-space: nowrap;
+}
+.platform-history-summary > time {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--soft);
+}
+.platform-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.platform-history-actions button:first-child {
+  color: var(--selected-color);
+}
+@container (max-width: 350px) {
+  .platform-history-actions {
+    flex: 1 0 100%;
+  }
+  .platform-history-actions button {
+    flex: 1 1 auto;
+  }
+}
+@container (max-width: 220px) {
+  .platform-history-row {
+    padding: 8px 4px;
+  }
+  #arena-dialog:has(.platform-ledger) button {
+    padding: 6px 4px;
+  }
+}
+:root:not([data-compact-viewport]) #arena-dialog[open]:has(.platform-ledger) {
+  display: flex;
+  flex-direction: column;
+}
+:root:not([data-compact-viewport]) #arena-dialog:has(.platform-ledger) .dialog-cards {
+  display: contents;
+}
+:root:not([data-compact-viewport]) .platform-ledger {
+  margin-block: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
 }
 .platform-replay-controls {
   display: flex;
@@ -40,21 +160,40 @@ dialog[open] {
   gap: 10px;
 }
 .platform-replay-controls input {
-  min-width: 150px;
+  min-width: min(100%, 150px);
+  margin: 0;
+  min-height: 36px;
   flex: 1;
+}
+@container hand (max-width: 580px) {
+  .platform-replay-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .platform-replay-controls button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 4px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .platform-replay-controls input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+@container hand (max-width: 156px) {
+  .platform-replay-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 #platform-back {
   white-space: nowrap;
 }
-@media (max-width: 700px) {
+@container arena (max-width: 700px) {
   #platform-back {
     font-size: 11px;
-  }
-  .topbar {
-    flex-wrap: wrap;
-  }
-  .platform-history-row {
-    align-items: flex-start;
   }
 }
 .arena-card.playable {
@@ -67,20 +206,28 @@ dialog[open] {
   margin-bottom: 12px;
 }
 
-@media (max-width: 800px) {
+.topbar .brand {
+  padding: 5px;
+}
+@container arena (max-width: 850px) {
   .topbar {
+    flex-wrap: wrap;
     height: auto;
     min-height: 58px;
     padding: 10px 0;
     gap: 8px;
   }
   .topnav {
+    min-width: 0;
+    flex-wrap: wrap;
     flex-basis: 100%;
     justify-content: space-between;
     gap: 4px;
   }
   .topnav .nav-button {
-    flex: 1;
+    flex: 1 1 20%;
+    white-space: nowrap;
+    font-size: 12px;
     padding: 7px 4px;
   }
   .topbar > .version {
@@ -92,6 +239,37 @@ dialog[open] {
   .topbar > .nav-button {
     font-size: 12px;
     padding: 7px 8px;
+  }
+}
+@container arena (max-width: 243px) {
+  .topnav .nav-button {
+    flex-basis: 45%;
+  }
+  .topbar {
+    justify-content: center;
+  }
+  .topbar > .brand {
+    margin-left: 0;
+  }
+  .topbar > .nav-button {
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+  .brand-mark {
+    width: 17px;
+    height: 17px;
+  }
+  .topbar .brand {
+    gap: 7px;
+    padding: 4px;
+  }
+  .brand-text {
+    font-size: 11.5px;
+  }
+}
+@container arena (max-width:122px) {
+  .topnav .nav-button {
+    flex-basis: 100%;
   }
 }
 .result-back {

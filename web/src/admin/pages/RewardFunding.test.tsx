@@ -318,6 +318,21 @@ describe('funded rewards', () => {
     await waitFor(() => expect(api.updates).toHaveLength(1));
     expect(api.updates[0]).toMatchObject({ title: 'Tickets for two', revision: 4, quota: 5 });
   });
+  it('leaves the current draft alone until a template replacement is confirmed', async () => {
+    const { api, user } = await open(existing);
+    await user.click(screen.getByRole('tab', { name: 'Redemption code' }));
+    fill('Reward name', 'Unfinished draft');
+    await user.click(button('Use as template'));
+    await user.click(confirm('Cancel'));
+    expect(screen.getByLabelText('Reward name')).toHaveValue('Unfinished draft');
+    await user.click(button('Use as template'));
+    await user.click(confirm('Replace draft'));
+    expect(screen.getByLabelText('Reward name')).toHaveValue(existing.title);
+    expect(screen.getByRole('textbox', { name: 'Redemption code' })).toHaveValue('');
+    expect(api.writes).toEqual([]);
+    expect(api.updates).toEqual([]);
+  });
+
   it('shows the release on disable, reserves the unclaimed slots to reopen, and keeps the source on copy', async () => {
     const { api, user } = await open(existing);
     await user.click(await screen.findByRole('button', { name: 'Disable' }));
@@ -337,7 +352,7 @@ describe('funded rewards', () => {
     await user.click(confirm('Enable'));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(api.updates[1]).toMatchObject({ revision: 2, enabled: true });
-    await user.click(button('Copy configuration'));
+    await user.click(button('Use as template'));
     expect(source()).toBeChecked();
     expect(screen.getByLabelText('Total recipients')).toHaveValue('3');
     expect(screen.getByRole('textbox', { name: 'Redemption code' })).toHaveValue('');

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/game"
+	"github.com/waiting-here/NonbiriAPI/internal/game/blackjack/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/blackjack/engine"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
@@ -21,11 +22,11 @@ func (s *Service) Read(ctx context.Context, identity Identity) (Home, error) {
 	if err := s.authorize(ctx, tx, identity); err != nil {
 		return Home{}, err
 	}
-	facts, err := s.progress(ctx, tx, now, true)
+	facts, rules, err := s.progress(ctx, tx, now, true)
 	if err != nil {
 		return Home{}, err
 	}
-	result, err := s.homeTx(ctx, tx, identity, now)
+	result, err := s.homeTx(ctx, tx, identity, now, rules.config)
 	if err != nil {
 		return Home{}, err
 	}
@@ -35,11 +36,7 @@ func (s *Service) Read(ctx context.Context, identity Identity) (Home, error) {
 			return Home{}, err
 		}
 	}
-	on, err := maintenanceOn(ctx, tx)
-	if err != nil {
-		return Home{}, err
-	}
-	if on {
+	if rules.maintenance {
 		if result.YourSeat == nil || result.Table == nil {
 			return Home{}, ErrMaintenance
 		}
@@ -68,11 +65,7 @@ const homeSessionSQL = `SELECT ` + sessionColumns + ` FROM game_blackjack_sessio
   SELECT started_at FROM game_blackjack_sessions WHERE phase IN ('seating','decision')
  ))`
 
-func (s *Service) homeTx(ctx context.Context, tx *sql.Tx, identity Identity, now int64) (Home, error) {
-	cfg, err := s.config(ctx, tx)
-	if err != nil {
-		return Home{}, err
-	}
+func (s *Service) homeTx(ctx context.Context, tx *sql.Tx, identity Identity, now int64, cfg config.Snapshot) (Home, error) {
 	start := now - now%engine.RoundSeconds
 	result := Home{ServerNow: now, Phase: "seating", Deadline: start + engine.SeatingSeconds, NextRoundAt: start + engine.RoundSeconds, Config: cfg.Wire(), ConfigHash: configurationHash(cfg)}
 	if now >= start+engine.SeatingSeconds {

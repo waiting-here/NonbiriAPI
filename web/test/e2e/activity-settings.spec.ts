@@ -1,3 +1,4 @@
+import { withEnlargedView } from '../controls';
 import { creditFund } from '../fixtures/creditFund';
 import { attendancePage, attendanceAssets } from '../unit/attendance';
 import { readFileSync } from 'node:fs';
@@ -160,6 +161,55 @@ async function mockActivitySettings(page: Page, period: unknown = null) {
     ],
   });
 }
+
+test('tabbing back to a tall disclosure reveals the title above the description', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await mockActivitySettings(page);
+  await page.goto(ADMIN_ORIGIN + '/activities');
+  const summary = page.locator('main summary').filter({ hasText: 'Cyber loan amounts and ratios' });
+  const title = summary.locator('strong').first();
+  await expect(title).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    await page.setViewportSize({ width: 320, height: 360 });
+    const checkTitle = async () => {
+      await expect(summary).toBeFocused();
+      await expect
+        .poll(() =>
+          title.evaluate((element) => {
+            const r = element.getBoundingClientRect();
+            return [r.top + 3, r.bottom - 3].every((y) =>
+              element
+                .closest('summary')!
+                .contains(document.elementFromPoint(r.left + r.width / 2, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    };
+    for (const edited of [false, true]) {
+      if (edited) {
+        await page.getByText('Enable loans', { exact: true }).click();
+        await expect(page.locator('.nb-savebar')).toBeVisible();
+      }
+      await summary.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await checkTitle();
+      await page.keyboard.press('Enter');
+      await expect(summary.locator('..')).toHaveAttribute('open', '');
+      await checkTitle();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await checkTitle();
+      await page.keyboard.press('Space');
+      await expect(summary.locator('..')).not.toHaveAttribute('open', '');
+      await checkTitle();
+    }
+  });
+  guard.assertNone();
+});
 
 test('Thursday progress remains readable after enlarging text and rotating the screen', async ({
   page,

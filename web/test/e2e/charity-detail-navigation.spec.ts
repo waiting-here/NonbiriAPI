@@ -1,16 +1,29 @@
 import { chatProjection } from '../fixtures/resourceScopes';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pixelContrastSamples } from './appearance-contrast';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadablePlaceholder,
+  assertReadableSelection,
   collectConsoleViolations,
   installURLPersistenceObserver,
+  mockJson,
   mockPublicConfig,
   mockRoleSession,
+  userSession,
 } from './support';
+import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
 import { expect, test, type Page } from './test';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 
 type BrowserContext = ReturnType<Page['context']>;
 type Locator = ReturnType<Page['locator']>;
@@ -984,12 +997,810 @@ function initialState(overrides: Partial<FixtureState> = {}): FixtureState {
   };
 }
 
+async function useAccountArtwork(page: Page) {
+  await page.route('**/api/appearance', (route) =>
+    fulfillJSON(route, {
+      selected: 'wandering',
+      unlocked: ['default', 'wandering'],
+      visible: ['default', 'wandering'],
+      updated_at: null,
+    }),
+  );
+}
+
+for (const [discover, reset, quotas] of [
+  [true, false, true],
+  [false, true, false],
+  [false, false, true],
+  [false, false, false],
+] as const) {
+  test(`donation actions follow separate grants (discovery ${discover}, reset ${reset}, quotas ${quotas})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['donations.discover'] = discover;
+    policy.permissions['donations.manage_keys'] = reset;
+    policy.permissions['donations.recurring'] = quotas;
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    await installManagementRoutes(page, 'user', initialState());
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+    const detail = page.locator('.nb-detail-target');
+    await expect(
+      detail.getByRole('heading', { name: 'Donation review', exact: true }),
+    ).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Donation keys', exact: true })).toBeVisible();
+    await expect(
+      detail.getByRole('button', {
+        name: 'Fetch models for all available keys in this donation',
+        exact: true,
+      }),
+    ).toHaveCount(Number(discover));
+    await expect(detail.getByRole('button', { name: 'Fetch model list', exact: true })).toHaveCount(
+      Number(discover),
+    );
+    await expect(detail.locator('.donation-key-editor')).toHaveCount(1);
+    await expect(detail.locator('.failure-reset-control')).toHaveCount(Number(reset));
+    await expect(detail.locator('.recurring-limits-disclosure')).toHaveCount(Number(quotas));
+    await expect(detail.locator('.model-limits')).toHaveCount(Number(quotas));
+    const batch = page.getByRole('button', { name: 'Batch actions', exact: true });
+    if (discover || reset) {
+      await batch.click();
+      await expect(
+        page.getByRole('menuitem', { name: 'Fetch model lists', exact: true }),
+      ).toHaveCount(Number(discover));
+      await expect(
+        page.getByRole('menuitem', { name: 'Reset failure counts', exact: true }),
+      ).toHaveCount(Number(reset));
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(batch).toHaveCount(0);
+    }
+    await assertStationClean(page, setup);
+  });
+}
+
+test('read-only model navigation distinguishes a filtered list and hidden sources', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 375);
+  const policy = defaultStewardPermissions(5);
+  policy.permissions['charity.manage'] = false;
+  policy.permissions['donations.manage_keys'] = false;
+  const session = userSession('level5');
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  for (const path of ['/api/session', '/api/me'])
+    await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+  await installManagementRoutes(page, 'user', initialState());
+  const root = setup.origin + setup.root + '/charity-models';
+  const row = { ...model(19), binding_count: '1' };
+  let populated = false;
+  await page.route(root + '?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    return fulfillJSON(route, numberedPage(populated && !params.has('q') ? [row] : [], params));
+  });
+  await page.route(root + '/20', (route) => fulfillJSON(route, row));
+  await page.route(root + '/20/bindings', (route) =>
+    fulfillJSON(route, { bindings: [], can_reorder: false, binding_revision: '1' }),
+  );
+  const url = setup.origin + '/steward?tab=charity&charity_section=models';
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'No charity models' })).toBeVisible();
+  await expect(page.getByText(/Create a charity model, then/)).toHaveCount(0);
+  populated = true;
+  await page.goto(url + '&model_q=nomatch');
+  await expect(page.getByRole('heading', { name: 'No matching charity models' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  const open = modelListRow(page).getByRole('button', { name: 'View', exact: true });
+  await open.click();
+  await expect(page.getByRole('heading', { name: 'View charity model #20' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No visible sources' })).toBeVisible();
+  await expect(page.getByText(/Add one or more candidates/)).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+  await expect(page.locator('.charity-model-editor')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Save model|Discard edits/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Return to list', exact: true }).click();
+  await assertListButtonFocus(open);
+  await assertStationClean(page, setup);
+});
+
+for (const grant of ['manage', 'request_adaptation'] as const) {
+  test(`a steward with no donation scope can still use model ${grant}`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 375);
+    const policy = defaultStewardPermissions(5);
+    policy.donation_scope = 'none';
+    policy.permissions['charity.read'] = grant === 'manage';
+    policy.permissions['charity.manage'] = grant === 'manage';
+    policy.permissions['charity.request_adaptation'] = grant === 'request_adaptation';
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    await installManagementRoutes(page, 'user', initialState());
+    const base = setup.origin + setup.root + '/charity-models/20';
+    const reads: string[] = [];
+    let adaptations = 0;
+    await page.route(base + '/bindings', (route) =>
+      fulfillJSON(route, { error: { code: 'steward_permission_denied', message: 'Denied.' } }, 403),
+    );
+    await page.route(base + '/request-adaptation', (route) => {
+      adaptations++;
+      return fulfillJSON(route, {
+        revision: '1',
+        forward_headers: { mode: 'replace', values: [] },
+        fixed_headers: { mode: 'replace', values: {} },
+        body_defaults: { mode: 'replace', values: {} },
+        body_forced: { mode: 'replace', values: {} },
+        native_extension_paths: { mode: 'replace', values: [] },
+        excluded_request_fields: [],
+      });
+    });
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/\/(bindings|binding-candidates|donation-sources)(\/|$)/.test(path)) reads.push(path);
+    });
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+    await expect(
+      page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' }),
+    ).toBeVisible();
+    await expect(page.getByText(/Your donation scope is set to/)).toBeVisible();
+    await expect(page.locator('.charity-model-bindings')).toHaveCount(0);
+    expect(adaptations).toBe(0);
+    if (grant === 'request_adaptation') {
+      await page.locator('summary').filter({ hasText: 'Request adaptation' }).first().click();
+      await expect(
+        page.getByRole('button', { name: 'Save request adaptation', exact: true }),
+      ).toBeVisible();
+      expect(adaptations).toBe(1);
+    }
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(page.locator('.charity-model-editor')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save model #20' })).toHaveCount(
+      grant === 'manage' ? 1 : 0,
+    );
+    expect(reads).toEqual([]);
+    await assertStationClean(page, setup);
+  });
+}
+
+for (const mode of ['read', 'bind'] as const) {
+  test(`a steward can inspect models without access to donation sources (${mode})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['charity.manage'] = mode !== 'read';
+    policy.permissions['donations.manage_keys'] = false;
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const candidates: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/binding-candidates'))
+        candidates.push(request.method());
+    });
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+    await expect(
+      page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' }),
+    ).toBeVisible();
+    await expect(page.locator('.charity-model-bindings')).toBeVisible();
+    await expect(page.locator('.charity-source-browser, .charity-binding-picker')).toHaveCount(0);
+    const modes = page.getByRole('combobox', { name: 'Add sources', exact: true });
+    if (mode === 'read') {
+      await expect(modes).toHaveCount(0);
+      await expect(page.getByText('This model has no connected sources.')).toBeVisible();
+    } else {
+      const note = page.getByText(/Selecting models from a source requires/);
+      await expect(note).toBeVisible();
+      await modes.selectOption('group');
+      await expect(note).toBeHidden();
+      await expect.poll(() => candidates).toContain('GET');
+      await modes.selectOption('single');
+      await expect(note).toBeVisible();
+    }
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(page).toHaveURL(/charity_model=20/);
+    expect(state.sourceReads).toHaveLength(0);
+    expect(state.sourceKeyReads).toHaveLength(0);
+    await assertStationClean(page, setup);
+  });
+}
+
+for (const operation of ['sources', 'keys'] as const) {
+  test(`a revoked source grant keeps the model open and rechecks once (${operation})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 390);
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    let denials = 0;
+    let checks = 0;
+    for (const path of ['/api/session', '/api/me'])
+      await page.route(setup.origin + path, async (route) => {
+        if (denials) checks++;
+        await fulfillJSON(route, body);
+      });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const path = operation === 'sources' ? '' : `/${DETAIL_SOURCE_KEY}/keys`;
+    await page.route(
+      setup.origin + setup.root + '/donation-sources' + path + '?*',
+      async (route) => {
+        denials++;
+        await fulfillJSON(
+          route,
+          { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+          403,
+        );
+      },
+    );
+    await page.goto(
+      setup.origin +
+        '/steward?tab=charity&charity_section=models&charity_model=20' +
+        (operation === 'sources' ? '&source_q=detail' : '&source_key=' + DETAIL_SOURCE_KEY),
+    );
+    const heading = page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20' });
+    await expect.poll(() => checks).toBe(1);
+    await expect(heading).toBeVisible();
+    await expect(page).not.toHaveURL(/source_(q|key)=/);
+    const notice = page
+      .getByRole('alert')
+      .filter({ hasText: 'Manage donated keys and failure policies' });
+    await expect(notice).toBeVisible();
+    await expect
+      .poll(() =>
+        notice.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          return [rect.top + 6, rect.bottom - 6].every((y) =>
+            node.contains(document.elementFromPoint(rect.left + rect.width / 2, y)),
+          );
+        }),
+      )
+      .toBe(true);
+    await expect(page.locator('.charity-source-browser, .charity-binding-picker')).toHaveCount(0);
+    const requests = denials;
+    expect(requests).toBeGreaterThan(0);
+    await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+    await expect(heading).toBeVisible();
+    expect(denials).toBe(requests);
+    expect(checks).toBe(1);
+    await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  });
+}
+
+test('the key catalog keeps Chinese words together with a large font and scrollbar', async ({
+  context,
+  page,
+}) => {
+  // A 320 px frame with a permanent 15 px scrollbar has 305 px for the page.
+  const setup = await prepareStation(context, page, 'user', 305, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route(setup.origin + setup.root + '/donations/20/keys/1019/catalog*', (route) => {
+    const url = new URL(route.request().url());
+    return fulfillJSON(route, { ...numberedPage([], url.searchParams), sources: [] });
+  });
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  const summary = page
+    .locator('.donation-key-editor summary')
+    .filter({ hasText: '查看该密钥涉及模型' });
+  const words = '查看|密钥|涉及|模型';
+  await expectWholeWords(summary, words);
+  await summary.click();
+  const empty = page.getByText('当前没有已记录的模型。', { exact: true });
+  await expect(empty).toBeVisible();
+  await expectWholeWords(summary, words);
+  await summary.press('Space');
+  await expect(empty).toBeHidden();
+  await assertStationClean(page, setup);
+});
+
+test('a refused quota save keeps the steward in the donation detail', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 320, 'zh');
+  const session = userSession('level5');
+  const policy = defaultStewardPermissions(5);
+  policy.permissions['donations.recurring'] = true;
+  policy.permissions['donations.discover'] = true;
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  const actions: string[] = [];
+  for (const path of ['/api/session', '/api/me']) {
+    await page.route(setup.origin + path, async (route) => {
+      if (actions.includes('PUT')) actions.push('recheck');
+      await fulfillJSON(route, body);
+    });
+  }
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route(
+    setup.origin + setup.root + '/donations/20/keys/1019/recurring-limits',
+    async (route) => {
+      const method = route.request().method();
+      actions.push(method);
+      if (method === 'GET') {
+        await fulfillJSON(route, {
+          donation_id: '20',
+          key_id: '1019',
+          donation_revision: '1',
+          server_now: NOW,
+          rules: [],
+        });
+        return;
+      }
+      await fulfillJSON(
+        route,
+        { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+        403,
+      );
+    },
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  const key = page.locator('.donation-key-editor').first();
+  const panel = key.locator('.recurring-limits-disclosure');
+  await panel.locator('summary').click();
+  await panel.getByRole('button', { name: /每日重置/ }).click();
+  await panel.getByLabel('时区', { exact: true }).fill('UTC');
+  await panel.getByLabel('上限', { exact: true }).fill('101');
+  await panel.getByRole('button', { name: '保存循环限量' }).click();
+  const permission = '查看与修改循环限量和模型独立额度';
+  const alert = key.getByRole('alert').filter({ hasText: permission });
+  await expect(alert).toBeVisible();
+  await expect(alert.getByText('所需权限', { exact: true })).toBeVisible();
+  const label = alert.getByText(permission, { exact: true });
+  const words = '循环|限量|模型|独立|额度';
+  await expectWholeWords(label, words);
+  const noticeInView = () =>
+    alert.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      return [rect.top + 4, rect.bottom - 4].every((y) =>
+        element.contains(document.elementFromPoint(x, y)),
+      );
+    });
+  await expect.poll(noticeInView).toBe(true);
+  // Returning to portrait can clamp scrolling against the old landscape page.
+  for (const [width, height] of [
+    [568, 320],
+    [390, 741],
+    [390, 398],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(noticeInView).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 741 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '16px';
+  });
+  await expect.poll(noticeInView).toBe(true);
+  await expect(key.getByRole('button', { name: '拉取模型列表', exact: true })).toBeVisible();
+  await expect(key.locator('.recurring-limits-disclosure, .model-limits')).toHaveCount(0);
+  await withEnlargedView(page, 320, 'both', () => expectWholeWords(label, words));
+  await expect.poll(() => actions).toEqual(['GET', 'PUT', 'recheck']);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+});
+
+for (const switched of [false, true]) {
+  test(`rechecking the quota grant clears the old detail (account changed ${switched})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 320);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const session = userSession('level5');
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['donations.recurring'] = true;
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    const next = structuredClone(body);
+    next.user.steward_permissions.revision = '2';
+    next.user.steward_permissions.permissions['donations.recurring'] = false;
+    if (switched) next.user.id = '2';
+    let reads = 0;
+    let checks = 0;
+    for (const path of ['/api/session', '/api/me']) {
+      await page.route(setup.origin + path, async (route) => {
+        if (reads) checks++;
+        await fulfillJSON(route, reads ? next : body);
+      });
+    }
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    const viewers: string[] = [];
+    page.on('request', (request) => {
+      if (request.url() === setup.origin + '/api/appearance')
+        viewers.push(request.headers()['x-expected-user-id']);
+    });
+    await page.route(
+      setup.origin + setup.root + '/donations/20/keys/1019/model-limits?*',
+      async (route) => {
+        reads++;
+        await fulfillJSON(
+          route,
+          { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+          403,
+        );
+      },
+    );
+    await page.goto(
+      setup.origin +
+        '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+    );
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '22px';
+    });
+    const key = page.locator('.donation-key-editor').first();
+    const changed = page.getByText(
+      'Your steward permissions have changed. Reopen the item you want to work on.',
+      { exact: true },
+    );
+    await expect(key).toBeVisible();
+    await expect(changed).toHaveCount(0);
+    const detailReads = state.detailReads.length;
+    await key.locator('.model-limits > summary').click();
+    await expect.poll(() => checks).toBe(1);
+    await expect(key).toHaveCount(0);
+    await expect(page).not.toHaveURL(/donation_(key|id)=/);
+    if (switched) {
+      await expect.poll(() => viewers).toContain(next.user.id);
+      await expect(
+        page.getByRole('tab', { name: 'Donation review queue', exact: true }),
+      ).toHaveAttribute('aria-selected', 'true');
+      await expect(changed).toHaveCount(0);
+    } else {
+      await expect(changed).toBeVisible();
+      await expect(changed).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('button', { name: 'Fetch model list', exact: true })).toHaveCount(
+        0,
+      );
+      const search = page.getByRole('searchbox', {
+        name: 'Search public description or donation ID',
+      });
+      await search.fill('Reviewable');
+      await search.press('Enter');
+      await expect(changed).toHaveCount(0);
+    }
+    expect([reads, checks]).toEqual([1, 1]);
+    expect(state.detailReads).toHaveLength(detailReads);
+    await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  });
+}
+
+test('the focused batch prompt stays below the header on resize until the reader moves', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 412, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  const resize = async (width: number) => {
+    await page.setViewportSize({ width, height: 568 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          );
+        }),
+    );
+  };
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+  await expect(page.getByText('Reviewable donation 1', { exact: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '22px';
+  });
+  await resize(412);
+  await page.getByRole('button', { name: '批量操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '拉取模型列表', exact: true }).click();
+  await page
+    .getByRole('button', { name: '拉取所有捐赠的有效密钥模型列表', exact: true })
+    .press('Enter');
+  const notice = page.getByText('拉取所有捐赠中有效密钥的模型列表，不受当前筛选条件或分页限制。', {
+    exact: true,
+  });
+  const firstLineVisible = () =>
+    notice.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4));
+    });
+  await expect(notice).toBeFocused();
+  await expect.poll(firstLineVisible).toBe(true);
+  await resize(485);
+  await expect(notice).toBeFocused();
+  expect(await firstLineVisible()).toBe(true);
+  await page.evaluate(() => window.scrollBy({ top: 538, behavior: 'instant' }));
+  await resize(412);
+  await resize(485);
+  await expect(notice).toBeFocused();
+  expect(await notice.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(0);
+  await assertStationClean(page, setup);
+});
+
+test('steward tools and permission limits stay readable at combined zoom', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390);
+  const session = userSession('level6');
+  const policy = defaultStewardPermissions(6);
+  policy.limits['users.balance_adjustment_max_milli'] = '8999999999999999';
+  policy.limits['users.ban_duration_max_seconds'] = '0';
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  for (const path of ['/api/session', '/api/me'])
+    await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const tools = page.locator('.steward-tools-toggle');
+  const access = page.locator('button[aria-controls="steward-permissions"]');
+  const links = page.locator('.steward-context .nb-section-tabs a:not([aria-current])');
+  const limits = page.locator('#steward-permissions dd');
+  const draft = page.locator('.charity-donations__list').getByRole('searchbox');
+  await draft.fill('draft before reading limits');
+  const values = ['10,000', '4,096', '100,000', '8,999,999,999,999.999', '9,000,000,000,000', '0'];
+  await withEnlargedView(page, 320, 'both', async () => {
+    await tools.press('Enter');
+    await expect(tools).toHaveAttribute('aria-expanded', 'true');
+    await expect(links.first()).toBeVisible();
+    await expectControlsInFrame(tools.or(access).or(links), '.steward-context');
+    await expectWholeWords(tools.or(access).or(links));
+    await tools.press('Space');
+    await expect(links.first()).toBeHidden();
+    await access.press('Space');
+    await expect(access).toHaveAttribute('aria-expanded', 'true');
+    await expect(limits).toHaveText(values);
+    await expectControlsInFrame(limits, '#steward-permissions');
+    await expectWholeWords(limits, '[0-9]+(?:[.][0-9]+)?');
+    const selected = await limits.nth(3).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const text = selection.toString();
+      selection.removeAllRanges();
+      return text;
+    });
+    expect(selected).toBe(values[3]);
+    await expect(page.locator('#steward-permissions dl + p strong')).toBeVisible();
+    const close = page
+      .locator('#steward-permissions')
+      .getByRole('button', { name: 'Close details' });
+    await expectControlsInFrame(close, '#steward-permissions');
+    await expectWholeWords(close);
+    await close.click();
+    await expect(limits.first()).toBeHidden();
+    await expect(access).toHaveAttribute('aria-expanded', 'false');
+    await expect(access).toBeFocused();
+    await expect(access).toBeInViewport();
+    await expect(draft).toHaveValue('draft before reading limits');
+  });
+  await access.press('Enter');
+  await expect(limits).toHaveText(values);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#steward-permissions button')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(access).toBeFocused();
+  await expect(limits.first()).toBeHidden();
+  setup.consoleGuard.assertNone();
+});
+
+test('two-character steward controls keep their text together on narrow artwork pages', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const tools = page.getByRole('button', { name: '工具', exact: true });
+  const list = page.locator('.charity-donations__list');
+  const buttons = [
+    tools,
+    list.getByRole('button', { name: '搜索', exact: true }),
+    list.getByRole('button', { name: '重置', exact: true }),
+  ];
+  for (const [width, font, zoom] of [
+    [390, 16, 1],
+    [414, 32, 2],
+    [320, 24, 2],
+    [320, 32, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      ([size, scale]) => {
+        document.documentElement.style.fontSize = size + 'px';
+        document.documentElement.style.zoom = String(scale);
+      },
+      [font, zoom],
+    );
+    for (const button of buttons) await expectSingleLineActions(button);
+  }
+  const links = page.locator('.steward-tools-toggle + nav');
+  await expect(links).toBeHidden();
+  await tools.press('Enter');
+  await expect(tools).toHaveAttribute('aria-expanded', 'true');
+  await expect(links).toBeVisible();
+  await tools.press('Enter');
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await expect(links).toBeHidden();
+  setup.consoleGuard.assertNone();
+});
+
+test('a fixed donation key has room for the full model refresh label', async ({
+  page,
+  context,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 320, 'zh');
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/1019/binding-options*', (route) =>
+    fulfillJSON(
+      route,
+      numberedPage(
+        [
+          {
+            charity_model_id: '20',
+            full_name: model(19).full_name,
+            enabled: true,
+            binding_revision: '1',
+          },
+        ],
+        new URL(route.request().url()).searchParams,
+      ),
+    ),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019&binding_key=1019',
+  );
+  await page.getByRole('button', { name: '选择上游模型', exact: true }).click();
+  const action = page.getByRole('button', { name: '重新拉取模型列表', exact: true });
+  await expect(action).toBeEnabled();
+  await expectControlsInFrame(action, '.charity-binding-key-shortcuts');
+  await expectSingleLineActions(action);
+  await assertStationClean(page, setup);
+});
+
+test('quota choices and model levels fit narrow donation panels', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 640);
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/*/binding-options*', (route) =>
+    fulfillJSON(route, numberedPage([], new URL(route.request().url()).searchParams)),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  const launch = page.getByRole('button', {
+    name: 'Bind this key to a charity model',
+    exact: true,
+  });
+  await expect(launch).toBeEnabled();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    document.documentElement.style.zoom = '2';
+    await document.fonts.ready;
+  });
+  const expectPageFits = () =>
+    expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+      .toBeLessThanOrEqual(1);
+  await expectPageFits();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const quota = page.locator('.donation-key-editor details:has(.checkbox-label)').last();
+  await quota.locator(':scope > summary').press('Enter');
+  const unlimited = quota.locator('.checkbox-label');
+  const split = quota.locator('.nb-choice-row');
+  await expectControlsInFrame(unlimited.locator('span'), '.checkbox-label');
+  await expectControlsInFrame(split.locator('.nb-choice-row__content'), '.nb-choice-row');
+  const toggle = split.getByRole('checkbox');
+  await toggle.press('Space');
+  await expect(toggle).toBeChecked();
+  await toggle.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await launch.click();
+  const create = page.getByRole('button', { name: 'Create a model and continue binding' });
+  await expect(create).toBeEnabled();
+  await expectPageFits();
+  await create.click();
+  await expect(page.getByRole('heading', { name: 'Create charity model' })).toBeVisible();
+  await expectPageFits();
+  const levels = page.locator('.charity-model-level-options .nb-choice-row');
+  await expectSingleLineActions(levels, 6);
+  setup.consoleGuard.assertNone();
+});
+
+test('short landscape screens show the binding and new model headings on navigation', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 568);
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/*/binding-options*', (route) =>
+    fulfillJSON(route, numberedPage([], new URL(route.request().url()).searchParams)),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  const launch = page.getByRole('button', {
+    name: 'Bind this key to a charity model',
+    exact: true,
+  });
+  const binding = page.getByRole('heading', { name: 'Add service connections' });
+  const form = page.getByRole('heading', { name: 'Create charity model' });
+  await expect(page.locator('.site-header[data-inline]')).toBeVisible();
+  await launch.click();
+  await expect(binding).toBeInViewport({ ratio: 0.95 });
+  await page.getByRole('button', { name: 'Create a model and continue binding' }).click();
+  await expect(form).toBeInViewport({ ratio: 0.95 });
+  await page.goBack();
+  await expect(binding).toBeInViewport({ ratio: 0.95 });
+  await page.getByRole('button', { name: 'Return to donation settings' }).click();
+  await expect(launch).toBeFocused();
+  await expect(launch).toBeInViewport({ ratio: 0.95 });
+  setup.consoleGuard.assertNone();
+});
+
+test('the charity model editor stays readable over account artwork', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const stage = page.locator('.nb-user-shell > .nb-art-stage');
+  await expect(stage.locator(':scope > *').first()).toBeAttached();
+  await stage
+    .locator('img')
+    .evaluateAll((images) => Promise.all(images.map((img) => (img as HTMLImageElement).decode())));
+  const heading = page.getByRole('heading', { name: '编辑公益模型 #20' });
+  await expect(heading).toBeVisible();
+  await expect(page.locator('.charity-model-summary-bar')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await heading.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const samples = await pixelContrastSamples(page);
+  expect(samples.some((sample) => sample.text.includes('编辑公益模型'))).toBe(true);
+  expect(samples.some((sample) => sample.text.includes('detail-model-20'))).toBe(true);
+  expect(samples.filter((sample) => sample.ratio < sample.required)).toEqual([]);
+  setup.consoleGuard.assertNone();
+});
+
 for (const station of ['admin', 'user'] as const) {
   test(station + ' fetches donation models through all three scopes', async ({ context, page }) => {
     const setup = await prepareStation(context, page, station, station === 'admin' ? 1280 : 375);
     await installManagementRoutes(page, station, initialState());
     const selections: unknown[] = [];
     const starts: string[] = [];
+    let providerLimited = false;
     await page.route(setup.origin + setup.root + '/**', async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -1027,12 +1838,12 @@ for (const station of ['admin', 'user'] as const) {
         );
       } else if (path.endsWith('/models/discovery')) {
         await fulfillJSON(route, {
-          state: 'succeeded',
+          state: providerLimited ? 'failed' : 'succeeded',
           revision: '2',
-          result: 'empty',
-          safe_class: 'none',
+          result: providerLimited ? null : 'empty',
+          safe_class: providerLimited ? 'rate_limit' : 'none',
           observed_at: NOW,
-          count: '0',
+          count: providerLimited ? null : '0',
         });
       } else await route.fallback();
     });
@@ -1043,17 +1854,29 @@ for (const station of ['admin', 'user'] as const) {
         'charity_section=donations&handling=pending&donations_page=2&donations_page_size=10',
     );
     await page.getByRole('button', { name: 'Batch actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Discover all donations', exact: true }).click();
-    await page
-      .getByRole('button', { name: 'Fetch models for all available donation keys', exact: true })
-      .click();
-    await expect(
-      page.getByText('Current filters and pagination do not limit this action.', { exact: false }),
-    ).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Fetch model lists', exact: true }).click();
+    const fetchAll = page.getByRole('button', {
+      name: 'Fetch models for all available donation keys',
+      exact: true,
+    });
+    await fetchAll.click();
+    const notice = page.getByText('Current filters and pagination do not limit this action.', {
+      exact: false,
+    });
+    await expect(notice).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(fetchAll).toBeFocused();
+    await expect(fetchAll).toBeInViewport({ ratio: 1 });
+    expect(selections).toHaveLength(0);
+    await fetchAll.click();
     await page.getByRole('button', { name: 'Start fetching', exact: true }).click();
-    await expect(
-      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
-    ).toBeVisible();
+    const finished = page.getByText('Fetch complete · Keys processed (1)', { exact: true });
+    await expect(finished).toBeFocused();
+    await expect(finished).toBeInViewport({ ratio: 1 });
+    const totals = page.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true });
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(totals, '[0-9]+ (succeeded|failed|skipped)');
+    });
     expect(selections).toEqual([{ donation_id: null, cursor: null }]);
     expect(starts[0]).toContain('/donations/91/keys/9191/');
     await page.goto(setup.origin + root + 'charity_section=donations&donation_id=20');
@@ -1068,18 +1891,55 @@ for (const station of ['admin', 'user'] as const) {
       page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
     ).toBeVisible();
     expect(selections.at(-1)).toEqual({ donation_id: '20', cursor: null });
-    await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
-    await expect(
-      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
-    ).toHaveCount(2);
+    const fetchOne = page.getByRole('button', { name: 'Fetch model list', exact: true });
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(fetchOne);
+      await fetchOne.click();
+    });
+    const result = page.getByRole('status').filter({
+      hasText: 'Donation 20 · key 1019 · Models fetched (0)',
+    });
+    await expect(result).toBeFocused();
+    await expect(result).toBeInViewport({ ratio: 1 });
     expect(starts).toHaveLength(3);
     expect(starts[2]).toContain('/donations/20/keys/1019/');
-    await page.getByText('Recent results (up to 100)', { exact: true }).last().click();
-    await expect(page.getByText('Models fetched (0)', { exact: false }).last()).toBeVisible();
+    const batchResults = page.getByText('Recent results (up to 100)', { exact: true });
+    await expect(batchResults).toHaveCount(1);
+    await clickDisclosure(batchResults);
+    const entry = page.getByRole('listitem').filter({ hasText: 'Models fetched (0)' });
+    await expect(entry).toBeVisible();
+    // The list can hold 100 entries. An outside marker can be clipped without
+    // changing scrollWidth, even though the contents themselves still fit.
+    expect(
+      await entry.evaluate((row) => {
+        const style = getComputedStyle(row);
+        if (style.listStyleType === 'none') return false;
+        if (style.listStylePosition === 'inside') return true;
+        const marker = document.createElement('span');
+        marker.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+        marker.style.font = getComputedStyle(row, '::marker').font;
+        marker.textContent = '100. ';
+        row.append(marker);
+        const need = marker.getBoundingClientRect().width;
+        marker.remove();
+        const inset =
+          row.getBoundingClientRect().left - row.parentElement!.getBoundingClientRect().left;
+        return inset >= need;
+      }),
+    ).toBe(true);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
     await saveScreenshot(page, station + '-donation-model-discovery');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    providerLimited = true;
+    await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
+    const failure = page.getByRole('status').filter({ hasText: 'provider returned 429' });
+    const stamp = /\d\d\/\d\d\/\d{4},\s+\d\d:\d\d:\d\d\s+[AP]M/;
+    await expect(failure).toContainText(stamp);
+    await expectWholeWords(failure, stamp.source);
+    expect(starts).toHaveLength(4);
     await assertStationClean(page, setup);
   });
 }
@@ -1122,7 +1982,11 @@ for (const station of ['admin', 'user'] as const) {
           root +
           'charity_section=donations&donation_id=20&donations_page=2&donations_page_size=10',
       );
-      await page.getByRole('button', { name: 'Related charity models', exact: true }).click();
+      const related = page.getByRole('button', { name: 'Related charity models', exact: true });
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(related);
+        await related.press('Enter');
+      });
       const list = page.getByRole('region', { name: 'Related charity models' });
       await expect(
         list.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
@@ -1168,6 +2032,297 @@ for (const station of ['admin', 'user'] as const) {
   );
 }
 
+for (const station of ['admin', 'user'] as const) {
+  test(
+    station + ' source filters, return and failure reset actions fit the key panel',
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      await installManagementRoutes(page, station, initialState());
+      const path =
+        setup.origin +
+        (station === 'admin' ? '/charity?' : '/steward?tab=charity&') +
+        'charity_section=';
+      await page.goto(path + 'sources&source_scope=all');
+      const scope = page.getByRole('combobox', { name: 'Source scope', exact: true });
+      await expect(scope).toHaveValue('all');
+      await sourceListItem(page).getByRole('button').click();
+      const panel = page.locator('.charity-source-browser__keys');
+      const filter = panel.getByRole('combobox', { name: 'Binding filter', exact: true });
+      await expect(filter).toHaveValue('');
+      await page.setViewportSize({ width: 320, height: 850 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const fits = async () =>
+        expect(
+          await panel.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const browser = node.closest('.charity-source-browser')!;
+            const header = browser.querySelector('.charity-source-browser__header')!;
+            return (
+              [node, browser, header, document.documentElement].every(
+                (element) => element.scrollWidth <= element.clientWidth + 1,
+              ) &&
+              rect.left >= -1 &&
+              rect.right <= innerWidth + 1
+            );
+          }),
+        ).toBe(true);
+      await fits();
+      const reset = panel.locator('.failure-reset-control');
+      await reset.locator('summary').click();
+      await expect(reset).toHaveAttribute('open', '');
+      await fits();
+      await reset.locator('summary').click();
+      await assertReadableSelection(filter);
+      await panel.locator('header').first().getByRole('button').click();
+      await expect(sourceListItem(page)).toBeVisible();
+      await assertReadableSelection(scope);
+      await page.goto(path + 'donations');
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const handling = page.getByRole('combobox', { name: 'Handling status', exact: true });
+      if (!(await handling.isVisible()))
+        await page.locator('.nb-filter__more:has(option[value=processed]) > summary').click();
+      await assertReadableSelection(handling);
+      for (const name of ['Site user ID', 'Discord ID']) {
+        await assertReadablePlaceholder(page.getByRole('textbox', { name, exact: true }));
+      }
+      await handling.selectOption('pending');
+      await expect.poll(() => new URL(page.url()).searchParams.get('handling')).toBe('pending');
+      await assertStationClean(page, setup);
+    },
+  );
+}
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`the steward queue keeps review and handling labels readable beside portrait artwork (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 1637, locale);
+    await installManagementRoutes(page, 'user', initialState());
+    await useAccountArtwork(page);
+    const rows = [true, false].map((pending, index) => {
+      const row = donationSummary(index);
+      return {
+        ...row,
+        description: '演示服务说明。 '.repeat(50),
+        owner: { user_id: '42', discord_id: null, display_name: '小岛咖啡（下午见）' },
+        status: pending ? 'pending' : 'approved',
+        reviewer: pending ? null : row.reviewer,
+        review_result: pending ? null : row.review_result,
+        key_count: pending ? '1' : '100',
+        state_counts: pending
+          ? { ...stateCounts(), available: '0', pending: '1' }
+          : { ...stateCounts(), available: '100' },
+        use_summary: {
+          total: '1',
+          pending: pending ? '1' : '0',
+          approved: pending ? '0' : '1',
+          review_status: pending ? 'pending' : 'approved',
+        },
+      };
+    });
+    await page.route('**' + setup.root + '/donations?**', (route) =>
+      fulfillJSON(route, numberedPage(rows, new URL(route.request().url()).searchParams)),
+    );
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+    await expect(page.locator('.nb-art-stage[data-composition="portrait"]')).toBeVisible();
+    const heading = page.locator('.steward-context h1');
+    await expect(heading).toHaveCount(1);
+    const words = '[A-Za-z]{2,}|协管|中心';
+    await expectWholeWords(heading, words);
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(heading, '.steward-context');
+      await expectWholeWords(heading, words);
+      const queue = page.locator('.charity-donations__list');
+      const label =
+        locale === 'zh' ? '搜索公开说明或捐赠 ID' : 'Search public description or donation ID';
+      const search = queue.getByRole('searchbox', { name: label, exact: true });
+      await expect(search).not.toHaveAttribute('placeholder', /.+/);
+      await expect(queue.locator('.donation-search-label')).toHaveText(label);
+      const term = locale === 'zh' ? '天空' : 'Sky';
+      await search.fill(term);
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue(term);
+      await expect
+        .poll(() => search.evaluate((field) => field.scrollWidth - field.clientWidth))
+        .toBeLessThanOrEqual(1);
+      await search.fill('');
+      const controls = queue.locator(
+        '.nb-toolbar .nb-seg label > span:last-child, .charity-batch-menu button, .nb-filter__search label, .nb-filter__actions button, td[data-cell="action"] button',
+      );
+      await expectWholeWords(
+        controls,
+        '[A-Za-z]{2,}|搜索|公开说明|捐赠|队列|顺序|待审|重置|批量|操作|审核',
+      );
+      await expectControlsInFrame(controls, '.card');
+      const batch = queue.locator('.charity-batch-menu button');
+      await batch.press('Enter');
+      await expectWholeWords(
+        page.getByRole('menuitem'),
+        '[A-Za-z]{2,}|拉取|模型|列表|重置|失败|计数',
+      );
+      await page.getByRole('menuitem').first().press('Enter');
+      const panel = queue.locator('.charity-batch-section:visible');
+      const fetchModels = panel.getByRole('button').first();
+      await expect(fetchModels).toBeFocused();
+      await expectWholeWords(fetchModels, '[A-Za-z]{2,}|拉取|所有|捐赠|有效|密钥|模型|列表');
+      const hide = queue.getByRole('button', {
+        name: locale === 'zh' ? '收起批量操作' : 'Hide batch actions',
+      });
+      await expectWholeWords(hide, '[A-Za-z]{2,}|收起|批量|操作');
+      await hide.click();
+      await expect(batch).toBeFocused();
+      await batch.press('Enter');
+      await expect(page.getByRole('menu')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(batch).toBeFocused();
+    });
+    const list = page.locator('.charity-donations__list');
+    const approval = list.locator('td[data-column="status"] .nb-badge');
+    const handling = list.locator('td[data-column="handling"] .nb-badge');
+    const available = list.locator('.charity-available-count');
+    const actions = list.locator('td[data-cell="action"] button');
+    const owners = list.locator('td[data-column="owner"]');
+    await expect(approval).toHaveText(
+      locale === 'zh'
+        ? ['待审 · 暂无批准', '全部已批准']
+        : ['Pending, no approvals', 'All approved'],
+    );
+    await expect(handling).toHaveText(
+      Array(2).fill(locale === 'zh' ? '待处理' : 'Pending follow-up'),
+    );
+    await expect(owners).toHaveCount(2);
+    await expect(actions).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(available).toHaveText(
+      locale === 'zh'
+        ? ['有可用服务: 0', '有可用服务: 100']
+        : ['Has available services: 0', 'Has available services: 100'],
+    );
+    for (const width of [900, 906, 924, 1056, 1120, 1440, 1637, 2048]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectControlsInFrame(actions, '.nb-table-wrap');
+      await expectWholeWords(available);
+      const captionLines = await available.evaluateAll((items) =>
+        items.map((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+        }),
+      );
+      expect(Math.max(...captionLines), 'availability at ' + width).toBeLessThanOrEqual(2);
+      for (const [cells, limit] of [
+        [approval, locale === 'zh' ? 1 : 2],
+        [handling, 1],
+        [actions, 1],
+        [owners, 2],
+      ] as const) {
+        const split = await cells.evaluateAll(
+          (items, maxLines) =>
+            items
+              .filter((item) => {
+                const range = document.createRange();
+                range.selectNodeContents(item);
+                return range.getClientRects().length > maxLines;
+              })
+              .map((item) => item.textContent),
+          limit,
+        );
+        expect(split, 'labels at ' + width).toEqual([]);
+      }
+      expect(
+        await list.locator('.nb-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    setup.consoleGuard.assertNone();
+  });
+}
+
+test('a narrow donation queue can retry a search, reset, change order and leave both review actions', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'admin', 1280);
+  const fixture = initialState();
+  await installManagementRoutes(page, 'admin', fixture);
+  const searches: string[] = [];
+  await page.route('**' + setup.root + '/donations?**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has('q')) return route.fallback();
+    searches.push(params.get('q')!);
+    if (searches.length === 1) {
+      return fulfillJSON(
+        route,
+        { error: { code: 'invalid_request', message: 'Search failed.' } },
+        400,
+      );
+    }
+    return fulfillJSON(route, numberedPage([], params));
+  });
+  await page.goto(setup.origin + '/charity?charity_section=donations&donations_page_size=10');
+  const queue = page.locator('.charity-donations__list');
+  const search = queue.getByRole('searchbox', { name: 'Search public description or donation ID' });
+  await expect(donationListRow(page, '1')).toBeVisible();
+  await withEnlargedView(page, 320, 'both', async () => {
+    await search.fill('no matches');
+    await search.press('Enter');
+    const retry = queue.getByRole('button', { name: 'Retry', exact: true });
+    await expectSingleLineActions(retry);
+    await expectControlsInFrame(retry, '.nb-state');
+    await retry.press('Enter');
+    await expect(queue.locator('.empty-state')).toBeVisible();
+    await expect(search).toHaveValue('no matches');
+    expect(searches).toEqual(['no matches', 'no matches']);
+    await queue
+      .locator('.nb-filter__actions')
+      .getByRole('button', { name: 'Reset', exact: true })
+      .click();
+    await expect(search).toHaveValue('');
+    await expect(donationListRow(page, '1')).toBeVisible();
+
+    const order = queue.getByRole('combobox', { name: 'Queue order' });
+    await order.selectOption('newest');
+    await expect.poll(() => fixture.listReads.at(-1)).toContain('sort=newest');
+    await queue.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(donationListRow(page)).toBeVisible();
+    const batch = queue.getByRole('button', { name: 'Batch actions' });
+    await batch.evaluate((button) =>
+      button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await batch.click();
+    await expect(page.getByRole('menu', { name: 'Batch actions' })).toBeVisible();
+    await expect(queue.locator('.charity-batch-section:visible')).toHaveCount(0);
+    await expectWholeWords(page.getByRole('menuitem'));
+    await page.getByRole('menuitem', { name: 'Fetch model lists' }).click();
+    const section = queue.locator('.charity-batch-section').first();
+    const fetchModels = section.getByRole('button', {
+      name: 'Fetch models for all available donation keys',
+    });
+    await expect(fetchModels).toBeFocused();
+    await expect(fetchModels).toBeInViewport({ ratio: 1 });
+    await expectWholeWords(fetchModels);
+    await queue.getByRole('button', { name: 'Hide batch actions', exact: true }).click();
+    await expect(section).toBeHidden();
+    await expect(batch).toBeFocused();
+    await expect(batch).toBeInViewport({ ratio: 1 });
+
+    const review = donationListRow(page).getByRole('button', { name: 'Review', exact: true });
+    await expectSingleLineActions(review);
+    await review.click();
+    await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Return to list', exact: true }).click();
+    await expect(page.locator('.nb-detail-target')).toHaveCount(0);
+    await expect(review).toBeVisible();
+    await expect(order).toHaveValue('newest');
+    expect(new URL(page.url()).searchParams.get('donations_page')).toBe('2');
+  });
+  setup.consoleGuard.assertSingleResourceError(400);
+});
+
 test('an unavailable donation keeps the short retry action on one line and allows returning to the queue', async ({
   context,
   page,
@@ -1204,6 +2359,192 @@ test('an unavailable donation keeps the short retry action on one line and allow
   setup.consoleGuard.assertSingleResourceError(404);
 });
 
+function selectedBinding() {
+  return {
+    binding_revision: '1',
+    bindings: [
+      {
+        targets: [],
+        id: '1',
+        ord: 0,
+        donation_id: '20',
+        donation_key_id: '1020',
+        source: {
+          connector_type: 'openai-compatible',
+          canonical_base_url: 'https://detail-source-21.example.test/v1',
+          display_head: 'detail-head',
+          display_tail: '21',
+        },
+        upstream_model_id: 'embedding-model',
+        source_types: ['manual'],
+      },
+    ],
+  };
+}
+
+for (const grant of ['read', 'review', 'recurring'] as const) {
+  test(`a bound key offers only available donation actions (${grant})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 375);
+    const policy = defaultStewardPermissions(5);
+    policy.permissions['charity.manage'] = false;
+    policy.permissions['donations.review'] = grant === 'review';
+    policy.permissions['donations.recurring'] = grant === 'recurring';
+    policy.permissions['donations.handle'] = false;
+    policy.permissions['donations.discover'] = false;
+    policy.permissions['donations.manage_keys'] = false;
+    const session = userSession('level5');
+    const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+    const state = initialState();
+    await installManagementRoutes(page, 'user', state);
+    await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
+      fulfillJSON(route, selectedBinding()),
+    );
+    await page.route('**' + setup.root + '/donations/20', (route) =>
+      fulfillJSON(route, { ...donationDetail(19), keys: [keyForDonation(20)] }),
+    );
+    await page.route('**' + setup.root + '/donations/20/keys?*', (route) =>
+      fulfillJSON(
+        route,
+        numberedPage([keyFor(20, '20')], new URL(route.request().url()).searchParams),
+      ),
+    );
+    await page.goto(
+      setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20&model_q=detail',
+    );
+    const row = page.getByRole('row').filter({ hasText: 'embedding-model' });
+    await expect(row).toBeVisible();
+    if (grant === 'read') {
+      await expect(row.getByText('Donated key 1020', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: /donated key/i })).toHaveCount(0);
+      expect(state.listReads).toHaveLength(0);
+    } else {
+      if (grant === 'review') {
+        await page.setViewportSize({ width: 305, height: 568 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '22px';
+        });
+      }
+      const verb = grant === 'review' ? 'View' : 'Manage';
+      const open = row.getByRole('button', { name: verb + ' donated key #1020', exact: true });
+      await open.click();
+      const target = page
+        .locator('section.nb-subcard.is-selected')
+        .getByRole('heading', { name: 'Service key detail-head…21', exact: true });
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport();
+      if (grant === 'review') {
+        // The page can also reflow when the classic scrollbar disappears
+        // or the display rotates after the initial reveal.
+        for (const [width, height] of [
+          [320, 568],
+          [568, 320],
+          [320, 568],
+        ] as const) {
+          await page.setViewportSize({ width, height });
+          await expect
+            .poll(() =>
+              target.evaluate((heading) => {
+                const rect = heading.getBoundingClientRect();
+                return (
+                  rect.bottom <= innerHeight &&
+                  heading.contains(document.elementFromPoint(rect.left + 5, rect.top + 5))
+                );
+              }),
+            )
+            .toBe(true);
+        }
+        await page.evaluate(() => window.scrollBy({ top: 430, behavior: 'instant' }));
+        await expect(target).not.toBeInViewport();
+        await page.setViewportSize({ width: 390, height: 568 });
+        await expect(target).not.toBeInViewport();
+      }
+      await page
+        .getByRole('button', { name: 'Return to model configuration', exact: true })
+        .click();
+      await expect(open).toBeFocused();
+      await expect(open).toBeInViewport({ ratio: 0.98 });
+      await expect(page).toHaveURL(/model_q=detail/);
+      await expect(page).toHaveURL(/charity_model=20/);
+      await page.goBack();
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport();
+      await page.goForward();
+      await expect(open).toBeFocused();
+      await expect(open).toBeInViewport({ ratio: 0.98 });
+    }
+    await assertStationClean(page, setup);
+  });
+}
+
+test('returns to the same binding when a donated key appears on several pages', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 320);
+  await installManagementRoutes(page, 'user', initialState());
+  const data = selectedBinding();
+  data.bindings = Array.from({ length: 21 }, (_, i) => ({
+    ...data.bindings[0]!,
+    id: String(i + 1),
+    ord: i,
+    upstream_model_id: 'variant-' + (i + 1),
+  }));
+  await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
+    fulfillJSON(route, data),
+  );
+  await page.route('**' + setup.root + '/donations/20', (route) =>
+    fulfillJSON(route, { ...donationDetail(19), keys: [keyForDonation(20)] }),
+  );
+  await page.route('**' + setup.root + '/donations/20/keys?*', (route) =>
+    fulfillJSON(
+      route,
+      numberedPage([keyFor(20, '20')], new URL(route.request().url()).searchParams),
+    ),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=models&models_page=2&models_page_size=10&model_q=detail&charity_model=20',
+  );
+  const bindings = page.locator('.charity-model-bindings');
+  await bindings
+    .locator(':scope > .page-pagination')
+    .getByRole('button', { name: 'Next', exact: true })
+    .click();
+  const open = bindings
+    .getByRole('row')
+    .filter({ hasText: 'variant-21' })
+    .getByRole('button', { name: 'Manage donated key #1020', exact: true });
+  await open.click();
+  const back = page.getByRole('button', { name: 'Return to model configuration', exact: true });
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await page.goForward();
+  await back.click();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await expect(page).toHaveURL(/models_page=2&models_page_size=10&model_q=detail&charity_model=20/);
+
+  // The binding can move while the donation is open. The first page also
+  // uses this key, so restoring to the first matching key would be wrong.
+  await open.press('Enter');
+  await expect(back).toBeVisible();
+  data.binding_revision = '2';
+  data.bindings = [...data.bindings].reverse().map((item, ord) => ({ ...item, ord }));
+  await page.clock.setFixedTime(new Date(Date.now() + 60_000));
+  await back.click();
+  await expect(bindings.getByRole('row').filter({ hasText: 'variant-20' })).toBeVisible();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.98 });
+  await assertStationClean(page, setup);
+});
+
 for (const station of ['admin', 'user'] as const) {
   test(
     station + ' opens a bound donation key and returns to its model configuration',
@@ -1217,26 +2558,7 @@ for (const station of ['admin', 'user'] as const) {
         idle: false,
       }));
       await page.route('**' + setup.root + '/charity-models/20/bindings', (route) =>
-        fulfillJSON(route, {
-          binding_revision: '1',
-          bindings: [
-            {
-              targets: [],
-              id: '1',
-              ord: 0,
-              donation_id: '20',
-              donation_key_id: '1020',
-              source: {
-                connector_type: 'openai-compatible',
-                canonical_base_url: 'https://detail-source-21.example.test/v1',
-                display_head: 'detail-head',
-                display_tail: '21',
-              },
-              upstream_model_id: 'embedding-model',
-              source_types: ['manual'],
-            },
-          ],
-        }),
+        fulfillJSON(route, selectedBinding()),
       );
       await page.route('**' + setup.root + '/donations/20', (route) =>
         fulfillJSON(route, { ...donationDetail(19), keys }),
@@ -1307,6 +2629,8 @@ for (const station of ['admin', 'user'] as const) {
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-20', exact: true }),
       ).toBeVisible();
+      await expect(manageKey).toBeFocused();
+      await expect(manageKey).toBeInViewport({ ratio: 0.98 });
       const params = new URL(page.url()).searchParams;
       expect(params.get('charity_model')).toBe('20');
       expect(params.get('models_page')).toBe('2');
@@ -1337,6 +2661,37 @@ for (const station of ['admin', 'user'] as const) {
       await page.goto(query('donations_page_size=10'));
       for (const id of ['1', '2', '3', '4', '5'])
         await expect(donationListRow(page, id)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const originalViewport = page.viewportSize();
+      const statuses = page
+        .locator('.charity-donations__list td[data-cell="status"] .nb-badge')
+        .filter({ hasText: /^(Expired|Donation ended)$/ });
+      await expect(statuses).toHaveCount(10);
+      for (const [width, font] of [
+        [906, 16],
+        [1440, 20],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size + 'px';
+        }, font);
+        const split = await statuses.evaluateAll((badges) =>
+          badges
+            .filter((badge) => {
+              const text = document.createRange();
+              text.selectNodeContents(badge);
+              return (
+                text.getClientRects().length > (badge.textContent ?? '').trim().split(/\s+/).length
+              );
+            })
+            .map((badge) => badge.textContent),
+        );
+        expect(split, 'status labels at ' + width + 'px').toEqual([]);
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
+      if (originalViewport) await page.setViewportSize(originalViewport);
       for (const id of ['1', '2', '4']) {
         await donationListRow(page, id)
           .getByRole('button', { name: 'Review', exact: true })
@@ -1376,6 +2731,57 @@ for (const station of ['admin', 'user'] as const) {
       await exerciseDonationNavigation(page, setup, state);
     },
   );
+
+  for (const locale of ['zh', 'en'] as const) {
+    test(
+      station +
+        ' keeps both workspace tab rows readable during keyboard navigation (' +
+        locale +
+        ')',
+      async ({ context, page }) => {
+        const setup = await prepareStation(context, page, station, 390, locale);
+        if (station === 'user') await useAccountArtwork(page);
+        await installManagementRoutes(page, station, initialState());
+        const entry = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+        await page.goto(setup.origin + entry + 'charity_section=donations');
+        const review = page.locator('#charity-tab-donations');
+        const models = page.locator('#charity-tab-models');
+        const tabs = page.getByRole('tab');
+        await expect(review).toHaveAttribute('aria-selected', 'true');
+        for (const zoom of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, zoom, async () => {
+            await expectControlsInFrame(tabs, '[role=tablist]');
+            await expectWholeWords(
+              tabs,
+              '[A-Za-z]{2,}|审核|模型|管理|捐赠|公益|来源|队列|请求|日志|用户',
+            );
+            if (station === 'user' && locale === 'en') {
+              await expect(
+                page.getByRole('tab', {
+                  name: zoom === 'both' ? 'Charity' : 'Charity management',
+                  exact: true,
+                }),
+              ).toHaveAttribute('aria-selected', 'true');
+            }
+            await review.focus();
+            await page.keyboard.press('ArrowRight');
+            await expect(models).toBeFocused();
+            await expect(models).toBeInViewport();
+            await expect(models).toHaveAttribute('aria-selected', 'true');
+            await expect(page).toHaveURL(/charity_section=models/);
+            await page.keyboard.press('ArrowLeft');
+            await expect(review).toBeFocused();
+            await expect(review).toHaveAttribute('aria-selected', 'true');
+            await expect(page.locator('#charity-panel')).toHaveAttribute(
+              'aria-labelledby',
+              'charity-tab-donations',
+            );
+          });
+        }
+        await assertStationClean(page, setup);
+      },
+    );
+  }
 
   test(
     station + ' shows the selected workspace tabs after resizing and enlarging text',
@@ -1453,6 +2859,41 @@ for (const scenario of [
     await installManagementRoutes(page, 'admin', state);
     await exerciseSourceToDonationNavigation(page, setup, state, scenario.order);
   });
+}
+
+for (const station of ['admin', 'user'] as const) {
+  test(
+    'loading a delayed donation page fits at high zoom on ' + station,
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      const gate = detailGate();
+      const state = initialState({ listGate: gate });
+      await installManagementRoutes(page, station, state);
+      const path = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+      try {
+        await page.goto(
+          setup.origin + path + 'charity_section=donations&donations_page=2&donations_page_size=10',
+        );
+        await expect.poll(() => state.listReads.length).toBeGreaterThan(0);
+        const loading = page.locator('main .nb-state:has(.loading-dot)').first();
+        await expect(loading).toBeVisible();
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expectControlsInFrame(
+            loading.locator('.nb-state__icon, .loading-dot, .nb-state__body > span:last-child'),
+            '.nb-state',
+          );
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+          ).toBeLessThanOrEqual(1);
+        });
+      } finally {
+        gate.release();
+      }
+      await expect(donationListRow(page)).toBeVisible();
+      await expect(page.locator('main .loading-dot')).toHaveCount(0);
+      setup.consoleGuard.assertNone();
+    },
+  );
 }
 
 test('semantic donation detail navigation leaves the trigger and enters the viewport', async ({
@@ -1581,6 +3022,41 @@ test('steward resource denial clears the private donation detail and preserves n
   expect(consoleMessages[0].text).toMatch(/Failed to load resource:.*403/);
 });
 
+test('a refused default steward tab waits for an explicit retry', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 390);
+  await installManagementRoutes(page, 'user', initialState());
+  let checks = 0;
+  let reads = 0;
+  let allowed = false;
+  for (const path of ['/api/session', '/api/me']) {
+    await page.route(setup.origin + path, async (route) => {
+      if (reads) checks++;
+      await fulfillJSON(route, userSession('level6'));
+    });
+  }
+  await page.route(setup.origin + setup.root + '/logs?*', async (route) => {
+    reads++;
+    if (allowed) return route.fallback();
+    await fulfillJSON(route, { error: { code: 'forbidden', message: 'Access lost.' } }, 403);
+  });
+  await page.goto(setup.origin + '/steward?tab=logs');
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page).toHaveURL(setup.origin + '/steward');
+  await expect(page.getByRole('alert')).toContainText('This section is unavailable');
+  expect([reads, checks]).toEqual([1, 1]);
+  await retry.click();
+  await expect.poll(() => checks).toBe(2);
+  await expect(retry).toBeVisible();
+  expect(reads).toBe(2);
+  allowed = true;
+  await retry.click();
+  await expect(page.getByRole('button', { name: 'Open request', exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect([reads, checks]).toEqual([3, 2]);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+});
+
 test('steward list permission loss clears an already visible private donation detail', async ({
   context,
   page,
@@ -1598,6 +3074,12 @@ test('steward list permission loss clears an already visible private donation de
   });
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   const forbiddenResponses: string[] = [];
+  const reopened: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (forbiddenResponses.length && /^\/api\/steward\/donations\/\d/.test(path))
+      reopened.push(path);
+  });
   page.on('response', (response) => {
     const url = new URL(response.url());
     if (response.status() === 403 && url.origin === USER_ORIGIN)
@@ -1624,6 +3106,7 @@ test('steward list permission loss clears an already visible private donation de
   await expect(privateNote).toHaveCount(0);
   await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
   expect(forbiddenResponses).toEqual(['/api/steward/donations']);
+  expect(reopened).toEqual([]);
   expect(errors).toEqual([
     'error: Failed to load resource: the server responded with a status of 403 (Forbidden)',
   ]);
@@ -1658,6 +3141,22 @@ for (const scenario of [
       await page.goto(setup.origin + base + 'charity_section=donations&donation_id=1');
       const key = page.locator('.donation-key-editor');
       await expect(key).toHaveCount(1);
+      const saveKey = key.getByRole('button', {
+        name: locale === 'en' ? 'Save key limits' : '保存密钥限制',
+        exact: true,
+      });
+      await withEnlargedView(page, 768, 'text', async () => {
+        await expectSingleLineActions(saveKey);
+      });
+      await withEnlargedView(page, 320, 'text', async () => {
+        const quota = key.locator('.model-limits > summary');
+        if (locale === 'zh') await expectSingleLineActions(quota);
+        else await expectWholeWords(quota);
+      });
+      await withEnlargedView(page, 320, 'both', async () => {
+        const label = locale === 'en' ? 'No expiry' : '永不过期';
+        await expectWholeWords(key.getByText(label, { exact: true }), label);
+      });
       for (const width of [1440, 1920, 2560, 3440, 1280, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 1000 });
         await expect
@@ -1734,6 +3233,13 @@ for (const scenario of [
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
       ).toBeVisible();
+      const mode = page.getByRole('combobox', {
+        name: locale === 'en' ? 'Add sources' : '添加来源',
+        exact: true,
+      });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await assertReadableSelection(mode);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page
         .getByRole('tab', {
           name: locale === 'en' ? 'Model settings & pricing' : '模型设置与定价',
@@ -1742,6 +3248,13 @@ for (const scenario of [
         .click();
       const editor = page.locator('.nb-detail-target .charity-model-editor');
       await expect(editor).toBeVisible();
+      await withEnlargedView(page, 320, 'text', async () => {
+        const label = editor.locator('.nb-toggle__text strong').filter({
+          hasText: locale === 'zh' ? '启用公益模型' : 'Enable charity model',
+        });
+        if (locale === 'zh') await expectSingleLineActions(label);
+        else await expectWholeWords(label);
+      });
       await editor
         .getByLabel(locale === 'en' ? 'Pricing mode' : '计价模式')
         .selectOption('per_token');
@@ -1861,6 +3374,12 @@ for (const station of ['admin', 'user'] as const) {
       const base = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
       await page.goto(setup.origin + base + 'charity_section=models&charity_model=1');
       const picker = page.locator('.charity-binding-picker');
+      const scope = picker.getByRole('combobox', { name: '来源范围' });
+      await expect(picker).toBeVisible();
+      if (!(await scope.isVisible())) await picker.locator('.nb-filter__more > summary').click();
+      await page.setViewportSize({ width: 390, height: 900 });
+      await assertReadableSelection(scope);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await picker.getByRole('button', { name: /detail-source-1.example.test/ }).click();
       await picker.getByRole('button', { name: /Synthetic detail note/ }).click();
       const refresh = picker.getByRole('button', { name: '重新拉取模型列表', exact: true });
@@ -1956,6 +3475,11 @@ for (const [station, target, width] of [
         exact: true,
       });
       await expect(keyHeading).toBeVisible();
+      if (station === 'admin') {
+        await assertReadableSelection(
+          page.getByRole('combobox', { name: 'Charity switch change' }),
+        );
+      }
       await page.getByRole('button', { name: 'Related charity models', exact: true }).click();
       const open = page.getByRole('button', { name: 'Manage model', exact: true });
       await open.click();

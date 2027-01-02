@@ -30,6 +30,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
@@ -292,6 +293,7 @@ func (c *Controller) admitClassified(ctx context.Context, userID int64, light bo
 			return nil, 0, ErrClosed
 		}
 		if errors.Is(err, ErrConcurrencyLimited) {
+			observability.MarkInferenceConcurrencyDenial(ctx)
 			return nil, 0, ErrConcurrencyLimited
 		}
 		return nil, 0, err
@@ -361,6 +363,7 @@ func (c *Controller) notifyDenied(ctx context.Context, userID int64, reason rate
 		safeReason = "global_rpm"
 	}
 	requestattempt.Stage(ctx, "flow", safeReason)
+	observability.MarkInferenceRPMDenial(ctx, reason)
 	if c == nil || c.onDenied == nil || reason == ratelimit.RPMAllowed {
 		return nil
 	}

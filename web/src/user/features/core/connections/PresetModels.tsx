@@ -1,4 +1,5 @@
 import { defaultBindingServices, isOpenAIConnector } from '@shared/nativeServices';
+import { actionLabel } from '@shared/components/actionLabel';
 import { personalNameError, catalogTextError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
@@ -488,6 +489,7 @@ export function PresetModelRow({
         const endpoint = entries[entry.entry_id];
         const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
         const selected = selectedServices(entry);
+        const distinguishKeys = grantsByEntry && !compact && mapping.entries.length > 1 && key;
         return (
           <div key={entry.entry_id} className="nb-stack nb-stack--sm">
             {!compact ? (
@@ -513,6 +515,22 @@ export function PresetModelRow({
                     t('common.connections.entryNotCreated')) +
                     ' · ' +
                     entry.upstream_model_id}
+                  {distinguishKeys ? (
+                    <span className="nb-small nb-muted">
+                      <br />
+                      <bdi>#{key.id}</bdi>
+                      {key.credential_note || key.note ? (
+                        <>
+                          {' '}
+                          · <bdi>{key.credential_note || key.note}</bdi>
+                        </>
+                      ) : null}
+                      {' · '}
+                      <bdi className="core-mono">
+                        {key.display_head}…{key.display_tail}
+                      </bdi>
+                    </span>
+                  ) : null}
                 </span>
               </label>
             ) : null}
@@ -522,7 +540,8 @@ export function PresetModelRow({
                 label={
                   t('common.connections.upstreamModel') +
                   ' · ' +
-                  (endpoint?.note || endpoint?.base_url || entry.entry_id)
+                  (endpoint?.note || endpoint?.base_url || entry.entry_id) +
+                  (distinguishKeys ? ' · #' + key.id : '')
                 }
               >
                 {(props) => (
@@ -583,7 +602,7 @@ export function PresetModelRow({
               searchLimit={512}
               title={t('common.connections.existingModel')}
               emptyDescription={t('common.connections.noExistingModel')}
-              searchPlaceholder={t('common.connections.modelSearch')}
+              searchLabel={t('common.connections.personalModelSearch')}
               load={(window, q, signal) => listModelsPage(window, signal, { q })}
               rowKey={(row) => row.id}
               columns={[
@@ -816,7 +835,7 @@ export function PresetModelRow({
           disabled={locked || !ready}
           onClick={() => void save()}
         >
-          {t('common.connections.saveMapping')}
+          {actionLabel(t('common.connections.saveMapping'))}
         </button>
       ) : null}
     </div>

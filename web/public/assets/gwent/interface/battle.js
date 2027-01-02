@@ -1,8 +1,9 @@
 /* global document, setInterval, clearInterval */
+import { HistoryDialog } from './history.js';
 import { models } from './src/ai/models.js';
 import { cardElement, updateCardElement, cardDescription, abilityNames } from './src/ui/card.js';
 import { setFactionMark } from './src/ui/faction-mark.js';
-import { setTooltip } from './src/ui/tooltip.js';
+import { closeHelp, setTooltip } from './src/ui/tooltip.js';
 import { renderLeaderHelp } from './src/ui/leader-help.js';
 import { leaderDefinitions } from './src/cards/leaders.js';
 import { runtimeForms } from './src/cards/forms.js';
@@ -21,10 +22,23 @@ const choices = {
   retrieve: '上下文回收 · 选择敌方普通单位',
   copy: '选择复制目标',
 };
+// Removing even the same elements cancels a click between pointerdown and
+// pointerup and drops keyboard focus. A new decision gets a fresh target.
+function placeCards(container, cards, sameDecision) {
+  if (
+    sameDecision &&
+    cards.length === container.children.length &&
+    cards.every((card, index) => card === container.children[index])
+  )
+    return;
+  container.replaceChildren(...cards);
+}
+
 export class PlatformBattle {
   constructor(arena, catalog, host) {
     this.arena = arena;
     this.host = host;
+    this.history = new HistoryDialog(this);
     this.catalog = new Map(
       [...catalog, ...leaderDefinitions(catalog), ...runtimeForms(catalog)].map((c) => [c.id, c]),
     );
@@ -39,8 +53,14 @@ export class PlatformBattle {
       return showDialog(...args);
     };
     arena.view.closeDialog = () => this.closeInfo();
-    document.getElementById('arena-dialog').addEventListener('close', () => {
+    const dialog = document.getElementById('arena-dialog');
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      // Only the server can advance a mandatory card decision.
       if (this.infoOpen) this.closeInfo();
+    });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && this.infoOpen) this.closeInfo();
     });
     arena.view.inspect = (card) => this.inspect([card], '卡牌详情');
     for (const [id, kind] of [
@@ -91,7 +111,7 @@ export class PlatformBattle {
     const enriched = this.enrich(card),
       key = `${scope}:${card.instance_id ?? card.id}`;
     let entry = this.cache.get(key);
-    if (!entry) {
+    if (!entry || entry.card.id !== card.id) {
       entry = { card: enriched };
       entry.element = cardElement(enriched, {
         small: scope === 'board',
@@ -172,15 +192,36 @@ export class PlatformBattle {
     }
   }
   render(snapshot, override) {
+    const current = snapshot.home?.current;
+    const sameDecision = !this.replaying && this.snapshot && this.sameDecision(current);
+    if (!sameDecision && !this.replaying) closeHelp();
+    const preserveCards = sameDecision && this.blocked === snapshot.blocked;
+    if (this.snapshot?.home?.current?.id !== current?.id) {
+      this.cache.clear();
+      this.choiceKey = null;
+      this.view = null;
+    }
     this.snapshot = snapshot;
     this.blocked = snapshot.blocked;
-    const current = snapshot.home?.current;
     const previous = this.view;
     this.view = override ?? current?.view;
     if (!this.view) return;
     const view = this.view,
       you = current?.you ?? snapshot.home?.latestResult?.you ?? 0;
-    if (!view.hand.some((card) => card.instance_id === this.selected)) this.selected = null;
+    // Instance numbers are scoped to the game. A row click must never
+    // confirm a selection carried over from an earlier decision or form.
+    let selectedCard = view.hand.find((card) => card.instance_id === this.selected);
+    if (
+      !sameDecision ||
+      !selectedCard ||
+      !previous?.hand.some(
+        (card) => card.instance_id === this.selected && card.id === selectedCard.id,
+      ) ||
+      !view.legal_actions.some((action) => action.card === this.selected && action.row)
+    ) {
+      this.selected = null;
+      selectedCard = null;
+    }
     document.getElementById('lobby').hidden = true;
     document.getElementById('battle').hidden = false;
     document.getElementById('result-overlay').hidden = true;
@@ -189,8 +230,7 @@ export class PlatformBattle {
       .getElementById('battle')
       .classList.toggle('my-turn', view.legal_actions.length > 0 && !this.replaying);
     document.getElementById('battle').classList.toggle('has-selection', this.selected !== null);
-    const selectedCard = view.hand.find((card) => card.instance_id === this.selected),
-      targetSide = selectedCard?.abilities.includes('spy') ? 'enemy' : 'self';
+    const targetSide = selectedCard?.abilities.includes('spy') ? 'enemy' : 'self';
     for (const side of ['enemy', 'self']) {
       const player = view[side],
         label = side === 'self' ? 'me' : 'op',
@@ -239,13 +279,13 @@ export class PlatformBattle {
             view.legal_actions.some((a) => a.card === this.selected && a.row === row.row),
         );
         this.arena.view.score(element.querySelector('.row-number'), row.total);
-        element
-          .querySelector('.row-units')
-          .replaceChildren(
-            ...[...row.cards, ...(row.special ? [row.special] : [])].map((card) =>
-              this.tile(card, 'board', side),
-            ),
-          );
+        placeCards(
+          element.querySelector('.row-units'),
+          [...row.cards, ...(row.special ? [row.special] : [])].map((card) =>
+            this.tile(card, 'board', side),
+          ),
+          preserveCards,
+        );
         const morale = row.cards.filter((card) => card.abilities.includes('morale')).length,
           horn =
             row.special?.abilities.includes('horn') ||
@@ -260,9 +300,11 @@ export class PlatformBattle {
         setTooltip(element, `${rowNames[row.row]}：分数为本战线卡牌当前战力之和。`);
       }
     }
-    document
-      .getElementById('arena-hand')
-      .replaceChildren(...view.hand.map((card) => this.tile(card, 'hand', 'self')));
+    placeCards(
+      document.getElementById('arena-hand'),
+      view.hand.map((card) => this.tile(card, 'hand', 'self')),
+      preserveCards,
+    );
     document.getElementById('hand-label').textContent = `你的手牌 · ${view.hand.length}`;
     document.getElementById('round-label').textContent =
       `ROUND ${String(view.round).padStart(2, '0')}`;
@@ -418,13 +460,13 @@ export class PlatformBattle {
     return button;
   }
   openInfo() {
-    this.host.send({ type: 'cancel-read' });
+    this.history.cancel();
     this.infoOpen = true;
     this.decision = null;
     this.choiceKey = null;
   }
   closeInfo() {
-    this.host.send({ type: 'cancel-read' });
+    this.history.cancel();
     this.infoOpen = false;
     this.choiceKey = null;
     this.arena.view.modalOpen = false;
@@ -483,6 +525,8 @@ export class PlatformBattle {
     if (!dialog.open) dialog.showModal();
   }
   showResult(result) {
+    closeHelp();
+    this.history.cancel();
     this.infoOpen = false;
     document.getElementById('arena-dialog').close();
     this.decision = null;
@@ -526,10 +570,14 @@ export class PlatformBattle {
     document.getElementById('rematch').textContent = this.snapshot?.canRematch
       ? '再战一局'
       : '返回大厅选择新局';
-    document.getElementById('rematch').focus();
+    // A restored result must not draw focus into the frame. In an active
+    // match a held Enter key must not start the next paid round.
+    if (document.hasFocus()) document.getElementById('result-title').focus();
     tone('win');
   }
   lobby() {
+    closeHelp();
+    this.history.cancel();
     this.stopReplay();
     this.replaying = false;
     this.view = null;
@@ -546,49 +594,9 @@ export class PlatformBattle {
     document.querySelector('.shell').inert = false;
     this.host.returnLobby();
   }
-  history(page) {
+  openHistory() {
     this.openInfo();
-    const dialog = document.getElementById('arena-dialog');
-    this.decision = null;
-    document.getElementById('dialog-title').textContent = '对局记录';
-    document.getElementById('dialog-description').textContent = '查看对局结果及当时可见的回放。';
-    document.getElementById('decision-dialog-timer').hidden = true;
-    const list = document.createElement('div');
-    list.className = 'platform-ledger';
-    for (const result of page.items) {
-      const row = document.createElement('section');
-      row.className = 'platform-history-row';
-      const text = document.createElement('span');
-      text.textContent = `${{ win: '胜利', loss: '失败', draw: '平局', system_cancelled: '系统取消' }[result.outcome]} · ${result.scores[result.you]} : ${result.scores[1 - result.you]} · ${new Date(result.terminalAt * 1000).toLocaleString()}`;
-      row.append(
-        text,
-        this.button('回放', () => this.host.send({ type: 'replay', id: result.id })),
-        this.button('随机验证', () =>
-          this.host.send({ type: 'proof', id: result.id, terminal: true }),
-        ),
-      );
-      list.append(row);
-    }
-    if (!page.items.length) list.textContent = '暂无对局记录。';
-    document.getElementById('dialog-cards').replaceChildren(list);
-    document.getElementById('dialog-actions').replaceChildren(
-      ...(this.snapshot.home?.current
-        ? [
-            this.button('验证当前对局随机性', () =>
-              this.host.send({ type: 'proof', id: this.snapshot.home.current.id, terminal: false }),
-            ),
-          ]
-        : []),
-      ...(page.nextCursor
-        ? [
-            this.button('下一页', () =>
-              this.host.send({ type: 'history', cursor: page.nextCursor }),
-            ),
-          ]
-        : []),
-      this.button('关闭', () => this.closeInfo()),
-    );
-    if (!dialog.open) dialog.showModal();
+    this.history.open();
   }
   replay(replay) {
     this.stopReplay();

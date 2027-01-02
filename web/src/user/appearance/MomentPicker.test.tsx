@@ -33,7 +33,7 @@ it('filters available moments while typing and resets filters without changing t
   );
   const choices = within(screen.getByRole('radiogroup', { name: copy.choose }));
   expect(choices.getAllByRole('radio')).toHaveLength(2);
-  const search = screen.getByRole('textbox', { name: copy.search });
+  const search = screen.getByRole('textbox', { name: copy.searchHint });
   await view.user.type(search, 'no matching artwork');
   expect(choices.queryAllByRole('radio')).toHaveLength(0);
   await view.user.click(screen.getByRole('button', { name: 'Reset' }));

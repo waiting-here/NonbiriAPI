@@ -126,8 +126,9 @@ func TestJSONKeepaliveEarlyAndLateFailures(t *testing.T) {
 }
 
 func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
-	for _, finalSuccess := range []bool{false, true} {
-		t.Run(fmt.Sprint(finalSuccess), func(t *testing.T) {
+	for _, lastStatus := range []int{503, 500, 522, 200} {
+		t.Run(fmt.Sprint(lastStatus), func(t *testing.T) {
+			finalSuccess := lastStatus == 200
 			f := newServiceFixture(t, nil)
 			w := &jsonHeartbeatRecorder{ResponseRecorder: httptest.NewRecorder(), heartbeat: make(chan struct{}, 1)}
 			calls, snapshots := 0, 0
@@ -143,8 +144,11 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 					t.Error("whitespace marked a billable response before upstream output")
 				}
 				status, body := 503, `{"error":{"message":"try later"}}`
-				if calls == 2 && finalSuccess {
-					status, body = 200, transportJSON(contract.TypeOpenAICompatible)
+				if calls == 2 {
+					status = lastStatus
+					if finalSuccess {
+						body = transportJSON(contract.TypeOpenAICompatible)
+					}
 				}
 				rsp := streamResponse(status, body)
 				rsp.Header.Set("Content-Type", "application/json")
@@ -161,18 +165,43 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			defer cancel()
 			perf := observability.NewPerformance()
 			handler := perf.Wrap(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
-				observability.MarkChatIdentity(r.Context())
+				observability.MarkInferenceIdentity(r.Context())
 				f.service.Chat(r.Context(), out, 1, request, nil, "application/json", "en")
 			}))
 			handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", nil))
-			var summary *observability.ChatPerformance
+			var summary *observability.InferencePerformance
 			for _, row := range perf.Drain() {
 				if row.Chat != nil {
 					summary = row.Chat
 				}
 			}
-			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 {
+			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 || summary.Other5xxResponses != nil {
 				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
+			}
+			if len(summary.RetryPreviousStatus) != 1 || summary.RetryPreviousStatus["status_503"] != 1 {
+				t.Fatalf("unexpected retry source: %v", summary.RetryPreviousStatus)
+			}
+			wantRetry := observability.InferenceRetries{Total: 1, InferenceStatuses: observability.InferenceStatuses{Status200: 1}}
+			if !finalSuccess {
+				wantRetry.RecordedAfterOK = 1
+			}
+			if summary.Retries == nil || *summary.Retries != wantRetry {
+				t.Fatalf("unexpected retry counts for final status %d: %+v", lastStatus, summary.Retries)
+			}
+			wantFailure := observability.InferenceFailureDelivery{Total: 1, AfterOK: 1}
+			switch {
+			case finalSuccess:
+				if len(summary.RecordedFailures) != 0 || summary.Other5xxFailures != nil {
+					t.Fatalf("an intermediate 503 is not a final failure: %+v", summary)
+				}
+			case lastStatus == 522:
+				if got := summary.Other5xxFailures; len(summary.RecordedFailures) != 0 || got == nil || *got != wantFailure {
+					t.Fatalf("expected a confirmed 522 after HTTP 200, got %+v", summary)
+				}
+			default:
+				if got := summary.RecordedFailures[lastStatus]; len(summary.RecordedFailures) != 1 || got == nil || *got != wantFailure || summary.Other5xxFailures != nil {
+					t.Fatalf("expected one confirmed %d after HTTP 200, got %+v", lastStatus, summary)
+				}
 			}
 			if calls != 2 || snapshots != 1 || w.Code != 200 || !json.Valid(w.Body.Bytes()) || len(f.claims.outcomes) != 2 {
 				t.Fatalf("calls=%d snapshots=%d status=%d body=%q outcomes=%+v", calls, snapshots, w.Code, w.Body.String(), f.claims.outcomes)

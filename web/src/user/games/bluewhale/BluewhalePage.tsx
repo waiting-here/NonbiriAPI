@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { blueWhaleRules } from '@shared/games/bluewhale';
 import { GameBackLink } from '../common/GameBackLink';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameToolbar } from '../common/GameToolbar';
 import { GameWallets } from '../common/GameWallets';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
@@ -58,6 +59,7 @@ function HarborPage({ userID }: { userID: string }) {
     refetchOnReconnect: !paused,
   });
   const closedID = latest.data?.pending_closure?.id;
+  useRankingDestination(snapshot.isPending || latest.isPending);
   useEffect(() => {
     if (closedID) forgetSavedVoyage(closedID);
   }, [closedID]);
@@ -147,7 +149,7 @@ function HarborPage({ userID }: { userID: string }) {
   const error = snapshot.error ?? latest.error;
   if ((!snapshot.data || latest.data === undefined) && error)
     return (
-      <main className="game-page">
+      <div className="game-page">
         <GameBackLink />
         <ErrorState
           error={error}
@@ -156,7 +158,7 @@ function HarborPage({ userID }: { userID: string }) {
             void latest.refetch();
           }}
         />
-      </main>
+      </div>
     );
   if (!snapshot.data || latest.data === undefined) return <LoadingState />;
   const previous = (latest.data.sealed ?? []).reduce<Voyage | null>(
@@ -184,7 +186,7 @@ function HarborPage({ userID }: { userID: string }) {
       };
 
   return (
-    <main className="game-page harbor-page">
+    <div className="game-page harbor-page">
       <PageHeader
         back={<GameBackLink />}
         title={title}
@@ -236,10 +238,11 @@ function HarborPage({ userID }: { userID: string }) {
       />
       {!zh && (
         <p>
-          Game in Chinese. Entry costs <GameMoney value={snapshot.data.bluewhale.price} /> per
-          voyage. Resuming or continuing into Endless is free. Each mode and challenge level has a
-          one-time reward. Open a badge with a red dot and press <span lang="zh">领取</span> (Claim)
-          for 10 donation credits. Your wallet balances stay the same.
+          Game in Chinese. Entry costs{' '}
+          <GameMoney value={snapshot.data.bluewhale.price} wrapThousands /> per voyage. Resuming or
+          continuing into Endless is free. Each mode and challenge level has a one-time reward. Open
+          a badge with a red dot and press <span lang="zh">领取</span> (Claim) for 10 donation
+          credits. Your wallet balances stay the same.
         </p>
       )}
       <iframe
@@ -283,7 +286,8 @@ function HarborPage({ userID }: { userID: string }) {
                         : formatCentis(previous.elapsed_centis)}
                     </>
                   )}{' '}
-                · {zh ? '通用积分奖励' : 'General rewards'} <GameMoney value={previous.reward} />
+                · {zh ? '通用积分奖励' : 'General rewards'}{' '}
+                <GameMoney value={previous.reward} wrapThousands />
               </>
             )}
           </p>
@@ -297,7 +301,7 @@ function HarborPage({ userID }: { userID: string }) {
               {zh ? '标准四班通关' : 'Standard cleared'} ·{' '}
               {formatCentis(previous.standard.elapsed_centis ?? 0)} · {previous.standard.score}{' '}
               {zh ? '分' : 'points'} · {zh ? '通用积分奖励' : 'General rewards'}{' '}
-              <GameMoney value={previous.standard.reward} />
+              <GameMoney value={previous.standard.reward} wrapThousands />
             </p>
           )}
         </section>
@@ -310,6 +314,6 @@ function HarborPage({ userID }: { userID: string }) {
         }
       />
       <HarborLeaderboard paused={paused} target={target} />
-    </main>
+    </div>
   );
 }

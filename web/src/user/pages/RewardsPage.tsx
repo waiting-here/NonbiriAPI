@@ -29,7 +29,7 @@ import { useUserSession } from '../data';
 import { creditHistoryKeys } from '../features/credits/queries';
 import { limitedActivityKeys } from '../features/limitedactivities/queries';
 import { stationSessionWrite } from '@shared/charityManagement';
-import { responseOutcomeUnknown } from '@shared/operations/api';
+import { responseOutcomeUnknown, tryOperationKey } from '@shared/operations/api';
 import '@shared/rewards/rewards.css';
 export function RewardsPage() {
   const session = useUserSession();
@@ -52,6 +52,7 @@ function RewardsContent({ account }: { account: string }) {
   const [unknownCode, setUnknownCode] = useState<string | null>(null);
   const unknown = unknownCode !== null && unknownCode === code.trim();
   const [error, setError] = useState<unknown>();
+  const [keyUnavailable, setKeyUnavailable] = useState(false);
   const [result, setResult] = useState<Redemption>();
   const [rejection, setRejection] = useState('');
   const [bannedUntil, setBannedUntil] = useState<number | null>(null);
@@ -59,11 +60,11 @@ function RewardsContent({ account }: { account: string }) {
   const [pages, setPages] = useState<string[]>([]);
   const assets = useQuery({
     queryKey: [...rewardKeys.user(account), 'assets'],
-    queryFn: ({ signal }) => getAssets(false, signal),
+    queryFn: ({ signal }) => getAssets({ account }, signal),
   });
   const history = useQuery({
     queryKey: [...rewardKeys.user(account), 'history', cursor],
-    queryFn: ({ signal }) => getReceipts(cursor, signal),
+    queryFn: ({ signal }) => getReceipts(cursor, account, signal),
   });
   const invalidateBalances = () => {
     void client.invalidateQueries({ queryKey: coreKeys.me(account) });
@@ -72,21 +73,21 @@ function RewardsContent({ account }: { account: string }) {
   };
   async function redeem() {
     if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
     const submitted = code.trim();
-    const operation =
-      pending.current?.code === submitted
-        ? pending.current
-        : { code: submitted, key: crypto.randomUUID() };
-    pending.current = operation;
+    const key = pending.current?.code === submitted ? pending.current.key : tryOperationKey();
     setError(undefined);
     setRejection('');
     setBannedUntil(null);
     setResult(undefined);
+    setKeyUnavailable(!key);
+    if (!key) return;
+    const operation = { code: submitted, key };
+    pending.current = operation;
+    sending.current = true;
+    setBusy(true);
     try {
       const out = await stationSessionWrite(client, 'steward', () =>
-        redeemReward(operation.code, operation.key),
+        redeemReward(operation.code, operation.key, account),
       );
       pending.current = null;
       setUnknownCode(null);
@@ -144,7 +145,10 @@ function RewardsContent({ account }: { account: string }) {
                     maxLength={64}
                     disabled={busy}
                     value={code}
-                    onChange={(e) => setCode(e.target.value)}
+                    onChange={(e) => {
+                      setKeyUnavailable(false);
+                      setCode(e.target.value);
+                    }}
                     placeholder={t('common.rewards.codePlaceholder')}
                   />
                   <Button variant="primary" type="submit" disabled={busy || !code.trim()}>
@@ -158,6 +162,7 @@ function RewardsContent({ account }: { account: string }) {
               )}
             </Field>
           </form>
+          {keyUnavailable && <Note tone="bad">{t('common.rewards.keyUnavailable')}</Note>}
           {!!error && <ErrorState error={error} />}
           {unknown && <Note tone="warn">{t('common.rewards.retryUnknown')}</Note>}
           {bannedUntil !== null && (

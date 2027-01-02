@@ -22,5 +22,5 @@ const endpointTagTones: Record<string, string> = {
 
 export function endpointTagBadgeClass(tag: string): string {
   const tone = endpointTagTones[tag];
-  return tone ? `nb-badge nb-badge--${tone}` : 'nb-badge';
+  return `nb-badge nb-badge--multiline${tone ? ` nb-badge--${tone}` : ''}`;
 }

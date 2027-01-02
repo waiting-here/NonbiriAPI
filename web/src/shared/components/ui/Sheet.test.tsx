@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { Field } from './Field';
 import { Fold } from './Fold';
 import { Sheet } from './Sheet';
 
@@ -52,6 +53,41 @@ function Harness({
 }
 
 describe('Sheet', () => {
+  it('links each field to its messages on first open, edits and reopen', () => {
+    function form(open: boolean, invalid: boolean) {
+      return (
+        <Sheet open={open} title="Add service" closeLabel="Close" onClose={() => undefined}>
+          <Field
+            label="Address"
+            help="Use the public address"
+            error={invalid ? 'Check the address' : undefined}
+          >
+            {(props) => <input {...props} />}
+          </Field>
+          <Field label="Label" help="Choose a short name">
+            {(props) => <input {...props} />}
+          </Field>
+        </Sheet>
+      );
+    }
+    const view = render(form(false, false));
+    for (const invalid of [true, false]) {
+      view.rerender(form(true, invalid));
+      const address = screen.getByRole('textbox', { name: 'Address' });
+      const label = screen.getByRole('textbox', { name: 'Label' });
+      expect(address).toHaveAccessibleDescription(
+        invalid ? 'Check the address Use the public address' : 'Use the public address',
+      );
+      expect(label).toHaveAccessibleDescription('Choose a short name');
+      view.rerender(form(true, !invalid));
+      expect(address).toHaveAccessibleDescription(
+        invalid ? 'Use the public address' : 'Check the address Use the public address',
+      );
+      expect(label).toHaveAccessibleDescription('Choose a short name');
+      view.rerender(form(false, false));
+    }
+  });
+
   it('moves focus into the sheet, keeps Tab inside and returns focus on close', async () => {
     const user = userEvent.setup();
     render(<Harness />);

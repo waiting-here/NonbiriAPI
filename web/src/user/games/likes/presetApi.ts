@@ -137,5 +137,8 @@ export async function renameCustomPreset(
     idempotencyKey: intent.key,
     expectedStatuses: [200],
   });
-  return savedPreset(result.data);
+  const item = savedPreset(result.data);
+  if (item.slot !== intent.slot || item.name !== intent.name)
+    invalidResponse('renamed custom preset');
+  return item;
 }

@@ -1,6 +1,7 @@
 import { imageUrl } from '../imageUrl';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
+import { actionLabel } from '@shared/components/actionLabel';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { FilterBar } from '@shared/components/ui/FilterBar';
@@ -23,7 +24,7 @@ const kindKeys: Record<string, string> = {
   illustration: 'user.appearance.moments.illustration',
 };
 
-export function MomentPicker() {
+export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolean) => void } = {}) {
   const appearance = useOptionalAppearance();
   const policy = useArtworkPolicy();
   const { t, i18n } = useTranslation();
@@ -50,6 +51,7 @@ export function MomentPicker() {
   const selected =
     appearance.state.selected === 'heart-moment' && appearance.state.moment === choice;
   const name = (item: typeof current) => (english ? item.nameEN : item.name);
+  const searchLabel = t('user.appearance.moments.searchHint');
   const filtered = options.filter(
     (item) =>
       (kind === 'all' || item.kind === kind) &&
@@ -61,7 +63,12 @@ export function MomentPicker() {
     <Panel className="nb-moment-picker">
       <PanelHead
         title={t('user.appearance.moments.title')}
-        description={t('user.appearance.moments.description')}
+        description={
+          <Trans
+            i18nKey="user.appearance.moments.description"
+            components={{ term: <span className="nb-moment-term" /> }}
+          />
+        }
       />
       <PanelBody>
         {appearance.pending && <LoadingState />}
@@ -102,10 +109,20 @@ export function MomentPicker() {
               }
               onClick={() => {
                 setError(null);
-                void appearance.select('heart-moment', choice).catch(setError);
+                void appearance.select('heart-moment', choice).then(() => {
+                  setChoice(undefined);
+                  onDraftChange?.(false);
+                }, setError);
               }}
             >
-              {t(selected ? 'user.appearance.moments.applied' : 'user.appearance.moments.apply')}
+              <span>
+                <Trans
+                  i18nKey={
+                    selected ? 'user.appearance.moments.applied' : 'user.appearance.moments.apply'
+                  }
+                  components={{ term: <span className="nb-moment-term" /> }}
+                />
+              </span>
             </Button>
           </div>
         </div>
@@ -126,12 +143,12 @@ export function MomentPicker() {
               setKind('all');
             }}
             search={
-              <Field label={t('user.appearance.moments.search')}>
+              <Field label={actionLabel(searchLabel)}>
                 {(props) => (
                   <input
                     {...props}
+                    aria-label={searchLabel}
                     value={search}
-                    placeholder={t('user.appearance.moments.searchHint')}
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 )}
@@ -158,6 +175,7 @@ export function MomentPicker() {
                   disabled={appearance.saving || !policy.allowed(momentArtworkKeys(item))}
                   onChange={() => {
                     setChoice(item.key);
+                    onDraftChange?.(true);
                     setError(null);
                   }}
                 />

@@ -20,6 +20,21 @@ has passed.
 
 ## Stable candidate
 
+- Use two tabs for the same login, then change accounts in one tab while a
+  read in the other is still pending. Check delayed responses, MFA, log
+  exports, donations and chargeable actions. Verify the login cookie is
+  issued only at sign-in, idle expiry still applies, logout still revokes
+  access and existing browser audit associations remain available for review.
+  Check the default and site-specific privacy text in both languages.
+- Load activities with an interrupted response, a silent stream and a
+  permission denial. Check retry and navigation with two pages open.
+  Confirm that a Thursday entry with too few general credits explains the
+  shortfall and leaves the balance and attempt count unchanged. Test touch
+  input on a short screen with the draw bar in and out of the viewport.
+- Change the viewport and text size separately with keyboard focus on a
+  failed log search. Keep the message and retry action in view. Move focus
+  elsewhere during the next retry and verify that it stays there.
+
 - Test model selection with one declared operation unavailable, one usable
   only by another account and one available through conversion. Carry the
   selected operation into setup and debugging. Compare full routes and
@@ -44,7 +59,8 @@ has passed.
 
 - On schema 65, verify the converter preserves existing Fat Fish levels and active tickets. Check that automatic sampling changes default to off, that historical records retain unknown values, and that cancelling the index rebuild rolls back the entire transaction.
 - For sources on schema 64 or earlier, export any Fat Fish designs you want to keep. Check the affected counts in `fat_fish_reset` and verify the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65). Verify ticket refunds to the original players, unchanged settled payments and rewards, removal of designs and progress, and a closed activity with no schedule. Check that a second run preserves new play.
-- Validate fresh/exact-current v1.6.2 schema 66 startup and the registered offline
+- Validate fresh v1.6.3 startup and a direct restart on an exact v1.6.2 database.
+  Check schema 66, the `v1.6.2` marker, manifest and DDL hash. Verify the registered offline
   conversions from each released database layout used by v1.3.10 through v1.6.1. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,

@@ -1,7 +1,15 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectWholeWords,
+  expectSingleLineActions,
+  withEnlargedView,
+} from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertVisibleTabRoundTrip,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -10,6 +18,13 @@ import {
 } from './support';
 
 type Role = 'admin' | 'user' | 'steward';
+function logExportControl(page: Page, role: Role, format: string) {
+  return page.locator(
+    role === 'admin'
+      ? '.log-export a[download][href*="export.' + format + '"]'
+      : '.log-export button[data-download="' + format + '"]',
+  );
+}
 const usage = {
   uncached_input_tokens: '0',
   cache_write_input_tokens: '0',
@@ -174,7 +189,395 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
+for (const locale of ['zh', 'en'] as const) {
+  test(`steward result badges keep longer words together under zoom (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 390);
+    const cases = [
+      [
+        429,
+        'rate_limited',
+        'model',
+        'the model connection has reached both its per-minute and concurrent request limits',
+      ],
+      [
+        429,
+        'rate_limited',
+        'model',
+        'the model connections were unavailable for different reasons',
+      ],
+      [
+        503,
+        'service_unavailable',
+        'model',
+        'the request deadline expired while waiting for a model connection',
+      ],
+      [503, 'unbound_model', 'model', 'the model usage budget could not cover this request'],
+      [500, 'internal', 'request', 'the accounting service has no room for a new reservation'],
+      [
+        503,
+        'service_unavailable',
+        'request',
+        'the accounting service was busy while processing this request',
+      ],
+    ] as const;
+    const data = cases.map(([caller_status, caller_error_code, field, reason], index) => ({
+      ...row('steward', 2),
+      id: requestID(index + 1),
+      caller_result_class: 'failed',
+      attempt_count: '0',
+      usage: { ...usage, total_tokens: '0', output_tokens: '0' },
+      caller_status,
+      caller_error_code,
+      requested_streaming: [null, true, false][index % 3],
+      rejection_detail: { field, reason },
+    }));
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs&from=&to=');
+    const badges = page.locator('.log-table .log-result .nb-badge');
+    const zh = locale === 'zh';
+    await expect(badges).toHaveText(
+      zh
+        ? [/频率和并发/, /多种原因/, /等待模型连接/, /额度不足/, /预留空间不足/, /记账服务繁忙/]
+        : [
+            /concurrency/,
+            /different reasons/,
+            /waiting for a model connection/,
+            /model quota/,
+            /accounting reservation/,
+            /Accounting service busy/,
+          ],
+    );
+    const modes = page.locator('.log-model__kind');
+    await expect(modes.first()).toContainText(zh ? '请求方式未知' : 'Request mode unknown');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await expectWholeWords(
+        badges,
+        '[A-Za-z]{3,}|429|503|500|模型|连接|频率|并发|上限|多种|原因|不可用|额度|预留|空间|不足|繁忙|等待|超时',
+      );
+      if (zh) await expectWholeWords(modes, '请求|方式|未知|非流式|流式');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
+  });
+}
+test('a narrow log filter keeps the entire site UTC offset together', async ({ page }) => {
+  const { origin, guard } = await prepare(page, 'steward', 'zh', 390);
+  await mockJson(page, {
+    origin,
+    method: 'GET',
+    path: '/api/steward/time-context',
+    body: { mode: 'site', offset_minutes: -210 },
+  });
+  await page.route(origin + '/api/steward/logs?*', (route) =>
+    route.fulfill({ json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) } }),
+  );
+  await page.goto(origin + '/steward?tab=logs&from=&to=');
+  const notice = page.locator('.log-filters .time-context-notice');
+  await expect(notice).toContainText('UTC-03:30');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(notice, 'UTC-03:30');
+  });
+  guard.assertNone();
+});
+
+for (const locale of ['zh', 'en'] as const) {
+  test('steward can read and cancel a log refresh under zoom in ' + locale, async ({ page }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 390);
+    const job = { status: 'running', search_id: 'refresh' };
+    const list = { data: [row('steward', 2)], next_cursor: null, pagination: windowFor(1, 1, 20) };
+    let reads = 0;
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      ++reads === 2 ? route.fulfill({ status: 202, json: job }) : route.fulfill({ json: list }),
+    );
+    await page.route(origin + '/api/steward/log-searches/refresh**', (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 204 })
+        : route.fulfill({ status: 202, json: job }),
+    );
+    await page.goto(origin + '/steward?tab=logs&from=&to=');
+    const tools = page.locator('.log-results-tools');
+    const feedback = tools.locator('[data-log-search-state]');
+    const action = feedback.getByRole('button');
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'complete');
+    await tools.getByRole('button', { name: locale === 'zh' ? '刷新' : 'Refresh' }).click();
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'long');
+    await expect(feedback).toContainText(locale === 'zh' ? '上一次' : 'earlier results');
+    await withEnlargedView(page, 280, 'both', async () => {
+      const trigger = tools.locator('.log-export summary');
+      await trigger.press('Enter');
+      await expectWholeWords(tools.locator('.log-export button'));
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    });
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(tools.locator('[data-log-search-state], .log-results-notice'));
+      if (locale === 'zh') await expectSingleLineActions(action);
+      await action.click();
+      await expect(feedback).toHaveAttribute('data-log-search-state', 'canceled');
+      if (locale === 'zh') await expectSingleLineActions(action);
+      await action.click();
+    });
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'complete');
+    await expect(tools.locator('.log-results-notice')).toHaveCount(0);
+    expect(reads).toBe(3);
+    guard.assertNone();
+  });
+}
+
 for (const role of ['user', 'admin', 'steward'] as const) {
+  if (role !== 'user') {
+    test(role + ' can read and close missing log records inside the panel', async ({ page }) => {
+      const { origin, guard } = await prepare(page, role, role === 'steward' ? 'zh' : 'en', 390);
+      const api = role === 'admin' ? '/admin/api' : '/api/steward';
+      await page.route(origin + api + '/logs?*', (route) =>
+        route.fulfill({
+          headers: { 'X-Nonbiri-Log-Window': '1799999101,1800000001' },
+          json: { data: [row(role, 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+        }),
+      );
+      await mockJson(page, {
+        origin,
+        method: 'GET',
+        path: api + '/logs/diagnostic-capacity',
+        body: {
+          budget_bytes: 2097152,
+          used_bytes: 1000,
+          capacity_omissions: 2,
+          unavailable: 0,
+          current_missing: 1,
+        },
+      });
+      const reads: string[] = [];
+      await page.route(origin + api + '/diagnostics?*', (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params.get('storage') + ' ' + params.get('lookback_hours'));
+        return route.fulfill({
+          json: { data: [], next_before: null, from: 1800000001 - 30 * 86400, to: 1800000001 },
+        });
+      });
+      await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
+      const fold = page.locator('.log-storage');
+      await fold.locator('details > summary').first().click();
+      const toggle = fold.locator('.nb-fold__body > button').first();
+      const check = async () => {
+        await expectControlsInFrame(toggle, '.log-storage');
+        await expectWholeWords(toggle, '[A-Za-z]{3,}|查看|收起|保存|记录');
+      };
+      await withEnlargedView(page, 390, 'page', async () => {
+        await check();
+        expect(reads).toHaveLength(0);
+        await toggle.click();
+        await expect(fold.locator('.independent-diagnostics')).toBeVisible();
+        await expect.poll(() => reads).toEqual(['missing 720']);
+        await check();
+      });
+      await withEnlargedView(page, 320, 'both', async () => {
+        await check();
+        await expectControlsInFrame(fold.locator('.independent-diagnostics'), '.log-storage');
+        await toggle.click();
+        await expect(fold.locator('.independent-diagnostics')).toHaveCount(0);
+        await check();
+      });
+      guard.assertNone();
+    });
+  }
+
+  test(
+    role + ' keeps log downloads inside a narrow screen at large text sizes',
+    async ({ page }) => {
+      const locale = role === 'steward' ? 'zh' : 'en';
+      const { origin, guard } = await prepare(page, role, locale, 320);
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      await page.route(origin + path + '?*', async (route) =>
+        route.fulfill({
+          headers: { 'X-Nonbiri-Log-Window': '1799999101,1800000001' },
+          json: { data: [row(role, 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+        }),
+      );
+      await page.goto(origin + (role === 'steward' ? '/steward?tab=logs' : '/logs'));
+      const trigger = page.locator('.log-export summary');
+      const panel = page.locator('.log-export .nb-more__menu');
+      await expect(trigger).toBeVisible();
+      const visibleTargets = () =>
+        panel.evaluate((node) =>
+          Array.from(node.querySelectorAll('button, a[download]'), (item) => {
+            const r = item.getBoundingClientRect();
+            return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }),
+        );
+      for (const mode of ['page', 'both'] as const) {
+        await withEnlargedView(page, 568, mode, async () => {
+          await page.setViewportSize({ width: 568, height: 320 });
+          await trigger.evaluate((node) =>
+            node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+          );
+          await trigger.click();
+          expect(await visibleTargets()).toEqual([true, true]);
+          expect(
+            await panel.evaluate((el) => el.scrollHeight - el.clientHeight),
+          ).toBeLessThanOrEqual(1);
+          await page.keyboard.press('Escape');
+          await expect(trigger).toBeFocused();
+          await expect(panel).toBeHidden();
+        });
+      }
+      await withEnlargedView(page, 320, 'both', async () => {
+        const tools = page.locator('.log-results-tools');
+        await expectControlsInFrame(
+          tools.locator('.log-results-actions > button, summary'),
+          '.log-results-tools',
+        );
+        await trigger.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        );
+        await trigger.press('Enter');
+        expect(await visibleTargets()).toEqual([true, true]);
+        const formats = panel.locator('button, a[download]');
+        await expect(formats).toHaveCount(2);
+        await expectControlsInFrame(formats, '.log-panel');
+        await expectWholeWords(formats);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+        await expect(panel).toBeHidden();
+      });
+      await page.evaluate(() => document.fonts.ready);
+      for (const [width, height, font] of [
+        [320, 568, 28],
+        [568, 320, 20],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await trigger.evaluate((node, f) => {
+          document.documentElement.style.fontSize = f + 'px';
+          node.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }, font);
+        await trigger.press('Enter');
+        await expect(panel).toBeVisible();
+        const bounds = await panel.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+        // Tab can scroll a clipped item into view. Check the initial tap
+        // targets before moving focus or scrolling the menu.
+        expect(await visibleTargets()).toEqual([true, true]);
+        if (locale === 'zh' && width === 320) {
+          for (const format of ['csv', 'json']) {
+            const rows = await logExportControl(page, role, format).evaluate((item) => {
+              const text = item.firstChild!;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              range.setStart(text, text.textContent!.indexOf('（'));
+              return new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size;
+            });
+            expect(rows).toBe(1);
+          }
+        }
+        // A layout change above the open disclosure can move both targets
+        // outside the viewport without causing any horizontal overflow.
+        if (width > height) {
+          await page.setViewportSize({ width: height, height: width });
+          await expect.poll(visibleTargets, { timeout: 2000 }).toEqual([true, true]);
+        }
+        for (const format of ['csv', 'json']) {
+          const action = logExportControl(page, role, format);
+          await page.keyboard.press('Tab');
+          await expect(action).toBeFocused();
+          await expect
+            .poll(() =>
+              action.evaluate((item) => {
+                const box = item.getBoundingClientRect();
+                return (
+                  item.scrollWidth <= item.clientWidth + 1 &&
+                  item.contains(
+                    document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+                  )
+                );
+              }),
+            )
+            .toBe(true);
+        }
+        await page.keyboard.press('Escape');
+        await expect(panel).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(trigger).toBeInViewport({ ratio: 0.95 });
+        await expect
+          .poll(() =>
+            trigger.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }),
+          )
+          .toBe(true);
+      }
+      guard.assertNone();
+    },
+  );
+
+  test(
+    role + ' filters cancelled requests by service and keeps the selection in exports',
+    async ({ page }) => {
+      const locale = role === 'admin' ? 'zh' : 'en';
+      const { origin, guard } = await prepare(page, role, locale, 320);
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      const screen = role === 'steward' ? '/steward?tab=logs&' : '/logs?';
+      const queries: URLSearchParams[] = [];
+      await page.route(origin + path + '?*', async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        queries.push(query);
+        const data = [
+          { ...row(role, 1), caller_result_class: 'cancelled', caller_status: null },
+          row(role, 3),
+        ].filter((r) => !query.has('outcome') || r.caller_result_class === query.get('outcome'));
+        await route.fulfill({
+          json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 10) },
+        });
+      });
+      const expected: Record<string, string> = {
+        operation: 'embeddings',
+        ...(role === 'user' ? {} : { error_phase: 'wait_headers' }),
+      };
+      await page.goto(origin + screen + new URLSearchParams({ ...expected, page_size: '10' }));
+      const outcome = page.getByTestId('log-filters').locator('select[name=outcome]');
+      await expect(outcome).toHaveValue('');
+      await expect(page.locator('[data-log-search-state=complete]')).toBeVisible();
+      await outcome.selectOption('cancelled');
+      const label = locale === 'zh' ? '已取消' : 'Cancelled';
+      await expect(outcome.locator('option:checked')).toHaveText(label);
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(1);
+      await expect(page.locator('.log-table')).toContainText(label);
+      expect(Object.fromEntries(queries.at(-1)!)).toMatchObject({
+        ...expected,
+        page: '1',
+        outcome: 'cancelled',
+      });
+      await expectPageToFit(page);
+      await page.locator('.log-export summary').click();
+      for (const format of ['csv', 'json']) {
+        const href = await logExportControl(page, role, format).getAttribute(
+          role === 'admin' ? 'href' : 'value',
+        );
+        const query = new URL(href!, origin).searchParams;
+        expect(Object.fromEntries(query)).toMatchObject({ ...expected, outcome: 'cancelled' });
+        expect(query.has('page')).toBe(false);
+      }
+      await page.reload();
+      await expect(outcome).toHaveValue('cancelled');
+      await expect(page.locator('.log-table')).toContainText(label);
+      await outcome.selectOption('failed');
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(0);
+      await outcome.selectOption('');
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(2);
+      expect(queries.at(-1)?.has('outcome')).toBe(false);
+      guard.assertNone();
+    },
+  );
+
   test(
     role + ' preserves rejected filters and drafts while filtering from a request',
     async ({ page }) => {
@@ -202,6 +605,17 @@ for (const role of ['user', 'admin', 'steward'] as const) {
         (url) => url.origin === origin && url.pathname.startsWith(path),
         async (route) => {
           const url = new URL(route.request().url());
+          if (role !== 'admin' && url.pathname === path + '/export.csv') {
+            expect(route.request().headers()['x-expected-user-id']).toBeTruthy();
+            return route.fulfill({
+              status: 200,
+              headers: {
+                'content-type': 'text/csv',
+                'content-disposition': 'attachment; filename="nonbiri-logs.csv"',
+              },
+              body: 'request_id\n',
+            });
+          }
           if (url.pathname === path + '/' + request.id)
             return route.fulfill({
               json: {
@@ -234,7 +648,7 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await lookup.press('Enter');
       const dialog = page.getByRole('dialog');
       const choose = dialog.getByRole('button', { name: 'Filter by this value' });
-      await dialog.getByText('Technical information', { exact: true }).click();
+      await clickDisclosure(dialog.getByText('Technical information', { exact: true }));
       await choose.click();
       await expect(dialog).toHaveCount(0);
       await expect(code).toHaveValue('invalid_request');
@@ -251,7 +665,7 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await other.fill(role === 'user' ? 'unsubmitted' : '17');
       await code.fill('pending');
       await page.locator('.log-table [data-inspect-id]').click();
-      await dialog.getByText('Technical information', { exact: true }).click();
+      await clickDisclosure(dialog.getByText('Technical information', { exact: true }));
       await choose.click();
       await expect(dialog).toHaveCount(0);
       await expect(code).toHaveValue('pending');
@@ -266,14 +680,21 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       expect(new URL(page.url()).searchParams.has('error_code')).toBe(false);
       const trigger = page.locator('.log-export summary');
       await trigger.click();
-      const anchor = page.locator('.log-export a[download][href*="export.csv"]');
+      const anchor = logExportControl(page, role, 'csv');
       await trigger.press('Tab');
       await expect(anchor).toBeFocused();
+      const transfer =
+        role === 'admin'
+          ? undefined
+          : page.waitForRequest((r) => new URL(r.url()).pathname === path + '/export.csv');
       const download = page.waitForEvent('download');
       await anchor.click();
-      // Native Chromium downloads can bypass page routes, so inspect the
-      // browser's own download URL instead of a synthetic response name.
-      const file = new URL((await download).url());
+      const result = await download;
+      if (transfer) {
+        expect(result.suggestedFilename()).toBe('nonbiri-logs.csv');
+        expect(await result.failure()).toBeNull();
+      }
+      const file = new URL(transfer ? (await transfer).url() : result.url());
       await expect(trigger).toBeFocused();
       expect(file.origin + file.pathname).toBe(origin + path + '/export.csv');
       expect([...file.searchParams]).toHaveLength(4);
@@ -340,9 +761,9 @@ for (const role of ['user', 'admin', 'steward'] as const) {
       await expect(preview).toHaveAttribute('aria-expanded', 'false');
       await page.getByText('Export ▾').click();
       for (const format of ['csv', 'json']) {
-        const target = await page
-          .locator('a[download][href*="logs/export.' + format + '"]')
-          .getAttribute('href');
+        const target = await logExportControl(page, role, format).getAttribute(
+          role === 'admin' ? 'href' : 'value',
+        );
         expect(new URL(target!, origin).searchParams.get(field)).toBe(value);
       }
       await page.goBack();
@@ -358,6 +779,59 @@ for (const role of ['user', 'admin', 'steward'] as const) {
     },
   );
 }
+
+test('personal logs wait for a verified session and retry without losing the requested page', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'user', 'en', 393);
+  let checks = 0;
+  const seen: string[] = [];
+  let finishRetry!: () => void;
+  const retryGate = new Promise<void>((resolve) => {
+    finishRetry = resolve;
+  });
+  await page.route(origin + '/api/session', async (route) => {
+    checks++;
+    if (checks > 2) return route.fallback();
+    if (checks === 2) await retryGate;
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: 'service_unavailable', message: 'Unable to read your session.' } },
+    });
+  });
+  await page.route(origin + '/api/logs?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    seen.push([params.get('operation'), params.get('page')].join('/'));
+    const data = Array.from({ length: 20 }, (_, index) => row('user', index + 61));
+    return route.fulfill({
+      json: { data, next_cursor: null, pagination: windowFor(100, 4, 20) },
+    });
+  });
+  await page.goto(origin + '/logs?operation=chat_completions&page=4');
+  const issue = page.getByRole('alert').filter({ hasText: 'Unable to read your session.' });
+  const retry = issue.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  expect(seen).toEqual([]);
+  await retry.press('Enter');
+  await expect.poll(() => checks).toBe(2);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeFocused();
+  await page.keyboard.press('Space');
+  expect(checks).toBe(2);
+  expect(seen).toEqual([]);
+  finishRetry();
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  expect(seen).toEqual([]);
+  await page.keyboard.press('Space');
+  await expect.poll(() => seen).toEqual(['chat_completions/4']);
+  await expect(issue).toHaveCount(0);
+  await expect(page.getByLabel('Model', { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('page')).toBe('4');
+  expect(checks).toBe(3);
+  guard.assertResourceErrors([503, 503]);
+});
 
 test('cold opening personal logs replaces a legacy private model once and restores it on forward', async ({
   page,
@@ -445,23 +919,61 @@ test('cold opening personal logs replaces a legacy private model once and restor
   expect(seen.every((value) => value === marker)).toBe(true);
 });
 
-for (const role of ['admin', 'steward'] as const) {
-  test(role + ' log inspector preserves list width and restores row focus', async ({ page }) => {
-    const { origin } = await prepare(page, role, 'en', 3840);
+for (const [role, locale] of [
+  ['admin', 'en'],
+  ['steward', 'en'],
+  ['steward', 'zh'],
+] as const) {
+  test(`${role} log inspector preserves list width and restores row focus in ${locale}`, async ({
+    page,
+  }) => {
+    const { origin } = await prepare(page, role, locale, 3840);
+    const zh = locale === 'zh';
     const path = role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
     const rows = [1, 2].map((v) => row(role, v, role === 'steward'));
+    Object.assign(rows[1], {
+      caller_result_class: 'failed',
+      caller_error_code: 'upstream',
+      caller_status: 502,
+      attempt_count: '1',
+      usage: {
+        ...usage,
+        usage_unknown: true,
+        total_tokens: '0',
+        output_tokens: '0',
+        charge: '1234567.891',
+      },
+    });
+    const reportedError = {
+      ...attempt(role, 1),
+      upstream_code: 'rate_limit_exceeded',
+      error_diagnostics: {
+        category: 'upstream',
+        phase: 'upstream_response',
+        code: 'upstream_error',
+        headers_received: true,
+        upstream_status: 200,
+        protocol_complete: false,
+      },
+    };
     await page.route('**' + path + '**', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === path)
         return route.fulfill({
           json: { data: rows, next_cursor: null, pagination: windowFor(2, 1, 20) },
         });
+      if (url.pathname === path + '/' + rows[1].id + '/source')
+        return route.fulfill({ contentType: 'application/json', body: 'null' });
       const selected = rows.find((entry) => path + '/' + entry.id === url.pathname);
       if (selected)
         return route.fulfill({
           json: {
             request: selected,
-            attempts: { data: [attempt(role, 1)], next_cursor: null },
+            delivery: { http_status: 200, bytes: 12345, failed: false },
+            attempts: {
+              data: [selected === rows[1] ? reportedError : attempt(role, 1)],
+              next_cursor: null,
+            },
             attempt_pagination: windowFor(1, 1, 20),
           },
         });
@@ -471,20 +983,29 @@ for (const role of ['admin', 'steward'] as const) {
     const first = page.locator('[data-inspect-id="' + rows[0].id + '"]');
     await first.focus();
     await page.keyboard.press('Enter');
+    const workspace = page.locator('.log-panel .inspection-workspace');
+    const reader = page.getByRole('dialog');
+    const title = reader.getByRole('heading', { name: new RegExp(rows[0].id) });
+    const delivery = zh ? '请求结果与响应交付' : 'Request outcome and delivery';
+    const toggle = reader.getByText(delivery, { exact: true });
+    await clickDisclosure(toggle);
+    const labels = reader.getByRole('region', { name: delivery }).locator('dt');
+    await expect(labels).toHaveCount(3);
     for (const [width, zoom] of [
       [3840, 1],
       [1920, 1],
       [1440, 1],
       [1440, 2],
       [390, 1],
+      [378, 1],
     ]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate((value) => {
         document.documentElement.style.zoom = String(value);
       }, zoom);
-      const workspace = page.locator('.log-panel .inspection-workspace');
-      const reader = page.getByRole('dialog');
       await expect(reader).toBeVisible();
+      await expectWholeWords(title, zh ? '日志详情' : 'Log details');
+      await expectWholeWords(labels, zh ? 'HTTP 状态|字节' : undefined);
       await expect
         .poll(() =>
           workspace.evaluate((node) =>
@@ -495,14 +1016,261 @@ for (const role of ['admin', 'steward'] as const) {
       expect(
         await reader.evaluate((node) => node.scrollWidth - node.clientWidth),
       ).toBeLessThanOrEqual(1);
+      const box = (await reader.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(-1);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
     }
-    await page.getByRole('button', { name: 'Next record' }).click();
-    await expect(page.getByRole('dialog')).toContainText(rows[1].id);
-    await page.getByRole('button', { name: 'Previous record' }).click();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await withEnlargedView(page, 644, 'both', async () => {
+      const values = reader.getByRole('region', { name: delivery }).locator('dd');
+      await expectWholeWords(values, zh ? '成功|200' : undefined);
+      expect(
+        await values.evaluateAll((items) =>
+          items.every((item) => item.scrollWidth <= item.clientWidth + 1),
+        ),
+      ).toBe(true);
+    });
+    // A 280px window can lose two 15px gutters to the page and the scrolling sheet.
+    await withEnlargedView(page, 250, 'both', async () => {
+      await expectWholeWords(title, zh ? '日志|详情' : 'Log|details');
+      await expectWholeWords(toggle, zh ? '请求|交付' : undefined);
+      await expectWholeWords(labels, zh ? 'HTTP|状态|字节' : undefined);
+      await expectWholeWords(
+        reader.locator('.nb-sheet__foot button'),
+        zh ? '上一条|下一条|记录' : undefined,
+      );
+      await expectWholeWords(
+        reader.locator('.log-detail-content > button'),
+        zh ? '复制|本页|请求|摘要' : undefined,
+      );
+    });
+    await page.getByRole('button', { name: zh ? '下一条记录' : 'Next record' }).click();
+    await expect(reader).toContainText(rows[1].id);
+    const warning = reader.locator('.failure-diagnostics .nb-note');
+    await expect(warning).toContainText(zh ? '随后在响应中报告错误' : 'then reported an error');
+    await withEnlargedView(page, 250, 'both', async () => {
+      const notice = reader.locator('.log-detail-content > .nb-note');
+      await expect(notice).toContainText('HTTP 200');
+      await expect(notice).toContainText('1,234,567.891');
+      await expectWholeWords(notice.locator('p'), 'HTTP\\s200|[0-9]{3}');
+      await expectWholeWords(
+        notice.locator('strong, p'),
+        zh ? '失败|发送|回复|状态码|本站|最终|核对|调用费|积分|服务商|用量|付费' : undefined,
+      );
+      const facts = reader.locator('.log-detail-facts');
+      const source = facts.getByText(
+        zh ? '没有已记录的来源详情。' : 'No source details recorded.',
+        { exact: true },
+      );
+      await expectWholeWords(source, zh ? '记录|来源|详情' : undefined);
+      const charge = facts.locator('dd > .nb-amount');
+      await expect(charge).toHaveText('1,234,567.891');
+      await expectWholeWords(charge, '[0-9]+');
+      await expectWholeWords(facts.locator('.status-badge'));
+      if (!zh) {
+        await expectWholeWords(facts.getByText('Call processing', { exact: true }));
+        await expectWholeWords(facts.locator('dd').filter({ hasText: 'chat completions' }));
+      }
+      expect(
+        await facts
+          .locator('dd')
+          .evaluateAll((items) =>
+            items
+              .filter((item) => item.scrollWidth > item.clientWidth + 1)
+              .map((item) => item.textContent),
+          ),
+      ).toEqual([]);
+      expect(
+        await reader.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      await expectWholeWords(
+        warning.locator('strong,p'),
+        zh ? '上游|随后|报告|错误|环节|响应|重试|HTTP|200' : undefined,
+      );
+      await expectWholeWords(
+        reader.locator('.failure-diagnostics:has(> .nb-note) > dl dt'),
+        zh ? '确认|上游|HTTP|状态|协议|完成' : undefined,
+      );
+      expect(
+        await warning.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+    await page.getByRole('button', { name: zh ? '上一条记录' : 'Previous record' }).click();
+    await page.getByRole('button', { name: zh ? '关闭' : 'Close', exact: true }).click();
     await expect(first).toBeFocused();
   });
 }
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`attempt totals stay readable in log rows and enlarged cards (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 320);
+    const rows = ['1', '0', '23'].map((attempt_count, i) => {
+      const record = row('steward', i + 1);
+      return { ...record, attempt_count, completed_at: record.started_at + (i === 2 ? 1248 : i) };
+    });
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs');
+    const totals = page.locator('.log-table td[data-column="elapsed"] .nb-sub');
+    await expect(totals).toHaveText(
+      locale === 'zh'
+        ? ['尝试 1 次', '尝试 0 次', '尝试 23 次']
+        : ['1 attempt', '0 attempts', '23 attempts'],
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const elapsed = page.locator('.log-table td[data-column="elapsed"]');
+    await expect(elapsed.last()).toContainText(locale === 'zh' ? '1248 秒' : '1248 seconds');
+    await expectWholeWords(elapsed, '\\d+\\s+(?:秒|seconds?|次|attempts?)');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(totals, '\\d+\\s+(?:次|attempts?)');
+      await expectControlsInFrame(totals, 'td');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
+  });
+}
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`enlarged log cards keep operation and action labels readable (${locale})`, async ({
+    page,
+  }) => {
+    const { origin, guard } = await prepare(page, 'steward', locale, 320);
+    const rows = [
+      { ...row('steward', 1), requested_streaming: null },
+      {
+        ...row('steward', 2),
+        requested_streaming: false,
+        automatic_actions: ['short_content_suspension', 'short_content_deduction'],
+      },
+      { ...row('steward', 3), route_kind: 'charity_audio_transcriptions' },
+    ];
+    await page.route(origin + '/api/steward/logs?*', (route) =>
+      route.fulfill({
+        json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
+      }),
+    );
+    await page.goto(origin + '/steward?tab=logs');
+    const operations = page.locator('.log-table td[data-column="model"]');
+    const results = page.locator('.log-table td[data-column="result"]');
+    await expect(operations).toHaveCount(3);
+    await expect(operations.nth(1)).toContainText(locale === 'zh' ? '非流式' : 'Non-streaming');
+    await expect(results.nth(1)).toContainText(locale === 'zh' ? '短请求扣分' : 'deduction');
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(operations, '非流式|请求方式未知|语音转写|[A-Za-z]{3,}');
+      await expectWholeWords(results, '处罚情况未知|短请求扣分|[A-Za-z]{3,}');
+      await expectPageToFit(page);
+    });
+    guard.assertNone();
+  });
+}
+
+test('enlarged log cards keep the charge and its credit unit together', async ({ page }) => {
+  const { origin, guard } = await prepare(page, 'steward', 'zh', 320);
+  await page.route(origin + '/api/steward/logs?*', (route) =>
+    route.fulfill({
+      json: { data: [row('steward', 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+    }),
+  );
+  await page.goto(origin + '/steward?tab=logs');
+  const charge = page.locator('.log-table td[data-column="charge"]');
+  await expect(charge).toBeVisible();
+  await expect(charge).toHaveAttribute('data-label', /积分/);
+  for (const width of [320, 305]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      // The card heading comes from ::before and has no text node to select with Range.
+      const lines = await charge.evaluate((cell) => {
+        const label = getComputedStyle(cell, '::before');
+        return parseFloat(label.height) / parseFloat(label.lineHeight);
+      });
+      expect(lines).toBeCloseTo(1, 1);
+      await expectPageToFit(page);
+    });
+  }
+  guard.assertNone();
+});
+
+test('request and attempt counters and copied values fit the enlarged log inspector', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'admin', 'en', 390);
+  const input = '9007199254740993';
+  const measured = {
+    ...usage,
+    uncached_input_tokens: input,
+    cache_write_input_tokens: '201',
+    cache_read_input_tokens: '1010',
+    total_tokens: '9007199254742205',
+  };
+  const request = { ...row('admin', 1), usage: measured, attempt_count: '1' };
+  const path = '/admin/api/logs';
+  await page.route(origin + path + '**', (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === path) {
+      return route.fulfill({
+        json: { data: [request], next_cursor: null, pagination: windowFor(1, 1, 20) },
+      });
+    }
+    if (pathname === path + '/' + request.id) {
+      return route.fulfill({
+        json: {
+          request,
+          attempts: { data: [{ ...attempt('admin', 1), usage: measured }], next_cursor: null },
+          attempt_pagination: windowFor(1, 1, 20),
+        },
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto(origin + '/logs');
+  const summary = page.locator('.log-table .log-usage');
+  await expect(summary).toContainText('Total input 9007199254742204');
+  await expect(summary).toContainText('Cache read 1010');
+  await expect(summary).toContainText('Cache write 201');
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
+  await clickDisclosure(dialog.locator('summary').filter({ hasText: 'Service call attempts' }));
+  const groups = dialog.locator('.token-buckets');
+  await expect(groups).toHaveCount(2);
+  for (const list of await groups.all()) {
+    await expect(list.locator('li .token-bucket-label')).toHaveText([
+      'Uncached input',
+      'Cache write',
+      'Cache read',
+      'Output',
+    ]);
+    await expect(list.locator('li .mono')).toHaveText([input, '201', '1010', '1']);
+  }
+  const copies = dialog.locator('.log-attempt-facts .nb-copy-value > button');
+  await expect(copies).toHaveCount(3);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        async writeText(text: string) {
+          if (text !== '2') throw new Error('Unexpected key ID');
+        },
+      },
+    });
+    document.execCommand = () => false;
+  });
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectControlsInFrame(groups, 'dd');
+    await expectWholeWords(groups.locator('.token-bucket-label'));
+    await expectControlsInFrame(copies, 'dd');
+    await copies.nth(1).click();
+    await expect(copies.nth(1)).toHaveText('Copied');
+    await expectWholeWords(copies);
+    await expectControlsInFrame(copies, 'dd');
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+  guard.assertNone();
+});
 
 test('complete header lists fetch lazily and remain usable in light and dark desktop and mobile views', async ({
   page,
@@ -632,7 +1400,17 @@ test('complete header lists fetch lazily and remain usable in light and dark des
   await expect(response.getByRole('heading', { name: 'Response 2' })).toBeVisible();
   await expect(response.getByText('/wD+', { exact: true })).toBeVisible();
   const headerSearch = request.getByRole('searchbox');
+  const responseSearch = response.getByRole('searchbox');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await responseSearch.fill('wD+');
+    await expect(responseSearch).toHaveAccessibleDescription(/Base64/);
+    await expectControlsInFrame(responseSearch, '.nb-filter');
+    await expectSingleLineActions(response.locator('.nb-filter__actions button'), 2);
+    await expect(response.getByText('/wD+', { exact: true })).toBeVisible();
+    await responseSearch.fill('');
+  });
   await headerSearch.fill('full-tail');
+  await expect(headerSearch).toHaveAccessibleDescription(/Base64/);
   await headerSearch.focus();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -801,7 +1579,22 @@ for (const scenario of [
       .filter({ has: page.locator('.log-attempts') });
     await expect(firstAttempt).toBeInViewport();
     await expect(results).toBeFocused();
-    await dialog.locator('.log-attempt-summary button').first().click();
+    const attempts = dialog.getByRole('list', {
+      name: locale === 'zh' ? '本页尝试摘要' : 'Attempts on this page',
+    });
+    const failure = attempts.getByRole('button', { name: /HTTP 503/ });
+    await expect(attempts.getByRole('listitem')).toHaveCount(10);
+    await withEnlargedView(page, 320, 'both', async () => {
+      const labels = '第 \\d+ 次调用|Attempt \\d+|HTTP \\d{3}';
+      await expectWholeWords(dialog.locator('.log-attempt-heading h3'), labels);
+      await expectWholeWords(attempts.getByRole('listitem'), labels);
+      await expectControlsInFrame(failure, 'li');
+      await expectWholeWords(
+        dialog.locator('.log-detail-content > .nb-note strong'),
+        '成功|Success',
+      );
+    });
+    await failure.click();
     await expect(firstAttempt).toBeFocused();
     if (role !== 'user') await expect.poll(() => metadataReads).toEqual(['?after=0']);
     for (let step = 0; step < 2; step++) {
@@ -845,18 +1638,22 @@ for (const scenario of [
       await page.evaluate(() => scrollTo(0, 0));
       await page.locator('.log-export summary').click();
       for (const format of ['csv', 'json']) {
-        const link = page.getByRole('link', {
+        const link = page.getByRole(role === 'admin' ? 'link' : 'button', {
           name: `${locale === 'zh' ? '导出' : 'Export'} ${format.toUpperCase()}`,
         });
         await expect(link).toBeVisible();
-        const exportURL = new URL((await link.getAttribute('href'))!, origin);
+        const exportURL = new URL(
+          (await link.getAttribute(role === 'admin' ? 'href' : 'value'))!,
+          origin,
+        );
         expect(exportURL.pathname).toBe(`${path}/export.${format}`);
         expect(Object.fromEntries(exportURL.searchParams)).toEqual({
           status: '200',
         });
         expect(restored.has('from')).toBe(false);
         expect(restored.has('to')).toBe(false);
-        await expect(link).toHaveAttribute('download', '');
+        if (role === 'admin') await expect(link).toHaveAttribute('download', '');
+        else await expect(link).toHaveAttribute('data-download', format);
         await link.click({ trial: true });
         const bounds = await link.boundingBox();
         expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -884,6 +1681,87 @@ for (const scenario of [
     guard.assertNone();
   });
 
+test('long log filter selections remain readable and keyboard changes retain other filters', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'admin', 'en', 390);
+  const path = '/admin/api/logs';
+  const queries: URLSearchParams[] = [];
+  await page.route(
+    (url) => url.origin === origin && url.pathname === path,
+    async (route) => {
+      queries.push(new URL(route.request().url()).searchParams);
+      await route.fulfill({
+        json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) },
+      });
+    },
+  );
+  const filters = page.getByTestId('log-filters');
+  const operation = filters.locator('select[name="operation"]');
+  const values = {
+    outcome: 'actual_backoff',
+    operation: 'responses_input_tokens',
+    phase: 'handler',
+    error_category: 'configuration',
+    error_phase: 'tls',
+    usage_total_mismatch: 'false',
+  };
+  await page.goto(origin + '/logs?' + new URLSearchParams(values));
+  await filters.locator('.nb-filter__more > summary').click();
+  for (const [width, font] of [
+    [390, 16],
+    [320, 32],
+    [1280, 16],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((size) => {
+      document.documentElement.style.setProperty('font-size', size + 'px', 'important');
+    }, font);
+    for (const [name, value] of Object.entries(values)) {
+      const field = filters.locator('select[name="' + name + '"]');
+      await expect(field).toHaveValue(value);
+      const label = field.locator('+ .nb-wrapping-select__label');
+      await expect(label).toBeVisible();
+      expect(await label.innerText()).toBe(
+        await field.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]!.text),
+      );
+      expect(
+        await label.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el.firstChild!);
+          const arrow = el.querySelector('svg')!.getBoundingClientRect();
+          const frame = el.getBoundingClientRect();
+          return [...range.getClientRects()].every(
+            (r) =>
+              r.left >= frame.left - 1 &&
+              r.right <= arrow.left + 1 &&
+              r.top >= frame.top - 1 &&
+              r.bottom <= frame.bottom + 1,
+          );
+        }),
+      ).toBe(true);
+    }
+    if (width === 390) {
+      const outcome = filters.locator('select[name="outcome"]');
+      await outcome.selectOption('failed');
+      const short = (await outcome.boundingBox())!;
+      const long = (await operation.boundingBox())!;
+      expect(Math.abs(short.y - long.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(short.height - long.height)).toBeLessThanOrEqual(1);
+      await outcome.selectOption(values.outcome);
+    }
+    await expectPageToFit(page);
+  }
+  await operation.focus();
+  await operation.press('Home');
+  await expect(operation).toHaveValue('');
+  await expect.poll(() => queries.at(-1)?.has('operation')).toBe(false);
+  for (const [name, value] of Object.entries(values)) {
+    if (name !== 'operation') expect(queries.at(-1)?.get(name)).toBe(value);
+  }
+  guard.assertNone();
+});
+
 test('ordinary charity log detail exposes no attempt list or attempt pagination', async ({
   page,
 }) => {
@@ -907,6 +1785,7 @@ test('ordinary charity log detail exposes no attempt list or attempt pagination'
     body: { request: row('user', 1, true), caller_safe_result: { class: 'success' } },
   });
   await page.goto(`${origin}/logs`);
+  await expect(page.locator('.log-table td[data-column="elapsed"]')).toHaveText('1 second');
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog).toBeVisible();
@@ -985,11 +1864,40 @@ for (const role of ['admin', 'steward', 'user'] as const)
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
+      if (role === 'user') {
+        await page.setViewportSize({ width: 816, height: 900 });
+        const times = page.locator('.log-table tbody tr time');
+        const clock = /\d{2}:\d{2}:\d{2}\s[AP]M/;
+        await expect(times).toHaveText([clock, clock, clock]);
+        await expectWholeWords(times, clock.source);
+        expect(
+          await page
+            .locator('.log-table .nb-table-wrap')
+            .evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(1);
+      }
+      if (theme === 'light') {
+        await page.setViewportSize({ width: 320, height: 720 });
+        const requestID = page.locator('.log-lookup').getByRole('textbox', { name: 'Request ID' });
+        await assertVisibleTabRoundTrip(requestID, 10);
+        if (role === 'user') {
+          await page.evaluate(() => (document.documentElement.style.zoom = '2'));
+          await assertVisibleTabRoundTrip(requestID, 10);
+          await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+        }
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
       for (const width of [1440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await expectPageToFit(page);
         await expect(page.locator('.log-filters .nb-filter__more > summary')).toBeVisible();
         await expect(page.locator('.log-filters .nb-filter__fields')).toBeHidden();
+        if (width === 390) {
+          const outcome = await page.locator('.log-filters select[name=outcome]').boundingBox();
+          const operation = await page.locator('.log-filters select[name=operation]').boundingBox();
+          expect(Math.abs(outcome!.y - operation!.y)).toBeLessThanOrEqual(1);
+          expect(outcome!.x + outcome!.width).toBeLessThan(operation!.x);
+        }
         if (role !== 'user') {
           const filters = page.getByTestId('log-filters');
           const discord = filters.getByRole('textbox', { name: 'Discord ID', exact: true });

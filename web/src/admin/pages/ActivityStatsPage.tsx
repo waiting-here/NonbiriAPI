@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader, ErrorState, LoadingState, EmptyState } from '@shared/components/States';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
@@ -19,40 +20,48 @@ export function ActivityStatsPage() {
   const { tr } = useStatsCopy();
   const session = useAdminSession();
   const user = session.data?.admin.username;
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
   const location = useLocation();
   const query = reportParams(params);
   const search = query.toString();
   const result = useQuery({
     queryKey: ['admin', user, 'activity-stats', search],
-    queryFn: ({ signal }) => fetchReport(search, signal),
+    queryFn: async ({ signal }) => {
+      const report = await fetchReport(search, signal);
+      // A placeholder has no dataUpdatedAt. Keep the receipt with its own site clock.
+      return { report, receivedAt: Date.now() };
+    },
     enabled: !!user,
     staleTime: 60_000,
     placeholderData: (previous, entry) => (entry?.queryKey[1] === user ? previous : undefined),
   });
-  const report = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
+  const snapshot = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
+  const report = snapshot?.report;
   const retained = !result.data || result.isPlaceholderData || !!result.error;
-  // Once a replacement has failed, future edits apply to the filters that
-  // are actually on screen. Retry still uses the original failed request.
-  const applied =
-    retained && result.error && report
-      ? filtered(
-          new URLSearchParams({
+  const edit = (change: (base: URLSearchParams) => URLSearchParams) =>
+    setParams(
+      (current) => {
+        // After a failed replacement, start with the visible report. Later
+        // changes in the same render must build on the first edit.
+        if (result.error && report && current.toString() === params.toString()) {
+          const visible = new URLSearchParams({
             from: report.period.from,
             through: report.period.through,
             grain: report.grain,
-          }),
-          report.filter,
-        )
-      : query;
-  const select = (next: Criteria | null) =>
-    setParams(filtered(applied, next), { preventScrollReset: true });
-  const update = (fields: Record<string, string>) => {
-    const next = new URLSearchParams(applied);
-    for (const [key, value] of Object.entries(fields)) next.set(key, value);
-    setParams(next, { preventScrollReset: true });
-  };
-  const ready = !!result.data?.cleanup && !result.isPlaceholderData && !result.error;
+          });
+          return change(filtered(visible, report.filter));
+        }
+        return change(reportParams(current));
+      },
+      { preventScrollReset: true },
+    );
+  const select = (next: Criteria | null) => edit((base) => filtered(base, next));
+  const update = (fields: Record<string, string>) =>
+    edit((base) => {
+      for (const [key, value] of Object.entries(fields)) base.set(key, value);
+      return base;
+    });
+  const ready = !!report?.cleanup && !retained;
   useEffect(() => {
     if (!ready || location.hash !== '#cleanup') return;
     const frame = requestAnimationFrame(() => {
@@ -74,7 +83,7 @@ export function ActivityStatsPage() {
           </Button>
         }
       />
-      <QueryFeedback query={{ ...result, data: report, retained: !!report && retained }} />
+      <QueryFeedback query={{ ...result, data: snapshot, retained: !!report && retained }} />
       {result.error && (
         <div>
           <ErrorState error={result.error} onRetry={() => void result.refetch()} />
@@ -95,7 +104,7 @@ export function ActivityStatsPage() {
             <div id="activity-filters" tabIndex={-1}>
               <Filters
                 report={report}
-                receivedAt={result.dataUpdatedAt}
+                receivedAt={snapshot?.receivedAt ?? 0}
                 select={select}
                 range={(from, through) => update({ from, through })}
               />

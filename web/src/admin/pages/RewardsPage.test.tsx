@@ -1,9 +1,9 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RewardsPage } from './RewardsPage';
 
-function fixture(extra = 0) {
+function fixture(extra = 0, history?: (params: URLSearchParams) => unknown) {
   const writes: { key: string | null; body: string }[] = [];
   const reply = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -51,6 +51,8 @@ function fixture(extra = 0) {
           created_at: 1800000001,
         });
       }
+      const url = new URL(path, window.location.origin);
+      if (history && url.pathname === '/admin/api/rewards') return reply(history(url.searchParams));
       return reply({ items: [], next_cursor: '' });
     }),
   );
@@ -81,6 +83,96 @@ describe('reward management', () => {
       'true',
     );
   });
+  it.each(['form', 'filter'])(
+    'keeps the reserved filter and draft when the %s is changed first in a single render',
+    async (first) => {
+      const writes = fixture();
+      const user = await openEditor();
+      const tab = screen.getByRole('tab', { name: 'Redemption code' });
+      const broadcast = screen.getByRole('tab', { name: 'Site-wide reward' });
+      await user.click(tab);
+      fireEvent.change(screen.getByLabelText('Reward name'), { target: { value: 'Invite' } });
+      await user.click(broadcast);
+      const reserved = screen.getByRole('switch', { name: 'With reserved funds only' });
+      act(() => {
+        for (const control of first === 'form' ? [tab, reserved] : [reserved, tab]) control.click();
+      });
+      await waitFor(() => expect(reserved).toBeChecked());
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('Reward name')).toHaveValue('Invite');
+      await user.click(broadcast);
+      expect(screen.getByLabelText('Reward name')).toHaveValue('Welcome bonus');
+      expect(reserved).toBeChecked();
+      expect(writes).toHaveLength(0);
+    },
+  );
+
+  const campaign = {
+    id: 'rw_abcdefghijklmnopqrstuv',
+    title: 'Earlier broadcast',
+    kind: 'broadcast',
+    enabled: true,
+    conditions: { op: 'all' },
+    rewards: [{ asset: 'general', quantity: '10' }],
+    claimed: 1,
+    matched: 1,
+    skipped: 0,
+    pending: 0,
+    failed: 0,
+    revision: 1,
+    created_at: 1800000000,
+  };
+
+  it('keeps each delivery count with its label and shows the remaining code quota', async () => {
+    const writes = fixture(0, () => ({
+      items: [
+        { ...campaign, pending: 3, skipped: 2, matched: 6 },
+        {
+          ...campaign,
+          id: 'rw_0000000000000000000002',
+          kind: 'code',
+          title: 'Earlier code',
+          code: 'SPRING',
+          quota: 1234,
+          claimed: 234,
+        },
+      ],
+      next_cursor: '',
+    }));
+    await openEditor();
+    await screen.findByText(campaign.title);
+    for (const label of ['1 recipient', 'Pending 3', 'Failed 0', 'Skipped 2', 'Remaining 1,000'])
+      expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText('234 recipients / 1,234')).toBeVisible();
+    expect(writes).toHaveLength(0);
+  });
+
+  it('distinguishes an empty filter or page from an empty history without changing drafts', async () => {
+    const writes = fixture(0, (params) => {
+      if (params.get('kind') === 'code' || params.get('reserved') || params.get('cursor'))
+        return { items: [], next_cursor: '' };
+      return { items: [campaign], next_cursor: 'next' };
+    });
+    const user = await openEditor();
+    await screen.findByText(campaign.title);
+    await user.click(screen.getByRole('radio', { name: 'Redemption code' }));
+    expect(await screen.findByText('No matching rewards')).toBeVisible();
+    expect(screen.queryByText('No rewards yet')).not.toBeInTheDocument();
+    const reserved = screen.getByRole('switch', { name: 'With reserved funds only' });
+    await user.click(reserved);
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText(campaign.title)).toBeVisible();
+    expect(reserved).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'All' })).toBeChecked();
+    expect(document.getElementById('reward-history')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('No rewards on this page')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText(campaign.title)).toBeVisible();
+    expect(screen.getByLabelText('Reward name')).toHaveValue('Welcome bonus');
+    expect(writes).toHaveLength(0);
+  });
+
   it('keeps separate drafts and retains the full set of rules when switching AND to OR', async () => {
     fixture();
     const user = await openEditor();
@@ -100,6 +192,29 @@ describe('reward management', () => {
     fireEvent.change(screen.getAllByLabelText('Threshold')[1], { target: { value: '7' } });
     expect(screen.getAllByLabelText('Threshold')[1]).toBeInvalid();
   });
+  it('keeps the next reward when removing a middle row and the prior one at the end', async () => {
+    const writes = fixture(3);
+    const user = await openEditor();
+    const add = screen.getByRole('button', { name: 'Add reward' });
+    const remove = () => screen.getAllByRole('button', { name: 'Remove' });
+    const quantities = () => screen.getAllByLabelText('Quantity');
+    await user.click(add);
+    expect(quantities()[1]).toHaveFocus();
+    await user.click(add);
+    expect(quantities()[2]).toHaveFocus();
+    fireEvent.change(quantities()[2], { target: { value: '41' } });
+    await user.click(remove()[1]);
+    expect(quantities()[1].closest('.reward-item')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(quantities()).toHaveLength(2);
+    expect(quantities()[1]).toHaveValue('41');
+    await user.click(remove()[1]);
+    expect(quantities()[0].closest('.reward-item')).toHaveFocus();
+    expect(quantities()[0]).toHaveValue('1.010');
+    expect(remove()[0]).toBeDisabled();
+    expect(writes).toHaveLength(0);
+  });
+
   it('searches a large reward catalog and checks a quantity beyond Number precision', async () => {
     fixture(32);
     const user = await openEditor();

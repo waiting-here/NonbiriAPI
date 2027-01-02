@@ -26,17 +26,17 @@ export function FoodPayment({
   return (
     <div className="nb-stack nb-stack--sm wh-food-payment">
       <strong>
-        {t('合计', 'Total')} <Amount value={total} unit={credits} />
+        {t('合计', 'Total')} <Amount wrapThousands value={total} unit={credits} />
       </strong>
       <span>
         {t('游戏积分优先', 'Game credits first')}
         {' · '}
-        <Amount value={game} unit={t('游戏积分', 'game credits')} /> +{' '}
-        <Amount value={general} unit={t('通用积分', 'general credits')} />
+        <Amount wrapThousands value={game} unit={t('游戏积分', 'game credits')} /> +{' '}
+        <Amount wrapThousands value={general} unit={t('通用积分', 'general credits')} />
       </span>
       {shortfall > 0n && (
         <span>
-          {t('还差', 'Short by')} <Amount value={shortfall} unit={credits} />
+          {t('还差', 'Short by')} <Amount wrapThousands value={shortfall} unit={credits} />
         </span>
       )}
     </div>

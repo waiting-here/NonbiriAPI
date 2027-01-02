@@ -96,6 +96,7 @@ export function CallerKeyPanel({
   useEffect(() => {
     if (location.hash !== '#client') return;
     markOnboarding(accountId, 'client');
+    clientRef.current?.focus({ preventScroll: true });
     clientRef.current?.scrollIntoView?.({ block: 'start' });
   }, [location.hash, accountId]);
 
@@ -168,7 +169,7 @@ export function CallerKeyPanel({
         expectedGeneration,
       });
       try {
-        const result = await regenerateCallerKey(expectedGeneration, context.signal);
+        const result = await regenerateCallerKey(accountId, expectedGeneration, context.signal);
         context.assertCurrent();
         let cacheWasStale = false;
         queryClient.setQueryData<CallerKeyAuthority | undefined>(
@@ -312,6 +313,7 @@ export function CallerKeyPanel({
       <section
         className="nb-panel api-client"
         id="client"
+        tabIndex={-1}
         aria-label={text('clientTitle')}
         ref={clientRef}
       >

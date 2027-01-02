@@ -1,3 +1,4 @@
+import { hasOwn } from '../../../../shared/utils/hasOwn';
 import { forgetSavedVoyage, voyageProgressKey } from '../savedVoyage';
 import {
   course,
@@ -142,7 +143,7 @@ function read(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem(saveKey) ?? 'null');
     if (!saved) return result;
-    if (Object.hasOwn(modes, saved.mode)) result.mode = course(saved.mode);
+    if (hasOwn(modes, saved.mode)) result.mode = course(saved.mode);
     for (const key of ['express', 'voyage'] as const) {
       if (Number.isInteger(saved.levels?.[key]))
         result.levels[key] = clamp(saved.levels[key], 0, maxChallenge);

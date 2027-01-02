@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { useLocation } from 'react-router';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -65,7 +66,7 @@ function parseState(params: URLSearchParams, role: LogRole, defaultPageSize: num
   const rawRange = params.getAll('range');
   const range =
     rawRange.length === 1 &&
-    Object.hasOwn(relativeLogSeconds, rawRange[0]) &&
+    hasOwn(relativeLogSeconds, rawRange[0]) &&
     from === undefined &&
     to === undefined
       ? (rawRange[0] as RelativeLogRange)

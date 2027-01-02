@@ -1,5 +1,7 @@
-import { useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useId, useRef, useState, type RefObject } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
+import { useActivityReadRetry } from '../../components/useActivityReadRetry';
+import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SectionHead, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { Button, Note, OutcomeNote, Panel, StatusBadge } from '@shared/components/ui';
@@ -64,7 +66,7 @@ function AttendanceCard({
   const root = attendanceKeys.root(false, account);
   const operation = useRetainedOperation(
     async (input: { id: string; date: string }, key, context) => {
-      const result = await signIn(input.id, input.date, key, context.signal);
+      const result = await signIn(input.id, input.date, key, account, context.signal);
       context.commit(() =>
         client.setQueriesData<AttendancePage>({ queryKey: root }, (page) =>
           page
@@ -153,15 +155,22 @@ function AttendanceCard({
               </StatusBadge>
             </div>
             <p className="attendance-card__dates">
-              <time dateTime={period.start_date}>{period.start_date}</time>
-              <span aria-hidden="true"> — </span>
-              <time dateTime={period.end_date}>{period.end_date}</time>
-              <span aria-hidden="true"> · </span>
               <span>
-                {t('user.attendance.siteDate', {
-                  date: period.site_date,
-                  zone: formatOffset(period.timezone_offset_minutes * 60),
-                })}
+                <time dateTime={period.start_date}>{period.start_date}</time>{' '}
+                <span>
+                  <span aria-hidden="true">— </span>
+                  <time dateTime={period.end_date}>{period.end_date}</time>
+                </span>
+              </span>{' '}
+              <span>
+                <Trans
+                  i18nKey="user.attendance.siteDate"
+                  values={{
+                    date: period.site_date,
+                    zone: formatOffset(period.timezone_offset_minutes * 60),
+                  }}
+                  components={{ day: <time dateTime={period.site_date} />, offset: <span /> }}
+                />
               </span>
             </p>
             {period.description ? (
@@ -282,6 +291,20 @@ function AttendanceCard({
                 </span>
               ) : null}
             </div>
+            {preview.length < milestones.length && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="attendance-tiers-toggle"
+                aria-controls={rewardsId}
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {t(expanded ? 'attendanceDisplay.collapse' : 'attendanceDisplay.showAll', {
+                  count: milestones.length,
+                })}
+              </Button>
+            )}
             <ol
               id={rewardsId}
               className="attendance-tiers"
@@ -314,20 +337,6 @@ function AttendanceCard({
                 );
               })}
             </ol>
-            {preview.length < milestones.length && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="attendance-tiers-toggle"
-                aria-controls={rewardsId}
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {t(expanded ? 'attendanceDisplay.collapse' : 'attendanceDisplay.showAll', {
-                  count: milestones.length,
-                })}
-              </Button>
-            )}
           </div>
         </div>
       </div>
@@ -335,32 +344,75 @@ function AttendanceCard({
   );
 }
 
-export function AttendanceSection({ account }: { account: string }) {
+export function AttendanceSection({
+  account,
+  headingRef,
+  nextHeading,
+  showEmpty = false,
+  deferAnchor = false,
+}: {
+  account: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  nextHeading?: () => HTMLHeadingElement | null;
+  showEmpty?: boolean;
+  deferAnchor?: boolean;
+}) {
   const { t } = useTranslation();
   const { query, pager } = useAttendancePage(false, account);
   const assets = useQuery({
     queryKey: [...rewardKeys.user(account), 'assets'],
-    queryFn: ({ signal }) => getAssets(false, signal),
+    queryFn: ({ signal }) => getAssets({ account }, signal),
     enabled: !!account,
+  });
+  const localHeading = useRef<HTMLHeadingElement>(null);
+  const heading = headingRef ?? localHeading;
+  const listRead = useActivityReadRetry(query, heading, {
+    label: t('user.attendance.listLabel'),
+    nextHeading,
+  });
+  const assetRead = useActivityReadRetry(assets, heading, {
+    label: t('user.attendance.assetLabel'),
+    nextHeading,
   });
   const items = query.data?.items ?? [];
   const paused = query.data?.available === false;
-  if (query.data && query.data.available && query.data.total === 0) {
+  if (!showEmpty && !query.error && query.data?.available && query.data.total === 0) {
     return null;
   }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
   return (
-    <section id="attendance" className="attendance-section" aria-label={t('user.attendance.title')}>
-      <SectionHead title={t('user.attendance.title')} description={t('user.attendance.intro')} />
+    <section
+      id={deferAnchor ? undefined : 'attendance'}
+      className="attendance-section"
+      aria-label={t('user.attendance.title')}
+    >
+      <SectionHead
+        title={t('user.attendance.title')}
+        headingRef={heading}
+        description={
+          <>
+            {withWordBreaks(t('user.attendance.intro'), [
+              '同一天',
+              '可以',
+              '参加',
+              '多期',
+              '每期',
+              '单独',
+              '签到',
+              '指定',
+              '天数',
+              '奖励',
+              '自动',
+              '到账',
+            ])}
+          </>
+        }
+      />
       <div {...pager.results(t('user.attendance.title'))} className="nb-stack">
-        {query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : null}
-        {assets.error && <ErrorState error={assets.error} onRetry={() => void assets.refetch()} />}
+        {listRead.feedback ?? (query.isPending ? <LoadingState /> : null)}
+        {assetRead.feedback}
         {paused && items.length > 0 ? <Note tone="warn">{t('user.attendance.paused')}</Note> : null}
-        {query.data && items.length === 0 ? (
+        {query.data && !query.error && items.length === 0 ? (
           <EmptyState
             illustration={paused ? 'maintenance' : 'empty'}
             title={t('user.attendance.empty')}

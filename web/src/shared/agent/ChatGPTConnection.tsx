@@ -15,6 +15,7 @@ import {
   Panel,
   PanelBody,
   PanelHead,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { LoadingState } from '@shared/components/States';
 import { useOperation } from '@shared/operations/useOperation';
@@ -277,15 +278,16 @@ export function ChatGPTConnection({ account, active }: { account: string; active
               <Fields>
                 <Field label={t('common.agent.drivers.loginAccount')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={newAccount ? 'new' : 'same'}
                       disabled={busy || unresolved}
                       onChange={(event) => setNewAccount(event.target.value === 'new')}
-                    >
-                      <option value="same">{t('common.agent.drivers.sameAccount')}</option>
-                      <option value="new">{t('common.agent.drivers.switchAccount')}</option>
-                    </select>
+                      options={[
+                        { value: 'same', label: t('common.agent.drivers.sameAccount') },
+                        { value: 'new', label: t('common.agent.drivers.switchAccount') },
+                      ]}
+                    />
                   )}
                 </Field>
               </Fields>
@@ -327,11 +329,18 @@ export function ChatGPTConnection({ account, active }: { account: string; active
                   <p>{t('common.agent.drivers.uploadStep')}</p>
                   <Field
                     label={t('common.agent.drivers.connectionFile')}
-                    help={filename || t('common.agent.drivers.fileHelp')}
+                    help={
+                      filename ? (
+                        <bdi className="agent-file-name">{filename}</bdi>
+                      ) : (
+                        t('common.agent.drivers.fileHelp')
+                      )
+                    }
                   >
                     {(props) => (
                       <input
                         {...props}
+                        className="agent-file-input"
                         type="file"
                         ref={fileInput}
                         accept="application/json,.json"

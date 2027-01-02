@@ -3,6 +3,14 @@
   min-width: 0;
 }
 
+.model-limits .nb-fold__title > strong {
+  text-wrap: balance;
+}
+
+.model-limits__editor {
+  container: model-limit-editor / inline-size;
+}
+
 .model-limits__editor > .nb-btn {
   justify-self: start;
 }
@@ -14,12 +22,69 @@
 }
 
 .nb-user-shell .model-limits__editor {
-  scroll-margin-top: 6rem;
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
+
+@container model-limit-editor (width < 9rem) {
+  .model-limits__editor > .nb-btn.nb-btn--ghost {
+    justify-self: stretch;
+    padding-inline: 0;
+    border-inline-width: 0;
+  }
+}
+
+@container model-limit-editor (width < 8rem) {
+  .model-limits__editor > .nb-actions[role='group'] > .nb-btn {
+    padding-inline: 1%;
+  }
+
+  .model-limits .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+    gap: min(var(--nb-space-2), 2%);
+    padding-inline-end: min(var(--nb-space-2), 2%);
+  }
+
+  .model-limits .nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
+    margin-left: 0;
+  }
 }
 
 @media (width < 40rem) {
   .model-limits > summary,
   .model-limits__editor .nb-fold > summary {
     min-height: 2.75rem;
+  }
+}
+
+@container nb-card-table (width < 11rem) {
+  .model-limits td.is-action > .nb-btn {
+    max-width: 100%;
+    padding-inline: 1%;
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
+
+.model-limits__editor form .nb-field__help:lang(zh) {
+  word-break: keep-all;
+}
+
+@container model-limit-editor (width < 11rem) {
+  .model-limits__editor > .nb-btn.nb-btn--ghost,
+  .model-limits__editor > .nb-actions[role='group'] > .nb-btn,
+  .model-limits__editor [role='status'] > .nb-btn {
+    font-size: min(1rem, 16px);
+    text-wrap: balance;
+  }
+
+  .model-limits__editor form :is(.nb-field__help, input),
+  .model-limits__editor [role='status'] > p {
+    font-size: min(1rem, 16px);
+  }
+}
+
+@container model-limit-editor (width < 130px) {
+  .model-limits__editor form :is(.nb-fields__legend, .nb-field__help, input),
+  .model-limits__editor form .nb-form-actions__buttons > .nb-btn {
+    padding-inline: 1%;
+    font-size: min(1rem, 14px);
   }
 }

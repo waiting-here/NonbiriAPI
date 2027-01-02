@@ -120,8 +120,10 @@ export const ChatMessage = memo(function ChatMessage({
   );
 });
 function transientConversationError(error: unknown) {
-  return isApiError(error) &&
-    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500);
+  return (
+    isApiError(error) &&
+    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500)
+  );
 }
 
 export function ChatPanel({
@@ -373,7 +375,7 @@ export function ChatPanel({
     }
   };
   return (
-    <Panel>
+    <Panel className="agent-chat">
       <PanelHead
         title={t('common.agent.chat')}
         description={t('common.agent.chatHelp')}
@@ -394,7 +396,9 @@ export function ChatPanel({
           <AgentError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
           <>
-            {query.error ? <AgentError error={query.error} onRetry={() => void query.refetch()} /> : null}
+            {query.error ? (
+              <AgentError error={query.error} onRetry={() => void query.refetch()} />
+            ) : null}
             {!enabled ? <Note tone="warn">{t('common.agent.chatUnavailable')}</Note> : null}
             {query.data.summary ? (
               <Fold title={t('common.agent.compactedContext')}>

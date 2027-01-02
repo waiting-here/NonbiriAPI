@@ -295,7 +295,7 @@ export interface LogFiltersValue {
   operation?: LogOperation;
   error_category?: string;
   error_phase?: string;
-  outcome?: 'success' | 'failed' | 'before_dispatch' | 'actual_backoff';
+  outcome?: LogResultClass | 'before_dispatch' | 'actual_backoff';
   phase?: 'handler' | 'pre_handler';
   model?: string;
   user_id?: string;
@@ -1038,6 +1038,7 @@ export function isLogOutcome(
   return (
     value === 'success' ||
     value === 'failed' ||
+    value === 'cancelled' ||
     (role !== 'user' && (value === 'before_dispatch' || value === 'actual_backoff'))
   );
 }

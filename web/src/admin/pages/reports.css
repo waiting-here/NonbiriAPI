@@ -1,3 +1,6 @@
+.reports-page .nb-panel__body {
+  container: reports / inline-size;
+}
 .reports-stats {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -42,7 +45,7 @@
   gap: var(--nb-space-3);
 }
 .reports-lineage-head > h2 {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
   margin: 0;
   font-size: var(--nb-font-size-lg);
 }
@@ -53,8 +56,13 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 48rem) {
+@container reports (width < 40rem) {
   .reports-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container reports (width < 20rem) {
+  .reports-stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RiskAuditPanel } from './Panel';
@@ -961,6 +961,11 @@ it('uses recorded per-minute signals even when the raw mean points the other way
   expect(table.getByText('Status unavailable')).toBeVisible();
 });
 
+function comparisonTitle(model: string) {
+  return (_: string, element: Element | null) =>
+    element?.tagName === 'STRONG' && element.textContent === 'Same-model comparison: ' + model;
+}
+
 it('shows the comparison sample and keeps absent dispatch evidence distinct from a refusal', async () => {
   const detail = await api.user(summary.user_id, { model: 'demo/one' });
   detail.requests.coverage = 'source_page';
@@ -1013,7 +1018,7 @@ it('shows the comparison sample and keeps absent dispatch evidence distinct from
   expect(screen.getByText('0 ms elapsed')).toBeVisible();
   expect(screen.getByText(/Client-supplied headers/)).toBeVisible();
   expect(screen.queryByText(/Rejected before dispatch/)).toBeNull();
-  await view.user.click(screen.getByText('Same-model comparison: demo/one'));
+  await view.user.click(screen.getByText(comparisonTitle('demo/one')));
   expect(screen.getByText(/up to 100 calls/)).toBeVisible();
   expect(screen.queryByText(/Partial coverage/)).toBeNull();
   expect(screen.getByText(/No cancellations in this sample/)).toBeVisible();
@@ -1125,22 +1130,27 @@ it('restores the user model draft with the query on Back and Forward', async () 
       route: `/risk-audit?audit_user=${summary.user_id}&audit_user_from=1790000000&audit_user_to=1790003600&audit_user_model=A`,
     },
   );
-  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('A'))).toBeVisible();
   const model = screen.getByRole('textbox', { name: 'Model' });
   expect(model).toHaveValue('A');
+  const search = within(model.closest('form')!);
+  expect(search.getByLabelText('From')).toHaveAttribute('step', '1');
+  expect(search.getByLabelText('To')).toHaveAttribute('step', '1');
   await view.user.clear(model);
   await view.user.type(model, 'B');
-  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
-  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
+  await view.user.click(search.getByRole('button', { name: 'Search' }));
+  expect(await screen.findByText(comparisonTitle('B'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
-  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('A'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('A');
   await view.user.click(screen.getByRole('button', { name: 'Browser forward' }));
-  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('B'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('A');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('B');
+  for (const [, filters] of api.user.mock.calls)
+    expect(filters).toMatchObject({ from: 1790000000, to: 1790003600 });
 });
 
 it.each(['admin', 'steward'] as const)(
@@ -1233,6 +1243,33 @@ it('does not widen an invalid selected user to a whole-site scan', async () => {
   expect(api.createTask).not.toHaveBeenCalled();
 });
 
+it('retains the applied audit selection when Back overtakes the reset render', async () => {
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_kind=self&audit_signal=rpm&audit_lookback_hours=168',
+    },
+  );
+  const signal = screen.getByRole('combobox', { name: 'Risk filter' });
+  const reset = within(signal.closest('form')!).getByRole('button', { name: 'Reset' });
+  const back = screen.getByRole('button', { name: 'Browser back' });
+  await view.user.selectOptions(signal, 'concurrency');
+  await act(async () => {
+    reset.click();
+    back.click();
+  });
+  expect(screen.getByTestId('audit-location')).toHaveTextContent('audit_signal=rpm');
+  expect(signal).toHaveValue('rpm');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('self');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('168');
+  expect(api.createTask).not.toHaveBeenCalled();
+});
+
 it('resets risk, time and call type together and restores the complete selection on Back', async () => {
   const view = await renderWithProviders(
     <>
@@ -1311,6 +1348,50 @@ it('offers recent account usage first, counts either signal once, and opens the 
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText('17 min');
   expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
+});
+
+it('returns to the selected occurrence of an account when a click does not focus it', async () => {
+  const shared = { ...scan, kind: 'shared_ips', shared_ip_users: 3 };
+  api.recentTasks.mockResolvedValue([shared]);
+  api.taskResults.mockResolvedValue({
+    scan: shared,
+    items: ['203.0.113.1', '203.0.113.2'].map((ip) => ({
+      ip,
+      users: 3,
+      requests: 5,
+      first_seen: 1,
+      last_seen: 2,
+      associations_truncated: false,
+      associations: [
+        {
+          user_id: summary.user_id,
+          call_kind: 'self',
+          requests: 3,
+          dispatched: 2,
+          rejected: 1,
+          first_seen: 1,
+          last_seen: 2,
+        },
+      ],
+    })),
+    page: '1',
+    page_size: 20,
+    total_items: '2',
+    total_pages: '1',
+    coverage: 'complete',
+  });
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_tab=ips&audit_ips_scan=' + scanID,
+  });
+  const name = 'Inspect · User ID ' + summary.user_id;
+  const [first, second] = await screen.findAllByRole('button', { name });
+  first.focus();
+  fireEvent.click(second);
+  await view.user.click(await screen.findByRole('button', { name: 'Back to results' }));
+  const buttons = await screen.findAllByRole('button', { name });
+  expect(buttons[1]).toHaveFocus();
 });
 
 it('returns to the typed ID instead of an unrelated Inspect button in the results', async () => {

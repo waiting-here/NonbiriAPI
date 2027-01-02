@@ -3,6 +3,7 @@
   padding: 0;
   border: 0;
   margin: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--nb-space-4);
   min-width: 0;
@@ -29,6 +30,10 @@
   gap: var(--nb-space-3);
   flex-wrap: wrap;
 }
+.lake-period-heading > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
 .lake-period-heading > h3 {
   margin: 0;
 }
@@ -52,6 +57,8 @@
 }
 .lake-exchange-setting {
   min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: min(4%, var(--nb-space-4));
   align-content: start;
 }
 .lake-exchange-setting > p {
@@ -61,10 +68,27 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.lake-period-grid,
+.lake-period-grid .nb-fields,
+.lake-exchange-setting .nb-field {
+  min-inline-size: 0;
+}
+.lake-period-form .nb-actions .nb-btn {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding-inline: min(0.65rem, 4%);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .lake-period-form > p {
   margin: 0;
 }
 .lake-period-form .nb-toggle {
   padding: 0;
   min-height: 2.75rem;
+  flex-wrap: wrap;
+}
+.lake-period-form .nb-toggle__text {
+  flex: 1 1 7.5rem;
 }

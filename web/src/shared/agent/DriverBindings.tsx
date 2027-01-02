@@ -2,7 +2,15 @@ import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { keepsSettingsEditor } from './settingsNavigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields,
+  FormActions,
+  Fold,
+  Note,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { EditVersions } from '@shared/components/EditVersions';
 import { usePageBindings } from '@shared/operations/usePagePager';
 import type { PageSize } from '@shared/operations/pageNumbers';
@@ -137,26 +145,31 @@ export function BindingEditor({
           error={missing ? t('common.agent.drivers.chooseAnother') : undefined}
         >
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={value}
               disabled={busy}
               onChange={(event) => setValue(event.target.value)}
-            >
-              <option value="">{inherit}</option>
-              {missing && (
-                <option value={value} disabled>
-                  {t('common.agent.drivers.unavailable', { id: value })}
-                </option>
-              )}
-              {options.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.id === '0'
-                    ? t('common.agent.drivers.defaultDriver')
-                    : driverLabel(profile)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: inherit },
+                ...(missing
+                  ? [
+                      {
+                        value,
+                        label: t('common.agent.drivers.unavailable', { id: value }),
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...options.map((profile) => ({
+                  value: profile.id,
+                  label:
+                    profile.id === '0'
+                      ? t('common.agent.drivers.defaultDriver')
+                      : driverLabel(profile),
+                })),
+              ]}
+            />
           )}
         </Field>
       </Fields>

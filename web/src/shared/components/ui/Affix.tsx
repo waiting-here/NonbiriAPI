@@ -1,11 +1,11 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useId, type ComponentPropsWithRef, type ReactNode } from 'react';
 
 export function Affix({
   unit,
   className,
   'aria-describedby': describedBy,
   ...input
-}: InputHTMLAttributes<HTMLInputElement> & { unit: ReactNode }) {
+}: ComponentPropsWithRef<'input'> & { unit: ReactNode }) {
   const unitId = useId();
   return (
     <span className="nb-affix">

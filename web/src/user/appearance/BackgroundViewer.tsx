@@ -1,9 +1,9 @@
 import { NativeDialog } from '@shared/components/NativeDialog';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@shared/components/ui/Button';
-import { Icon } from '@shared/components/Icon';
+import { Button, type ButtonProps } from '@shared/components/ui/Button';
+import { Icon, type IconName } from '@shared/components/Icon';
 import { useBackgroundPlayback } from './playback-context';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { momentByKey } from './moments';
@@ -11,18 +11,62 @@ import { lunarMoment } from '../activities/gacha/special-scenes';
 import { isRare } from '../activities/gacha/catalog';
 import { appearances, useOptionalAppearance } from './context';
 
+function ViewerButton({
+  icon,
+  children,
+  ...props
+}: Omit<ButtonProps, 'children'> & { icon: IconName; children: string }) {
+  return (
+    <Button {...props} aria-label={children} title={children}>
+      <Icon name={icon} />
+      <span>{children}</span>
+    </Button>
+  );
+}
+
+// The dialog contains Tab navigation. Include text only when it needs a scroll stop.
+function ViewerText({ title, children }: { title?: string; children: string }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const measure = () => setScrollable(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [children, title]);
+  return (
+    <div
+      ref={viewport}
+      className={title ? 'nb-background-view__caption' : undefined}
+      role={title ? (scrollable ? 'region' : undefined) : 'status'}
+      aria-label={scrollable ? title : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
+      <div>
+        {title && <strong>{title}</strong>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function FramingButton() {
   const { t } = useTranslation();
   const [closeUp, setCloseUp] = useState(false);
   return (
-    <Button
+    <ViewerButton
+      icon={closeUp ? 'image' : 'viewfinder'}
       className="nb-background-view__framing"
       data-close-up={closeUp}
       onClick={() => setCloseUp((previous) => !previous)}
     >
-      <Icon name={closeUp ? 'image' : 'viewfinder'} />
       {t(closeUp ? 'user.appearance.fullScene' : 'user.appearance.closeUp')}
-    </Button>
+    </ViewerButton>
   );
 }
 
@@ -33,6 +77,7 @@ export function BackgroundViewButton({
 }: { cover?: boolean; requestedScene?: string; onReturn?: () => void } = {}) {
   const { t, i18n } = useTranslation();
   const controls = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const appearance = useOptionalAppearance();
   const [openedScene, setOpenedScene] = useState<string>();
   const { playback, animated, retry } = useBackgroundPlayback();
@@ -51,13 +96,21 @@ export function BackgroundViewButton({
   const status = useSyncExternalStore(playback.subscribe, playback.getStatus);
   const scene = id + '/' + (appearance?.state.moment ?? '');
   const label = t(cover ? 'user.appearance.openCover' : 'user.appearance.viewBackground');
-  const active = (onReturn ? requestedScene : openedScene) === scene && available;
+  const requested = onReturn ? requestedScene : openedScene;
+  const active = requested === scene && available;
+  // If a different scene became current in another tab, end this preview once.
+  if (openedScene && !active) setOpenedScene(undefined);
+  useEffect(() => {
+    if (requestedScene && !active) onReturn?.();
+  }, [requestedScene, active, onReturn]);
   const close = () => {
     setOpenedScene(undefined);
     onReturn?.();
   };
   useLayoutEffect(() => {
     if (!active) return;
+    const trigger = opener.current;
+    const header = trigger?.closest('.nb-user-shell')?.querySelector('.nb-user-header__actions');
     const overflow = document.body.style.overflow;
     const position = { left: window.scrollX, top: window.scrollY };
     const root = document.documentElement;
@@ -77,6 +130,17 @@ export function BackgroundViewButton({
       delete root.dataset.backgroundView;
       document.body.style.overflow = overflow;
       window.scrollTo({ ...position, behavior: 'instant' });
+      // A rotated screen may have hidden the button NativeDialog would restore.
+      if (trigger)
+        queueMicrotask(() => {
+          if (trigger.getClientRects().length || document.activeElement !== document.body) return;
+          const choices = header?.querySelectorAll<HTMLButtonElement>(
+            '.nb-background-view-trigger, .nb-appearance-control > button',
+          );
+          Array.from(choices ?? [])
+            .find((button) => button.getClientRects().length)
+            ?.focus({ preventScroll: true });
+        });
     };
   }, [active]);
   if (!available) return null;
@@ -87,10 +151,14 @@ export function BackgroundViewButton({
       {!onReturn && (
         <Button
           variant="ghost"
+          ref={opener}
           className={cover ? 'nb-art-open' : 'nb-background-view-trigger'}
           aria-label={label}
           title={label}
-          onClick={() => setOpenedScene(id + '/' + (appearance?.state.moment ?? ''))}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setOpenedScene(id + '/' + (appearance?.state.moment ?? ''));
+          }}
         >
           <Icon name="image" />
           {!cover && <span>{t('user.appearance.viewBackground')}</span>}
@@ -104,33 +172,35 @@ export function BackgroundViewButton({
             aria-label={t('user.appearance.viewBackground')}
           >
             <div ref={controls} className="nb-background-view__actions">
-              <Button autoFocus variant="secondary" onClick={close}>
-                <Icon name="arrow-left" />
+              <ViewerButton autoFocus icon="arrow-left" onClick={close}>
                 {t('user.appearance.restorePage')}
-              </Button>
+              </ViewerButton>
               {painting && <FramingButton />}
               {animated && moving && status === 'auto-paused' && (
-                <span role="status">{t('user.appearance.pausedForPerformance')}</span>
+                <ViewerText>{t('user.appearance.pausedForPerformance')}</ViewerText>
               )}
               {animated &&
                 moving &&
                 (status === 'failed' ? (
                   <>
-                    <span role="status">{t('user.appearance.staticFallback')}</span>
-                    <Button onClick={retry}>{t('user.appearance.retryMotion')}</Button>
+                    <ViewerText>{t('user.appearance.staticFallback')}</ViewerText>
+                    <ViewerButton icon="play" onClick={retry}>
+                      {t('user.appearance.retryMotion')}
+                    </ViewerButton>
                   </>
                 ) : (
-                  <Button onClick={() => playback.setPaused(!playback.paused)}>
-                    <Icon name={playback.paused ? 'play' : 'pause'} />
+                  <ViewerButton
+                    icon={playback.paused ? 'play' : 'pause'}
+                    onClick={() => playback.setPaused(!playback.paused)}
+                  >
                     {t(playback.paused ? 'user.appearance.resume' : 'user.appearance.pause')}
-                  </Button>
+                  </ViewerButton>
                 ))}
             </div>
             {painting && (
-              <p className="nb-background-view__caption">
-                <strong>{english ? painting.name_en : painting.name}</strong>
+              <ViewerText title={english ? painting.name_en : painting.name}>
                 {english ? painting.description_en : painting.description}
-              </p>
+              </ViewerText>
             )}
           </NativeDialog>,
           document.body,

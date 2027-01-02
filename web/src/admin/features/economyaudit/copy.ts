@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
@@ -55,7 +56,7 @@ const channels: Record<string, readonly [zh: string, en: string]> = {
 };
 export function channelLabel(channel: string, t: Text) {
   if (channel === 'lake_notes') return t.lakeTitle;
-  return Object.hasOwn(channels, channel) ? t(...channels[channel]) : channel;
+  return hasOwn(channels, channel) ? t(...channels[channel]) : channel;
 }
 
 // Only public, known operation/channel pairs belong in a shareable URL.
@@ -141,13 +142,13 @@ const reasons: Record<string, readonly [channel: string | null, zh: string, en: 
 };
 const duelChannels = ['bidding', 'likes', 'gwent', 'unclassified'];
 export function publicDrill(kind: string, channel: string) {
-  if (!Object.hasOwn(reasons, kind)) return false;
+  if (!hasOwn(reasons, kind)) return false;
   const source = reasons[kind][0];
   return source === null ? duelChannels.includes(channel) : source === channel;
 }
 
 export function reasonLabel(kind: string, t: Text) {
-  if (!Object.hasOwn(reasons, kind)) return kind;
+  if (!hasOwn(reasons, kind)) return kind;
   const [, zh, en] = reasons[kind];
   return t(zh, en);
 }

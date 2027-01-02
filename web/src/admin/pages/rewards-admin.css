@@ -8,6 +8,7 @@
   min-width: 0;
 }
 .reward-admin #reward-history {
+  container: reward-history / inline-size;
   scroll-margin-top: calc(var(--nb-space-4) + 4rem);
 }
 .reward-admin .reward-feedback {
@@ -41,12 +42,32 @@
 .reward-admin .reward-entry > .nb-inline {
   flex-wrap: wrap;
 }
+.reward-admin :is(.reward-reservations, .reward-entry) .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .reward-admin .reward-entry__meta h3 {
   color: var(--nb-color-text);
   font-size: var(--nb-font-size-md);
 }
 .reward-admin .reward-entry p {
   margin: 0;
+}
+.reward-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reward-totals li {
+  min-width: 0;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
 }
 .reward-admin .reward-entry .reward-summary {
   max-width: none;
@@ -72,9 +93,37 @@
 }
 .reward-reservations p {
   margin: 0;
+  overflow-wrap: anywhere;
   flex: 1 1 16rem;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+}
+@container reward-history (width < 16rem) {
+  .reward-admin :is(.reward-reservations, .reward-entry) .nb-btn {
+    padding-inline: 3%;
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .reward-admin .reward-reservations p {
+    font-size: min(1rem, 19px);
+  }
+}
+@container reward-history (width < 6.5rem) {
+  .reward-admin .reward-entry__meta h3,
+  .reward-admin .reward-entry .reward-summary {
+    font-size: min(1rem, 19px);
+  }
+  .reward-admin
+    .reward-entry
+    :is(.reward-summary-text, .reward-hold, .reward-entry__meta, .nb-small) {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+  .reward-totals {
+    font-size: min(1rem, 20px);
+  }
+  .reward-admin .nb-panel__head h2 {
+    font-size: min(var(--nb-font-size-lg), 22px);
+    text-wrap: balance;
+  }
 }
 .reward-budget {
   overflow-wrap: anywhere;
@@ -98,7 +147,25 @@
     grid-column: 1/-1;
   }
 }
-@media (width >= 84rem) {
+
+@container compose (width < 16rem) {
+  .reward-admin .reward-form,
+  .reward-admin .reward-stack,
+  .reward-admin .reward-item {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reward-admin .reward-stack .nb-btn {
+    padding-inline: 4%;
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container admin-frame (width >= 84rem) {
   .reward-admin:has(> .nb-panel) {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
@@ -107,6 +174,78 @@
   }
 }
 
+/* The editor permits eight subgroups below the root. Keep their outlines
+   visible without spending a full field's width on indentation. */
+@container compose (width < 300px) {
+  .reward-admin .reward-condition {
+    /* A grid fieldset can retain a wider legend after a resize in WebKit. */
+    display: block;
+    padding-inline: 3px 0;
+  }
+  .reward-admin .reward-condition > :not(legend) + * {
+    margin-block-start: min(var(--nb-space-3), 12px);
+  }
+  .reward-admin .reward-condition > legend {
+    max-width: 100%;
+    font-size: min(var(--nb-font-size-sm), 17px);
+    padding-inline: 2px;
+  }
+  .reward-condition .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    text-wrap: balance;
+  }
+  .reward-condition .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+    gap: 2px;
+  }
+  .reward-condition .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .reward-condition .nb-btn {
+    padding-inline: 4px;
+    max-width: 100%;
+    font-size: min(1rem, 16px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .reward-condition input {
+    padding-inline: 4%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .reward-condition .time-input-hint,
+  .reward-condition .time-input-field > label,
+  .reward-condition .nb-date-control input {
+    font-size: min(1rem, 16px);
+  }
+  .reward-condition .time-input-hint {
+    text-wrap: balance;
+  }
+  .reward-condition .nb-date-control[data-compact='inline'] > time {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+  @supports selector(input::-webkit-datetime-edit) and
+    selector(input::-webkit-calendar-picker-indicator) and selector(input:has(+ time)) {
+    .reward-condition .nb-date-control[data-compact='inline'] > time {
+      padding-inline: 2% 1.5em;
+    }
+  }
+}
+@container compose (width < 200px) {
+  .reward-admin .reward-condition {
+    border-inline-start-width: 1px;
+    padding-inline: 1px 0;
+  }
+  .reward-condition .nb-wrapping-select__label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+}
 .reward-admin .reward-condition-child > .nb-btn {
   justify-self: end;
 }

@@ -1,6 +1,6 @@
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
-import { requestLanguage } from '@shared/query/language';
-import { ApiError } from '@shared/query/http';
+import { ApiError, stationHeaders } from '@shared/query/http';
+import { gameAccount, GameAccountChanged } from '@shared/query/gameAccount';
 import { encodeBase64URL } from './strict';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -106,10 +106,10 @@ export async function gameRequest<T>(
   const maximum = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   if (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > 8 * 1024 * 1024)
     throw new ApiError('invalid_request', 'Invalid response budget.', 0);
-  const headers = new Headers({ Accept: 'application/json', 'Cache-Control': 'no-store' });
-  headers.set('Accept-Language', requestLanguage());
+  const headers = stationHeaders();
   if (options.json !== undefined) headers.set('Content-Type', 'application/json');
   if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
+  const verify = gameAccount.prepare(path, headers, options.method);
   let response: Response;
   let body: unknown;
   try {
@@ -129,9 +129,11 @@ export async function gameRequest<T>(
   }
   if (!response.ok) {
     const error = errorFrom(response.status, body);
+    verify?.(response.status, error.code);
     challenge(response.status, error.code);
     throw error;
   }
+  verify?.(response.status);
   if (options.expectedStatuses && !options.expectedStatuses.includes(response.status)) {
     throw new ApiError(
       'invalid_response',
@@ -171,6 +173,7 @@ export function isServiceStopped(error: unknown): boolean {
 }
 
 export function isResponseUnknown(error: unknown): boolean {
+  if (error instanceof GameAccountChanged) return true;
   return (
     error instanceof ApiError &&
     (error.status === 0 ||

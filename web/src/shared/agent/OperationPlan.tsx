@@ -288,12 +288,18 @@ export function OperationPlan({
         {needsFile ? (
           <Field
             label={fields[0]!}
-            help={t('common.agent.approvalFileHelp')}
+            help={
+              <>
+                {selectedFile && <bdi className="agent-file-name">{selectedFile.name}</bdi>}{' '}
+                {t('common.agent.approvalFileHelp')}
+              </>
+            }
             error={fileError ? t('common.agent.approvalFileError') : undefined}
           >
             {(props) => (
               <input
                 {...props}
+                className="agent-file-input"
                 type="file"
                 accept=".json,application/json"
                 disabled={elevating}

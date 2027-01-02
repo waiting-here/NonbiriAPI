@@ -1,7 +1,7 @@
 import { formatBowlGrams, guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { GameSectionLink } from '../../common/GameSectionLink';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -107,7 +107,7 @@ export function SocialPane({
           {refreshing ? t('刷新中…', 'Refreshing…') : t('刷新串门状态', 'Refresh visits')}
         </button>
         <button type="button" className="nb-btn nb-btn--sm" onClick={onActivity}>
-          {t('查看来往与结算记录', 'View visits and settlements')}
+          {t('查看来往与结算记录', 'Visit and payout log')}
         </button>
       </div>
       {social.away && (
@@ -265,7 +265,10 @@ export function SocialPane({
           {profile.snapshot.gameProfilePublic
             ? t('公开身份', 'Public keeper')
             : t('匿名饲养员', 'Anonymous keeper')}{' '}
-          · <Link to="/games#game-privacy">{t('游戏隐私设置', 'Game privacy settings')}</Link>
+          ·{' '}
+          <GameSectionLink id="whale-game-privacy" to="/games#game-privacy">
+            {t('游戏隐私设置', 'Game privacy settings')}
+          </GameSectionLink>
         </p>
         <label className="wh-choice">
           <input
@@ -308,7 +311,7 @@ export function SocialPane({
           </p>
         )}
         <div>
-          <h4>{t('今日社交所得（含工资）', 'Social earnings today (including wages)')}</h4>
+          <h4>{t('今日社交奖励与工资', 'Social rewards and pay today')}</h4>
           <dl className="wh-metrics">
             <div>
               <dt>{t('小鲸币', 'Whale coins')}</dt>
@@ -351,7 +354,7 @@ export function SocialPane({
       </ConfirmDialog>
       {social.open ? (
         <section className="voyage-card">
-          <h3 className="kit-section-title">{t('邻居海湾', 'Neighbor havens')}</h3>
+          <h3 className="kit-section-title">{t('邻居海湾', 'Other havens')}</h3>
           <div className="wh-field">
             <label htmlFor="whale-neighbors">{t('查找邻居', 'Find neighbors')}</label>
             <input

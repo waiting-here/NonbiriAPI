@@ -83,6 +83,89 @@ func TestMFAChangesNotifyOnlyBrowserConnections(t *testing.T) {
 		}
 	}
 }
+func TestMFARequestsStayWithTheOriginalLogin(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	first, loggedIn := browserLogin(t, f, "mfa-page-one", nil)
+	browser := responseCookie(t, loggedIn, BrowserAuditCookieName)
+	page := func(cookie *http.Cookie, want int) string {
+		t.Helper()
+		_, actor := userSessionIdentity(t, f, cookie)
+		res := request(t, f.runtime.UserHandler(), host.StationUser, "GET", "https://user.example/api/session", "", []*http.Cookie{cookie, browser}, nil)
+		tag := res.Header().Get("X-MFA-Session")
+		if res.Code != want || len(tag) != 43 || res.Header().Get("Cache-Control") != "no-store" ||
+			countSessionCookies(res.Result(), UserSessionCookieName) != 0 {
+			t.Fatalf("session response %d, want %d and an MFA precondition without a replacement cookie", res.Code, want)
+		}
+		if strings.Contains(res.Body.String(), tag) || strings.Contains(tag, cookie.Value) ||
+			strings.Contains(tag, actor.SessionTokenHash) {
+			t.Fatal("unexpected session material in the page check")
+		}
+		if want == 403 && (!strings.Contains(res.Body.String(), `"mfa_required"`) || strings.Contains(res.Body.String(), `"user"`)) {
+			t.Fatal("a verification challenge must not include the profile")
+		}
+		return tag
+	}
+	a := page(first, 200)
+	second, _ := browserLogin(t, f, "mfa-page-two", browser)
+	secondID, _ := userSessionIdentity(t, f, second)
+	if _, err := f.store.DB().Exec("UPDATE users SET level=2 WHERE id=?", secondID); err != nil {
+		t.Fatal(err)
+	}
+	b := page(second, 200)
+	f.clock.Add(31 * time.Second)
+	if a == b || page(second, 200) != b {
+		t.Fatal("separate logins need different checks and a renewal must preserve the original")
+	}
+	if _, err := f.store.DB().Exec("UPDATE site_config SET value='1' WHERE key='mfa_required_level_2'"); err != nil {
+		t.Fatal(err)
+	}
+	if page(second, 403) != b {
+		t.Fatal("the challenge changed the identity of the login")
+	}
+	call := func(suffix, check string) *httptest.ResponseRecorder {
+		t.Helper()
+		method, body := "POST", "{}"
+		if suffix == "" {
+			method, body = "GET", ""
+		}
+		return request(t, f.runtime.UserHandler(), host.StationUser, method, "https://user.example/api/auth/mfa"+suffix,
+			body, []*http.Cookie{second}, map[string]string{"Content-Type": "application/json", "X-MFA-Session": check})
+	}
+	for _, path := range []string{"", "/setup", "/confirm", "/verify", "/disable"} {
+		got := call(path, a)
+		if got.Code != 409 || !strings.Contains(got.Body.String(), `"account_changed"`) ||
+			strings.Contains(got.Body.String(), `"secret"`) || got.Header().Get("X-MFA-Session") != "" {
+			t.Errorf("unexpected response to a previous login at %q: %d", path, got.Code)
+		}
+	}
+	var changes int
+	if err := f.store.ReadDB().QueryRow(`SELECT
+		(SELECT count(*) FROM account_mfa_pending WHERE user_id=?) +
+		(SELECT count(*) FROM account_mfa_attempts WHERE user_id=?)`, secondID, secondID).Scan(&changes); err != nil || changes != 0 {
+		t.Fatalf("stale verification requests changed setup or attempts: %d, %v", changes, err)
+	}
+	if browserCount(t, f) != 2 {
+		t.Error("the browser associations must still cover both accounts")
+	}
+	if call("", b).Code != 200 || call("/setup", b).Code != 200 || call("/setup", b).Code != 200 {
+		t.Fatal("status and setup must still work in both tabs of the same login")
+	}
+	if call("", "").Code != 400 {
+		t.Fatal("an empty precondition must not be treated as absent")
+	}
+	if mfaRequest(t, f, second, "GET", "/api/auth/mfa", "").Code != 200 {
+		t.Fatal("a client without the optional precondition must still be able to check status")
+	}
+	if got := request(t, f.runtime.UserHandler(), host.StationUser, "GET", "https://user.example/api/auth/mfa",
+		"", nil, map[string]string{"X-MFA-Session": b}); got.Code != 401 {
+		t.Fatal("the page check is never sufficient for authentication")
+	}
+	second, _ = browserLogin(t, f, "mfa-page-two", browser)
+	if page(second, 403) == b || call("", b).Code != 409 {
+		t.Error("a fresh login for the same account must not take over an open setup form")
+	}
+}
+
 func TestAccountMFADefaultsAndLiveLevelPolicies(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	cookie := loginUser(t, f, "mfa-policy", "")

@@ -23,6 +23,7 @@ import {
   Segmented,
   type OutcomePresentation,
 } from './ui';
+import { WrappingSelect } from './ui/WrappingSelect';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from './States';
 import { QueryFeedback } from './QueryFeedback';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -328,14 +329,18 @@ export function UserResources({
           </Field>
           <Field label={t('management.resources.group')} size="short">
             {(field) => (
-              <select {...field} value={group} onChange={(event) => setGroup(event.target.value)}>
-                <option value="all">{t('management.resources.allGroups')}</option>
-                {[...new Set(query.data.map((r) => r.group))].map((id) => (
-                  <option key={id} value={id}>
-                    {groupNames[id] ?? id}
-                  </option>
-                ))}
-              </select>
+              <WrappingSelect
+                {...field}
+                value={group}
+                onChange={(event) => setGroup(event.target.value)}
+                options={[
+                  { value: 'all', label: t('management.resources.allGroups') },
+                  ...[...new Set(query.data.map((r) => r.group))].map((value) => ({
+                    value,
+                    label: groupNames[value] ?? value,
+                  })),
+                ]}
+              />
             )}
           </Field>
         </div>

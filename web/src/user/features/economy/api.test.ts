@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
+import { loanActivity } from '../../../../test/fixtures/loans';
 import { normalizeDonationKey } from './normalize';
 import {
+  getActivities,
   editDonation,
   withdrawDonation,
   terminateDonation,
@@ -60,6 +62,117 @@ function jsonResponse(value: unknown): Response {
     headers: { 'content-type': 'application/json' },
   });
 }
+
+describe('permanent activity read failures', () => {
+  it.each(['headers', 'body', 'denied'] as const)(
+    'ends a stalled read at %s without losing the known HTTP outcome',
+    async (stage) => {
+      vi.useFakeTimers();
+      try {
+        let request: AbortSignal | null = null;
+        const fetchMock = vi.fn<typeof fetch>(async (_, init) => {
+          const signal = init!.signal!;
+          request = signal;
+          const pending = () =>
+            new Promise<never>((_, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+          if (stage === 'headers') return pending();
+          const response = new Response(null, {
+            status: stage === 'body' ? 206 : 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+          vi.spyOn(response, 'json').mockImplementation(pending);
+          return response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const caller = new AbortController();
+        const error = getActivities('7', caller.signal).catch((reason: unknown) => reason);
+        await vi.advanceTimersByTimeAsync(14_999);
+        expect(request).toMatchObject({ aborted: false });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(request).toMatchObject({ aborted: true });
+        expect(caller.signal.aborted).toBe(false);
+        if (stage === 'denied') {
+          await expect(error).resolves.toMatchObject({ status: 403 });
+        } else {
+          await expect(error).resolves.toMatchObject({
+            code: stage === 'headers' ? 'network_error' : 'invalid_response',
+            status: stage === 'headers' ? 0 : 206,
+            section: 'timeout',
+          });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('keeps caller cancellation distinct from an incomplete response', async () => {
+    const controller = new AbortController();
+    const response = jsonResponse(loanActivity());
+    vi.spyOn(response, 'json').mockImplementation(async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7', controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it.each([
+    ['application/json', '{"master":', 'body'],
+    ['text/plain', '', 'body'],
+    ['Text/HTML; charset=UTF-8', '<p>private-marker</p>', 'document'],
+    ['application/xhtml+xml', '<html>private-marker</html>', 'document'],
+  ])('recognizes unreadable %s without returning its contents', async (type, body, section) => {
+    const response = new Response(body, { headers: { 'Content-Type': type } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const result = getActivities('7');
+    await expect(result).rejects.toMatchObject({ code: 'invalid_response', status: 200, section });
+    await expect(result).rejects.not.toThrow(/private-marker/);
+  });
+
+  it('keeps the response status when a partial activity reply cannot be read', async () => {
+    const response = new Response('{"master":', {
+      status: 206,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7')).rejects.toMatchObject({
+      code: 'invalid_response',
+      status: 206,
+      section: 'body',
+    });
+  });
+
+  it('accepts valid activity data regardless of a mislabeled media type', async () => {
+    const response = new Response(JSON.stringify(loanActivity()), {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(getActivities('7')).resolves.toMatchObject({ loan: { available: true } });
+  });
+
+  it('keeps the activity section when JSON is readable and leaves non-success statuses alone', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ ...loanActivity(), loan: null }))
+      .mockResolvedValueOnce(
+        new Response('private-marker', { status: 503, headers: { 'Content-Type': 'text/html' } }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(getActivities('7')).rejects.toMatchObject({
+      code: 'invalid_response',
+      status: 200,
+      section: 'loan',
+    });
+    await expect(getActivities('7')).rejects.toMatchObject({ status: 503 });
+  });
+});
 
 describe('economy mutation boundary', () => {
   it('uses the supplied id and original version for all three owner actions', async () => {
@@ -215,14 +328,21 @@ describe('economy mutation boundary', () => {
       )
       .mockResolvedValueOnce(jsonResponse({ status: 'applied', awarded: '0', site_day: siteDay }));
     vi.stubGlobal('fetch', fetchMock);
-    await expect(claimWelfare(siteDay, key)).resolves.toMatchObject({ siteDay, awarded: '0' });
-    await expect(checkWelfareClaim(siteDay, key)).resolves.toEqual({ siteDay, awarded: '0' });
+    await expect(claimWelfare('9007199254740993', siteDay, key)).resolves.toMatchObject({
+      siteDay,
+      awarded: '0',
+    });
+    await expect(checkWelfareClaim('9007199254740993', siteDay, key)).resolves.toEqual({
+      siteDay,
+      awarded: '0',
+    });
     expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual([
       '/api/activities/welfare/claims',
       '/api/activities/welfare/claims/status',
     ]);
     for (const [, init] of fetchMock.mock.calls) {
       expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(key);
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
       expect(JSON.parse(String(init?.body))).toEqual({ expected_site_day: siteDay });
     }
   });
@@ -234,12 +354,18 @@ describe('economy mutation boundary', () => {
       .mockResolvedValueOnce(jsonResponse({ status: 'applied', count: '1' }));
     vi.stubGlobal('fetch', fetchMock);
     const read = () =>
-      checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', 'activity-contribution-01234');
+      checkThursdayContribution(
+        '9007199254740993',
+        'thu_abcdefghijklmnopqrstuA',
+        '7',
+        'activity-contribution-01234',
+      );
     await expect(read()).resolves.toBeNull();
     await expect(read()).resolves.toEqual({ count: '1' });
     for (const [path, init] of fetchMock.mock.calls) {
       expect(path).toBe('/api/activities/thursday/contributions/status');
       expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('activity-contribution-01234');
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
       expect(JSON.parse(String(init?.body))).toEqual({
         period_id: 'thu_abcdefghijklmnopqrstuA',
         expected_revision: '7',
@@ -262,8 +388,8 @@ describe('economy mutation boundary', () => {
     const key = 'activity-contribution-01234';
     const check =
       'count' in value
-        ? checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', key)
-        : checkWelfareClaim('2026-12-17', key);
+        ? checkThursdayContribution('9007199254740993', 'thu_abcdefghijklmnopqrstuA', '7', key)
+        : checkWelfareClaim('9007199254740993', '2026-12-17', key);
     await expect(check).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
@@ -278,12 +404,13 @@ describe('economy mutation boundary', () => {
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
-    await contributeThursday('thu_abcdefghijklmnopqrstuA', '7');
+    await contributeThursday('9007199254740993', 'thu_abcdefghijklmnopqrstuA', '7');
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toEqual({
       period_id: 'thu_abcdefghijklmnopqrstuA',
       expected_revision: '7',
     });
     expect(String(init?.body)).not.toMatch(/quantity|remaining|times/i);
+    expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('9007199254740993');
   });
 });

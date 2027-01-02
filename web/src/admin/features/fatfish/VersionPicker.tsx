@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { Button, Field, Fields, Fold, FormActions, WrappingSelect } from '@shared/components/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { FatFishCanvas } from '@shared/fatfish/FatFishCanvas';
@@ -69,7 +69,7 @@ export function VersionPicker({
         <div>
           <Field label={text('level')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={levelID}
                 onChange={(event) => {
@@ -78,17 +78,17 @@ export function VersionPicker({
                   setVersionPage(1);
                   change('');
                 }}
-              >
-                <option value="">{text('choose_a_level')}</option>
-                {levels.data?.items.map((level) => (
-                  <option key={level.id} value={level.id}>
-                    {level.title}
-                  </option>
-                ))}
-                {levelID && !listed ? (
-                  <option value={levelID}>{active?.title ?? text('level_away')}</option>
-                ) : null}
-              </select>
+                options={[
+                  { value: '', label: text('choose_a_level') },
+                  ...(levels.data?.items ?? []).map((level) => ({
+                    value: level.id,
+                    label: level.title,
+                  })),
+                  ...(levelID && !listed
+                    ? [{ value: levelID, label: active?.title ?? text('level_away') }]
+                    : []),
+                ]}
+              />
             )}
           </Field>
           {levelPage > 1 || levels.data?.has_more ? (
@@ -120,26 +120,29 @@ export function VersionPicker({
           <div>
             <Field label={text('immutable_version')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={value}
                   onChange={(event) => {
                     if (active) setSelection(active);
                     change(event.target.value);
                   }}
-                >
-                  <option value="">{text('choose_a_version')}</option>
-                  {versions.data?.items.map((version) => (
-                    <option key={version.id} value={version.id}>
-                      {summary(version)}
-                    </option>
-                  ))}
-                  {value && !onPage ? (
-                    <option value={value}>
-                      {picked.data ? summary(picked.data) : text('version_away')}
-                    </option>
-                  ) : null}
-                </select>
+                  options={[
+                    { value: '', label: text('choose_a_version') },
+                    ...(versions.data?.items ?? []).map((version) => ({
+                      value: version.id,
+                      label: summary(version),
+                    })),
+                    ...(value && !onPage
+                      ? [
+                          {
+                            value,
+                            label: picked.data ? summary(picked.data) : text('version_away'),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               )}
             </Field>
             {versionPage > 1 || versions.data?.has_more ? (

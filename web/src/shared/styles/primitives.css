@@ -7,7 +7,7 @@
   justify-content: center;
   gap: var(--nb-space-2);
   min-height: 2.75rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
   padding: 0.6rem 0.95rem;
   font-weight: var(--nb-font-weight-semibold);
@@ -16,23 +16,7 @@
   transition:
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     border-color var(--nb-motion-micro) var(--nb-motion-ease),
-    color var(--nb-motion-micro) var(--nb-motion-ease),
-    transform var(--nb-motion-micro) var(--nb-motion-ease);
-}
-
-.nb-icon-button:hover:not(:disabled),
-.nb-menu-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.nb-icon-button:active:not(:disabled),
-.nb-menu-button:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.nb-icon-button,
-.nb-menu-button {
-  border-color: var(--nb-color-border);
+    color var(--nb-motion-micro) var(--nb-motion-ease);
   background: var(--nb-color-surface);
   color: var(--nb-color-text);
 }
@@ -105,6 +89,21 @@
   overflow-wrap: anywhere;
 }
 
+.nb-state--loading {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: min(5%, calc(var(--nb-space-6) * var(--nb-density-factor)));
+}
+.nb-state--loading .nb-state__body {
+  flex: 1 1 min(100%, 9rem);
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.nb-state--loading .nb-state__icon,
+.nb-state--loading .nb-state__body > span:last-child {
+  max-width: 100%;
+}
+
 /* Illustrated states: the drawing replaces the icon tile. */
 .nb-state .nb-state__icon.nb-state__art {
   width: auto;
@@ -118,9 +117,133 @@
   width: 6.5rem;
 }
 
+.nb-public-shell__main:has(> .notice-page) {
+  padding-block: min(4vh, 40px);
+  padding-inline: min(var(--nb-page-gutter), max(1.5%, 50% - 2.9rem));
+}
+
 .notice-page.nb-state {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: min(var(--nb-space-4), 1.5vh, 16px);
+  padding-block: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 2.5vh, 24px);
   width: min(100%, 40rem);
   margin-inline: auto;
+  padding-inline: min(
+    5%,
+    max(2%, 50% - 2.7rem),
+    calc(var(--nb-space-6) * var(--nb-density-factor))
+  );
+  container: notice / inline-size;
+}
+
+.notice-page.nb-state > div {
+  flex: 1 1 min(100%, 14rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice-page .nb-state__icon,
+.notice-page .nb-state__art .nb-illustration {
+  max-width: 100%;
+}
+
+.notice-page.nb-state h1,
+.notice-page.nb-state > div > p:lang(zh),
+.notice-page .error-state p:lang(zh),
+.nb-access-reasons > p:lang(zh) {
+  text-wrap: balance;
+}
+
+.notice-page.nb-state h1:lang(en) {
+  font-size: 1.65rem;
+}
+
+.notice-page.nb-state :is(h1, p):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+/* Reserve the first screen for the title when decoration wraps. Keep
+ * the vertical spacing proportional to the window at high text zoom. */
+.notice-page.nb-standalone-state {
+  margin-block: min(1.5vh, 16px);
+}
+
+@container notice (width < 22rem) {
+  .notice-page.nb-state > .nb-state__icon,
+  .notice-page .nb-state__art .nb-illustration {
+    max-width: min(100%, 48px);
+    max-height: 48px;
+  }
+}
+
+@media (height <= 26rem) {
+  @container notice (width < 22rem) {
+    .notice-page.nb-state > .nb-state__icon[aria-hidden='true'] {
+      display: none;
+    }
+  }
+}
+
+.notice-page.nb-state .state-actions > .nb-btn {
+  max-width: 100%;
+  padding-inline: min(0.9rem, 4%);
+  text-wrap: balance;
+}
+
+@container notice (width < 12rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: clamp(var(--nb-font-size-sm), 17cqi, 1.5rem);
+  }
+  .notice-page.nb-state .state-actions > .nb-btn {
+    font-size: clamp(var(--nb-font-size-xs), 10cqi, var(--nb-font-size-sm));
+  }
+}
+
+/* Fit the longest word in each title. With zoom, WebKit can size cqi
+   against the physical width instead of the space available to the text. */
+@container notice (width < 11rem) {
+  .notice-page.nb-state h1:lang(en) {
+    font-size: 1.3rem;
+  }
+}
+
+@container notice (width < 8.75rem) {
+  .notice-page.nb-state h1:lang(en) {
+    font-size: 1rem;
+  }
+}
+
+@container notice (width < 7rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: 1.2rem;
+  }
+  .notice-page.nb-state h1:lang(en),
+  .notice-page.nb-state p {
+    font-size: var(--nb-font-size-sm);
+  }
+  .notice-page.nb-state .state-actions > .nb-btn {
+    padding-inline: 1%;
+    font-size: var(--nb-font-size-xs);
+  }
+}
+
+@container notice (width < 6rem) {
+  .notice-page.nb-state :is(h1, p):lang(en) {
+    font-size: min(var(--nb-font-size-xs), 22px);
+  }
+}
+
+@container notice (width < 5rem) {
+  .notice-page.nb-state :is(h1, p):lang(en) {
+    font-size: min(var(--nb-font-size-xs), 19px);
+  }
+}
+
+@container notice (width < 4rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: min(1.2rem, 28px);
+  }
 }
 
 .nb-state:not(.empty-state) .state-actions {
@@ -130,11 +253,54 @@
   margin-top: var(--nb-space-3);
 }
 
+.nb-access-reasons article {
+  border-top: 1px solid var(--nb-color-border);
+  padding-top: var(--nb-space-3);
+}
+
+.nb-access-reasons :is(h2, h3, p) {
+  margin-block: 0;
+}
+
+.nb-access-reasons :is(h2, h3) {
+  text-wrap: balance;
+}
+
+.nb-access-reasons :is(h2, h3, .nb-btn):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+@container notice (width < 10rem) {
+  .notice-page.nb-state .nb-access-reasons .nb-access-period {
+    font-size: min(var(--nb-font-size-sm), 16px);
+    word-break: keep-all;
+  }
+  .notice-page .error-state.nb-state {
+    padding-inline: 3%;
+  }
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: 1rem;
+  }
+}
+
+@container notice (width < 7rem) {
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 23px);
+  }
+}
+
+@container notice (width < 5rem) {
+  .notice-page :is(.nb-access-reasons, .error-state) :is(h2, h3):lang(en) {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+}
+
 .empty-state.nb-state {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--nb-space-3);
   padding-block: var(--nb-space-8);
+  padding-inline: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 6%);
   text-align: center;
   box-shadow: none;
   border-style: dashed;
@@ -169,6 +335,10 @@
   color: var(--nb-color-text-muted);
 }
 
+.empty-state.nb-state > div > :is(h2, p):lang(zh) {
+  text-wrap: balance;
+}
+
 .empty-state .state-actions {
   display: flex;
   width: 100%;
@@ -180,6 +350,7 @@
 
 .empty-state .state-actions .nb-btn {
   max-width: 100%;
+  text-wrap: balance;
   padding-inline: min(1rem, 6%);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -191,7 +362,70 @@
   }
 
   .empty-state.nb-state {
-    padding: var(--nb-space-6) var(--nb-space-4);
+    padding: var(--nb-space-6) min(var(--nb-space-4), 5vw);
+  }
+}
+
+@container (width < 14rem) {
+  .empty-state.nb-state {
+    padding-inline: 3%;
+  }
+  .empty-state.nb-state h2:lang(en) {
+    font-size: clamp(min(1rem, 15px), 9.25cqi, min(var(--nb-font-size-lg), 24px));
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: clamp(min(0.875rem, 14px), 8.75cqi, min(1rem, 23px));
+  }
+}
+
+@container (width < 9rem) {
+  .empty-state.nb-state h2:lang(zh) {
+    font-size: min(1rem, 24px);
+  }
+  .empty-state.nb-state p:lang(zh) {
+    font-size: min(1rem, 19px);
+  }
+  .empty-state .state-actions .nb-btn {
+    font-size: min(1rem, 20px);
+    padding-inline: 3%;
+  }
+}
+
+/* Keep long words such as "announcements" intact when WebKit resolves cqi before zoom. */
+@container (width < 274px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 19px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 18px);
+  }
+}
+
+@container (width < 220px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 17px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 15px);
+  }
+}
+@container (width < 184px) {
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 15px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    font-size: min(1rem, 14px);
+  }
+}
+@container (width < 164px) {
+  .empty-state.nb-state:lang(en) {
+    padding-inline: 0;
+  }
+  .empty-state.nb-state h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 14px);
+  }
+  .empty-state.nb-state p:lang(en) {
+    letter-spacing: -0.015em;
   }
 }
 
@@ -210,6 +444,222 @@
   white-space: normal;
   overflow-wrap: anywhere;
   padding-inline: min(1rem, 6%);
+}
+.error-state.nb-state:has(> div > .nb-btn--retry) > div > p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
+/* When the card stacks, keep the failure and its retry together. */
+@container (width < 16rem) {
+  .error-state.nb-state:has(> div > .nb-btn--retry) {
+    padding: min(0.75rem, 12px) 4%;
+    gap: min(0.5rem, 8px);
+    min-height: 0;
+    border-radius: min(var(--nb-radius-card), 16px);
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > .nb-state__icon {
+    display: none;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > h2 {
+    font-size: min(var(--nb-font-size-lg), 20px);
+    line-height: 1.25;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > p {
+    font-size: min(1rem, 17px);
+    line-height: 1.4;
+    margin-bottom: min(0.6rem, 10px);
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > :is(h2, p):lang(zh) {
+    text-wrap: balance;
+  }
+  .error-state.nb-state > div > .nb-btn--retry {
+    min-height: min(2.75rem, 44px);
+    font-size: min(1rem, 18px);
+    padding: min(0.5rem, 8px) 5%;
+    line-height: 1.25;
+  }
+}
+@container (width < 200px) {
+  .error-state.nb-state:has(> div > .nb-btn--retry) {
+    padding: 6px 3%;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > h2 {
+    font-size: min(1rem, 16px);
+    margin-bottom: 3px;
+  }
+  .error-state.nb-state:has(> div > .nb-btn--retry) > div > p {
+    font-size: min(1rem, 14px);
+    margin-bottom: 6px;
+    line-height: 1.25;
+  }
+  .error-state.nb-state > div > .nb-btn--retry {
+    min-height: min(2.75rem, 36px);
+    font-size: min(1rem, 16px);
+    padding: 4px 4%;
+    gap: 4px;
+  }
+}
+
+/* The first read may fail before a station shell or account is available. */
+.nb-station-read {
+  container: station-read / inline-size;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nb-station-read [role='alert'] p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+.nb-station-read [role='alert'] .nb-btn {
+  display: flex;
+  width: fit-content;
+}
+.nb-station-read [role='alert'] .nb-btn[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.75;
+}
+.nb-station-read [role='alert'] .nb-btn[aria-busy='true']::after {
+  content: '';
+  width: 0.78em;
+  height: 0.78em;
+  flex: none;
+  border: 0.12em solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: nb-spin 0.85s linear infinite;
+}
+.nb-station-read [role='alert'] p {
+  margin-block: min(0.35rem, 6px) min(0.7rem, 10px);
+}
+@container station-read (width < 20rem) {
+  .nb-station-read > :is(.nb-state, .core-state) {
+    padding: min(0.85rem, 12px) 4%;
+    min-height: 0;
+  }
+  .nb-station-read :is(.nb-state__icon, .core-state > svg) {
+    display: none;
+  }
+  .nb-station-read [role='alert'] :is(h2, strong) {
+    display: block;
+    font-size: min(1.125rem, 20px);
+    line-height: 1.25;
+    margin: 0;
+  }
+  .nb-station-read :is([role='alert'] p, [role='status']) {
+    font-size: min(1rem, 17px);
+    line-height: 1.35;
+  }
+  .nb-station-read [role='alert'] .nb-btn {
+    font-size: min(1rem, 18px);
+    padding: min(0.55rem, 8px) 6%;
+    min-height: min(2.75rem, 44px);
+    line-height: 1.25;
+  }
+}
+/* On a short landscape display the same panel can be wide enough for a
+ * heading, but too tall for the action beneath it. */
+@media (height < 480px) {
+  @container station-read (width >= 200px) and (width < 24rem) {
+    .nb-station-read > :is(.nb-state, .core-state) {
+      min-height: 0;
+      padding: 4px 2%;
+    }
+    .nb-station-read [role='alert'] :is(h2, strong) {
+      display: block;
+      font-size: min(1rem, 16px);
+      margin: 0;
+      line-height: 1.15;
+    }
+    .nb-station-read [role='alert'] p {
+      font-size: min(1rem, 14px);
+      line-height: 1.2;
+      margin-block: 3px 5px;
+    }
+    .nb-station-read [role='alert'] .nb-btn {
+      min-height: min(2.75rem, 36px);
+      padding-block: 4px;
+      font-size: min(1rem, 16px);
+    }
+  }
+}
+@container station-read (width < 200px) {
+  .nb-station-read > :is(.nb-state, .core-state) {
+    padding: 4px 2%;
+    border-radius: min(var(--nb-radius-md), 10px);
+  }
+  .nb-station-read :is([role='alert'] p, [role='status']) {
+    font-size: min(1rem, 14px);
+    line-height: 1.16;
+  }
+  .nb-station-read [role='alert'] p {
+    margin-block: 0 6px;
+  }
+  .nb-station-read [role='alert'] .nb-btn {
+    min-height: min(2.75rem, 36px);
+    padding-block: 4px;
+    gap: 4px;
+    font-size: min(1rem, 16px);
+  }
+  .nb-station-read [role='alert']:not(.nb-state--guest) :is(h2, strong) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.nb-state.nb-state--guest {
+  container: sign-in / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: min(var(--nb-space-4), 4%);
+  padding-inline: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 4%);
+  padding-block: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 3vh, 24px);
+}
+.nb-state.nb-state--guest > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.nb-state.nb-state--guest .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nb-state.nb-state--guest :is(h2, p):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container sign-in (width < 16rem) {
+  .nb-state.nb-state--guest > .nb-state__icon {
+    display: none;
+  }
+  .nb-state.nb-state--guest :is(h2, p) {
+    margin-bottom: min(0.75rem, 10px);
+    text-wrap: balance;
+  }
+  .nb-state.nb-state--guest .inline-notice {
+    padding: min(0.65rem, 6px) 3%;
+    border-radius: min(var(--nb-radius-md), 10px);
+  }
+  .nb-state.nb-state--guest h2 {
+    font-size: min(1.125rem, 20px);
+  }
+  .nb-state.nb-state--guest p {
+    font-size: min(1rem, 16px);
+    line-height: 1.4;
+  }
+  .nb-state.nb-state--guest .nb-btn {
+    min-height: min(2.75rem, 48px);
+    padding-block: min(0.6rem, 8px);
+    font-size: min(1rem, 18px);
+  }
+}
+@container sign-in (width < 5rem) {
+  .nb-state.nb-state--guest p {
+    font-size: min(0.94rem, 14px);
+  }
 }
 
 .nb-state--error .nb-state__icon {
@@ -233,6 +683,7 @@
   inset: 0;
   z-index: var(--nb-z-dialog);
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   padding: var(--nb-space-4);
   background: var(--nb-color-scrim);
@@ -242,8 +693,9 @@
   display: flex;
   flex-direction: column;
   width: min(100%, 40rem);
-  max-height: min(90dvh, 46rem);
-  overflow: hidden;
+  max-height: min(100%, 90dvh, 46rem);
+  min-inline-size: 0;
+  overflow: hidden auto;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-2xl);
   padding: var(--nb-space-6);
@@ -253,7 +705,7 @@
 
 .nb-dialog__scroll {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: min(3.5rem, 42cqh);
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -275,53 +727,95 @@
 
 /* Keep the text and controls usable with larger fonts, including landscape phones. */
 .nb-dialog-actions .nb-btn {
+  flex-shrink: 0;
+  hyphens: auto;
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-@media (width <= 40rem), (height <= 32rem) {
-  .nb-dialog-backdrop.nb-confirm-backdrop {
-    padding: min(2dvh, 2dvw, var(--nb-space-2));
-    grid-template-columns: minmax(0, 1fr);
+.nb-dialog-backdrop.nb-confirm-backdrop {
+  container: nb-confirm / size;
+  grid-template-columns: minmax(0, 1fr);
+  padding: min(2%, 2dvh, var(--nb-space-4));
+}
+/* Use the space left by text and page zoom, including on desktop. */
+@container nb-confirm (width < 36rem) or (height < 28rem) {
+  .nb-confirm-backdrop .nb-dialog {
+    max-height: min(100%, 46rem);
+    padding: min(2cqh, 3cqw, var(--nb-space-3));
+    border-radius: min(1.25rem, 5cqh, 5cqw);
   }
-  .nb-dialog {
-    min-inline-size: 0;
-    max-height: min(95dvh, 46rem);
-    border-radius: min(var(--nb-radius-2xl), 5dvh, 5dvw);
-    padding: min(3dvh, 4dvw, var(--nb-space-3));
-    overflow-y: auto;
+  .nb-dialog .dialog-title-row {
+    gap: min(0.5rem, 3cqw);
+    align-items: flex-start;
   }
-  .nb-dialog__scroll {
-    min-height: min(22dvh, 4rem);
-    gap: min(3dvh, var(--nb-space-3));
-    margin-block-end: min(2dvh, var(--nb-space-2));
+  .nb-dialog .dialog-title-row .dialog-close {
+    width: max(44px, 1.45rem);
+    min-height: max(44px, 1.45rem);
+    padding: 0;
+  }
+  .nb-dialog .nb-dialog__scroll {
+    gap: min(2cqh, var(--nb-space-3));
+    margin-block-end: min(2cqh, var(--nb-space-2));
   }
   .nb-dialog .nb-dialog-actions {
-    gap: min(2dvh, var(--nb-space-2));
-    padding-top: min(2dvh, var(--nb-space-2));
-  }
-  .nb-dialog-actions .nb-btn {
-    padding-inline: min(2dvw, var(--nb-space-2));
-  }
-}
-@media (height <= 24rem) {
-  .nb-dialog .nb-dialog-actions .nb-btn {
-    min-height: clamp(44px, 16dvh, 2.5rem);
-    padding-block: min(2dvh, var(--nb-space-2));
-  }
-}
-@media (height <= 32rem) and (orientation: landscape) {
-  .nb-dialog .nb-dialog-actions {
-    flex-flow: row nowrap;
+    gap: min(2cqh, var(--nb-space-2));
+    padding-top: min(2cqh, var(--nb-space-2));
+    flex-flow: row wrap;
     align-items: stretch;
   }
   .nb-dialog .nb-dialog-actions .nb-btn {
-    flex: 1 1 auto;
+    flex: 1 0 auto;
     width: auto;
-    min-inline-size: 32%;
-    padding-block: min(2dvh, var(--nb-space-2));
+    min-inline-size: 0;
+    padding-inline: min(2%, var(--nb-space-2));
+    padding-block: min(1.5cqh, var(--nb-space-2));
+    min-height: max(44px, 1.75rem);
+    word-break: keep-all;
+  }
+}
+.nb-dialog .dialog-description:lang(zh):has(> wbr) {
+  word-break: keep-all;
+}
+@container nb-confirm (width < 12rem) {
+  .nb-dialog .dialog-title-row:has(.dialog-close) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .nb-dialog .dialog-close {
+    align-self: flex-end;
+  }
+  .nb-dialog .dialog-title-row h2 {
+    font-size: min(var(--nb-font-size-lg), 21px);
+  }
+  .nb-dialog .dialog-description {
+    font-size: min(1rem, 16px);
+  }
+  .nb-dialog .dialog-body p {
+    margin-block: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@container nb-confirm (width < 190px) {
+  .nb-dialog .dialog-description {
+    font-size: min(1rem, 14px);
+  }
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    font-size: min(var(--nb-font-size-md), 16px);
+  }
+}
+@container nb-confirm (height < 11rem) and (width > 14rem) {
+  .nb-dialog .nb-dialog-actions .nb-btn {
     font-size: var(--nb-font-size-sm);
+  }
+}
+/* When even two actions would fill the screen, read the dialog in one scroll. */
+@container nb-confirm (height < 9.25rem) or (width < 9.25rem) {
+  .nb-dialog .nb-dialog__scroll {
+    min-height: 0;
+    flex: none;
+    overflow: visible;
   }
 }
 
@@ -411,18 +905,27 @@
 
 .nb-toast-viewport {
   position: fixed;
-  right: var(--nb-space-4);
-  top: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
-  max-height: 45dvh;
+  /* Keep the available width responsive to text zoom even on a narrow phone. */
+  --toast-side: min(var(--nb-space-4), 3vw + 0.25rem);
+  container: toast-space / inline-size;
+  right: var(--toast-side);
+  --toast-top: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
+  top: var(--toast-top);
+  max-height: min(
+    max(45dvh, 8rem),
+    100dvh - var(--toast-top) - max(0.25rem, env(safe-area-inset-bottom))
+  );
   overflow-y: auto;
   pointer-events: none;
   z-index: var(--nb-z-toast);
   display: grid;
   gap: var(--nb-space-2);
-  width: min(24rem, calc(100vw - 2rem));
+  width: min(24rem, 100vw - 2 * var(--toast-side));
 }
 
 .nb-toast {
+  min-width: 0;
+  line-height: 1.4;
   pointer-events: auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -447,6 +950,42 @@
     padding: var(--nb-space-1) var(--nb-space-2);
   }
 }
+
+.nb-toast > div {
+  min-width: 0;
+  text-wrap: balance;
+}
+.nb-toast > div > strong {
+  display: block;
+}
+/* Move a signed amount to the next line before breaking at thousands separators. */
+.nb-toast > div > div .credit-number {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+  text-wrap: wrap;
+}
+.nb-toast > .nb-icon-button {
+  align-self: start;
+}
+@container toast-space (width < 17rem) {
+  .nb-toast {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--nb-space-1);
+    padding-inline: min(var(--nb-space-2), 3vw);
+    line-height: var(--nb-line-tight);
+  }
+  .nb-toast > div {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .nb-toast > .nb-icon-button {
+    grid-area: 1 / 2;
+    width: 44px;
+    min-height: 44px;
+  }
+}
+
 .nb-toast--warning {
   border-color: var(--nb-color-warning);
 }
@@ -484,6 +1023,10 @@
 .nb-copy-value code {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.nb-copy-value > textarea.nb-textarea {
+  word-break: break-all;
 }
 
 .nb-choice-list {
@@ -545,14 +1088,43 @@
 .nb-key-limits {
   min-width: 0;
   margin: 0;
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
+}
+.nb-key-limits :is(input, select) {
+  padding-inline: min(0.75rem, 4%);
+}
+.nb-key-limits .nb-field__label {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container (width < 12rem) {
+  .nb-key-limits > legend {
+    font-size: min(1em, 20px);
+    text-wrap: balance;
+  }
 }
 .nb-key-limits__hint {
   margin: var(--nb-space-3) 0 0;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
+}
+@container (width < 9rem) {
+  .nb-key-limits {
+    padding-inline: 2%;
+  }
+  .nb-key-limits .nb-field__label,
+  .nb-key-limits > legend {
+    font-size: min(1rem, 16px);
+  }
+  .nb-key-limits__hint {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .nb-key-limits input[inputmode='numeric'] {
+    padding-inline: 2%;
+    font-size: min(1rem, 16px);
+  }
 }
 .nb-key-limits__dimensions {
   display: flex;
@@ -607,11 +1179,161 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.time-input-hint {
+  container-type: inline-size;
+}
+.time-zone-offset {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container (width < 10rem) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 20px);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+}
+@container (width < 14rem) {
+  .time-zone-difference {
+    display: block;
+  }
+  .time-zone-difference > [aria-hidden] {
+    display: none;
+  }
+}
+@container (width < 160px) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 16px);
+  }
+}
+@container (width < 92px) {
+  .field-help.time-context-notice,
+  .time-input-hint > span {
+    font-size: min(1em, 14px);
+  }
+}
 
-.time-input-field > input {
+/* The native picker can hide the year or clock even when the input itself fits. */
+.nb-date-control {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.nb-date-control > input {
   min-width: 0;
   width: 100%;
   max-width: 100%;
+}
+.nb-date-control > time,
+.nb-date-prompt {
+  display: none;
+}
+.nb-date-control[data-compact] > input {
+  padding-inline: min(4%, var(--nb-space-2));
+}
+.nb-date-control[data-compact] > time {
+  display: block;
+  margin-top: var(--nb-space-1);
+}
+.nb-date-control[data-compact] > .nb-date-readout {
+  color: var(--nb-color-text-muted);
+  /* Keep a complete local date or clock together beside the calendar button. */
+  font-size: min(
+    var(--nb-font-size-sm),
+    max(14px, calc((var(--nb-date-width, 24rem) - var(--nb-date-gutter, 0px)) / 6.7))
+  );
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--nb-font-weight-regular);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.nb-date-control[data-compact='stacked'] > time {
+  text-align: center;
+  text-wrap: wrap;
+}
+/* If the date needs two lines, keep the month and day together. */
+.nb-date-control[data-compact='stacked'] > time > span {
+  display: inline-block;
+  max-width: 100%;
+}
+.nb-date-control[data-compact='stacked'] > time > span + span {
+  display: block;
+}
+
+/* Where the calendar icon is independent, share one grid cell so focusing a field
+   never moves the next target. In other browsers leave the full value underneath. */
+@supports selector(input::-webkit-datetime-edit) and
+  selector(input::-webkit-calendar-picker-indicator) and selector(input:has(+ time)) {
+  .nb-date-control[data-compact] > input:has(+ .nb-date-readout) {
+    grid-area: 1 / 1;
+    align-self: stretch;
+    height: auto;
+  }
+  .nb-date-control[data-compact]:not(:focus-within)
+    > input:has(+ .nb-date-readout:not([data-incomplete]))::-webkit-datetime-edit {
+    opacity: 0;
+  }
+  .nb-date-control[data-compact] > .nb-date-readout {
+    --nb-date-inset: min(var(--nb-date-width, 24rem) * 0.03, var(--nb-space-2));
+    --nb-date-button: 1.5rem;
+    --nb-date-gutter: calc(var(--nb-date-button) + var(--nb-date-inset));
+    grid-area: 1 / 1;
+    align-self: center;
+    z-index: 1;
+    margin: 0;
+    padding: 0.375rem var(--nb-date-button) 0.375rem var(--nb-date-inset);
+    color: var(--nb-color-text);
+    line-height: 1.3;
+    pointer-events: none;
+  }
+  /* Keep the native picker in the same place before and after focus. */
+  .nb-date-control[data-compact='stacked'] > input:has(+ .nb-date-readout),
+  .nb-date-control[data-compact='stacked'] > .nb-date-readout {
+    --nb-date-gutter: 0px;
+    padding: calc(26px + 0.44rem) 0 0.3rem;
+  }
+  .nb-date-control[data-compact='stacked'] > input:has(+ .nb-date-readout) {
+    position: relative;
+    min-height: 3rem;
+    padding-inline: 2px;
+    font-size: min(1rem, 16px);
+  }
+  .nb-date-control[data-compact='stacked']
+    > input:has(+ .nb-date-readout)::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset-inline: 0;
+    top: 0.24rem;
+    width: 22px;
+    height: 22px;
+    padding: 2px;
+    margin-inline: auto;
+  }
+  /* Leave incomplete keyboard input visible even when the native value is still empty. */
+  .nb-date-control[data-compact] > .nb-date-prompt {
+    display: block;
+    color: var(--nb-color-text-muted);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .nb-date-control[data-compact='stacked'] > .nb-date-prompt {
+    padding-inline: min(4%, 4px);
+  }
+  .nb-date-control[data-compact]:focus-within > time {
+    opacity: 0;
+  }
+  .nb-date-control[data-compact]:focus-within > .nb-date-prompt,
+  .nb-date-control[data-compact] > .nb-date-prompt[data-incomplete],
+  .nb-date-control[data-compact] > input:disabled + .nb-date-prompt {
+    visibility: hidden;
+  }
+  .nb-date-control[data-compact] > input:disabled + time {
+    color: var(--nb-color-text-muted);
+  }
 }
 
 .nb-stats > .nb-stat {

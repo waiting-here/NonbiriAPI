@@ -1,11 +1,14 @@
 import { AnnouncementContentFields } from './AnnouncementContentFields';
+import { actionLabel } from './actionLabel';
+import { BreakableDateText } from './BreakableDateText';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { Button } from '@shared/components/ui/Button';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -57,6 +60,37 @@ function announcementExpiry(draft: DraftState['expires_at']) {
   const value = timeDraftValueOrOriginal(draft);
   const hidden = value != null && draft.mode === 'site' && draft.siteOffsetMinutes === null;
   return { value, hidden };
+}
+
+// Some browsers skip scrollable text when tabbing between the two choices.
+function ConflictValue({ label, children }: { label: string; children: ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const measure = () => setScrollable(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [children]);
+  return (
+    <div
+      ref={viewport}
+      className="announcement-conflict__value"
+      role={scrollable ? 'region' : undefined}
+      aria-label={scrollable ? label : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
+      <div>{children}</div>
+    </div>
+  );
 }
 
 export function AnnouncementEditor({
@@ -234,7 +268,7 @@ export function AnnouncementEditor({
   ]);
   const update = <K extends keyof DraftState>(key: K, value: DraftState[K]) => {
     if (!draft) return;
-    setDraft({ ...draft, [key]: value });
+    setDraft((current) => (current ? { ...current, [key]: value } : current));
     if (key.startsWith('title_') || key.startsWith('body_')) preview.reset();
   };
   const stateLabels: Record<AnnouncementState, string> = {
@@ -339,9 +373,11 @@ export function AnnouncementEditor({
     if (key === 'expires_at') {
       const { value: time, hidden } = announcementExpiry(values.expires_at);
       if (hidden) return t('common.time.storedTimeHidden');
-      return time != null
-        ? formatDateTime(time)
-        : values.expires_at.text || t('management.announcements.detail.emptyValue');
+      return time != null ? (
+        <BreakableDateText value={formatDateTime(time)} />
+      ) : (
+        values.expires_at.text || t('management.announcements.detail.emptyValue')
+      );
     }
     if (key === 'severity') return severityLabels[values.severity];
     const value = values[key];
@@ -452,27 +488,33 @@ export function AnnouncementEditor({
             <h3>{fieldLabels[key]}</h3>
             <dl className="announcement-conflict__versions">
               <div>
-                <dt>{t('management.announcements.detail.yourVersion')}</dt>
+                <dt>{actionLabel(t('management.announcements.detail.yourVersion'))}</dt>
                 <dd>
-                  <div className="announcement-conflict__value">{displayField(key, draft)}</div>
+                  <ConflictValue
+                    label={`${fieldLabels[key]} · ${t('management.announcements.detail.yourVersion')}`}
+                  >
+                    {displayField(key, draft)}
+                  </ConflictValue>
                   <Button onClick={() => setConflicts(conflicts.filter((field) => field !== key))}>
-                    {t('management.announcements.detail.keepMine')}
+                    {actionLabel(t('management.announcements.detail.keepMine'))}
                   </Button>
                 </dd>
               </div>
               <div>
-                <dt>{t('management.announcements.detail.latestVersion')}</dt>
+                <dt>{actionLabel(t('management.announcements.detail.latestVersion'))}</dt>
                 <dd>
-                  <div className="announcement-conflict__value">
+                  <ConflictValue
+                    label={`${fieldLabels[key]} · ${t('management.announcements.detail.latestVersion')}`}
+                  >
                     {displayField(key, base.draft)}
-                  </div>
+                  </ConflictValue>
                   <Button
                     onClick={() => {
                       update(key, base.draft[key]);
                       setConflicts(conflicts.filter((field) => field !== key));
                     }}
                   >
-                    {t('management.announcements.detail.useLatest')}
+                    {actionLabel(t('management.announcements.detail.useLatest'))}
                   </Button>
                 </dd>
               </div>
@@ -491,20 +533,20 @@ export function AnnouncementEditor({
           </p>
         ) : null}
         <fieldset disabled={writeLocked}>
-          <Fields>
+          <Fields className="announcement-settings">
             <Field label={t('management.announcements.severityLabel')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={draft.severity}
                   onChange={(event) =>
                     update('severity', event.target.value as DraftState['severity'])
                   }
-                >
-                  <option value="info">{severityLabels.info}</option>
-                  <option value="warning">{severityLabels.warning}</option>
-                  <option value="important">{severityLabels.important}</option>
-                </select>
+                  options={Object.entries(severityLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                />
               )}
             </Field>
             <TimeInput

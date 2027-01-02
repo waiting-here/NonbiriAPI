@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon, type IconName } from '@shared/components/Icon';
 import { Button } from '@shared/components/ui/Button';
 import { MoreMenu } from '@shared/components/ui/MoreMenu';
+import { GameSectionLink } from './GameSectionLink';
 import { useDuelText } from './duel/copy';
 
 export interface ToolItem {
@@ -45,7 +46,8 @@ function Tool({ item }: { item: ToolItem }) {
     'aria-label': item.label,
     title: item.label,
   };
-  if (item.to || item.href) {
+  const destination = item.to || item.href;
+  if (destination) {
     const linkProps = {
       ...shared,
       'aria-disabled': item.disabled || undefined,
@@ -56,6 +58,7 @@ function Tool({ item }: { item: ToolItem }) {
       },
       children,
     };
+    if (item.id === 'rankings') return <GameSectionLink {...linkProps} to={destination} />;
     return item.to ? <Link {...linkProps} to={item.to} /> : <a {...linkProps} href={item.href} />;
   }
   return (

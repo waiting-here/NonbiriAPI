@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { clickDisclosure, expectWholeWords, setControlChecked } from '../controls';
 import { fillService, selectCustomService, submitService } from '../service-onboarding';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -201,7 +201,7 @@ test('administrator selects a smaller group of large documents without losing th
       scope.getByRole('button', { name, exact: true });
     const editor = (key: string) => page.locator('#site-setting-' + key + ' textarea');
     await page.goto(origin + '/settings?group=legal');
-    await page.getByRole('searchbox', { name: common.common.search, exact: true }).fill('legal_');
+    await page.getByRole('searchbox', { name: copy.searchHelp, exact: true }).fill('legal_');
     for (const key of keys) await editor(key).fill(docs[key]!);
     await button(page, copy.batchChoose).click();
     const dialog = page.getByRole('alertdialog');
@@ -326,7 +326,7 @@ test('administrator compares conflicting changes across tabs before saving indiv
     await expect(draftHeavy.getByRole('spinbutton')).toHaveValue('9');
     await expect(save(first)).toBeDisabled();
     await first
-      .getByRole('searchbox', { name: 'Search', exact: true })
+      .getByRole('searchbox', { name: admin.admin.settings.searchHelp, exact: true })
       .fill('no-matches-in-this-group');
     await expect(draftLight).toHaveCount(0);
     await first
@@ -383,9 +383,22 @@ test('administrator checks a missing settings reply without repeating its change
       same = Boolean(identity) && key === identity && original === req.postData();
       return route.continue();
     });
-    await save(first).click();
+    await first.setViewportSize({ width: 320, height: 844 });
+    await first.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+      document.documentElement.style.zoom = '2';
+    });
+    await save(first).press('Enter');
     const retry = first.getByRole('button', { name: 'Retry original save' });
     await expect(retry).toBeVisible({ timeout: 5000 });
+    const alert = first.getByRole('alert').filter({ has: retry });
+    await expect(alert).toBeFocused();
+    await expect(alert).toHaveCSS('position', 'static');
+    expect(await alert.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await first.keyboard.press('Tab');
+    await expect(retry).toBeFocused();
+    await expect(retry).toBeInViewport({ ratio: 0.95 });
+    await expectWholeWords(retry);
     await expect(field).toBeDisabled();
     expect((await read()).values[keys[0]]).toBe(24);
     expect(writes).toBe(1);
@@ -404,6 +417,11 @@ test('administrator checks a missing settings reply without repeating its change
     await expect(field).toBeEnabled();
     await expect(field).toHaveValue('25');
     await expect(retry).toHaveCount(0);
+    const confirmation = first.getByRole('status').filter({ hasText: /including later changes/ });
+    await expect(confirmation).toBeFocused();
+    await expect
+      .poll(() => confirmation.evaluate((node) => node.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(-1);
     expect(writes).toBe(2);
     expect(same).toBe(true);
     const final = await read();
@@ -940,7 +958,7 @@ test('matching presets remain suggestions until an entry is explicitly selected'
         .locator('details')
         .filter({ has: adminPage.getByLabel(c.entryURL, { exact: true }) });
       await group.getByLabel(c.name, { exact: true }).fill('Matching entry ' + index);
-      await group.getByText(c.protocolSettings, { exact: true }).click();
+      await clickDisclosure(group.getByText(c.protocolSettings, { exact: true }));
       await group
         .getByLabel(c.protocol, { exact: true })
         .selectOption({ label: channels.connector.openaiCompatible });

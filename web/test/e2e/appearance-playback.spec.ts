@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { appearanceFixtures } from './appearance-fixtures';
 
@@ -154,18 +155,43 @@ test('pauses a persistently slow background and honors resume and full motion', 
 
   await sheet.getByRole('button', { name: 'View background' }).click();
   const viewer = page.getByRole('dialog', { name: 'View background' });
-  await expect(viewer.getByText(notice)).toBeVisible();
+  const status = viewer.getByRole('status');
+  await expect(status).toHaveText(notice);
   await page.setViewportSize({ width: 320, height: 568 });
   await viewer.getByRole('button', { name: 'Close-up', exact: true }).click();
   await expect
     .poll(async () => {
-      const note = (await viewer.getByText(notice).boundingBox())!;
+      const note = (await status.boundingBox())!;
       return (await canvas.boundingBox())!.y - (note.y + note.height);
     })
     .toBeGreaterThanOrEqual(0);
   expect(await phase()).toBe(still);
   if (process.env.NONBIRI_VISUAL_DIR)
     await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, 'close-up-slow.png') });
+  await withEnlargedView(page, 320, 'both', async () => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(status).toHaveAttribute('tabindex', '0');
+    await viewer.getByRole('button', { name: 'Full scene', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(status).toBeFocused();
+    await page.keyboard.press('End');
+    await expect
+      .poll(() => status.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThanOrEqual(1);
+    for (const name of ['Return to page', 'Full scene', 'Resume']) {
+      const button = viewer.getByRole('button', { name, exact: true });
+      await expect(button).toBeInViewport({ ratio: 0.99 });
+      await button.click({ trial: true });
+    }
+    await expect
+      .poll(async () => {
+        const note = (await status.boundingBox())!;
+        const scene = (await canvas.boundingBox())!;
+        return scene.height >= 100 && scene.y + 1 >= note.y + note.height;
+      })
+      .toBe(true);
+    expect(await phase()).toBe(still);
+  });
   await viewer.getByRole('button', { name: 'Resume', exact: true }).click();
   const resumed = await phase();
   await expect.poll(phase, { timeout: 15_000 }).toBeGreaterThan(resumed + 6);

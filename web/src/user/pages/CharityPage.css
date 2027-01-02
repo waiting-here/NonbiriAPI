@@ -1,6 +1,11 @@
 .economy-charity-page > .nb-tabs-root > .nb-tabs {
   margin-bottom: var(--nb-space-5);
 }
+@container (width < 148px) {
+  .economy-charity-page > .nb-tabs-root > .nb-tabs > [role='tab'] {
+    font-size: min(var(--nb-font-size-sm), 15px);
+  }
+}
 .charity-donation-stats {
   margin-bottom: var(--nb-space-4);
 }
@@ -140,5 +145,41 @@
   .economy-donation-form .nb-panel__foot {
     flex-wrap: wrap;
     gap: var(--nb-space-3);
+  }
+}
+
+@container user-shell (width < 14rem) {
+  .economy-donation-credit-bar {
+    padding-inline: 3%;
+  }
+  .economy-donation-credit-bar .nb-amount {
+    white-space: normal;
+    font-size: min(1em, 18px);
+  }
+  .economy-donation-credit-bar > strong {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .economy-donation-credit-bar .core-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .economy-charity-sidebar .nb-fold__body {
+    padding-inline: 3%;
+  }
+  .economy-charity-sidebar .economy-safety-card p {
+    font-size: min(1em, 17px);
+  }
+  .donation-summary-actions {
+    flex-wrap: wrap;
+  }
+  .donation-summary-actions > .nb-btn {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-size: min(1rem, 18px);
+    padding-inline: 3%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

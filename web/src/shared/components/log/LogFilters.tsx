@@ -1,10 +1,18 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
-import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
-import { createTimeDraft, timeDraftValue, type TimeDraft, type TimeStation } from '@shared/time';
+import {
+  createTimeDraft,
+  localInputText,
+  usesUtcFallback,
+  timeDraftValue,
+  timePrecisionFor,
+  type TimeDraft,
+  type TimeStation,
+} from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import './logs.css';
 import { logRequestID, logFilterIssue, logFilterText } from './data';
@@ -50,7 +58,8 @@ export function LogFilters({
   onOpenRequest,
 }: LogFiltersProps) {
   const { t } = useTranslation();
-  const formatDateTime = useDateTimeFormatter();
+  const precision = timePrecisionFor(state.fromUnix, state.toUnix);
+  const formatDateTime = useDateTimeFormatter(precision);
   const form = useRef<HTMLFormElement>(null);
   const [lookupReset, setLookupReset] = useState(0);
   const initialDrafts = () => ({ ...state.filters, ...state.rejected });
@@ -66,6 +75,10 @@ export function LogFilters({
   const [drafts, setDrafts] = useState<Record<string, string>>(initialDrafts);
   const [draftFrom, setDraftFrom] = useState<TimeDraft>(() => createTimeDraft(initialFrom));
   const [draftTo, setDraftTo] = useState<TimeDraft>(() => createTimeDraft(initialTo));
+  const utcFilters = station === 'user' && (usesUtcFallback(draftFrom) || usesUtcFallback(draftTo));
+  // Format the applied instants, even while either input has an unsent edit.
+  const formatBound = (epoch: number) =>
+    utcFilters ? localInputText(epoch, 'UTC', precision).replace('T', ' ') : formatDateTime(epoch);
   const [submitted, setSubmitted] = useState(false);
   const [detailConflict, setDetailConflict] = useState<string>();
   const seed = (value: FilterState) =>
@@ -95,21 +108,36 @@ export function LogFilters({
     setDraftTo(createTimeDraft(initialTo));
   }
 
+  // A second shortcut can fire before the router renders the first one.
+  // Compose only submitted changes. A new URL or account replaces this base.
+  const applied = useRef(state);
+  useLayoutEffect(() => {
+    applied.current = state;
+  }, [state]);
+
   const apply = (next: FilterState, partial = false, corrected?: string) => {
-    // A shortcut only changes its own field. Keep unfinished drafts and
-    // require the operator to resolve any other invalid fields in a link.
     const keep = partial
-      ? Object.entries(state.rejected ?? {}).filter(([key]) =>
+      ? Object.entries(applied.current.rejected ?? {}).filter(([key]) =>
           corrected === 'range' ? !isLogTimeParam(key) : key !== corrected,
         )
       : [];
-    setPendingOwnSeed(seed({ ...next, rejected: Object.fromEntries(keep) }));
+    const target = { ...next };
+    if (keep.length) target.rejected = Object.fromEntries(keep);
+    else delete target.rejected;
+    applied.current = target;
+    setPendingOwnSeed(seed(target));
     if (keep.length)
       onApply(
-        next,
+        target,
         keep.map(([name]) => name),
       );
-    else onApply(next);
+    else onApply(target);
+  };
+  const applyField = (name: string, value: string) => {
+    const filters = { ...applied.current.filters };
+    if (value) filters[name] = value;
+    else delete filters[name];
+    apply({ ...applied.current, filters }, true, name);
   };
   function hasDraft(name: string) {
     return (drafts[name] ?? '').trim() !== (state.filters[name] ?? state.rejected?.[name] ?? '');
@@ -121,7 +149,7 @@ export function LogFilters({
       if (!fields.some((field) => field.name === name)) return;
       if (hasDraft(name) && (drafts[name] ?? '').trim() !== value) setDetailConflict(name);
       else setDrafts((old) => ({ ...old, [name]: value }));
-      apply({ ...state, filters: { ...state.filters, [name]: value } }, true, name);
+      applyField(name, value);
     },
   }));
   function fieldError(field: LogFilterField) {
@@ -195,7 +223,7 @@ export function LogFilters({
       filters,
       fromUnix: from ?? undefined,
       toUnix: to ?? undefined,
-      range: from === null && to === null ? state.range : undefined,
+      range: from === null && to === null ? applied.current.range : undefined,
     });
   };
   const reset = () => {
@@ -253,20 +281,35 @@ export function LogFilters({
     if (value !== (bound.name === 'from' ? initialFrom : initialTo))
       pendingFields.push(bound.label);
   }
+  function choices({ name, options = [] }: LogFilterField) {
+    if (state.rejected?.[name] !== undefined)
+      return [{ value: '__invalid', label: t('logs.checkOption'), disabled: true }, ...options];
+    const value = state.filters[name];
+    return value && !options.some((item) => item.value === value)
+      ? [{ value, label: value }, ...options]
+      : options;
+  }
+  const code = drafts.error_code?.trim() ?? '';
+  const codeHint =
+    /^[1-5][0-9]{2}$/.test(code) && !drafts.status?.trim()
+      ? t('logs.numericErrorCodeHint', { code, field: t('logs.httpStatus') })
+      : undefined;
   const renderFields = (values: readonly LogFilterField[]) =>
     values.map((field) => (
       <Field
         key={field.name}
         label={field.label}
         size={field.options || field.inputMode === 'numeric' ? 'short' : undefined}
+        help={field.name === 'error_code' ? codeHint : undefined}
         error={errors[field.name]}
       >
         {(props) => (
           <>
             {field.options ? (
-              <select
+              <WrappingSelect
                 {...props}
                 name={field.name}
+                options={choices(field)}
                 value={
                   state.rejected?.[field.name] !== undefined
                     ? '__invalid'
@@ -276,27 +319,9 @@ export function LogFilters({
                 onChange={(event) => {
                   const value = event.target.value;
                   setDrafts((old) => ({ ...old, [field.name]: value }));
-                  const filters = { ...state.filters };
-                  if (value) filters[field.name] = value;
-                  else delete filters[field.name];
-                  apply({ ...state, filters }, true, field.name);
+                  applyField(field.name, value);
                 }}
-              >
-                {state.rejected?.[field.name] !== undefined && (
-                  <option value="__invalid" disabled>
-                    {t('logs.checkOption')}
-                  </option>
-                )}
-                {state.filters[field.name] &&
-                  !field.options.some((o) => o.value === state.filters[field.name]) && (
-                    <option value={state.filters[field.name]}>{state.filters[field.name]}</option>
-                  )}
-                {field.options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              />
             ) : field.suggestions?.length ? (
               <SuggestInput
                 {...props}
@@ -346,7 +371,7 @@ export function LogFilters({
                 setDraftTo(createTimeDraft(null));
                 apply(
                   {
-                    filters: state.filters,
+                    filters: applied.current.filters,
                     fromUnix: undefined,
                     toUnix: undefined,
                     range: range.value,
@@ -420,7 +445,7 @@ export function LogFilters({
                     key: 'range',
                     label: t('common.logRolling', { range: t(appliedRange.key) }),
                     removeLabel: t('logs.removeFilter', { field: t(appliedRange.key) }),
-                    onRemove: () => apply({ ...state, range: undefined }, true),
+                    onRemove: () => apply({ ...applied.current, range: undefined }, true),
                   },
                 ]
               : []),
@@ -440,10 +465,8 @@ export function LogFilters({
                 ),
                 removeLabel: t('logs.removeFilter', { field: field.label }),
                 onRemove: () => {
-                  const filters = { ...state.filters };
-                  delete filters[field.name];
                   setDrafts((old) => ({ ...old, [field.name]: '' }));
-                  apply({ ...state, filters }, true);
+                  applyField(field.name, '');
                 },
               })),
             ...timeBounds.flatMap((bound) =>
@@ -452,11 +475,11 @@ export function LogFilters({
                 : [
                     {
                       key: bound.name,
-                      label: `${bound.label}: ${formatDateTime(bound.epoch)}`,
+                      label: `${bound.label}: ${formatBound(bound.epoch)}`,
                       removeLabel: t('logs.removeFilter', { field: bound.label }),
                       onRemove: () => {
                         bound.setDraft(createTimeDraft(null));
-                        apply({ ...state, [bound.key]: undefined }, true);
+                        apply({ ...applied.current, [bound.key]: undefined }, true);
                       },
                     },
                   ],
@@ -464,7 +487,7 @@ export function LogFilters({
           ]}
         />
       </form>
-      <TimeContextNotice station={station} />
+      <TimeContextNotice station={station} utcFilters={utcFilters} />
     </div>
   );
 }

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 const MaxWindowSources = 100000
@@ -27,7 +29,7 @@ type windowSource struct {
 	ip, kind                 string
 }
 
-func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (bool, error) {
+func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (progress bool, result error) {
 	var cp scanCheckpoint
 	if json.Unmarshal([]byte(scan.checkpoint), &cp) != nil || !cp.Config.Valid() {
 		return false, ErrUnavailable
@@ -36,24 +38,19 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	from := max(int64(0), scan.From-window)
 	row := scan.Matched + 1
 	if cp.PendingDiscord == "" {
-		var root int64
-		err := tx.QueryRowContext(ctx, `SELECT l.origin_discord_id,s.request_log_id FROM request_source_facts s JOIN request_logs l ON l.id=s.request_log_id WHERE l.origin_discord_id>? AND l.origin_user_id IS NOT NULL AND s.occurred_at>=? AND s.occurred_at<? AND s.source_id<=? AND s.kind IN ('self','charity','unclassified') AND (?='total' OR s.kind=?) AND s.ip_quality IN ('direct_peer','trusted_forwarded') ORDER BY l.origin_discord_id,s.occurred_at,s.request_log_id LIMIT 1`, cp.AfterDiscord, from, scan.To, scan.upperSource, scan.Kind, scan.Kind).Scan(&cp.PendingDiscord, &root)
+		selectGroup := observability.RiskScanStage(ctx, scan.ScanKind, "next")
+		err := startDiscordGroup(ctx, tx, &scan, &cp, from)
 		if errors.Is(err, sql.ErrNoRows) {
-			_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state='completed',checkpoint_json=`+scanCheckpointWithoutIdentitySQL+`,updated_at=?,failures=0 WHERE id=?`, now, scan.ID)
-			if err != nil {
-				return false, err
-			}
-			return true, commitScanResult(ctx, tx, scan.ID)
+			selectGroup(nil)
+			return scan.completeGroups(ctx, tx, now)
 		}
+		selectGroup(err)
 		if err != nil {
 			return false, err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_results(scan_id,row_no,request_log_id,published,result_json) VALUES(?,?,?,0,'{}')`, scan.ID, row, root); err != nil {
-			return false, err
-		}
-		cp.SourceAt, cp.SourceID = from, 0
-		cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
 	}
+	finish := observability.RiskScanStage(ctx, scan.ScanKind, "group")
+	defer func() { finish(result) }()
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM risk_scan_results WHERE scan_id=? AND row_no=? AND published=0)`, scan.ID, row).Scan(&exists); err != nil {
 		return false, err
@@ -92,6 +89,7 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	if summary == nil || summary.DiscordID != cp.PendingDiscord {
 		return false, ErrUnavailable
 	}
+	previous := len(queue)
 	head := 0
 	var peakQueue []windowSource
 	var peakSource windowSource
@@ -106,9 +104,6 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 			if counts[retired.ip] == 0 {
 				delete(counts, retired.ip)
 			}
-			if _, err = tx.ExecContext(ctx, `DELETE FROM risk_scan_window_sources WHERE scan_id=? AND request_log_id=?`, scan.ID, retired.root); err != nil {
-				return false, err
-			}
 		}
 		if len(queue)-head >= MaxWindowSources || (len(queue)-head+1)*windowSourceBytes > MaxWindowBytes {
 			scan.State, scan.Reason = "limited", "window_limit"
@@ -121,9 +116,6 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 		s.ip = normalized
 		queue = append(queue, s)
 		counts[s.ip]++
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_window_sources(scan_id,request_log_id) VALUES(?,?)`, scan.ID, s.root); err != nil {
-			return false, err
-		}
 		scan.Scanned++
 		cp.SourceAt, cp.SourceID = s.at, s.sourceID
 		if s.at >= scan.From && len(counts) >= cp.Config.UserIPMinIPs && len(counts) > summary.Peak {
@@ -210,6 +202,14 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 		if _, err = tx.ExecContext(ctx, `DELETE FROM risk_scan_window_sources WHERE scan_id=?`, scan.ID); err != nil {
 			return false, err
 		}
+	} else {
+		// Only a resumable window needs source links. A source read and
+		// retired in this batch never enters the persisted window.
+		expired := queue[:min(head, previous)]
+		added := queue[max(head, previous):]
+		if err = saveWindowDelta(ctx, tx, scan.ID, expired, added); err != nil {
+			return false, err
+		}
 	}
 	if scan.State == "limited" {
 		if _, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET coverage_json=json_set(coverage_json,'$.last_source_at',?,'$.last_source_id',?) WHERE id=?`, lastSourceAt, lastSourceID, scan.ID); err != nil {
@@ -224,15 +224,55 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	} else {
 		scan.State = "running"
 	}
-	body, err := json.Marshal(cp)
-	if err != nil || len(body) > 16384 {
-		return false, ErrUnavailable
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state=?,reason=?,scanned=?,matched=?,checkpoint_json=?,updated_at=?,failures=0 WHERE id=?`, scan.State, scan.Reason, scan.Scanned, scan.Matched, string(body), now, scan.ID)
+	finish(nil)
+	finish = observability.RiskScanStage(ctx, scan.ScanKind, "checkpoint")
+	return scan.saveGroupProgress(ctx, tx, &cp, now)
+}
+
+func startDiscordGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, cp *scanCheckpoint, from int64) error {
+	discord, root, err := scan.nextSourceGroup(ctx, tx, cp.AfterDiscord, from)
 	if err != nil {
-		return false, err
+		return err
 	}
-	return true, commitScanResult(ctx, tx, scan.ID)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_results(scan_id,row_no,request_log_id,published,result_json) VALUES(?,?,?,0,'{}')`, scan.ID, scan.Matched+1, root); err != nil {
+		return err
+	}
+	cp.PendingDiscord = discord
+	cp.SourceAt, cp.SourceID = from, 0
+	cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
+	return nil
+}
+
+// A time jump can retire more than a batch. Bind bounded arrays of integer
+// log IDs, keeping both parts of the change in the checkpoint transaction.
+func saveWindowDelta(ctx context.Context, tx *sql.Tx, id string, expired, added []windowSource) error {
+	apply := func(query string, sources []windowSource) error {
+		for len(sources) > 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			n := min(ScanBatchSize, len(sources))
+			ids := make([]int64, n)
+			for i, s := range sources[:n] {
+				ids[i] = s.root
+			}
+			data, err := json.Marshal(ids)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, query, id, string(data)); err != nil {
+				return err
+			}
+			sources = sources[n:]
+		}
+		return nil
+	}
+	if err := apply(`DELETE FROM risk_scan_window_sources
+     WHERE scan_id=? AND request_log_id IN (SELECT value FROM json_each(?))`, expired); err != nil {
+		return err
+	}
+	return apply(`INSERT INTO risk_scan_window_sources(scan_id,request_log_id)
+    SELECT ?,value FROM json_each(?)`, added)
 }
 
 func readWindowSources(ctx context.Context, tx *sql.Tx, id string) ([]windowSource, error) {

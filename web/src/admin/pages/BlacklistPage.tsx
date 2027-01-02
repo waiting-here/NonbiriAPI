@@ -478,12 +478,7 @@ export function BlacklistManagement({
       </ConfirmDialog>
       {feedback}
       <Card className="blacklist-results">
-        <DirectoryFilterBar
-          filters={filters}
-          query={result}
-          label={label.search}
-          placeholder={t('common.blacklist.searchPlaceholder')}
-        />
+        <DirectoryFilterBar filters={filters} query={result} label={label.search} />
         {invalidEvent ? (
           <Note tone="warn">
             <p>{t('common.blacklist.repeatedAccount')}</p>

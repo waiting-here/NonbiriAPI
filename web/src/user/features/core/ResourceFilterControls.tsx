@@ -1,19 +1,18 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
-import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useState } from 'react';
+import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
+import { actionLabel } from '@shared/components/actionLabel';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useTranslation } from 'react-i18next';
 import { useSearchError } from '@shared/operations/useSearchError';
 import { personalNameError } from './catalogInput';
-import { useCoreCopy } from './copy';
-import { CoreEmpty, ConnectorLabel } from './components';
+import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
+import { CoreEmpty } from './components';
 import { useEndpointCreateOptions } from './queries';
 import type { ResourceFilters } from './resourceFilters';
 import type { ResourceFilterControl } from './useResourceFilters';
 
 const pageCopyKeys = {
-  'user.services.searchPlaceholder': 'user.services.searchPlaceholder',
-  'user.models.searchPlaceholder': 'user.models.searchPlaceholder',
-  'user.models.providerPlaceholder': 'user.models.providerPlaceholder',
+  'user.models.providerHelp': 'user.models.providerHelp',
   'user.services.removeFilter': 'user.services.removeFilter',
 } as const;
 
@@ -34,23 +33,18 @@ function ConnectorFilter({ control }: { control: ResourceFilterControl }) {
       error={invalid ? copy('common.invalidFilterChoice') : undefined}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={invalid ? 'invalid' : (control.filters.connector_type ?? '')}
           onChange={(event) => control.update({ connector_type: event.target.value })}
-        >
-          {invalid ? (
-            <option value="invalid" disabled>
-              {copy('common.chooseFilter')}
-            </option>
-          ) : null}
-          <option value="">{t('filters.all')}</option>
-          {values.map((value) => (
-            <option key={value} value={value}>
-              <ConnectorLabel value={value} />
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(invalid
+              ? [{ value: 'invalid', label: copy('common.chooseFilter'), disabled: true }]
+              : []),
+            { value: '', label: t('filters.all') },
+            ...values.map((value) => ({ value, label: t(CONNECTOR_COPY_KEYS[value]) })),
+          ]}
+        />
       )}
     </Field>
   );
@@ -64,17 +58,19 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
   const { t } = useCoreCopy();
   const { t: ui } = useRegisteredCopy(pageCopyKeys);
   const { t: copy } = useTranslation();
-  const [draft, setQuery] = useState<string>();
-  const [prefixDraft, setProvider] = useState<string>();
-  const query = draft ?? control.raw.q ?? '';
-  const provider = prefixDraft ?? control.raw.provider ?? '';
+  const [query, setQuery, edited] = useSearchDraft(
+    control.errors.q === 'repeated' ? null : (control.raw.q ?? ''),
+    control.prefix + 'q',
+  );
+  const [provider, setProvider, providerEdited] = useSearchDraft(
+    control.errors.provider === 'repeated' ? null : (control.raw.provider ?? ''),
+    control.prefix + 'provider',
+  );
   const inputError = useSearchError(query.trim(), control.kind === 'models' ? 512 : 128);
   const error =
-    control.errors.q === 'repeated' && draft === undefined
-      ? copy('common.repeatedFilter')
-      : inputError;
+    control.errors.q === 'repeated' && !edited ? copy('common.repeatedFilter') : inputError;
   const providerError =
-    control.errors.provider === 'repeated' && prefixDraft === undefined
+    control.errors.provider === 'repeated' && !providerEdited
       ? copy('common.repeatedFilter')
       : personalNameError(copy, provider, true);
   const invalidChoice = Object.keys(control.errors).some(
@@ -89,16 +85,15 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
       ? copy('common.searchNotApplied')
       : undefined;
   const reset = () => {
-    setQuery(undefined);
-    setProvider(undefined);
+    setQuery('');
+    setProvider('');
     control.clear();
   };
   const submitDisabled = Boolean(error || providerError || invalidChoice);
   const submit = () => {
     if (submitDisabled) return;
+    setQuery(query.trim());
     control.update(control.kind === 'models' ? { q: query.trim(), provider } : { q: query.trim() });
-    setQuery(undefined);
-    setProvider(undefined);
   };
   const select = (
     field: keyof ResourceFilters,
@@ -110,23 +105,18 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
       error={control.errors[field] ? copy('common.invalidFilterChoice') : undefined}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={control.errors[field] ? 'invalid' : (control.filters[field] ?? '')}
           onChange={(event) => control.update({ [field]: event.target.value })}
-        >
-          {control.errors[field] ? (
-            <option value="invalid" disabled>
-              {copy('common.chooseFilter')}
-            </option>
-          ) : null}
-          <option value="">{t('filters.all')}</option>
-          {values.map(([value, text]) => (
-            <option key={value} value={value}>
-              {text}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(control.errors[field]
+              ? [{ value: 'invalid', label: copy('common.chooseFilter'), disabled: true }]
+              : []),
+            { value: '', label: t('filters.all') },
+            ...values.map(([value, label]) => ({ value, label })),
+          ]}
+        />
       )}
     </Field>
   );
@@ -197,13 +187,24 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
           submitDisabled={submitDisabled}
           search={
             <>
-              <Field label={t('common.search')} error={error} help={help}>
+              <Field
+                label={
+                  <span className="resource-search-scope">
+                    {actionLabel(
+                      control.kind === 'endpoints'
+                        ? copy('common.connections.allEntrySearch')
+                        : copy('common.connections.keySearch'),
+                    )}
+                  </span>
+                }
+                error={error}
+                help={help}
+              >
                 {(props) => (
                   <input
                     {...props}
                     className="nb-input"
                     type="search"
-                    placeholder={ui('user.services.searchPlaceholder')}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />
@@ -290,13 +291,20 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         submitDisabled={submitDisabled}
         search={
           <>
-            <Field label={t('common.search')} error={error} help={help}>
+            <Field
+              label={
+                <span className="resource-search-scope">
+                  {actionLabel(copy('common.connections.personalModelSearch'))}
+                </span>
+              }
+              error={error}
+              help={help}
+            >
               {(props) => (
                 <input
                   {...props}
                   value={query}
                   type="search"
-                  placeholder={ui('user.models.searchPlaceholder')}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               )}
@@ -305,12 +313,15 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         }
         secondary={
           <>
-            <Field label={t('models.provider')} error={providerError}>
+            <Field
+              label={t('models.provider')}
+              error={providerError}
+              help={ui('user.models.providerHelp')}
+            >
               {(props) => (
                 <input
                   {...props}
                   value={provider}
-                  placeholder={ui('user.models.providerPlaceholder')}
                   onChange={(event) => setProvider(event.target.value)}
                 />
               )}

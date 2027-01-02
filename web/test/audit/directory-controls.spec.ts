@@ -865,3 +865,76 @@ test('administrator applies log filters, exports them and downloads retained dia
     await admin.close();
   }
 });
+
+for (const role of ['admin', 6] as const) {
+  for (const [section, query, stateKey, disabled, active] of [
+    ['models', 'model_q', 'model_enabled', 'false', 'true'],
+    ['templates', 'template_q', 'template_state', 'disabled', 'enabled'],
+  ] as const) {
+    test(`rapid search and status edits stay together in ${section} for ${role}`, async ({
+      browser,
+    }) => {
+      const context = await session(browser, role);
+      const base =
+        role === 'admin'
+          ? fixture().admin_url + '/charity?'
+          : fixture().user_url + '/steward?tab=charity&';
+      try {
+        const page = await context.newPage();
+        await page.goto(base + 'charity_section=' + section);
+        const search = page.locator('main .nb-filter input[type=search]').first();
+        const choice = page.locator(`main .nb-filter select:has(option[value="${disabled}"])`);
+        const params = () => new URL(page.url()).searchParams;
+        await expect(choice).toBeEnabled();
+        for (const [term, value, searchFirst] of [
+          ['first', disabled, true],
+          ['second', active, false],
+        ] as const) {
+          await search.fill(term);
+          // Dispatch both changes in one task, before the router renders the first location.
+          await choice.evaluate(
+            (element, { value, searchFirst }) => {
+              const control = element as HTMLSelectElement;
+              const form = control.form!;
+              if (searchFirst) form.requestSubmit();
+              control.value = value;
+              control.dispatchEvent(new Event('change', { bubbles: true }));
+              if (!searchFirst) form.requestSubmit();
+            },
+            { value, searchFirst },
+          );
+          await expect
+            .poll(() => [
+              params().get(query),
+              params().get(stateKey),
+              params().get(section + '_page'),
+            ])
+            .toEqual([term, value, '1']);
+          await expect(search).toHaveValue(term);
+          await expect(choice).toHaveValue(value);
+        }
+        await search.fill('not submitted');
+        await choice.selectOption(disabled);
+        await expect.poll(() => params().get(stateKey)).toBe(disabled);
+        expect(params().get(query)).toBe('second');
+        await expect(search).toHaveValue('not submitted');
+        await page.reload();
+        await expect(search).toHaveValue('second');
+        await expect(choice).toHaveValue(disabled);
+        await page
+          .locator('main .nb-filter')
+          .getByRole('button', { name: 'Reset', exact: true })
+          .click();
+        await expect(search).toHaveValue('');
+        await expect(choice).toHaveValue(section === 'templates' ? 'all' : '');
+        expect(params().get(query) ?? '').toBe('');
+        await page.goBack();
+        await expect(search).toHaveValue('second');
+        await expect(choice).toHaveValue(disabled);
+        expect(params().get(query)).toBe('second');
+      } finally {
+        await context.close();
+      }
+    });
+  }
+}

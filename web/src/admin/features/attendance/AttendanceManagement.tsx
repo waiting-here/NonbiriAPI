@@ -1,9 +1,10 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { clearStationSession } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
@@ -32,6 +33,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { assetName } from '@shared/rewards/copy';
 import { ExactCredits } from '../../../user/features/core/components';
 import { RewardEditor } from '@shared/rewards/RewardEditor';
+import { useRewardRowFocus } from '@shared/rewards/useRewardRowFocus';
 import { RewardSummary } from '@shared/rewards/RewardSummary';
 import { getAssets, rewardKeys, type Asset } from '@shared/rewards/api';
 import { MarkdownText } from '@shared/components/MarkdownText';
@@ -93,6 +95,19 @@ function keepStartedRules(saved: AttendanceInput, pending: AttendanceInput): Att
   };
 }
 
+function SiteDate({ date, offsetMinutes }: { date: string; offsetMinutes: number }) {
+  return (
+    <Trans
+      i18nKey="admin.attendance.siteDate"
+      values={{ date, zone: formatOffset(offsetMinutes * 60) }}
+      components={{
+        day: <time className="attendance-date" dateTime={date} />,
+        offset: <span className="attendance-zone" />,
+      }}
+    />
+  );
+}
+
 function AttendanceEditor({
   period,
   copy,
@@ -147,6 +162,7 @@ function AttendanceEditor({
   if (stale && !override) setBase(period);
   const draft = override ? (editable ? override : keepStartedRules(saved, override)) : saved;
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
+  const { listRef, focusAdded, focusAfterRemoval } = useRewardRowFocus(draft.tiers.length);
   const duplicate = new Set(draft.tiers.map((tier) => tier.days)).size !== draft.tiers.length;
   const highest = Math.max(...draft.tiers.map((tier) => tier.days));
   const days = (Date.parse(draft.end_date) - Date.parse(draft.start_date)) / 86400000 + 1;
@@ -252,19 +268,15 @@ function AttendanceEditor({
           else close();
         }}
         busy={busy}
-        description={t('admin.attendance.siteDate', {
-          date: siteDate,
-          zone: formatOffset(zone * 60),
-        })}
+        description={<SiteDate date={siteDate} offsetMinutes={zone} />}
         footer={
           <div className="attendance-editor__save">
             <div>
               <strong>
                 {t(draft.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
               </strong>
-              {' · '}
-              {dayCount && <>{dayCount} · </>}
-              {tierCount}
+              {dayCount && <span> · {dayCount}</span>}
+              <span> · {tierCount}</span>
               {(duplicate || invalidDays || rangeError || (editable && !assetsReady)) &&
                 !unknown && (
                   <p className="nb-small">
@@ -374,7 +386,7 @@ function AttendanceEditor({
             <Fields columns={2}>
               <Field label={t('admin.attendance.start')}>
                 {(props) => (
-                  <input
+                  <DateTimeControl
                     {...props}
                     required
                     type="date"
@@ -386,7 +398,7 @@ function AttendanceEditor({
               </Field>
               <Field label={t('admin.attendance.end')} error={rangeError}>
                 {(props) => (
-                  <input
+                  <DateTimeControl
                     {...props}
                     required
                     type="date"
@@ -451,9 +463,9 @@ function AttendanceEditor({
               <legend>{t('admin.attendance.rewards')}</legend>
               <p className="nb-small nb-muted">{t('admin.attendance.rewardHelp')}</p>
               {duplicate && <Note tone="bad">{t('admin.audit.duplicateDays')}</Note>}
-              <div className="attendance-editor__tiers">
+              <div className="attendance-editor__tiers" ref={listRef}>
                 {draft.tiers.map((tier, index) => (
-                  <div className="attendance-editor__tier" key={index}>
+                  <div className="attendance-editor__tier" key={index} tabIndex={-1}>
                     <div className="attendance-editor__tier-head">
                       <Field size="short" label={t('admin.attendance.days')}>
                         {(props) => (
@@ -482,9 +494,10 @@ function AttendanceEditor({
                         type="button"
                         size="sm"
                         disabled={busy || unknown || !editable || draft.tiers.length === 1}
-                        onClick={() =>
-                          change({ ...draft, tiers: draft.tiers.filter((_, i) => i !== index) })
-                        }
+                        onClick={() => {
+                          focusAfterRemoval(index);
+                          change({ ...draft, tiers: draft.tiers.filter((_, i) => i !== index) });
+                        }}
                       >
                         {t('admin.attendance.removeTier')}
                       </Button>
@@ -510,7 +523,8 @@ function AttendanceEditor({
                     disabled={
                       busy || unknown || !editable || !assetsReady || draft.tiers.length >= 366
                     }
-                    onClick={() =>
+                    onClick={() => {
+                      focusAdded();
                       change({
                         ...draft,
                         tiers: [
@@ -520,8 +534,8 @@ function AttendanceEditor({
                             rewards: [{ asset: 'general', quantity: '100' }],
                           },
                         ],
-                      })
-                    }
+                      });
+                    }}
                   >
                     {t('admin.attendance.addTier')}
                   </Button>
@@ -616,7 +630,7 @@ export function AttendanceManagement({
   const { query, pager } = useAttendancePage(true, account, enabled, mode);
   const assets = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
-    queryFn: ({ signal }) => getAssets(true, signal),
+    queryFn: ({ signal }) => getAssets('admin', signal),
     enabled,
   });
   useEffect(() => {
@@ -649,8 +663,13 @@ export function AttendanceManagement({
       cell: 'meta',
       render: (period) => (
         <span>
-          <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
-          <time dateTime={period.end_date}>{period.end_date}</time>
+          <time className="attendance-date" dateTime={period.start_date}>
+            {period.start_date}
+          </time>{' '}
+          —{' '}
+          <time className="attendance-date" dateTime={period.end_date}>
+            {period.end_date}
+          </time>
         </span>
       ),
     },
@@ -883,11 +902,11 @@ export function AttendanceManagement({
           />
         )}
         {query.data && (
-          <p className="nb-small nb-muted">
-            {t('admin.attendance.siteDate', {
-              date: query.data.site_date,
-              zone: formatOffset(query.data.timezone_offset_minutes * 60),
-            })}
+          <p className="attendance-site-date nb-small nb-muted">
+            <SiteDate
+              date={query.data.site_date}
+              offsetMinutes={query.data.timezone_offset_minutes}
+            />
           </p>
         )}
         {query.data?.items.length === 0 && (

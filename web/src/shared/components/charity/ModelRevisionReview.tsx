@@ -1,6 +1,8 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { useTranslation } from 'react-i18next';
 import type { CharityRole } from '@shared/operations/charity';
-import { sessionIdleSeconds, type SessionHeaderFormat } from '@shared/sessionHeaders';
+import { sessionIdleSeconds } from '@shared/sessionHeaders';
+import { sessionHeaderLabels } from './sessionHeaderLabels';
 import { ModelTypesSummary } from '../ModelTypesField';
 import { TransportRuleSummary } from '../TransportRuleField';
 import { charityControlCopy } from '../charityControlCopy';
@@ -24,13 +26,7 @@ export function ModelRevisionReview({
   const copy = charityControlCopy(i18n.language);
   const empty = t('common.priceReview.empty');
   const yesNo = (enabled: boolean) => t(enabled ? 'common.enabled' : 'common.disabled');
-  const formats: Record<SessionHeaderFormat, string> = {
-    uuid_v4: 'UUID v4',
-    hex_32: t('common.operations.charity.sessionHeaders.hex'),
-    opencode_session: t('common.operations.charity.sessionHeaders.opencodeSession'),
-    opencode_message: t('common.operations.charity.sessionHeaders.opencodeMessage'),
-    opencode_part: t('common.operations.charity.sessionHeaders.opencodePart'),
-  };
+  const formats = sessionHeaderLabels(t);
   return (
     <PriceRevisionReview
       role={role}
@@ -78,9 +74,7 @@ export function ModelRevisionReview({
             return {
               label: t('common.operations.charity.routeStrategy'),
               value: (item) =>
-                Object.hasOwn(names, item.routeStrategy)
-                  ? names[item.routeStrategy]
-                  : item.routeStrategy,
+                hasOwn(names, item.routeStrategy) ? names[item.routeStrategy] : item.routeStrategy,
             };
           }
           case 'modelTypes':

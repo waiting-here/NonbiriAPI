@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { KEY_STATES, type KeyStateFilter as KeyState } from '@shared/operations/keyState';
-import { Field } from '../ui';
+import { Field, WrappingSelect } from '../ui';
 
 const stateKeys = {
   available: 'common.operations.charity.charityState.available',
@@ -30,23 +30,18 @@ export function KeyStateFilter({
       error={value === null ? t('common.invalidFilterChoice') : undefined}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={value ?? 'invalid'}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value as KeyState)}
-        >
-          {value === null && (
-            <option value="invalid" disabled>
-              {t('common.chooseFilter')}
-            </option>
-          )}
-          {KEY_STATES.map((state) => (
-            <option value={state} key={state}>
-              {t(stateKeys[state])}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(value === null
+              ? [{ value: 'invalid', label: t('common.chooseFilter'), disabled: true }]
+              : []),
+            ...KEY_STATES.map((state) => ({ value: state, label: t(stateKeys[state]) })),
+          ]}
+        />
       )}
     </Field>
   );

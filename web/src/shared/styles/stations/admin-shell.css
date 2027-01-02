@@ -7,10 +7,14 @@
   font-weight: var(--nb-font-weight-semibold);
 }
 
+.nb-admin-frame {
+  container: admin-frame / inline-size;
+}
+
 .nb-admin-shell {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
-  min-height: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  min-height: calc(100dvh - var(--nb-header-height, 3.85rem));
   background-color: var(--nb-color-bg);
   background-image: var(--nb-portal-glow);
   background-attachment: fixed;
@@ -57,7 +61,7 @@
   text-decoration: none;
 }
 
-/* The menu appears only after sign-in. The login controls need two columns. */
+/* Before sign-in the brand and the login controls share the header. */
 .auth-shell .nb-admin-header {
   grid-template-columns: minmax(2.75rem, 1fr) auto;
 }
@@ -100,9 +104,9 @@
 
 .nb-admin-sidebar {
   position: sticky;
-  top: var(--nb-admin-header-height, 3.85rem);
+  top: var(--nb-header-height, 3.85rem);
   align-self: start;
-  height: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  height: calc(100dvh - var(--nb-header-height, 3.85rem));
   scroll-padding-block-start: calc(
     var(--nb-drawer-heading-height, 0px) + var(--nb-lookup-space, 6rem)
   );
@@ -372,7 +376,8 @@
   display: none;
 }
 
-@media (width <= 64rem) {
+/* Leave at least 33rem for content beside the 15rem navigation. */
+@container admin-frame (width <= max(1024px, 48rem)) {
   .nb-admin-shell {
     display: block;
   }
@@ -400,9 +405,10 @@
   .nb-admin-sidebar {
     position: fixed;
     inset: 0 auto auto 0;
-    height: 100dvh;
+    height: 100%;
     z-index: var(--nb-z-drawer);
-    width: min(20rem, calc(100% - clamp(44px, 14vw, 56px)));
+    container: admin-drawer / inline-size;
+    width: min(20rem, calc(100% - clamp(24px, 14%, 56px)));
     transform: translateX(-110%);
     visibility: hidden;
     backdrop-filter: none;
@@ -417,6 +423,7 @@
   }
 
   .nb-admin-sidebar__nav {
+    container: admin-nav / inline-size;
     flex: none;
     padding-block-start: var(--nb-space-2);
     padding-inline: min(var(--nb-space-3), 2.5vw);
@@ -443,7 +450,6 @@
   .nb-admin-header .site-actions {
     gap: 4px;
   }
-  .nb-admin-header .theme-select,
   .nb-admin-header .lang-switcher button {
     padding-inline: min(0.35rem, 1.2vw);
   }
@@ -464,6 +470,27 @@
     display: none;
   }
 }
+@container admin-frame (width < 14rem) {
+  .nb-admin-content {
+    padding-inline: max(0.5rem, 3%);
+    overflow-wrap: anywhere;
+  }
+}
+@container admin-frame (width < max(320px, 18rem)) {
+  .nb-admin-header:has(.nb-menu-button) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
+    flex: 1 0 2.375rem;
+  }
+  .nb-admin-header:has(.nb-menu-button) .site-actions {
+    flex: none;
+    margin-left: auto;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+}
 @container admin-header (width < 14rem) {
   .auth-shell .nb-admin-header .site-actions {
     flex-wrap: wrap;
@@ -473,7 +500,20 @@
     flex: none;
   }
 }
+/* Give the theme and language controls a full row when needed, but
+ * keep the language switch beside the station label at larger type sizes. */
+@container admin-header (width < clamp(8rem, 240px, 10rem)) {
+  .auth-shell .nb-admin-header .site-actions {
+    grid-column: 1/-1;
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+  }
+}
 @container admin-header (width < 11rem) {
+  .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
+    flex-basis: calc(1.5rem + 6px);
+  }
   .nb-admin-header .nb-menu-button,
   .nb-admin-header .nb-account-trigger {
     inline-size: 44px;
@@ -530,5 +570,80 @@
 @media (pointer: coarse), (height <= 26rem), (width < 28rem) {
   .nb-nav-lookup kbd {
     display: none;
+  }
+}
+
+/* Reserve space for a tap outside the drawer and for the search clear button. */
+@container admin-drawer (width < 11rem) {
+  .nb-admin-sidebar__nav {
+    padding-inline: 2.5%;
+  }
+  .nb-drawer-heading {
+    gap: 2%;
+    padding-inline: 3% 1%;
+  }
+}
+@container admin-nav (width < 10.25rem) {
+  .nb-nav-lookup {
+    padding-inline: 1%;
+  }
+  .nb-nav-lookup__input > svg,
+  .nb-admin-sidebar__link > svg,
+  .nb-nav-lookup kbd {
+    display: none;
+  }
+  .nb-admin-sidebar__link {
+    padding-inline: 2%;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .nb-admin-sidebar__group-title > :is(span, button) {
+    gap: 4px;
+    padding-inline: 2%;
+    text-wrap: balance;
+  }
+}
+@container admin-drawer (width < 7.5rem) {
+  .nb-drawer-heading {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+  .nb-drawer-heading .nb-drawer-close,
+  .nb-nav-lookup__input button {
+    width: 44px;
+  }
+  .nb-nav-lookup label,
+  .nb-nav-lookup__empty {
+    font-size: min(var(--nb-font-size-sm), 19px);
+    text-wrap: balance;
+  }
+  .nb-nav-lookup__input {
+    padding-inline-start: 3%;
+  }
+  .nb-nav-lookup__input input {
+    font-size: min(1rem, 24px);
+  }
+  .nb-nav-lookup__input input::placeholder {
+    font-size: min(1em, 18px);
+  }
+  .nb-admin-sidebar__link {
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .nb-admin-sidebar__link:lang(zh) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .nb-admin-sidebar__label:lang(zh) {
+    word-break: keep-all;
+  }
+  .nb-admin-sidebar__group-title {
+    font-size: min(var(--nb-font-size-xs), 15px);
+  }
+  .nb-admin-sidebar__group-title > button > svg {
+    width: 1em;
+    height: 1em;
+  }
+}
+@container admin-nav (width < 6.75rem) {
+  .nb-admin-sidebar__link:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 14px);
   }
 }

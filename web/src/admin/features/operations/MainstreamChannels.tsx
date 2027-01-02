@@ -21,6 +21,7 @@ import {
   FormActions,
   StatusBadge,
   Toggle,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import './mainstream-channels.css';
@@ -214,20 +215,18 @@ function ChannelForm({
         </Field>
         <Field label={t('admin.mainstreamChannels.form.category')}>
           {(field) => (
-            <select
+            <WrappingSelect
               {...field}
               value={draft.category}
               disabled={!canEdit || busy}
               onChange={(event) =>
                 onChange({ ...draft, category: event.target.value as MainstreamChannelCategory })
               }
-            >
-              {MAINSTREAM_CHANNEL_CATEGORIES.map((value) => (
-                <option key={value} value={value}>
-                  {t(CATEGORY_LABEL_KEYS[value])}
-                </option>
-              ))}
-            </select>
+              options={MAINSTREAM_CHANNEL_CATEGORIES.map((value) => ({
+                value,
+                label: t(CATEGORY_LABEL_KEYS[value]),
+              }))}
+            />
           )}
         </Field>
       </Fields>
@@ -629,7 +628,7 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
             <>
               <Field size="short" label={t('admin.mainstreamChannels.filters.state')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={state}
                     onChange={(event) => {
@@ -646,11 +645,12 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
                         return next;
                       });
                     }}
-                  >
-                    <option value="active">{t(STATE_LABEL_KEYS.active)}</option>
-                    <option value="retired">{t(STATE_LABEL_KEYS.retired)}</option>
-                    <option value="all">{t('admin.mainstreamChannels.state.all')}</option>
-                  </select>
+                    options={[
+                      { value: 'active', label: t(STATE_LABEL_KEYS.active) },
+                      { value: 'retired', label: t(STATE_LABEL_KEYS.retired) },
+                      { value: 'all', label: t('admin.mainstreamChannels.state.all') },
+                    ]}
+                  />
                 )}
               </Field>
               {!showHeader ? newChannelAction : null}

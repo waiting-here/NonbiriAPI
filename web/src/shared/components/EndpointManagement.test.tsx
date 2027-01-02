@@ -126,11 +126,16 @@ describe('shared endpoint management', () => {
     await screen.findByText(baseURL);
     const next = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal('fetch', next);
-    await view.user.type(screen.getByRole('textbox', { name: copy.common.userId }), '43{Enter}');
+    await view.user.type(
+      screen.getByRole('textbox', { name: copy.management.endpoints.userLabel }),
+      '43{Enter}',
+    );
     await waitFor(() => expect(next).toHaveBeenCalled());
     expect(screen.queryByText(baseURL)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show users' })).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: copy.common.userId })).toHaveValue('43');
+    expect(screen.getByRole('textbox', { name: copy.management.endpoints.userLabel })).toHaveValue(
+      '43',
+    );
   });
 
   it('grants overview and exact user expansion without tag controls', async () => {
@@ -189,7 +194,7 @@ describe('shared endpoint management', () => {
 
 describe('the current endpoint filters', () => {
   const search = () => screen.getByRole('button', { name: copy.common.search });
-  const byId = () => screen.getByRole('textbox', { name: copy.common.userId });
+  const byId = () => screen.getByRole('textbox', { name: copy.management.endpoints.userLabel });
   const byText = () =>
     screen.getByRole('searchbox', { name: copy.management.endpoints.searchAria });
   const byTag = () => screen.getAllByRole('combobox', { name: copy.management.endpoints.tags })[0];
@@ -350,7 +355,10 @@ describe('manual endpoint tag changes', () => {
     expect(checked()).toBeDisabled();
     expect(add()).toBeDisabled();
     expect(edits()).toHaveLength(1);
-    await user.type(screen.getByRole('textbox', { name: copy.common.userId }), '43');
+    await user.type(
+      screen.getByRole('textbox', { name: copy.management.endpoints.userLabel }),
+      '43',
+    );
     expect(screen.getByText(baseURL)).toBeVisible();
     await user.click(screen.getByRole('button', { name: words.retryTag }));
     await screen.findByText(words.tagsSaved);

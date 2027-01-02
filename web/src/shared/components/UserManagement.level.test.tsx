@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { managedUserFixture } from '../../../test/fixtures/managedUsers';
@@ -74,17 +74,27 @@ it('opens grants with a level-5 receipt even if a read fails and checks a lost r
 });
 
 it('warns about open grant edits and removes the editor as soon as a different level is confirmed', async () => {
-  const { user } = await openUser(5);
+  const { user, writes } = await openUser(5);
   await user.click(screen.getByRole('tab', { name: permissions.title }));
-  await user.click(await screen.findByRole('button', { name: permissions.none }));
+  const grants = screen.getByRole('tabpanel', { name: permissions.title });
+  const presets = await within(grants).findByText(permissions.allSettings, { selector: 'summary' });
+  await user.click(presets);
+  await user.click(
+    within(presets.closest('details')!).getByRole('button', { name: permissions.none }),
+  );
   await user.click(screen.getByRole('tab', { name: users.tabLimits }));
-  await user.selectOptions(screen.getByLabelText(users.levelControl), '3');
-  expect(await screen.findByText(permissions.unsavedOnDemotion)).toBeVisible();
-  await user.click(screen.getByRole('button', { name: users.saveProfile }));
+  const limits = within(screen.getByRole('tabpanel', { name: users.tabLimits }));
+  await user.selectOptions(limits.getByLabelText(users.levelControl), '3');
+  expect(await limits.findByText(permissions.unsavedOnDemotion)).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await user.click(limits.getByRole('button', { name: users.saveProfile }));
   await waitFor(() =>
     expect(screen.queryByRole('tab', { name: permissions.title })).not.toBeInTheDocument(),
   );
   expect(screen.queryByText(permissions.unsavedOnDemotion)).not.toBeInTheDocument();
+  expect(grants).not.toBeInTheDocument();
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({ level: 3 });
   expect(screen.getByRole('tab', { name: users.tabLimits })).toHaveAttribute(
     'aria-selected',
     'true',

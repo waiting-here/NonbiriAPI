@@ -99,8 +99,8 @@ export const DEFAULT_CHARITY_CATALOG_FILTERS: CharityCatalogUrlFilters = {
   modelType: 'all',
 };
 
-// Onboarding and the client picker both need an actual source for this
-// account. The directory itself also supports browsing unavailable entries.
+// The client picker needs an actual source for the current account.
+// The directory itself also supports browsing unavailable entries.
 export const USABLE_CHARITY_FILTERS: CharityCatalogUrlFilters = {
   ...DEFAULT_CHARITY_CATALOG_FILTERS,
   currentlyAvailable: 'all',

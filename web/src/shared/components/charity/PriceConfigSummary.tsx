@@ -24,7 +24,7 @@ export function PriceConfigBrief({
   const pricing = config.pricing;
   const value = (price: string) => (
     <span className="nb-num">
-      <Amount value={creditsToMilli(price).toString()} />
+      <Amount value={creditsToMilli(price).toString()} wrapThousands />
     </span>
   );
   return (

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { listEndpointsPage, listEndpointKeysPage } from '../pageApi';
@@ -10,10 +11,12 @@ import { ConnectionOperationNotice } from './OperationNotice';
 export function ManualCatalog({
   accountId,
   onPick,
+  pickedKeys,
   disabled = false,
 }: {
   accountId: string;
   disabled?: boolean;
+  pickedKeys?: Readonly<Record<string, EndpointKey>>;
   onPick?: (entry: Endpoint, key: EndpointKey) => void;
 }) {
   const { t } = useTranslation();
@@ -33,7 +36,7 @@ export function ManualCatalog({
         scope="manual"
         listType="manual-entries"
         title={t('common.connections.chooseEntry')}
-        searchPlaceholder={t('common.connections.entrySearch')}
+        searchLabel={t('common.connections.allEntrySearch')}
         load={(window, q, signal) => listEndpointsPage(window, signal, { q })}
         rowKey={(row) => row.id}
         columns={[
@@ -82,7 +85,7 @@ export function ManualCatalog({
           setEntryKey(null);
         }}
       >
-        {t('common.connections.changeEntry')}
+        {actionLabel(t('common.connections.changeEntry'))}
       </button>
       {!entryKey ? (
         <ConnectionResourceList
@@ -91,7 +94,7 @@ export function ManualCatalog({
           scope={entry.id}
           listType="manual-keys"
           title={t('common.connections.chooseCredential')}
-          searchPlaceholder={t('common.connections.credentialSearch')}
+          searchLabel={t('common.connections.keySearch')}
           load={(window, q, signal) => listEndpointKeysPage(entry.id, window, signal, q)}
           rowKey={(row) => row.id}
           columns={[
@@ -105,8 +108,16 @@ export function ManualCatalog({
                     <strong>{row.credential_note || row.note}</strong>
                   ) : null}
                   <bdi className="nb-sub core-mono">
+                    {pickedKeys ? '#' + row.id + ' · ' : ''}
                     {row.display_head}…{row.display_tail}
                   </bdi>
+                  {row.credential_available === false || !row.enabled ? (
+                    <span className="nb-sub">
+                      {row.credential_available === false
+                        ? t('common.connections.credentialUnavailable')
+                        : t('common.connections.disabled')}
+                    </span>
+                  ) : null}
                 </>
               ),
             },
@@ -114,19 +125,31 @@ export function ManualCatalog({
               key: 'select',
               header: t('common.connections.actions'),
               cell: 'action',
-              render: (row) => (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary"
-                  disabled={locked || row.credential_available === false || !row.enabled}
-                  onClick={() => {
-                    if (onPick) onPick(entry, row);
-                    else setEntryKey(row);
-                  }}
-                >
-                  {t('common.connections.select')}
-                </button>
-              ),
+              render: (row) => {
+                const picked = pickedKeys?.[row.id];
+                const current =
+                  picked &&
+                  picked.endpoint_id === row.endpoint_id &&
+                  picked.revision === row.revision &&
+                  picked.credential_id === row.credential_id &&
+                  picked.credential_version === row.credential_version &&
+                  picked.grant_revision === row.grant_revision;
+                return (
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary"
+                    disabled={
+                      locked || current || row.credential_available === false || !row.enabled
+                    }
+                    onClick={() => {
+                      if (onPick) onPick(entry, row);
+                      else setEntryKey(row);
+                    }}
+                  >
+                    {current ? t('common.connections.keySelected') : t('common.connections.select')}
+                  </button>
+                );
+              },
             },
           ]}
         />

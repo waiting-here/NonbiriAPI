@@ -116,6 +116,7 @@ var chineseCodes = map[string]string{
 	CodeNotFound:                 "未找到请求的内容。",
 	CodeConflict:                 "当前状态已发生变化，请刷新后核对并重试。",
 	CodeRefreshRequired:          "页面数据已更新，请刷新后重试。",
+	CodeAccountChanged:           "账号已切换。请重新加载页面，核对当前账号后再操作。",
 	CodeTicketPriceIncreased:     "门票已涨价，请核对新票价再出航。",
 	CodeMethodNotAllowed:         "不支持此请求方式。",
 	CodeRateLimited:              "请求过于频繁，请稍后重试。",

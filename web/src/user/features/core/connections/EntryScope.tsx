@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { actionLabel } from '@shared/components/actionLabel';
+import { useQuery } from '@tanstack/react-query';
+import { isTemporaryReadError } from '@shared/query/http';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import { CredentialDetail } from './CredentialsPanel';
 import { SourceForm } from './SourceForm';
@@ -14,7 +16,9 @@ import { invalidResponse } from '@shared/operations/wire';
 import { getEndpoint } from '../api';
 import { readEndpointKey } from '../resourceOperation';
 import type { Endpoint, EndpointKey } from '../types';
-import type { RerankFormat } from '@shared/nativeServices';
+import { RERANK_FORMAT_LABEL_KEYS, type RerankFormat } from '@shared/nativeServices';
+import { DraftReview } from './DraftReview';
+import { draftReview, type DraftReadback } from './draftState';
 import { connectionAPI, resourcePath } from './api';
 import { useMetadataOperation } from './useMetadataOperation';
 import { ConnectionOperationNotice } from './OperationNotice';
@@ -23,6 +27,7 @@ import { defaultDiscovery } from './discoveryDefaults';
 export function EntryScope(props: {
   accountId: string;
   endpoint: Endpoint;
+  readback?: DraftReadback;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -34,11 +39,19 @@ export function EntryScope(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
     >
-      <EntryScopeEditor {...props} />
+      <EntryScopeEditor key={props.accountId + ':' + props.endpoint.id} {...props} />
     </Fold>
   );
 }
-function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint: Endpoint }) {
+function EntryScopeEditor({
+  accountId,
+  endpoint,
+  readback,
+}: {
+  accountId: string;
+  endpoint: Endpoint;
+  readback?: DraftReadback;
+}) {
   const { t } = useTranslation();
   const options = useEndpointCreateOptions(accountId);
   const allowed = options.data?.native_service_options?.find(
@@ -49,7 +62,6 @@ function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint
   const [format, setFormat] = useState<RerankFormat | null>(endpoint.rerank_format || null);
   const [rerankPath, setRerankPath] = useState(endpoint.rerank_path ?? '');
   const selectedFormat = format ?? (allowed?.rerank_formats.includes('generic') ? 'generic' : '');
-  const [expectedRevision, setExpectedRevision] = useState(endpoint.revision);
   const [baseline, setBaseline] = useState(endpoint);
   const operation = useMetadataOperation(
     accountId,
@@ -58,29 +70,33 @@ function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint
     (signal) => getEndpoint(endpoint.id, signal),
     () => undefined,
     (saved) => {
-      setExpectedRevision(saved.revision);
       setBaseline(saved);
       setNote(saved.note);
       setFormat(saved.rerank_format || null);
       setRerankPath(saved.rerank_path ?? '');
     },
-    { key: coreKeys.endpoint(accountId, endpoint.id), id: endpoint.id, decode: normalizeEndpoint },
+    {
+      key: coreKeys.endpoint(accountId, endpoint.id),
+      id: endpoint.id,
+      decode: normalizeEndpoint,
+      refetchConflict: readback?.refetch,
+    },
   );
-  const locked =
-    operation.isPending ||
-    operation.outcome === 'unknown' ||
-    operation.outcome === 'refresh-failed';
+  const review = draftReview(operation, endpoint.revision, baseline.revision, readback);
+  const { locked } = review;
   const dirty =
     note !== baseline.note ||
     JSON.stringify(services) !== JSON.stringify(baseline.native_services ?? []) ||
     selectedFormat !== (baseline.rerank_format ?? '') ||
     rerankPath.trim() !== (baseline.rerank_path ?? '');
+  const cannotSave = review.blocked || !dirty || !services.length;
   return (
     <div className="nb-stack">
       <form
-        className="nb-form"
+        className="nb-form connection-draft-form"
         onSubmit={(event) => {
           event.preventDefault();
+          if (cannotSave) return;
           void operation
             .mutateAsync({
               ...(note !== baseline.note ? { note } : {}),
@@ -91,7 +107,7 @@ function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint
               ...(rerankPath.trim() !== (baseline.rerank_path ?? '')
                 ? { rerank_path: rerankPath.trim() }
                 : {}),
-              expected_revision: expectedRevision,
+              expected_revision: baseline.revision,
             })
             .catch(() => undefined);
         }}
@@ -119,26 +135,34 @@ function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint
           pathConfigurable={endpoint.rerank_path_configurable}
           disabled={locked}
         />
-        <ConnectionOperationNotice operation={operation} />
-        {operation.outcome === 'conflict' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              setExpectedRevision(endpoint.revision);
-              setBaseline(endpoint);
-              operation.reset();
-            }}
-          >
-            {t('common.connections.useCurrentRevision')}
-          </button>
-        ) : null}
+        <DraftReview
+          state={review}
+          onReview={() => {
+            if (note === baseline.note) setNote(endpoint.note);
+            if (format === (baseline.rerank_format || null))
+              setFormat(endpoint.rerank_format || null);
+            if (rerankPath.trim() === (baseline.rerank_path ?? ''))
+              setRerankPath(endpoint.rerank_path ?? '');
+            setBaseline(endpoint);
+          }}
+        >
+          <span>
+            {t('user.services.endpointName')} · <bdi>{endpoint.note || '—'}</bdi>
+          </span>
+          {endpoint.rerank_format ? (
+            <span>
+              {t('common.nativeServices.rerankFormat')} ·{' '}
+              {t(RERANK_FORMAT_LABEL_KEYS[endpoint.rerank_format])}
+            </span>
+          ) : null}
+          {endpoint.rerank_path_configurable || endpoint.rerank_path ? (
+            <span>
+              {t('common.nativeServices.rerankPath')} · <bdi>{endpoint.rerank_path || '—'}</bdi>
+            </span>
+          ) : null}
+        </DraftReview>
         <FormActions>
-          <button
-            type="submit"
-            className="nb-btn nb-btn--primary"
-            disabled={locked || !dirty || !services.length || operation.outcome === 'conflict'}
-          >
+          <button type="submit" className="nb-btn nb-btn--primary" disabled={cannotSave}>
             {t('common.connections.save')}
           </button>
         </FormActions>
@@ -165,8 +189,8 @@ export function KeyCredentialScope({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="nb-stack">
-      <Fold lazy title={t('user.services.manageServiceKey')}>
+    <div className="nb-stack connection-key-settings">
+      <Fold lazy title={actionLabel(t('user.services.manageServiceKey'))}>
         <Note>{t('user.services.serviceKeyImpact')}</Note>
         {entryKey.credential_id ? (
           <CredentialDetail
@@ -181,7 +205,7 @@ export function KeyCredentialScope({
       <Fold
         key={revealCatalog}
         lazy
-        title={t('user.services.modelListSettings')}
+        title={actionLabel(t('user.services.modelListSettings'))}
         defaultOpen={defaultOpen || revealCatalog > 0}
       >
         <Note>{t('user.services.pairListSettings')}</Note>
@@ -200,13 +224,17 @@ export function PairListSettings({
   entryKey: EndpointKey;
 }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
   const [created, setCreated] = useState<DiscoverySource | null>(null);
   const [expected, setExpected] = useState(entryKey.revision);
   const sourceId = entryKey.discovery_source_id;
   const source = useQuery({
-    queryKey: [...connectionKeys.root(accountId), 'pair-list-settings', sourceId],
-    queryFn: ({ signal }) => connectionAPI.source(sourceId!, signal),
+    queryKey: [...connectionKeys.root(accountId), 'pair-list-settings', entryKey.id, sourceId],
+    queryFn: async ({ signal }) => {
+      const value = await connectionAPI.source(sourceId!, signal);
+      if (value.endpoint_key_id && value.endpoint_key_id !== entryKey.id)
+        invalidResponse('paired discovery source');
+      return value;
+    },
     enabled: Boolean(sourceId),
   });
   const link = useMetadataOperation(
@@ -267,11 +295,12 @@ export function PairListSettings({
     );
   return sourceId && source.isPending ? (
     <CoreLoading />
-  ) : sourceId && (source.error || !source.data) ? (
+  ) : sourceId && (!source.data || (source.error && !isTemporaryReadError(source.error))) ? (
     <CoreErrorPanel error={source.error} onRetry={() => void source.refetch()} />
   ) : (
     <SourceForm
-      key={source.data?.revision ?? 'new'}
+      key={[accountId, endpoint.id, entryKey.id, entryKey.credential_id, sourceId].join(':')}
+      readback={sourceId ? source : undefined}
       accountId={accountId}
       connectionId={endpoint.connection_id ?? ''}
       source={source.data}
@@ -282,11 +311,9 @@ export function PairListSettings({
       }
       pairSettings
       fixedCredentialId={entryKey.credential_id ?? undefined}
-      onSaved={(saved) =>
-        sourceId
-          ? void client.invalidateQueries({ queryKey: connectionKeys.root(accountId) })
-          : attach(saved)
-      }
+      onSaved={(saved) => {
+        if (!sourceId) attach(saved);
+      }}
     />
   );
 }

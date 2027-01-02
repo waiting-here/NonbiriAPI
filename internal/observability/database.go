@@ -15,10 +15,11 @@ func (p *Performance) Context(ctx context.Context) context.Context {
 
 func databaseOperation(operation string) bool {
 	switch operation {
-	case "session", "session_read", "catalog", "personal_models", "charity_models", "charity_capability", "fishing_cleanup", "donation_expiry",
+	case "session", "session_read", "catalog", "catalog_check", "personal_models", "charity_models", "charity_capability", "fishing_cleanup", "donation_expiry",
 		"gacha_action", "reward_redemption", "lake_checkpoint", "lake_mutation", "lake_profile", "lake_recovery", "lake_retention",
 		"claim_accept", "claim_prepare", "claim_release", "claim_attempt", "claim_complete", "claim_batch", "claim_response_headers",
 		"charity_snapshot", "charity_snapshot_expiry", "claim_dispatch", "claim_response_start",
+		"fishing_rank_single", "fishing_rank_recent_single", "fishing_rank_total",
 		"fishing_settle", "reward_delivery", "activities_projection", "activities_publish",
 		"lifecycle_recovery", "lifecycle_retention", "lifecycle_checkpoint", "legal_hold_expiry", "legal_hold_retention":
 		return true
@@ -65,6 +66,22 @@ func CompletionStage(ctx context.Context, stage string) func(error) {
 	}
 }
 
+// RiskScanStage measures work inside a scan worker's write transaction.
+// Never use scan identifiers, filter values or source data as metric labels.
+func RiskScanStage(ctx context.Context, kind, stage string) func(error) {
+	if kind == "" && stage == "expiry" {
+		return boundedOperationTimer(ctx, "risk_scan.expiry")
+	}
+	switch kind {
+	case "user_ips", "shared_ips", "users", "client_hits":
+		switch stage {
+		case "next", "group", "checkpoint":
+			return boundedOperationTimer(ctx, "risk_scan."+kind+"."+stage)
+		}
+	}
+	return func(error) {}
+}
+
 // DatabaseOperation measures a whole operation, including any pool waits and
 // multiple transactions. It is distinct from connection-holding time.
 func DatabaseOperation(ctx context.Context, operation string) func(error) {
@@ -104,19 +121,19 @@ func lifecycleDomain(domain string) bool {
 // with gaps for other domains and recovery work.
 type RetentionTimer struct{ elapsed time.Duration }
 
-func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(more bool, err error) {
+func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(batch RetentionBatch, more bool, err error) {
 	if ctx == nil || !lifecycleDomain(domain) {
-		return func(bool, error) {}
+		return func(RetentionBatch, bool, error) {}
 	}
 	p, _ := ctx.Value(performanceContextKey{}).(*Performance)
 	if p == nil {
-		return func(bool, error) {}
+		return func(RetentionBatch, bool, error) {}
 	}
 	key := performanceKey{"operation.lifecycle_retention." + domain, ""}
 	started := time.Now()
-	finish := p.begin(key)
+	finish := p.beginSample(key)
 	var once sync.Once
-	return func(more bool, err error) {
+	return func(batch RetentionBatch, more bool, err error) {
 		once.Do(func() {
 			timer.elapsed += time.Since(started)
 			if more && err == nil {
@@ -126,11 +143,14 @@ func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(more
 				s := p.series[key]
 				s.accrue(time.Now())
 				s.active--
+				s.addRetention(batch)
 				p.mu.Unlock()
 				return
 			}
 			canceled := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-			finish(timer.elapsed, 0, err != nil && !canceled, canceled)
+			finish(timer.elapsed, 0, performanceResult{
+				retention: &batch, failed: err != nil && !canceled, canceled: canceled,
+			})
 			timer.elapsed = 0
 		})
 	}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useDetailNavigation } from './useDetailNavigation';
+import { useBatchStepFocus, useDetailNavigation } from './useDetailNavigation';
 import type { PagePager } from './usePagePager';
 import { useSearchState } from './useSearchState';
 
@@ -29,19 +29,26 @@ export function useDonationKeyPage(
     );
   }, [focusKey, page, params, setParams]);
 
-  function choose(id: string) {
+  function pageForKey(id: string) {
     const target = keys.findIndex((key) => key.id === id);
-    if (target < 0) return;
+    return target < 0 ? undefined : pageFor(target);
+  }
+
+  function choose(id: string, reset?: (params: URLSearchParams) => void) {
+    const targetPage = pageForKey(id);
+    if (!targetPage) return;
     if (id === focusKey) setVisit((current) => current + 1);
     setParams((next) => {
+      reset?.(next);
       next.set('donation_key', id);
-      next.set('donation_keys_page', pageFor(target));
+      next.set('donation_keys_page', targetPage);
       return next;
     });
   }
 
   return {
     page,
+    pageForKey,
     focusKey,
     missing: selected.length > 0 && !focusKey,
     selection: focusKey ? `${focusKey}:${visit}` : '',
@@ -59,11 +66,15 @@ export function useDonationKeyTarget(
   },
   { ready = true, enabled = true } = {},
 ) {
+  // Earlier keys can change height when their service details arrive.
+  const onHeadingFocus = useBatchStepFocus({ followContent: true });
   const settled = !query.isPlaceholderData && !query.isPending;
   const found = !query.error && query.data?.data.some((key) => key.id === lookup.focusKey);
   const { detailRef } = useDetailNavigation<HTMLDivElement, HTMLElement>(
     enabled ? lookup.selection : '',
-    ready && settled,
+    // Browser Back can restore the old position of the return button just
+    // after focus moves to a key. Reveal it once layout has settled.
+    ready && settled ? 'after-layout' : false,
   );
   // A stale directory or a failed read should take the reader to the notice,
   // never to a different key at the same position on the page.
@@ -72,7 +83,7 @@ export function useDonationKeyTarget(
     resultsRef: found ? undefined : detailRef,
     targetFor: (id: string) =>
       found && id === lookup.focusKey
-        ? { selection: lookup.selection, headingRef: detailRef }
+        ? { selection: lookup.selection, headingRef: detailRef, onHeadingFocus }
         : undefined,
   };
 }

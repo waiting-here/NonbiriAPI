@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 import { ADMIN_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
 import en from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 
 const { common } = en;
@@ -80,7 +80,7 @@ test('assistant settings preserve the selected source and guard the whole draft 
         json: {
           profiles: ['0', '7', '8'].map((id) => ({
             id,
-            name: id === '0' ? 'Main' : 'Tide pool',
+            name: id === '0' ? 'Main' : 'Tide pool monitoring station on the north coast ' + id,
             settings: {
               ...seed,
               driver_id: id,
@@ -124,7 +124,16 @@ test('assistant settings preserve the selected source and guard the whole draft 
   await editor.getByRole('button', { name: common.close, exact: true }).click();
   await expect(edits.nth(1)).toBeFocused();
   const binding = page.getByRole('combobox', { name: source.scopes.admin_chat, exact: true });
+  await assertReadableSelection(
+    page.getByRole('combobox', { name: source.scopes.default, exact: true }),
+  );
   await binding.selectOption('7');
+  await assertReadableSelection(binding);
+  await binding.press('ArrowDown');
+  await expect(binding).toHaveValue('8');
+  await assertReadableSelection(binding);
+  await binding.press('ArrowUp');
+  await expect(binding).toHaveValue('7');
   await chat.click();
   await choose(common.leave.stay);
   await expect(binding).toHaveValue('7');

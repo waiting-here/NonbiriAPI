@@ -39,6 +39,43 @@
 .game-search {
   min-inline-size: 0;
   flex: 1 1 15rem;
+  container: game-search / inline-size;
+}
+@container admin-frame (width < 12rem) {
+  .nb-admin-content:has(> .admin-games-page, > .whale-admin-page) {
+    padding-inline: 2%;
+  }
+}
+@container (width < 13rem) {
+  :is(.game-filters, .whale-field-filters) > :is(select.nb-input, .nb-btn) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding-inline: 3%;
+    font-size: min(1rem, 19px);
+  }
+  :is(.game-filters, .whale-field-filters) > select.nb-input {
+    flex: 1 1 100%;
+  }
+  :is(.game-filters, .whale-field-filters) > .nb-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+}
+@container game-search (width < 17rem) {
+  .game-search :is(.nb-field__label, .nb-field__help) {
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+}
+@container game-search (width < 8rem) {
+  .game-search .nb-field__label {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+  .game-search input[type='search'] {
+    padding-inline: min(0.75rem, 4%);
+  }
 }
 .admin-game-money {
   overflow-wrap: anywhere;

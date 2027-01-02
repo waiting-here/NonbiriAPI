@@ -28,8 +28,13 @@ const pageOf = (data: unknown[]) => ({
   pagination: { page: '1', page_size: 20, total_items: String(data.length), total_pages: '1' },
 });
 
-export async function appearanceFixtures(page: Page, design: string, moment = 'cover:h') {
-  await mockRoleSession(page, 'user', 'level6');
+export async function appearanceFixtures(
+  page: Page,
+  design: string,
+  moment = 'cover:h',
+  role: 'user' | 'level6' = 'level6',
+) {
+  await mockRoleSession(page, 'user', role);
   await mockPublicConfig(page, 'user', {
     artwork_r18_disabled: artworkCatalog.rating('appearance:' + design) !== 'r18',
   });

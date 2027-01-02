@@ -18,6 +18,7 @@ import { Card, ErrorState } from './States';
 import { UserActionDescription } from './UserActionDescription';
 import { UserReasonField } from './UserReasonField';
 import { Button, Field, OutcomeNote } from './ui';
+import { WrappingSelect } from './ui/WrappingSelect';
 import { Fields, FormActions } from './ui/Fields';
 
 const day = 86400;
@@ -74,7 +75,7 @@ function BanForm({
         {(choices.length > 1 || permanent || !unit) && (
           <Field label={t('management.users.banDurationUnit')} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={unit}
                 disabled={disabled}
@@ -82,24 +83,29 @@ function BanForm({
                 onChange={(event) =>
                   setSelection(choices.find((value) => value === event.target.value) ?? '')
                 }
-              >
-                {!unit && (
-                  <option value="" disabled>
-                    {t('management.users.banDurationChoose')}
-                  </option>
-                )}
-                {choices.map((option) => (
-                  <option key={option} value={option}>
-                    {t(
-                      option === 'permanent'
+
+                options={[
+                  ...(!unit
+                    ? [
+                        {
+                          value: '',
+                          disabled: true,
+                          label: t('management.users.banDurationChoose'),
+                        },
+                      ]
+                    : []),
+                  ...choices.map((value) => ({
+                    value,
+                    label: t(
+                      value === 'permanent'
                         ? 'management.users.banPermanent'
-                        : option === 'seconds'
+                        : value === 'seconds'
                           ? 'management.users.durationUnitSeconds'
                           : 'management.users.durationUnitDays',
-                    )}
-                  </option>
-                ))}
-              </select>
+                    ),
+                  })),
+                ]}
+              />
             )}
           </Field>
         )}

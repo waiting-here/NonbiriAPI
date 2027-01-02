@@ -7,7 +7,8 @@ import {
   expireCreditReports,
 } from '@shared/rewards/adminSession';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation } from 'react-router';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { Amount } from '@shared/components/Amount';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { isUnauthorized, isForbidden, isMfaRequired } from '@shared/query/http';
@@ -94,7 +95,16 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const english = i18n.language.startsWith('en');
   const client = useQueryClient();
   const time = useDateTimeFormatter();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
+  const setOption = (name: 'form' | 'reserved', value?: string) =>
+    setParams(
+      (next) => {
+        if (value === undefined) next.delete(name);
+        else next.set(name, value);
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   const [pending, setPending] = useState<PendingReward>();
   const { key: locationKey } = useLocation();
   const [tab, selectTab] = useState<{ locationKey: string; kind: Input['kind'] }>();
@@ -104,10 +114,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
     if (next === kind) return;
     // Switch input ownership on this click. The router may commit later.
     selectTab({ locationKey, kind: next });
-    const query = new URLSearchParams(params);
-    if (next === 'code') query.set('form', 'code');
-    else query.delete('form');
-    setParams(query, { replace: true, preventScrollReset: true });
+    setOption('form', next === 'code' ? 'code' : undefined);
   };
   const [forms, setForms] = useState(() => ({
     broadcast: initial('broadcast'),
@@ -136,10 +143,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const jumpToHistory = useRef(reserved);
   function setReserved(onlyReserved: boolean) {
     setFeedback(undefined);
-    const query = new URLSearchParams(params);
-    if (onlyReserved) query.set('reserved', '1');
-    else query.delete('reserved');
-    setParams(query, { replace: true, preventScrollReset: true });
+    setOption('reserved', onlyReserved ? '1' : undefined);
     setPages([]);
     setCursor('');
   }
@@ -213,7 +217,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   };
   const assetsQuery = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
-    queryFn: ({ signal }) => adminCreditRequest(client, () => getAssets(true, signal)),
+    queryFn: ({ signal }) => adminCreditRequest(client, () => getAssets('admin', signal)),
   });
   const list = useQuery({
     queryKey: [...listRoot, kindFilter, reserved, cursor],
@@ -231,15 +235,64 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
       );
     },
   });
+  function focusHistory() {
+    const target = historyRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }
   useEffect(() => {
     if (!jumpToHistory.current || assetsQuery.isPending || list.isPending) return;
-    const target = historyRef.current;
-    if (!target) return;
     jumpToHistory.current = false;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'start' });
+    focusHistory();
   }, [assetsQuery.isPending, list.isPending]);
   const visibleItems = list.data?.items ?? [];
+  const hasOtherPages = pages.length > 0 || !!list.data?.next_cursor;
+  function emptyHistory() {
+    if (hasOtherPages)
+      return (
+        <EmptyState
+          title={text('本页没有奖励', 'No rewards on this page')}
+          body={text(
+            '可在下方翻页查看其他记录。',
+            'Use the page controls below to see other rewards.',
+          )}
+        />
+      );
+    if (!reserved && kindFilter === 'all')
+      return (
+        <EmptyState
+          title={t('common.rewards.noCampaigns')}
+          body={t('common.rewards.noCampaignsHelp')}
+        />
+      );
+    return (
+      <EmptyState
+        illustration="search"
+        title={text('没有匹配的奖励', 'No matching rewards')}
+        body={
+          reserved
+            ? text('当前只看仍占用专款的奖励。', 'Only rewards with reserved funds are shown.')
+            : text(
+                '可切换发放方式，或查看全部奖励。',
+                'Try another reward type or show all rewards.',
+              )
+        }
+        action={
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setKindFilter('all');
+              setReserved(false);
+              focusHistory();
+            }}
+          >
+            {text('清除筛选', 'Clear filters')}
+          </Button>
+        }
+      />
+    );
+  }
   const inList = !!feedback && !list.error && visibleItems.some((item) => item.id === feedback.id);
   useEffect(() => {
     if (!feedback || saving) return;
@@ -595,7 +648,12 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
           </PanelBody>
         </Panel>
       )}
-      <section id="reward-history" ref={historyRef} tabIndex={-1}>
+      <section
+        id="reward-history"
+        ref={historyRef}
+        tabIndex={-1}
+        aria-label={t('common.rewards.management')}
+      >
         <Panel>
           <PanelHead
             title={t('common.rewards.management')}
@@ -651,21 +709,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />
             ) : visibleItems.length === 0 ? (
-              <EmptyState
-                title={
-                  reserved
-                    ? text('这里没有仍占用专款的奖励', 'No outstanding reservations here')
-                    : t('common.rewards.noCampaigns')
-                }
-                body={
-                  reserved
-                    ? text(
-                        '关闭预留筛选可查看已发完的奖励和普通发放记录。',
-                        'Turn off the filter to see completed and standard awards.',
-                      )
-                    : t('common.rewards.noCampaignsHelp')
-                }
-              />
+              emptyHistory()
             ) : (
               <div className="reward-list">
                 {visibleItems.map((c) => (
@@ -720,27 +764,41 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
                     <p className="reward-summary-text">
                       {conditionSummary(c.conditions, assets, english, t, time)}
                     </p>
-                    <p>
-                      {english && c.claimed === 1
-                        ? '1 recipient'
-                        : t('common.rewards.claimedCount', {
-                            amount: formatCount(c.claimed).display,
-                          })}
-                      {c.quota != null
-                        ? ' / ' +
-                          formatCount(c.quota).display +
-                          ' · ' +
-                          text('剩余名额 ', 'Remaining ') +
-                          formatCount(Math.max(0, c.quota - c.claimed)).display
-                        : ''}
-                      {c.kind === 'broadcast' &&
-                        ' · ' +
-                          t('common.rewards.deliveryCounts', {
-                            pending: formatCount(c.pending).display,
-                            failed: formatCount(c.failed).display,
-                            skipped: formatCount(c.skipped).display,
-                          })}
-                    </p>
+                    <ul className="reward-totals">
+                      <li>
+                        {english && c.claimed === 1
+                          ? '1 recipient'
+                          : t('common.rewards.claimedCount', {
+                              amount: formatCount(c.claimed).display,
+                            })}
+                        {c.quota != null && ' / ' + formatCount(c.quota).display}
+                      </li>
+                      {c.quota != null && (
+                        <li>
+                          {text('剩余名额 ', 'Remaining ')}
+                          {formatCount(Math.max(0, c.quota - c.claimed)).display}
+                        </li>
+                      )}
+                      {c.kind === 'broadcast' && (
+                        <>
+                          <li>
+                            {t('common.rewards.deliveryPendingCount', {
+                              amount: formatCount(c.pending).display,
+                            })}
+                          </li>
+                          <li>
+                            {t('common.rewards.deliveryFailedCount', {
+                              amount: formatCount(c.failed).display,
+                            })}
+                          </li>
+                          <li>
+                            {t('common.rewards.deliverySkippedCount', {
+                              amount: formatCount(c.skipped).display,
+                            })}
+                          </li>
+                        </>
+                      )}
+                    </ul>
                     {c.kind === 'code' && (
                       <p className="nb-small nb-muted">
                         {t('common.rewards.starts')}:{' '}
@@ -807,7 +865,7 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
                 ))}
               </div>
             )}
-            {(pages.length > 0 || list.data?.next_cursor) && (
+            {hasOtherPages && (
               <CursorPagination
                 page={pages.length + 1}
                 nextCursor={list.data?.next_cursor}

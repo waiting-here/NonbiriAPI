@@ -1,4 +1,4 @@
-import { Affix } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { Field } from '@shared/components/ui/Field';
 import { amountInput } from './policyDraft';
 
@@ -26,7 +26,7 @@ export function AmountInput({
   return (
     <Field label={label} error={invalid ? message : undefined}>
       {(field) => (
-        <Affix
+        <NumberEntry
           {...field}
           aria-label={label}
           unit={percent ? '%' : zh ? '积分' : 'credits'}

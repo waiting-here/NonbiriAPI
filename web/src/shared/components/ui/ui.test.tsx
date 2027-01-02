@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { createRef, useState } from 'react';
+import { NumberEntry } from './NumberEntry';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,11 +20,58 @@ import {
   Segmented,
   Tabs,
   Toggle,
+  WrappingSelect,
 } from './index';
 
 afterEach(() => sessionStorage.clear());
 
 describe('shared UI patterns', () => {
+  it('keeps a single native selection when the displayed choice wraps or becomes unavailable', async () => {
+    const user = userEvent.setup();
+    const changed = vi.fn();
+    const source = (value: string, disabled = false) => (
+      <form aria-label="Settings">
+        <Field label="Source" help="Save after choosing a source">
+          {(props) => (
+            <WrappingSelect
+              {...props}
+              name="source"
+              value={value}
+              disabled={disabled}
+              onChange={(event) => changed(event.target.value)}
+              options={[
+                { value: '', label: 'Use default' },
+                {
+                  label: 'Pool',
+                  options: [
+                    { value: '7', label: 'Pool <7>', disabled: true },
+                    { value: '8', label: 'Pool <8>' },
+                  ],
+                },
+              ]}
+            />
+          )}
+        </Field>
+      </form>
+    );
+    const view = render(source('7'));
+    const select = screen.getByRole('combobox', { name: 'Source' });
+    const mirror = select.nextElementSibling!;
+    expect(select).toHaveAccessibleDescription('Save after choosing a source');
+    expect(mirror).toHaveAttribute('aria-hidden', 'true');
+    expect(mirror.textContent).toBe('Pool <7>');
+    expect(screen.getByRole('option', { selected: true })).toBeDisabled();
+    await user.selectOptions(select, '8');
+    expect(changed).toHaveBeenCalledExactlyOnceWith('8');
+    view.rerender(source('8'));
+    const data = () => new FormData(select.closest('form')!).getAll('source');
+    expect(data()).toEqual(['8']);
+    expect(mirror.textContent).toBe('Pool <8>');
+    view.rerender(source('', true));
+    expect(select).toBeDisabled();
+    expect(mirror.textContent).toBe('Use default');
+    expect(data()).toEqual([]);
+  });
   it('keeps a focused radio draft locked for visible-label and arrow-key attempts', async () => {
     const user = userEvent.setup();
     const changed = vi.fn();
@@ -109,6 +157,45 @@ describe('shared UI patterns', () => {
     await user.click(screen.getByText('Advanced'));
     await waitFor(() => expect(sessionStorage.getItem('nb.fold.advanced')).toBe('0'));
     expect(screen.getByRole('textbox', { name: 'Retry' })).not.toBeVisible();
+  });
+
+  it('keeps the editable price, input ref and grouped reading separate', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    try {
+      const ref = createRef<HTMLInputElement>();
+      const field = (value: string, grouped = false, unit: string | null = 'credits') => (
+        <NumberEntry
+          ref={ref}
+          value={value}
+          grouped={grouped}
+          unit={unit}
+          aria-label="Price"
+          readOnly
+        />
+      );
+      const { container, rerender, unmount } = render(field('8,999,999,999,999.090', true));
+      const input = screen.getByRole('textbox', { name: 'Price' });
+      expect(ref.current).toBe(input);
+      expect(input).toHaveAccessibleDescription('credits');
+      const reading = () => container.querySelector('.nb-number-groups');
+      expect(reading()).toHaveTextContent('8,999,999,999,999.090');
+      rerender(field('8999999999999.090'));
+      expect(ref.current).toBe(input);
+      expect(input).toHaveValue('8999999999999.090');
+      expect(reading()).toHaveTextContent('8,999,999,999,999.090');
+      for (const draft of ['', '0.', '1,230', '8z', '2'.repeat(41)]) {
+        rerender(field(draft));
+        expect(input).toHaveValue(draft);
+        expect(reading()).toBeNull();
+      }
+      rerender(field('45', false, null));
+      expect(ref.current).toBe(screen.getByRole('textbox', { name: 'Price' }));
+      expect(ref.current).not.toBe(input);
+      unmount();
+      expect(ref.current).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('links labels, help, errors and input units', () => {
@@ -266,6 +353,8 @@ describe('shared UI patterns', () => {
     const panel = bar.parentElement!;
     const height = vi.spyOn(bar, 'getBoundingClientRect');
     let available = 600;
+    Object.defineProperty(bar, 'offsetHeight', { get: () => bar.getBoundingClientRect().height });
+    const margin = () => panel.style.getPropertyValue('--nb-savebar-height');
     Object.defineProperty(panel, 'clientHeight', { get: () => available });
     const fit = (pixels: number) => {
       height.mockReturnValue({ height: pixels } as DOMRect);
@@ -273,8 +362,10 @@ describe('shared UI patterns', () => {
     };
     fit(100);
     expect(bar).not.toHaveAttribute('data-inline');
+    expect(margin()).toBe('100px');
     fit(240);
     expect(bar).toHaveAttribute('data-inline');
+    expect(margin()).toBe('');
     fit(180);
     expect(bar).not.toHaveAttribute('data-inline');
     available = 320;
@@ -283,7 +374,9 @@ describe('shared UI patterns', () => {
     available = 600;
     fit(180);
     expect(bar).not.toHaveAttribute('data-inline');
+    expect(margin()).toBe('180px');
     view.unmount();
+    expect(margin()).toBe('');
     height.mockClear();
     window.dispatchEvent(new Event('resize'));
     expect(height).not.toHaveBeenCalled();

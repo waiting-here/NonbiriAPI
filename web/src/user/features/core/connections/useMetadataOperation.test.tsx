@@ -5,15 +5,24 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { getEndpoint } from '../api';
+import { normalizeEndpoint } from '../normalizers';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useMetadataOperation } from './useMetadataOperation';
-function Edit({ onSaved }: { onSaved: () => void }) {
+function Edit({
+  onSaved,
+  onRevision,
+}: {
+  onSaved: () => void;
+  onRevision?: (value: string) => void;
+}) {
   const operation = useMetadataOperation(
     '1',
     '/api/endpoints/11',
     'PATCH',
     (signal) => getEndpoint('11', signal),
     onSaved,
+    onRevision && ((saved) => onRevision(saved.revision)),
+    onRevision && { key: ['detail', '11'], id: '11', decode: normalizeEndpoint },
   );
   return (
     <>
@@ -35,6 +44,61 @@ function Edit({ onSaved }: { onSaved: () => void }) {
   );
 }
 describe('metadata unknown-result recovery', () => {
+  it.each([
+    ['a different endpoint', { id: '12' }],
+    ['a skipped revision', { revision: '3' }],
+    ['a stale revision', { revision: '1' }],
+    ['an incomplete receipt', { base_url: undefined }],
+  ])(
+    'keeps the original request until the replay also identifies its write, despite %s',
+    async (_, mismatch) => {
+      const endpoint = JSON.parse(
+        readFileSync(
+          resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'),
+          'utf8',
+        ),
+      );
+      const writes: { body: unknown; key: string | null }[] = [];
+      const onSaved = vi.fn();
+      const onRevision = vi.fn();
+      const read = vi.fn(() => Response.json({ ...endpoint, revision: '3' }));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async (_, init) => {
+          if (init?.method !== 'PATCH') return read();
+          writes.push({ body: init.body, key: new Headers(init.headers).get('Idempotency-Key') });
+          return Response.json({
+            ...endpoint,
+            revision: '2',
+            ...(writes.length < 3 ? mismatch : {}),
+          });
+        }),
+      );
+      const view = await renderWithProviders(<Edit onSaved={onSaved} onRevision={onRevision} />, {
+        station: 'user',
+        role: 'level4',
+      });
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '1', username: 'reader', effective_level: 4 },
+      });
+      await view.user.click(screen.getByRole('button', { name: 'Save' }));
+      const retry = await screen.findByRole('button', { name: 'Retry the original action' });
+      await waitFor(() => expect(retry).toBeEnabled());
+      expect(writes).toHaveLength(2);
+      expect(read).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onRevision).not.toHaveBeenCalled();
+      await view.user.click(retry);
+      await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+      expect(onRevision.mock.calls).toEqual([['2']]);
+      expect(view.queryClient.getQueryData(['detail', '11'])).toMatchObject({
+        id: '11',
+        revision: '3',
+      });
+      expect(writes[0]!.key).toBeTruthy();
+      expect(writes).toEqual([writes[0], writes[0], writes[0]]);
+    },
+  );
   it('confirms a successful write while its active resource list is still loading', async () => {
     vi.stubGlobal(
       'fetch',

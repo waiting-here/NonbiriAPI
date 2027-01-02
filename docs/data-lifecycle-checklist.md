@@ -296,6 +296,15 @@ cache and extra retries are disabled; legacy gateway billing fallback is also di
 must disclose the intermediary and maintain its settings; these controls do not
 guarantee end-to-end zero retention.
 
+Since v1.6.3, signing in sets the user or administrator login cookie once,
+through the session's absolute deadline. Idle renewal only updates server
+state. A browser may keep sending an unusable value after idle expiry.
+Logout still revokes the session and clears the login cookie. The separate
+browser audit cookie survives logout and follows its own expiry. Only the
+authenticated identity can contribute a browser association. An account
+named by a page cannot create one. Check site-specific privacy text when
+upgrading. See [authentication](api-contract.md#11-stations-and-authentication).
+
 `account_mfa_credentials` holds purpose-encrypted authenticator seeds and the
 last consumed time step. `account_mfa_pending` holds a ten-minute enrollment
 bound to a browser session; bounded session retention removes expired setup.
@@ -560,7 +569,8 @@ only addresses already retained by endpoints, donation keys or manual tags, and
 is removed when its final source address is removed. Neither rules nor the index
 add credentials or change account export format or donation-history retention.
 
-Normal startup initializes absent storage or opens only exact current v1.6.2 schema 66.
+The v1.6.3 service initializes absent storage or opens exact schema 66 with
+the `v1.6.2` marker. An exact v1.6.2 database needs no conversion.
 After preserving the matching recovery set, run the v1.6.2 offline tool to
 convert a released database from v1.3.10 through v1.6.1. Upgrades require
 explicit operator action. Atomic conversion preserves the relevant indexes,

@@ -33,6 +33,7 @@ export function MoreMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
+  const press = useRef({ x: 0, y: 0 });
   const [surface, setSurface] = useState<CSSProperties>();
   const openMenu = (next: boolean) => {
     if (next && ref.current) onOpen?.(ref.current);
@@ -80,7 +81,28 @@ export function MoreMenu({
     divider = false;
   });
   return (
-    <span className="nb-more">
+    <span
+      className="nb-more"
+      onPointerDownCapture={(event) => {
+        if (
+          open ||
+          event.pointerType !== 'mouse' ||
+          event.button !== 0 ||
+          !ref.current?.contains(event.target as Node)
+        )
+          return;
+        // A menu may open under the pointer. Keep that release on the wrapper
+        // until a deliberate drag, so a click cannot also select the first item.
+        press.current = { x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const wrapper = event.currentTarget;
+        if (!wrapper.hasPointerCapture?.(event.pointerId)) return;
+        if (Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) >= 4)
+          wrapper.releasePointerCapture(event.pointerId);
+      }}
+    >
       <MenuTrigger isOpen={open} onOpenChange={openMenu}>
         <Button
           ref={ref}
@@ -136,6 +158,39 @@ export function MoreMenu({
   );
 }
 
+const downloadAction = 'a[download], button[data-download]';
+
+function placeDisclosure(node: HTMLDetailsElement, menu: HTMLElement) {
+  const { top, bottom } = node.getBoundingClientRect();
+  const header = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0);
+  const above = top - header;
+  const below = window.innerHeight - bottom;
+  // Use the same coordinate space as the trigger, including CSS zoom.
+  const required = menu.getBoundingClientRect().height + 12;
+  node.toggleAttribute('data-above', above >= required || above > below);
+  // The trigger itself can be outside the viewport after a rotation.
+  const box = menu.getBoundingClientRect();
+  if (box.top < header || box.bottom > window.innerHeight)
+    menu.scrollIntoView({
+      // Keep the downloads in view even when the scope text fills the screen.
+      block: box.height > window.innerHeight - header ? 'end' : 'nearest',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+}
+
+function returnToSummary(node: HTMLDetailsElement) {
+  node.open = false;
+  const trigger = node.querySelector('summary');
+  if (!trigger) return;
+  trigger.focus({ preventScroll: true });
+  // Opening a tall menu can move the trigger behind the sticky header.
+  const { top, bottom } = trigger.getBoundingClientRect();
+  const header = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0);
+  if (top < header || bottom > window.innerHeight)
+    trigger.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
 export function DisclosureMenu({
   label,
   className = '',
@@ -158,14 +213,25 @@ export function DisclosureMenu({
       if (event.key !== 'Escape' || !node.open || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      node.open = false;
-      node.querySelector('summary')?.focus({ preventScroll: true });
+      returnToSummary(node);
     };
+    let frame = 0;
+    const onResize = () => {
+      if (!node.open || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const menu = node.querySelector<HTMLElement>('.nb-more__menu');
+        if (node.open && menu) placeDisclosure(node, menu);
+      });
+    };
+    window.addEventListener('resize', onResize);
     document.addEventListener('pointerdown', closeOutside, true);
     document.addEventListener('focusin', closeOutside);
     document.addEventListener('keydown', closeWithEscape, true);
     return () => {
       document.removeEventListener('pointerdown', closeOutside, true);
+      window.removeEventListener('resize', onResize);
+      window.cancelAnimationFrame(frame);
       document.removeEventListener('focusin', closeOutside);
       document.removeEventListener('keydown', closeWithEscape, true);
     };
@@ -175,18 +241,17 @@ export function DisclosureMenu({
       ref={disclosure}
       onMouseDown={(event) => {
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        const link = event.target.closest<HTMLAnchorElement>('a[download]');
+        const link = event.target.closest<HTMLElement>(downloadAction);
         if (!link) return;
         // WebKit can focus an ancestor on mouse down (also after a tap).
-        // Keep focus inside until the native link receives its click.
+        // Keep focus inside until the download control receives its click.
         event.preventDefault();
         link.focus({ preventScroll: true });
       }}
       className={`nb-more${className ? ` ${className}` : ''}`}
       onClick={(event) => {
-        if (event.target instanceof Element && event.target.closest('a[download]')) {
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+        if (event.target instanceof Element && event.target.closest(downloadAction)) {
+          returnToSummary(event.currentTarget);
         }
       }}
     >
@@ -200,14 +265,7 @@ export function DisclosureMenu({
           // in the same frame so the first choice never jumps under a tap.
           event.preventDefault();
           node.open = true;
-          const { top, bottom } = node.getBoundingClientRect();
-          const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-          const above = top - header;
-          const below = window.innerHeight - bottom;
-          const required = menu.offsetHeight + 12;
-          node.toggleAttribute('data-above', above >= required || above > below);
-          if (Math.max(above, below) < required)
-            menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          placeDisclosure(node, menu);
         }}
       >
         {label}

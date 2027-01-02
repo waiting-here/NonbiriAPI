@@ -1,8 +1,20 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession, userSession } from './support';
+import {
+  assertReadablePlaceholder,
+  assertReadableSelection,
+  mockPublicConfig,
+  mockRoleSession,
+  userSession,
+} from './support';
 import en from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import zh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 
@@ -49,6 +61,7 @@ for (const scenario of [
       effective_rpm_limit: '120',
     };
     const id = 'ann_' + 'A'.repeat(22);
+    const latestTitle = 'Latest ' + 'B'.repeat(120);
     const notice = {
       id,
       state: 'draft',
@@ -119,6 +132,15 @@ for (const scenario of [
         await route.fulfill({ status: 201, json: { id, revision: '1' } });
         return;
       }
+      if (request.method() === 'PATCH' && path === api + '/announcements/' + id) {
+        notice.revision = '2';
+        notice.draft.en!.title = latestTitle;
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'revision_conflict', message: 'Changed' } },
+        });
+        return;
+      }
       await route.fulfill({ json: path === api + '/announcements' ? pageBody([]) : notice });
     });
     const errors: string[] = [];
@@ -128,6 +150,32 @@ for (const scenario of [
     await page.getByLabel(copy.users.endpointLimit, { exact: true }).fill('99');
     await page.getByLabel(copy.users.rpmLimit, { exact: true }).fill('');
     await page.getByLabel(copy.users.concurrencyLimit, { exact: true }).fill('999');
+    const enlarge = async () => {
+      await page.setViewportSize({ width: 320, height: 750 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+    };
+    const restore = async () => {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await page.setViewportSize({ width: scenario.width, height: 900 });
+    };
+    await enlarge();
+    const level = page.getByRole('combobox', { name: copy.users.levelControl, exact: true });
+    await assertReadablePlaceholder(page.getByLabel(copy.users.rpmLimit, { exact: true }));
+    await assertReadableSelection(level);
+    await level.press('End');
+    await expect(level).toHaveValue(station === 'admin' ? '6' : '5');
+    await level.press('Home');
+    await expect(level).toHaveValue('');
+    if (station === 'admin') {
+      await assertReadableSelection(
+        page.getByRole('combobox', { name: copy.users.discordGatePolicy, exact: true }),
+      );
+    }
+    await restore();
     await page.getByRole('button', { name: copy.users.saveProfile, exact: true }).click();
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0].body).toEqual({
@@ -180,6 +228,15 @@ for (const scenario of [
     await page.getByLabel(copy.announcements.chineseTitle, { exact: true }).fill('共享编辑器公告');
     await zhBody.fill(chinese);
     await enBody.fill(english);
+    const state = page.getByLabel(copy.announcements.stateLabel, { exact: true });
+    await state.selectOption('draft');
+    await expect(page).toHaveURL(/state=draft/);
+    if (station === 'user') {
+      await page.locator('.nb-tabs--workspace [role="tab"][aria-selected="false"]').first().click();
+      const leave = page.getByRole('alertdialog');
+      await leave.getByRole('button', { name: en.common.leave.stay, exact: true }).click();
+      await expect(state).toHaveValue('draft');
+    }
     const checkDraft = async () => {
       await expect(zhBody).toHaveValue(chinese);
       await expect(enBody).toHaveValue(english);
@@ -202,9 +259,15 @@ for (const scenario of [
       }
     };
     await checkDraft();
-    await page
-      .getByRole('button', { name: copy.announcements.createPrivateDraft, exact: true })
-      .click();
+    const create = page.getByRole('button', {
+      name: copy.announcements.createPrivateDraft,
+      exact: true,
+    });
+    await enlarge();
+    if (scenario.language === 'zh') await expectSingleLineActions(create);
+    else await expectWholeWords(create);
+    await create.click();
+    await restore();
     await expect(
       page.getByRole('heading', { name: copy.announcements.detail.editorTitle, exact: true }),
     ).toBeVisible();
@@ -213,6 +276,20 @@ for (const scenario of [
     );
     await checkDraft();
     expect(writes[1].path).toBe(api + '/announcements');
+    await enlarge();
+    const actions = copy.announcements.detail;
+    for (const name of [actions.saveDraft, actions.discard, actions.permanentlyDelete]) {
+      const button = page.getByRole('button', { name, exact: true });
+      if (scenario.language === 'zh') await expectSingleLineActions(button);
+      else await expectWholeWords(button);
+    }
+    const details = page.locator('.announcement-editor-head summary');
+    await expectControlsInFrame(details, '.announcement-editor-head');
+    await details.click();
+    await expect(details.locator('..').locator('.nb-fold__body')).toBeVisible();
+    await expectControlsInFrame(details, '.announcement-editor-head');
+    await details.click();
+    await restore();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -221,6 +298,41 @@ for (const scenario of [
         path: join(screenshotDir, `announcements-${scenario.role}.png`),
         fullPage: true,
       });
+    const title = page.getByLabel(copy.announcements.englishTitle, { exact: true });
+    const mine = 'Local ' + 'A'.repeat(120);
+    await title.fill(mine);
+    const save = page.getByRole('button', { name: actions.saveDraft, exact: true });
+    await save.click();
+    const comparison = page.getByRole('region', {
+      name: copy.announcements.englishTitle,
+      exact: true,
+    });
+    await expect(comparison).toBeVisible();
+    await expect(save).toBeDisabled();
+    await withEnlargedView(page, 320, 'both', async () => {
+      const values = comparison.locator('.announcement-conflict__value');
+      await expect(values).toHaveText([mine, latestTitle]);
+      const buttons = comparison.getByRole('button');
+      await expect(buttons).toHaveCount(2);
+      for (const [i, label] of [actions.yourVersion, actions.latestVersion].entries()) {
+        const text = values.nth(i);
+        await expect(text).toHaveAttribute('tabindex', '0');
+        await expect(text).toHaveAccessibleName(`${copy.announcements.englishTitle} · ${label}`);
+        await buttons.nth(i).press('Shift+Tab');
+        await expect(text).toBeFocused();
+        await text.press('End');
+        await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      }
+      await expectControlsInFrame(values, '.announcement-conflict__versions dd');
+      await expectControlsInFrame(buttons, '.announcement-conflict__versions dd');
+      await expectWholeWords(buttons, '[A-Za-z]{3,}|使用|我的|最新|版本');
+      await comparison.getByRole('button', { name: actions.useLatest }).click();
+      await expect(title).toHaveValue(latestTitle);
+      await expect(comparison).toHaveCount(0);
+      await expect(save).toBeDisabled();
+    });
+    expect(writes).toHaveLength(3);
+    expect(writes[2].body).toMatchObject({ expected_revision: '1', title_en: mine });
     expect(errors).toEqual([]);
   });
 }

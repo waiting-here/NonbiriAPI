@@ -6,7 +6,8 @@ import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { donationDecisionKey } from '@shared/components/donationHandlingCopy';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
-import { ServiceHealth } from '@shared/components/ResourceHealth';
+import { HealthLabel, ServiceHealth } from '@shared/components/ResourceHealth';
+import { serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { OwnerUseAddition } from './OwnerUseAddition';
 import { DonationShareFields } from './DonationShareFields';
 import { useEndpointCreateOptions } from '../core/queries';
@@ -37,7 +38,7 @@ import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { Card, ErrorState } from '@shared/components/States';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { TimeInput } from '@shared/components/TimeInput';
 import { RecurringLimitsDisclosure } from '@shared/components/RecurringLimitsDisclosure';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
@@ -185,6 +186,7 @@ export function DonationComposer({
   notice?: string;
   enabled?: boolean;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const donationNotice = notice?.trim() ? notice : t('user.charity.donationNoticeDefault');
   const formID = useId();
@@ -871,6 +873,7 @@ export function DonationKeyPanel({
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
   const location = useLocation();
@@ -887,6 +890,7 @@ export function DonationKeyPanel({
   const quotas = ownerDonationQuotas(donationKey);
   const ended = keySharingEnded(donationKey.charityState, donationKey.endedReason, donationStatus);
   const reason = keyEndReasonLabel(donationKey.charityState, donationKey.endedReason);
+  const notice = serviceCoverageNotice(donationKey.charityState, donationKey.serviceStatuses);
   const headings = {
     price: t('user.charity.priceQuota'),
     calls: t('user.charity.callQuota'),
@@ -916,7 +920,12 @@ export function DonationKeyPanel({
     <article className={target ? 'economy-donation-key is-selected' : 'economy-donation-key'}>
       <div className="item-header">
         <div>
-          <h4 className="mono donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+          <h4
+            className="mono donation-key-heading"
+            tabIndex={-1}
+            ref={target?.headingRef}
+            onFocus={target?.onHeadingFocus}
+          >
             {layout !== 'standalone' ? (
               <span className="nb-muted">#{donationKey.id} · </span>
             ) : null}
@@ -932,12 +941,16 @@ export function DonationKeyPanel({
         </div>
         <div className="economy-status-stack">
           <StatusBadge tone={donationKey.physicalEnabled ? 'neutral' : 'bad'}>
-            {donationKey.physicalEnabled
-              ? t('user.charity.physicalEnabled')
-              : t('user.charity.physicalDisabled')}
+            <HealthLabel>
+              {donationKey.physicalEnabled
+                ? t('user.charity.physicalEnabled')
+                : t('user.charity.physicalDisabled')}
+            </HealthLabel>
           </StatusBadge>
-          <StatusBadge tone={keyStateTones[donationKey.charityState]}>
-            {t(`user.charity.keyState.${donationKey.charityState}`)}
+          <StatusBadge tone={notice?.tone ?? keyStateTones[donationKey.charityState]}>
+            <HealthLabel>
+              {notice ? t(notice.label) : t(`user.charity.keyState.${donationKey.charityState}`)}
+            </HealthLabel>
           </StatusBadge>
           {donationKey.streak.failureDisabled &&
           !['ended', 'expired', 'pending'].includes(donationKey.charityState) ? (
@@ -1151,6 +1164,7 @@ export function DonationCard({
   keysContent?: ReactNode;
   disabled?: boolean;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const edit = useEditDonation();
   const withdraw = useWithdrawDonation();

@@ -6,7 +6,52 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
+
+func TestFishingLeaderboardReadMeasurements(t *testing.T) {
+	f := newGameFixture(t, nil)
+	user := f.seedUser("ranking-reader", fixtureFunding)
+	observer := observability.NewPerformance()
+	ctx := observer.Context(t.Context())
+	if _, err := f.service.FishingLeaderboard(ctx, user, "invalid-board"); !errors.Is(err, ErrInvalidRequest) || len(observer.Drain()) != 0 {
+		t.Fatal("invalid board must not introduce a metric")
+	}
+	for _, board := range []string{"single", "recent_single", "total"} {
+		if _, err := f.service.FishingLeaderboard(ctx, user, board); err != nil {
+			t.Fatal(err)
+		}
+		operation := "fishing_rank_" + board
+		want := map[string]bool{"connection." + operation: true, "transaction." + operation: true}
+		if board == "total" {
+			want["phase.expire."+operation] = true
+		}
+		for _, r := range observer.Drain() {
+			if !want[r.Route] || r.Completed != 1 || r.Canceled != 0 || r.Failures != 0 {
+				t.Fatalf("board %s: unexpected measurement %+v", board, r)
+			}
+			delete(want, r.Route)
+		}
+		if len(want) != 0 {
+			t.Fatalf("board %s: missing %v", board, want)
+		}
+	}
+	f.service.beforeLeaderboardQuery = func(context.Context, *sql.Tx) error { return errInjected }
+	defer func() { f.service.beforeLeaderboardQuery = nil }()
+	if _, err := f.service.FishingLeaderboard(ctx, user, "single"); err == nil {
+		t.Fatal("expected read failure")
+	}
+	var failures int64
+	for _, r := range observer.Drain() {
+		if r.Route == "transaction.fishing_rank_single" {
+			failures += r.Failures
+		}
+	}
+	if failures != 1 || f.service.readDatabase.Stats().InUse != 0 {
+		t.Fatal("failed read was not measured or retained a connection")
+	}
+}
 
 func TestFishingLeaderboardReadSnapshotsDoNotBlockWriter(t *testing.T) {
 	fixture := newGameFixture(t, &scriptedSource{})

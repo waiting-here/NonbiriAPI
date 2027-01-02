@@ -1,13 +1,21 @@
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { type AutomaticRestriction } from '@shared/operations/restrictions';
 import { getAccessDenial } from '@shared/operations/accessDenial';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isAccountChanged,
+  isApiError,
+  isForbidden,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { Card, ErrorState, LoadingState } from './States';
+import { Card, ErrorState, LoadingState, RequestErrorText } from './States';
+import { actionLabel } from './actionLabel';
 import { ReasonText } from './ReasonText';
+import { withWordBreaks } from './messageText';
 
 export function AutomaticRestrictions({ restrictions }: { restrictions: AutomaticRestriction[] }) {
   const formatDateTime = useDateTimeFormatter();
@@ -39,20 +47,25 @@ export function AutomaticRestrictions({ restrictions }: { restrictions: Automati
   );
 }
 
-export function LoginRestrictions() {
+export function LoginRestrictions({ fallback = null }: { fallback?: ReactNode }) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const enabled = window.location.pathname === '/access-denied';
+  const client = useQueryClient();
+  const queryKey = ['login-denial'] as const;
   const query = useInfiniteQuery({
-    queryKey: ['login-denial'],
+    queryKey,
     queryFn: ({ pageParam, signal }) => getAccessDenial(pageParam, signal),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next_cursor,
+    getNextPageParam: (page) => (page.restricted ? page.next_cursor : undefined),
     enabled,
     retry: false,
     gcTime: 0,
     staleTime: 0,
     refetchOnWindowFocus: false,
+    // A new sign-in can replace this short-lived grant while the tab is offline.
+    refetchOnReconnect: false,
+    networkMode: 'always',
   });
   useEffect(() => {
     if (window.location.pathname === '/access-denied' && window.location.hash) {
@@ -63,52 +76,122 @@ export function LoginRestrictions() {
       );
     }
   }, []);
-  if (!enabled) return null;
-  if (query.isPending) return <LoadingState />;
-  if (isUnauthorized(query.error) || isForbidden(query.error))
-    return <p>{t('common.reasons.recheckLogin')}</p>;
-  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (query.data?.pages[0]?.restricted === false)
-    return <p role="status">{t('common.reasons.cleared')}</p>;
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const retryPage = query.isFetchNextPageError && isTemporaryReadError(query.error);
+  const more = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const outcome = useRef<HTMLParagraphElement>(null);
+  // Restore keyboard position after paging, unless the visitor moved on while waiting.
+  const firstNew = useRef<number | null>(null);
+  useEffect(() => {
+    if (firstNew.current === null || query.isFetching) return;
+    const index = firstNew.current;
+    firstNew.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== more.current) return;
+    const heading = list.current?.querySelectorAll<HTMLElement>(':scope > article > h3')[index];
+    (heading ?? more.current ?? outcome.current)?.focus();
+  }, [query.isFetching, query.data, query.error]);
+
+  if (!enabled) return fallback;
+
+  // A 403 at sign-in doesn't tell us whether a restriction is still active.
+  const status = (content: ReactNode) => (
+    <>
+      <h1>{actionLabel(t('common.reasons.signInStatus'))}</h1>
+      {content}
+    </>
+  );
+  if (query.isPending) return status(<LoadingState />);
+  const recheck =
+    isUnauthorized(query.error) ||
+    isForbidden(query.error) ||
+    isAccountChanged(query.error) ||
+    (query.isFetchNextPageError && isApiError(query.error) && query.error.status === 400);
+  if (recheck || query.data?.pages.some((page) => !page.restricted))
+    return status(
+      <p role="status" tabIndex={-1} ref={outcome}>
+        {withWordBreaks(t(recheck ? 'common.reasons.recheckLogin' : 'common.reasons.cleared'), [
+          '首页',
+          '重新',
+          '核对',
+          '访问',
+          '权限',
+        ])}
+      </p>,
+    );
+  if (query.error && !retryPage)
+    return status(
+      <ErrorState
+        error={query.error}
+        retryRef={more}
+        onRetry={() => {
+          if (firstNew.current !== null) return;
+          firstNew.current = 0;
+          // Refetching an infinite query would also replay every prior page.
+          void client.resetQueries({ queryKey, exact: true });
+        }}
+      />,
+    );
   const kinds = {
     ban: 'common.reasons.ban',
     blacklist: 'common.reasons.blacklist',
     blacklist_note: 'common.reasons.additionalNote',
   } as const;
   return (
-    <Card className="nb-stack" aria-label={t('common.reasons.accessTitle')}>
-      <h2>{t('common.reasons.accessTitle')}</h2>
-      {query.data?.pages
-        .flatMap((page) => page.items)
-        .map((item, index) => (
-          <article key={index} className="nb-subcard">
-            <h3>{t(kinds[item.kind])}</h3>
+    <>
+      <h1>{actionLabel(t('common.forbiddenTitle'))}</h1>
+      <section
+        ref={list}
+        className="nb-stack nb-access-reasons"
+        aria-label={t('common.reasons.accessTitle')}
+      >
+        <h2>{actionLabel(t('common.reasons.accessTitle'))}</h2>
+        {items.map((item, index) => (
+          <article key={index} className="nb-stack nb-stack--xs">
+            <h3 tabIndex={-1}>{actionLabel(t(kinds[item.kind]))}</h3>
             <ReasonText
               reason={item.reason}
               automatic={item.automatic_reason}
               reasonCode={item.automatic?.reason_code}
               reasonCodes={item.reason_codes}
             />
-            <p>
+            <p className="nb-access-period">
               {t('common.reasons.started')}: {formatDateTime(item.started_at)}
             </p>
-            <p>
+            <p className="nb-access-period">
               {t('common.reasons.ends')}:{' '}
-              {item.ends_at === null ? t('common.reasons.noEnd') : formatDateTime(item.ends_at)}
+              {item.ends_at === null
+                ? withWordBreaks(t('common.reasons.noEnd'), ['设定', '结束'])
+                : formatDateTime(item.ends_at)}
             </p>
           </article>
         ))}
-      {query.hasNextPage ? (
-        <div className="nb-actions">
-          <Button
-            type="button"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {t('common.reasons.more')}
-          </Button>
-        </div>
-      ) : null}
-    </Card>
+        {retryPage && !query.isFetching ? (
+          <p role="alert">
+            <RequestErrorText error={query.error} />
+          </p>
+        ) : null}
+        {query.hasNextPage ? (
+          <div className="state-actions">
+            <Button
+              type="button"
+              ref={more}
+              aria-busy={query.isFetchingNextPage}
+              disabled={query.isFetching}
+              onClick={() => {
+                firstNew.current = items.length;
+                void query.fetchNextPage({ cancelRefetch: false });
+              }}
+            >
+              {query.isFetchingNextPage
+                ? t('common.loading')
+                : retryPage
+                  ? t('common.retry')
+                  : actionLabel(t('common.reasons.more'))}
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </>
   );
 }

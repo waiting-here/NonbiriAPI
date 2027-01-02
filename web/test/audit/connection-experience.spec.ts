@@ -1,4 +1,11 @@
-import { submitPendingReview } from '../controls';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectSingleLineActions,
+  expectWholeWords,
+  submitPendingReview,
+  withEnlargedView,
+} from '../controls';
 import { randomUUID } from 'node:crypto';
 import {
   expect,
@@ -9,6 +16,8 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
+import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
+import userZh from '../../src/user/i18n/zh.json' with { type: 'json' };
 import adminEn from '../../src/admin/i18n/en.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import bindingCopy from '../../src/user/features/core/models/binding-copy/en.json' with { type: 'json' };
@@ -58,6 +67,26 @@ test.skip(
   process.env.NONBIRI_MANAGEMENT_BROWSER !== '1',
   'Requires the isolated management fixture.',
 );
+async function checkServiceChoice(form: Locator, label: string, value: string) {
+  const choice = form.getByRole('combobox', { name: label, exact: true });
+  await expect(choice).toHaveValue(value);
+  await withEnlargedView(form.page(), 320, 'text', async () => {
+    const submit = form.locator('.service-create > form button[type="submit"]');
+    await expectControlsInFrame(submit, '.service-create');
+    const visible = choice.locator('..').locator('.nb-wrapping-select__label');
+    await expect(visible).toHaveText(await choice.locator('option:checked').innerText());
+    await expectControlsInFrame(visible, '.service-create');
+    await expectControlsInFrame(choice, '.service-create');
+    await choice.focus();
+    await expect(choice).toBeFocused();
+    expect(
+      await choice.evaluate(
+        (el: HTMLSelectElement) => el.required && el.form?.id === el.getAttribute('form'),
+      ),
+    ).toBe(true);
+  });
+}
+
 async function noSecrets(page: Page, secrets: string[]) {
   const snapshot = await page.evaluate(() =>
     JSON.stringify({
@@ -98,7 +127,7 @@ test('connection search exposes entry context and separate System One setup', as
     }
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints');
-    await page.getByPlaceholder(c.connectionSearch).fill(marker);
+    await page.getByRole('searchbox', { name: c.connectionSearch, exact: true }).fill(marker);
     const searchResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return (
@@ -107,7 +136,7 @@ test('connection search exposes entry context and separate System One setup', as
         url.searchParams.get('q') === marker
       );
     });
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     const result = await searchResponse;
     expect(result.status()).toBe(200);
     await result.finished();
@@ -184,7 +213,9 @@ test('connection search exposes entry context and separate System One setup', as
     });
     await form.getByRole('button', { name: c.close, exact: true }).first().click();
     await page.getByRole('link', { name: c.backToConnections, exact: true }).click();
-    await expect(page.getByPlaceholder(c.connectionSearch)).toHaveValue(marker);
+    await expect(
+      page.getByRole('searchbox', { name: c.connectionSearch, exact: true }),
+    ).toHaveValue(marker);
     await expect(page.getByRole('link', { name: savedName, exact: true })).toBeVisible();
   } finally {
     await owner.close();
@@ -211,6 +242,7 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');
+    await checkServiceChoice(form, c.protocol, 'typesafe-systemone');
     await openFold(form, c.discoveryOptional);
     await expect(
       form.getByRole('checkbox', { name: userEn.user.workflows.discoverModels, exact: true }),
@@ -569,11 +601,12 @@ for (const configuredCatalog of [false, true]) {
         );
         await fetchButton.click();
         expect((await result).status()).toBe(202);
-        const completed = common.common.donationDiscovery.done.replace('{{processed}}', '1');
-        await expect(use.getByRole('status')).toHaveText(completed);
-        await expect(
-          use.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true }),
-        ).toBeVisible();
+        const completed = use.getByRole('status');
+        await expect(completed).toContainText(
+          'Donation ' + donation.id + ' · key ' + donation.keys[0]!.id,
+        );
+        await expect(completed).toHaveText(/Models fetched \(\d+\)$/);
+        await expect(use.getByText(common.common.donationDiscovery.results)).toHaveCount(0);
         if (status === 'pending')
           for (const width of [1440, 390])
             for (const theme of ['light', 'dark'] as const) {
@@ -800,7 +833,9 @@ test('service keys reject cross-service reuse while shared versions preserve cha
       impact: impact.summary,
     });
     await page.getByRole('button', { name: c.backToCredentials, exact: true }).click();
-    await expect(page.getByPlaceholder(c.credentialSearch)).toBeVisible();
+    await expect(
+      page.getByRole('searchbox', { name: c.credentialSearch, exact: true }),
+    ).toBeVisible();
     await page.getByRole('tab', { name: c.editConnection, exact: true }).click();
     await page.getByRole('button', { name: c.deleteConnection, exact: true }).click();
     const deleted = responseFor(page, 'DELETE', '/api/connections/' + first.id);
@@ -842,7 +877,9 @@ test('service keys reject cross-service reuse while shared versions preserve cha
     ).toBeVisible();
     await page.getByRole('button', { name: c.backToCredentials, exact: true }).click();
     await page.getByRole('link', { name: c.backToConnections, exact: true }).click();
-    await expect(page.getByPlaceholder(c.connectionSearch)).toBeVisible();
+    await expect(
+      page.getByRole('searchbox', { name: c.connectionSearch, exact: true }),
+    ).toBeVisible();
     await noSecrets(page, secrets);
   } finally {
     await owner.close();
@@ -1276,7 +1313,27 @@ async function exerciseTargets(
   const before = await api<Bindings>(context, origin, path);
   const binding = before.bindings[0]!;
   const targetPath = path + '/' + binding.id + '/targets';
+  const checkDonationOrder = async (positions: number[]) => {
+    if (!charity) return;
+    const legends = targetRows(editor).locator(':scope > legend');
+    for (const [index, position] of positions.entries()) {
+      const id = binding.targets[position]!.donation_key_id!;
+      const label = common.common.bindingBatch.keyNumber.replace('{{id}}', id);
+      await expect(legends.nth(index)).toContainText(label);
+    }
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(legends, '.nb-sheet__body');
+      const title = editor.getByRole('heading', { name: /\[公益\]/, level: 2 });
+      await expectWholeWords(title, '\\[公益\\]');
+      await expectWholeWords(
+        editor.getByText(c.bindingEditScope, { exact: true }),
+        '来源|模型|接口',
+      );
+    });
+  };
+  await checkDonationOrder([0, 1]);
   await targetRows(editor).first().getByRole('button', { name: c.moveDown, exact: true }).click();
+  await checkDonationOrder([1, 0]);
   await saveTargets(page, editor, targetPath);
   await expect
     .poll(async () =>
@@ -1319,6 +1376,15 @@ async function exerciseTargets(
   const persisted = await api<Bindings>(context, origin, path);
   expect(persisted.bindings[0]!.targets).toHaveLength(2);
   const draft = targetRows(editor).first();
+  if (charity) {
+    await withEnlargedView(page, 320, 'text', async () => {
+      const order = editor.locator('.charity-target-order > li');
+      await expect(order).toHaveCount(2);
+      await expectWholeWords(order, '聊天补全|捐赠密钥');
+      const review = editor.getByRole('button', { name: c.useCurrentRevision, exact: true });
+      await expectWholeWords(review, '当前|版本|继续');
+    });
+  }
   if (!charity)
     await screenshot(
       page,
@@ -1362,6 +1428,169 @@ async function exerciseTargets(
     final.bindings.map((row) => row.targets.map((target) => target.upstream_model_id)),
   ).toEqual([[names[1]], [names[2]], [names[3]]]);
 }
+
+test('two tabs keep the grant choices and review a newer call combination before saving', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = randomUUID().slice(0, 8);
+  const name = 'source-' + tag;
+  let group: Identity | undefined;
+  let model: Identity | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    group = await connection(owner, 'Editable ' + tag);
+    const saved = await credential(owner, group, 'Key ' + tag, 'local-test-' + randomUUID());
+    const upstream = await entry(owner, group, saved, await baseURL(owner), 'Entry ' + tag, [
+      'chat_completions',
+      'responses',
+    ]);
+    await userAPI(
+      owner,
+      '/api/endpoints/' + upstream.endpoint.id + '/keys/' + upstream.key.id + '/models/manual',
+      'POST',
+      { entries: [{ upstream_model_id: name, provider: 'synthetic' }] },
+    );
+    model = await userAPI<Identity>(owner, '/api/models', 'POST', {
+      provider: 'synthetic',
+      model: 'choice-' + tag,
+      model_types: ['chat_completions'],
+      route_strategy: 'ordered',
+      silent_retry: false,
+      flatten_tool_calls: false,
+    });
+    const path = '/api/models/' + model.id + '/bindings';
+    const url = fixture().user_url + '/models?model_id=' + model.id;
+    const read = () => userAPI<Bindings>(owner, path);
+    const all = ['chat_completions', 'responses'];
+    await userAPI(owner, path + '/batch-receipt', 'POST', {
+      expected_binding_revision: (await read()).binding_revision,
+      selections: [
+        {
+          targets: [
+            { endpoint_key_id: upstream.key.id, upstream_model_id: name, native_services: all },
+          ],
+        },
+      ],
+    });
+    const initial = (await read()).bindings[0]!;
+    const resource = path + '/' + initial.id + '/targets';
+    const writes: string[] = [];
+    let candidateReads = 0;
+    const inspect = async () => {
+      const state = await read();
+      expect(state.bindings).toHaveLength(1);
+      expect(state.bindings[0]!.id).toBe(initial.id);
+      expect(state.bindings[0]!.targets).toHaveLength(1);
+      const target = state.bindings[0]!.targets[0]!;
+      expect(target.upstream_model_id).toBe(name);
+      return target.native_services;
+    };
+    const open = async (p: Page, width: number) => {
+      await p.setViewportSize({ width, height: 860 });
+      await p.goto(url);
+      await p.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const editor = await openTargetEditor(p, bindingCopy.combination + ' 1', false);
+      const response = editor.getByRole('checkbox', { name: 'Responses', exact: true });
+      await expect(response).toBeVisible();
+      await expect(
+        editor.getByRole('checkbox', { name: 'Chat completions', exact: true }),
+      ).toBeChecked();
+      const save = editor.getByRole('button', { name: bindingCopy.saveCombination, exact: true });
+      const update = editor.getByRole('button', { name: c.useCurrentRevision, exact: true });
+      await expect(save).toBeEnabled();
+      return { response, save, update };
+    };
+    const a = await owner.newPage();
+    const b = await owner.newPage();
+    for (const p of [a, b])
+      p.on('request', (req) => {
+        const url = new URL(req.url());
+        if (req.method() === 'PUT' && url.pathname === resource)
+          writes.push(req.postDataJSON().expected_binding_revision);
+        if (url.pathname.endsWith('/binding-candidates')) candidateReads++;
+      });
+    const first = await open(a, 320);
+    await expect(first.response).toBeChecked();
+    await first.response.uncheck();
+    let held = false;
+    // Keep the first tab's refresh behind the other tab's real write.
+    // Both requests and responses still go through the local server.
+    await a.route('**' + path, async (route) => {
+      if (route.request().method() === 'GET' && writes.length > 0) {
+        held = true;
+        await gate;
+      }
+      await route.continue();
+    });
+    const one = responseFor(a, 'PUT', resource);
+    await first.save.click();
+    expect((await one).status()).toBe(200);
+    await expect.poll(() => held).toBe(true);
+    expect(await inspect()).toEqual(['chat_completions']);
+    const second = await open(b, 390);
+    await expect(second.response).not.toBeChecked();
+    await second.response.check();
+    expect(await inspect()).toEqual(['chat_completions']);
+    const two = responseFor(b, 'PUT', resource);
+    await second.save.click();
+    expect((await two).status()).toBe(200);
+    expect(await inspect()).toEqual(all);
+    release();
+    await a.bringToFront();
+    await expect(first.update).toBeEnabled();
+    await expect(first.save).toBeDisabled();
+    await expect(first.response).not.toBeChecked();
+    expect(writes).toEqual(['1', '2']);
+    await first.update.click();
+    await expect(first.save).toBeEnabled();
+    expect(await inspect()).toEqual(all);
+    const three = responseFor(a, 'PUT', resource);
+    await first.save.click();
+    expect((await three).status()).toBe(200);
+    expect(writes).toEqual(['1', '2', '3']);
+    expect(await inspect()).toEqual(['chat_completions']);
+    const final = await open(b, 390);
+    await expect(final.response).not.toBeChecked();
+    expect(candidateReads).toBe(0);
+    await a.close();
+    await b.close();
+  } finally {
+    release();
+    try {
+      if (model) {
+        const m = await userAPI<Identity>(owner, '/api/models/' + model.id);
+        await userAPI(
+          owner,
+          '/api/models/' + m.id,
+          'DELETE',
+          { expected_revision: m.revision },
+          204,
+        );
+      }
+    } finally {
+      try {
+        if (group) {
+          const saved = await userAPI<Identity>(owner, '/api/connections/' + group.id);
+          await userAPI(
+            owner,
+            '/api/connections/' + saved.id,
+            'DELETE',
+            { expected_revision: saved.revision },
+            204,
+          );
+        }
+      } finally {
+        await owner.close();
+      }
+    }
+  }
+});
 
 test('self and charity target groups save repeatedly and preserve drafts across a real conflict', async ({
   browser,
@@ -1538,7 +1767,7 @@ test('connection lists return to the requested page and mainstream mappings use 
       await connection(owner, tag + ' ' + String(index).padStart(2, '0'));
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints');
-    const search = page.getByPlaceholder(c.connectionSearch);
+    const search = page.getByRole('searchbox', { name: c.connectionSearch, exact: true });
     const table = page.getByRole('table', { name: c.yourConnections, exact: true });
     const pagination = page.getByRole('navigation', {
       name: common.common.pagination,
@@ -1573,7 +1802,7 @@ test('connection lists return to the requested page and mainstream mappings use 
         url.searchParams.get('q') === tag
       );
     });
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     expect((await filteredResponse).status()).toBe(200);
     await expect(page).toHaveURL((url) => url.searchParams.get('connections_q') === tag);
     await expect(table.getByRole('row')).toHaveCount(12);
@@ -1620,13 +1849,13 @@ test('connection lists return to the requested page and mainstream mappings use 
     await page.getByLabel(common.common.pageControls.size, { exact: true }).selectOption('20');
     await expectList('1', '20', 12);
     await search.fill(tag + ' no match');
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     await expect(page).toHaveURL(
       (url) => url.searchParams.get('connections_q') === tag + ' no match',
     );
     await expect(page.getByText(c.noMatches, { exact: true })).toBeVisible();
     await search.fill(tag);
-    await page.getByRole('button', { name: c.search, exact: true }).click();
+    await page.getByRole('button', { name: common.common.search, exact: true }).click();
     await expectList('1', '20', 12);
     const missing = responseFor(page, 'GET', '/api/connections/9223372036854775807');
     await page.goto(
@@ -2070,7 +2299,24 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
     const mainstreamMode = form.getByRole('radio', { name: c.mainstream, exact: true });
     await mainstreamMode.locator('xpath=ancestor::label[1]').click();
     await expect(mainstreamMode).toBeChecked();
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(form.locator('.nb-option[data-selected] strong')).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(form.locator('.nb-option:not([data-selected]) strong')).not.toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await page.emulateMedia({ forcedColors: 'none' });
     await form.getByRole('combobox', { name: c.mainstream, exact: true }).selectOption(channel.id);
+    const filter = form.getByLabel(services.filterChannels, { exact: true });
+    if (await filter.count()) {
+      await filter.fill('missing-' + tag);
+      await expect(form.getByText(services.noMatchingChannels, { exact: true })).toBeVisible();
+    }
+    await checkServiceChoice(form, c.mainstream, channel.id);
+    if (await filter.count()) await filter.clear();
     const entryChoices = await openFold(form, c.entries);
     for (const [index, item] of channel.entries.entries()) {
       const selectedEntry = entryChoices.getByRole('checkbox', { name: item.name, exact: true });
@@ -2247,6 +2493,351 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
       await owner.close();
       await admin.close();
     }
+  }
+});
+
+async function closeTestConnection(owner: BrowserContext, group?: Identity) {
+  try {
+    if (!group) return;
+    const path = '/api/connections/' + group.id;
+    const current = await userAPI<Identity>(owner, path);
+    await userAPI(owner, path, 'DELETE', { expected_revision: current.revision }, 204);
+  } finally {
+    await owner.close();
+  }
+}
+
+test('key and catalog details leave room for the actual actions in each table', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = 'Details ' + randomUUID().slice(0, 8);
+  let group: Identity | undefined;
+  try {
+    group = await connection(owner, tag);
+    const saved = await credential(owner, group, tag, 'synthetic-details');
+    const value = await entry(
+      owner,
+      group,
+      saved,
+      await baseURL(owner),
+      tag,
+      ['chat_completions'],
+      true,
+    );
+    expect(value.key.discovery_source_id).toBeTruthy();
+    const base = fixture().user_url + '/endpoints';
+    const direct = await owner.newPage();
+    const button = (scope: Page | Locator, name: string) =>
+      scope.getByRole('button', { name, exact: true });
+    await direct.goto(base + '?discovery_source_id=' + value.key.discovery_source_id);
+    const picker = await openFold(direct, c.associateEntries);
+    const endpoints = picker.getByRole('table', { name: c.chooseEntry, exact: true });
+    await button(endpoints, c.select).first().click();
+    await expectSingleLineActions(button(picker, c.detachSource));
+    await withEnlargedView(direct, 320, 'text', async () => {
+      await expectControlsInFrame(button(direct, c.backToSources), 'main');
+      await expectWholeWords(button(picker, c.detachSource));
+      await button(picker, c.changeEntry).click();
+      await expect(button(endpoints, c.select).first()).toBeVisible();
+    });
+    await direct.goto(base + '?connection_id=' + group.id + '&credential_id=' + saved.id);
+    await withEnlargedView(direct, 320, 'text', async () => {
+      for (const label of [
+        c.backToCredentials,
+        c.rotate,
+        c.disableCredential,
+        c.deleteCredential,
+        services.deleteKeyAndEntries,
+      ]) {
+        const action = button(direct, label);
+        await expectControlsInFrame(action, 'main');
+        await expectWholeWords(action);
+      }
+    });
+    const page = await owner.newPage();
+    const copy = commonZh.common.connections;
+    const keys = userZh.user.services;
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+    await page.goto(base + '/' + value.endpoint.id);
+    await button(page, keys.more + ' · ' + tag).click();
+    await page.getByRole('menuitem', { name: keys.editKey, exact: true }).click();
+    const detail = await openFold(
+      page.getByRole('region', { name: keys.editKey, exact: true }),
+      keys.manageServiceKey,
+    );
+    const scope = detail.getByRole('link', { name: copy.viewScope, exact: true });
+    await expectSingleLineActions(scope);
+    const history = await openFold(detail, copy.versionHistory);
+    const disable = button(history, copy.disable);
+    await expectSingleLineActions(disable);
+    await disable.press('Enter');
+    const review = page.getByRole('alertdialog', { name: copy.disableVersion, exact: true });
+    await button(review, commonZh.common.cancel).click();
+    await expect(review).toBeHidden();
+    await expect(disable).toBeFocused();
+    await button(detail, copy.editName).click();
+    const note = detail.getByRole('region', { name: copy.editName, exact: true });
+    await withEnlargedView(page, 1024, 'text', () =>
+      expectSingleLineActions(button(note, copy.save)),
+    );
+    await withEnlargedView(page, 640, 'text', async () => {
+      const last = detail.getByRole('tab', { name: copy.discoverySources, exact: true });
+      await expect(last).toBeVisible();
+      await expectControlsInFrame(page.getByRole('tab'), '[role="tablist"]');
+    });
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectSingleLineActions(button(note, copy.save));
+      await expectSingleLineActions(disable);
+      await expectWholeWords(scope, '查看|使用|范围');
+      const remove = button(detail, copy.deleteCredential);
+      await expectWholeWords(remove, '密钥|保留|端点|记录');
+      await remove.press('Enter');
+      const prompt = page.getByRole('alertdialog', { name: copy.deleteCredential, exact: true });
+      await expectWholeWords(prompt.getByRole('heading'), '密钥|保留|端点|记录');
+      await expectWholeWords(button(prompt, copy.deleteCredential), '密钥|保留|端点|记录');
+      await button(prompt, commonZh.common.cancel).click();
+      await expect(remove).toBeFocused();
+    });
+    await withEnlargedView(page, 320, 'both', async () => {
+      const limits = page.locator('.core-key-limits');
+      for (const choice of await limits.getByRole('combobox').all()) {
+        await choice.selectOption('queue');
+      }
+      const numbers = limits.locator('input[inputmode="numeric"]');
+      await expect(numbers).toHaveCount(4);
+      for (const field of await numbers.all()) await field.fill('1234');
+      await expectReadableNumbers(numbers, '.nb-key-limits');
+      await expectSingleLineActions(disable);
+      await expectSingleLineActions(button(note, copy.save));
+      await expectWholeWords(button(detail, copy.editName), '修改|备注');
+    });
+
+    await direct.goto(base + '/' + value.endpoint.id);
+    await button(direct, '＋ ' + userEn.user.core['endpoints.addKey'])
+      .first()
+      .click();
+    const editor = direct.getByRole('region', {
+      name: userEn.user.core['endpoints.addKey'],
+      exact: true,
+    });
+    const settings = await openFold(editor, services.keySettings);
+    const limits = settings.locator('.nb-key-limits');
+    for (const choice of await limits.getByRole('combobox').all()) {
+      await choice.selectOption('queue');
+    }
+    const numbers = limits.locator('input[inputmode="numeric"]');
+    await expect(numbers).toHaveCount(4);
+    for (const field of await numbers.all()) await field.fill('2147483647');
+    await withEnlargedView(direct, 320, 'both', async () => {
+      await expectReadableNumbers(numbers, '.nb-key-limits');
+      await expectWholeWords(limits.locator('legend, .nb-field__label, .nb-key-limits__hint'));
+    });
+  } finally {
+    await closeTestConnection(owner, group);
+  }
+});
+
+for (const resource of ['service', 'key', 'endpoint'] as const) {
+  test(`two tabs review the latest ${resource} settings before saving a retained draft`, async ({
+    browser,
+  }) => {
+    const owner = await session(browser, 'owner');
+    const tag = 'Review ' + randomUUID().slice(0, 8);
+    let group: Identity | undefined;
+    try {
+      group = await connection(owner, tag);
+      const key = await credential(owner, group, tag, 'synthetic-compare');
+      const { endpoint } = await entry(owner, group, key, await baseURL(owner), tag, [
+        'chat_completions',
+      ]);
+      const base = fixture().user_url + '/endpoints';
+      const service = base + '?connection_id=' + group.id;
+      const path =
+        resource === 'service'
+          ? '/api/connections/' + group.id
+          : resource === 'key'
+            ? '/api/credentials/' + key.id
+            : '/api/endpoints/' + endpoint.id;
+      const current = () => userAPI<Identity & { name?: string; note: string }>(owner, path);
+      const before = await current();
+      const open = async () => {
+        const page = await owner.newPage();
+        let form: Locator;
+        if (resource === 'service') {
+          await page.goto(service);
+          await page.getByRole('tab', { name: c.editConnection, exact: true }).click();
+          form = page.getByRole('tabpanel', { name: c.editConnection, exact: true });
+        } else if (resource === 'key') {
+          await page.goto(service + '&credential_id=' + key.id);
+          await page.getByRole('button', { name: c.editName, exact: true }).click();
+          form = page.getByRole('region', { name: c.editName, exact: true });
+        } else {
+          await page.goto(base + '/' + endpoint.id);
+          form = await openFold(page, services.endpointSettings);
+        }
+        const note = form.getByRole('textbox').nth(resource === 'service' ? 1 : 0);
+        const save = form.getByRole('button', { name: c.save, exact: true });
+        const review = form.getByRole('button', { name: c.useCurrentRevision, exact: true });
+        await expect(note).toHaveValue(before.note);
+        return { page, form, note, save, review };
+      };
+      const first = await open();
+      const second = await open();
+      const other = 'Other ' + tag;
+      const mine = 'Draft ' + tag;
+      const name = 'Renamed ' + tag;
+      await first.note.fill(mine);
+      await second.note.fill(other);
+      if (resource === 'service') await second.form.getByRole('textbox').first().fill(name);
+      const updated = responseFor(second.page, 'PATCH', path);
+      await second.save.click();
+      expect((await updated).status()).toBe(200);
+      const writes: string[] = [];
+      let unavailable = true;
+      const parent = '/api/connections/' + group.id;
+      await first.page.route(
+        (url) => url.pathname === path || url.pathname === parent,
+        async (route) => {
+          const req = route.request();
+          if (req.method() === 'PATCH') writes.push(req.postDataJSON().expected_revision);
+          if (unavailable && req.method() === 'GET')
+            return route.fulfill({
+              status: 503,
+              json: { error: { code: 'unavailable', message: 'Temporary failure' } },
+            });
+          return route.continue();
+        },
+      );
+      const stale = responseFor(first.page, 'PATCH', path);
+      await first.save.click();
+      expect((await stale).status()).toBe(409);
+      const retry = first.form.getByRole('button', { name: common.common.retry, exact: true });
+      await expect(retry).toBeVisible();
+      await expect(first.note).toHaveValue(mine);
+      await expect(first.review).toBeDisabled();
+      await expect(first.save).toBeDisabled();
+      if (resource === 'service')
+        await expect(
+          first.form.getByRole('button', { name: c.deleteConnection, exact: true }),
+        ).toBeDisabled();
+      if (resource === 'key') {
+        for (const name of [
+          c.rotate,
+          c.disableCredential,
+          c.deleteCredential,
+          services.deleteKeyAndEntries,
+        ])
+          await expect(first.page.getByRole('button', { name, exact: true })).toBeHidden();
+      }
+      await first.note.press('Enter');
+      unavailable = false;
+      await retry.click();
+      await expect(first.review).toBeEnabled();
+      await expect(first.form.getByText(other, { exact: true })).toBeVisible();
+      await expect(first.note).toHaveValue(mine);
+      await expect(first.save).toBeDisabled();
+      await withEnlargedView(first.page, 320, 'text', async () => {
+        await expectControlsInFrame(first.review, 'form');
+        await expectWholeWords(first.review);
+        await expectWholeWords(first.save);
+      });
+      await first.review.click();
+      await expect(first.note).toHaveValue(mine);
+      if (resource === 'service')
+        await expect(first.form.getByRole('textbox').first()).toHaveValue(name);
+      expect(writes).toEqual([before.revision]);
+      expect((await current()).note).toBe(other);
+      const saved = responseFor(first.page, 'PATCH', path);
+      await first.save.click();
+      expect((await saved).status()).toBe(200);
+      expect(writes).toEqual([before.revision, String(BigInt(before.revision) + 1n)]);
+      expect(await current()).toMatchObject({
+        ...(resource === 'service' ? { name } : {}),
+        note: mine,
+        revision: String(BigInt(before.revision) + 2n),
+      });
+    } finally {
+      await closeTestConnection(owner, group);
+    }
+  });
+}
+
+test('catalog edits in two tabs retain the address and format until explicit review', async ({
+  browser,
+}) => {
+  const owner = await session(browser, 'owner');
+  const tag = 'Catalog ' + randomUUID().slice(0, 8);
+  let group: Identity | undefined;
+  try {
+    group = await connection(owner, tag);
+    const saved = await credential(owner, group, tag, 'synthetic-catalog-edit');
+    const base = await baseURL(owner);
+    const value = await entry(owner, group, saved, base, tag, ['chat_completions'], true);
+    expect(value.key.discovery_source_id).toBeTruthy();
+    const path = '/api/discovery-sources/' + value.key.discovery_source_id;
+    const current = () => userAPI<Source & { list_format: string }>(owner, path);
+    const before = await current();
+    const first = await owner.newPage();
+    const second = await owner.newPage();
+    const destination = fixture().user_url + '/endpoints/' + value.endpoint.id;
+    await first.goto(destination);
+    await first.getByRole('button', { name: services.viewModels, exact: true }).click();
+    await first.getByRole('button', { name: services.modelListSettings, exact: true }).click();
+    const sheet = first.getByRole('dialog', { name: services.modelListSettings, exact: true });
+    const address = (target: Locator) => target.getByLabel(c.discoveryBaseURL, { exact: true });
+    const format = (target: Locator) =>
+      target.getByRole('combobox', { name: c.listFormat, exact: true });
+    const save = (target: Locator) =>
+      target.getByRole('button', { name: services.saveListSettings, exact: true });
+    const draft = base + '/draft';
+    const latest = base + '/second-' + 'list'.repeat(56);
+    await address(sheet).fill(draft);
+    await format(sheet).selectOption('anthropic');
+
+    await second.goto(destination);
+    await second.getByRole('button', { name: services.more + ' · ' + tag, exact: true }).click();
+    await second.getByRole('menuitem', { name: services.editKey, exact: true }).click();
+    const inline = await openFold(
+      second.getByRole('region', { name: services.editKey, exact: true }),
+      services.modelListSettings,
+    );
+    await address(inline).fill(latest);
+    await format(inline).selectOption('gemini');
+    const updated = responseFor(second, 'PATCH', path);
+    await save(inline).click();
+    expect((await updated).status()).toBe(200);
+
+    const conflict = responseFor(first, 'PATCH', path);
+    await save(sheet).click();
+    expect((await conflict).status()).toBe(409);
+    const review = sheet.getByRole('button', { name: c.useCurrentRevision, exact: true });
+    await expect(review).toBeEnabled();
+    await expect(save(sheet)).toBeDisabled();
+    await expect(address(sheet)).toHaveValue(draft);
+    await expect(format(sheet)).toHaveValue('anthropic');
+    const savedAddress = sheet.getByText(latest, { exact: true });
+    await expect(savedAddress).toBeVisible();
+    await expect(
+      sheet.getByText(c.discoveryFormats.gemini, { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
+    await withEnlargedView(first, 320, 'text', async () => {
+      await expectControlsInFrame(savedAddress, '.nb-sheet__body');
+      await expectControlsInFrame(review, '.nb-sheet__body');
+      await expectWholeWords(review);
+    });
+    await review.click();
+    expect((await current()).models_url).toBe(latest);
+    const result = responseFor(first, 'PATCH', path);
+    await save(sheet).click();
+    expect((await result).status()).toBe(200);
+    expect(await current()).toMatchObject({
+      models_url: draft,
+      list_format: 'anthropic',
+      revision: String(BigInt(before.revision) + 2n),
+    });
+  } finally {
+    await closeTestConnection(owner, group);
   }
 });
 

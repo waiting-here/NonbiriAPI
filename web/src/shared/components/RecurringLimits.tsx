@@ -1,10 +1,25 @@
+import { BreakablePathText } from './BreakablePathText';
+import { withWordBreaks } from './messageText';
+import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { useQuotaPermissionDenied } from './charity/donationActionAccess';
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FormActions } from '@shared/components/ui/Fields';
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
-import { Button } from '@shared/components/ui/Button';
+import { Button, RetryButton } from '@shared/components/ui/Button';
+import { Note } from '@shared/components/ui/Note';
 import { Fold } from '@shared/components/ui/Fold';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
@@ -69,6 +84,8 @@ interface RuleComparison {
 
 interface RecurringLimitsProps {
   upstreamModelID?: string;
+  /** Keep drafts and pending writes mounted without refetching hidden rules. */
+  visible?: boolean;
   disabled?: boolean;
   role: RecurringLimitRole;
   donationId: string;
@@ -77,6 +94,7 @@ interface RecurringLimitsProps {
   readOnly?: boolean;
   onSaved?: (receipt: RecurringLimitsWriteReceipt) => void;
   onCapabilityLoss?: () => void;
+  onQuotaDenied?: () => void;
 }
 
 interface RuleCardProps {
@@ -88,6 +106,7 @@ interface RuleCardProps {
   editable: boolean;
   disabled: boolean;
   expanded: boolean;
+  visible: boolean;
   zones: readonly string[];
   serverNow: number;
   locale: 'en' | 'zh';
@@ -95,7 +114,8 @@ interface RuleCardProps {
   onToggle: () => void;
   onChange: (update: Partial<RecurringLimitRuleInput>) => void;
   onDelete: () => void;
-  onMove: (direction: -1 | 1) => void;
+  onMove: (direction: -1 | 1, button: HTMLButtonElement) => void;
+  toggleRef: (button: HTMLButtonElement | null) => void;
 }
 
 function draftFromResponse(response: RecurringLimitsResponse): DraftRule[] {
@@ -248,7 +268,7 @@ function offsetAt(epoch: number, zone: string): string | null {
   return null;
 }
 
-function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string {
+function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string | null {
   try {
     return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
       dateStyle: 'medium',
@@ -256,7 +276,7 @@ function localInZone(epoch: number, zone: string, locale: 'en' | 'zh'): string {
       timeZone: zone,
     }).format(new Date(epoch * 1000));
   } catch {
-    return `${epoch}s`;
+    return null;
   }
 }
 
@@ -266,11 +286,10 @@ function zoneHint(
   locale: 'en' | 'zh',
   copy: RecurringLimitsCopy,
 ): string {
-  return copy.zoneExample(
-    zone,
-    offsetAt(serverNow, zone) ?? copy.offsetUnavailable,
-    localInZone(serverNow, zone, locale),
-  );
+  const local = localInZone(serverNow, zone, locale);
+  const offset = offsetAt(serverNow, zone);
+  if (local === null) return [zone, offset, copy.localUnavailable].filter(Boolean).join(' · ');
+  return copy.zoneExample(zone, offset ?? copy.offsetUnavailable, local);
 }
 
 function timeValue(
@@ -284,13 +303,55 @@ function timeValue(
   displayZone: string | null,
 ): string {
   if (epoch === null) return copy.noPeriod;
-  const business = `${localInZone(epoch, zone, locale)} (${zone} ${offsetAt(epoch, zone) ?? copy.offsetUnavailable})`;
-  if (displayZone === zone || (displayZone && offsetAt(epoch, zone) === displayZone))
-    return business;
+  const offset = offsetAt(epoch, zone);
+  const label = zone === 'UTC' ? zone : `${zone} ${offset ?? copy.offsetUnavailable}`;
+  // Confirmed period boundaries are still exact instants even if the browser
+  // lacks a zone supported by the server. Keep seconds and identify UTC.
+  const local = localInZone(epoch, zone, locale);
+  const business =
+    local === null
+      ? `${label} · ${new Date(epoch * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+      : `${local} (${label})`;
+  if (displayZone === zone || (displayZone && offset === displayZone)) return business;
   const displayed = `${displayLabel}: ${formatDateTime(epoch)}`;
   return kind === 'period'
     ? copy.periodValue(business, displayed)
     : copy.transitionValue(business, displayed);
+}
+
+function quotaExplanation(text: string) {
+  return withWordBreaks(text, [
+    '仍按',
+    '原规则',
+    '在途',
+    '如实',
+    '密钥',
+    '限额',
+    '额度',
+    '协管',
+    '管理员',
+    '捐赠人',
+    '重置',
+    '滑动',
+    '所选',
+  ]);
+}
+
+// Formatters choose the punctuation and spacing. Leave their text intact for
+// selection, but let a complete clock or offset move together to the next line.
+function QuotaTimeText({ value }: { value: string }) {
+  const parts = value.split(
+    /(UTC[+−-]\d{1,2}(?::\d{2}){0,2}\)?|\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|\d{1,4}\/\d{1,2}\/\d{1,4}|\d{1,2}:\d{2}(?::\d{2})?(?:\s+(?:AM|PM))?)/u,
+  );
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={index} className="recurring-limits__clock">
+        {part}
+      </span>
+    ) : (
+      <BreakablePathText key={index} value={part} />
+    ),
+  );
 }
 
 function stateClass(state: string | undefined): string {
@@ -328,7 +389,7 @@ function RuleUsage({
             Math.floor(Math.abs(minutes) / 60) +
             (minutes % 60 ? ':' + String(Math.abs(minutes) % 60).padStart(2, '0') : '');
   if (!view) {
-    return <p className="recurring-limits__new-note">{copy.preserveUsage}</p>;
+    return <p className="recurring-limits__new-note">{quotaExplanation(copy.preserveUsage)}</p>;
   }
   const display = (value: string) =>
     view.metric === 'credits' ? (
@@ -362,7 +423,8 @@ function RuleUsage({
     <div className="recurring-limits__usage" aria-label={copy.usage}>
       {view.effective_at !== undefined ? (
         <p>
-          {locale === 'zh' ? '统计起点' : 'Tracking started'}: {formatDateTime(view.effective_at)}
+          {locale === 'zh' ? '统计起点' : 'Tracking started'}:{' '}
+          <QuotaTimeText value={formatDateTime(view.effective_at)} />
         </p>
       ) : null}
       <dl className="recurring-limits__metrics">
@@ -394,42 +456,45 @@ function RuleUsage({
         <span style={{ width: `${progressPercent(view)}%` }} />
       </div>
       {view.state === 'waiting_first_success' ? (
-        <p className="recurring-limits__state-help">{copy.waitingFirstSuccess}</p>
+        <p className="recurring-limits__state-help">{quotaExplanation(copy.waitingFirstSuccess)}</p>
       ) : null}
       {view.mode === 'reset' && view.period_start !== null && view.period_end !== null ? (
         <>
           <p className="recurring-limits__time">
-            <strong>{copy.period}:</strong> {period}
+            <strong>{quotaExplanation(copy.period)}:</strong> <QuotaTimeText value={period} />
           </p>
           <p className="recurring-limits__time">
-            {view.alignment === 'exact_time'
-              ? t('recurringLimits.exact.period')
-              : view.alignment === 'calendar'
-                ? copy.naturalPeriod
-                : copy.firstSuccessPeriod}
+            {quotaExplanation(
+              view.alignment === 'exact_time'
+                ? t('recurringLimits.exact.period')
+                : view.alignment === 'calendar'
+                  ? copy.naturalPeriod
+                  : copy.firstSuccessPeriod,
+            )}
           </p>
         </>
       ) : null}
       <p className="recurring-limits__time">
-        <strong>{copy.nextTransition}:</strong> {next}
+        <strong>{quotaExplanation(copy.nextTransition)}:</strong>{' '}
+        {view.next_transition_at === null ? quotaExplanation(next) : <QuotaTimeText value={next} />}
       </p>
     </div>
   );
 }
 
-function ruleSummary(
+function ruleSummaryParts(
   copy: RecurringLimitsCopy,
   ruleLabel: string,
   draft: DraftRule,
-  view: RecurringLimitRuleView | undefined,
-): string {
+): string[] {
+  // Leave ordinary spaces between parts for selection and for the button name.
   return [
-    ruleLabel,
-    copy.modeValue[draft.mode],
-    `${copy.interval}: ${copy.intervalValue[draft.interval]}`,
-    copy.metricValue[draft.metric],
-    `${metricWithUnit(view?.used, view?.metric ?? draft.metric, copy)} / ${metricWithUnit(draft.limit || null, draft.metric, copy)}`,
-  ].join(' · ');
+    `${ruleLabel} ·`,
+    `${copy.modeValue[draft.mode]} ·`,
+    `${copy.interval}:`,
+    `${copy.intervalValue[draft.interval]} ·`,
+    `${copy.metricValue[draft.metric]} ·`,
+  ];
 }
 
 function RuleCard({
@@ -441,6 +506,7 @@ function RuleCard({
   editable,
   disabled,
   expanded,
+  visible,
   zones,
   serverNow,
   locale,
@@ -449,11 +515,15 @@ function RuleCard({
   onChange,
   onDelete,
   onMove,
+  toggleRef,
 }: RuleCardProps) {
   const { t } = useTranslation();
   const ruleLabel = copy.rule(index + 1);
   const summaryState = view?.state;
-  const summary = ruleSummary(copy, ruleLabel, draft, view);
+  const summary = ruleSummaryParts(copy, ruleLabel, draft);
+  const used = metricWithUnit(view?.used, view?.metric ?? draft.metric, copy);
+  const limit = metricWithUnit(draft.limit || null, draft.metric, copy);
+  const summaryText = `${summary.join(' ')} ${used} / ${limit}`;
   const alignmentOptions: RecurringLimitAlignment[] = isHourlyInterval(draft.interval)
     ? ['first_success']
     : ['first_success', 'calendar', 'exact_time'];
@@ -486,6 +556,8 @@ function RuleCard({
         signal,
       ),
     enabled:
+      visible &&
+      expanded &&
       exact &&
       Boolean(draft.anchor_local) &&
       !isHourlyInterval(draft.interval) &&
@@ -499,20 +571,34 @@ function RuleCard({
       <div className="recurring-limits__rule-summary">
         <button
           type="button"
+          ref={toggleRef}
           className="recurring-limits__toggle"
           aria-expanded={expanded}
-          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summary}`}
+          aria-label={`${expanded ? copy.collapse : copy.expand}: ${summaryText}`}
           onClick={onToggle}
         >
           <span>{expanded ? '▾' : '▸'}</span>
-          <span className="recurring-limits__summary-text">{summary}</span>
+          <span className="recurring-limits__summary-text">
+            {summary.map((part, position) => (
+              <Fragment key={position}>
+                <span>{part}</span>{' '}
+              </Fragment>
+            ))}
+            <span>
+              <span>{used} /</span> <span>{limit}</span>
+            </span>
+          </span>
           {summaryState ? (
             <span className={`recurring-limits__state ${stateClass(summaryState)}`}>
-              {copy.state[summaryState]}
+              {quotaExplanation(copy.state[summaryState])}
             </span>
           ) : (
             <span className="recurring-limits__state">
-              {draft.id === null ? copy.unsavedRule : copy.ruleId(draft.id)}
+              {withWordBreaks(draft.id === null ? copy.unsavedRule : copy.ruleId(draft.id), [
+                '未保存',
+                '已保存',
+                '规则',
+              ])}
             </span>
           )}
         </button>
@@ -520,17 +606,15 @@ function RuleCard({
           <div className="recurring-limits__rule-actions">
             <Button
               type="button"
-
               disabled={disabled || index === 0}
-              onClick={() => onMove(-1)}
+              onClick={(event) => onMove(-1, event.currentTarget)}
             >
               {copy.moveUp}
             </Button>
             <Button
               type="button"
-
               disabled={disabled || index === total - 1}
-              onClick={() => onMove(1)}
+              onClick={(event) => onMove(1, event.currentTarget)}
             >
               {copy.moveDown}
             </Button>
@@ -544,7 +628,7 @@ function RuleCard({
         <div className="recurring-limits__rule-body">
           <RuleUsage copy={copy} view={view} draft={draft} locale={locale} />
           {exact ? (
-            <div>
+            <div className="recurring-limits__preview">
               <p>
                 <strong>{t('recurringLimits.exact.preview')}</strong>
               </p>
@@ -556,9 +640,9 @@ function RuleCard({
                 <ol>
                   {preview.data.map((transition) => (
                     <li key={transition.instant}>
-                      {transition.local.replace('T', ' ')} (
-                      {transition.time_zone === 'UTC' ? '' : `${transition.time_zone} `}UTC
-                      {formatOffset(transition.offset_seconds)})
+                      <QuotaTimeText
+                        value={`${transition.local.replace('T', ' ')} (${transition.time_zone === 'UTC' ? '' : `${transition.time_zone} `}UTC${formatOffset(transition.offset_seconds)})`}
+                      />
                       {transition.adjustment !== 'none'
                         ? ` · ${transition.adjustment === 'gap_shifted' ? t('recurringLimits.exact.gap_shifted') : t('recurringLimits.exact.fold_later')}`
                         : ''}
@@ -572,25 +656,23 @@ function RuleCard({
             <Fields>
               <Field label={copy.metric} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.metric}
                     disabled={disabled}
                     onChange={(event) =>
                       onChange({ metric: event.target.value as RecurringLimitMetric })
                     }
-                  >
-                    {metricOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.metricValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={metricOptions.map((value) => ({
+                      value,
+                      label: copy.metricValue[value],
+                    }))}
+                  />
                 )}
               </Field>
               <Field label={copy.mode} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.mode}
                     disabled={disabled}
@@ -607,18 +689,13 @@ function RuleCard({
                             },
                       );
                     }}
-                  >
-                    {modeOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.modeValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={modeOptions.map((value) => ({ value, label: copy.modeValue[value] }))}
+                  />
                 )}
               </Field>
               <Field label={copy.interval} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.interval}
                     disabled={disabled}
@@ -640,19 +717,17 @@ function RuleCard({
                             : null,
                       });
                     }}
-                  >
-                    {intervalOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.intervalValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={intervalOptions.map((value) => ({
+                      value,
+                      label: copy.intervalValue[value],
+                    }))}
+                  />
                 )}
               </Field>
               {draft.mode === 'reset' ? (
                 <Field label={copy.alignment} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={draft.alignment ?? 'first_success'}
                       disabled={disabled}
@@ -666,13 +741,11 @@ function RuleCard({
                             alignment === 'calendar' && draft.interval === 'week' ? 1 : null,
                         });
                       }}
-                    >
-                      {alignmentOptions.map((value) => (
-                        <option key={value} value={value}>
-                          {copy.alignmentValue[value]}
-                        </option>
-                      ))}
-                    </select>
+                      options={alignmentOptions.map((value) => ({
+                        value,
+                        label: copy.alignmentValue[value],
+                      }))}
+                    />
                   )}
                 </Field>
               ) : null}
@@ -683,7 +756,7 @@ function RuleCard({
                   help={t('recurringLimits.exact.help', { zone: draft.time_zone })}
                 >
                   {(field) => (
-                    <input
+                    <DateTimeControl
                       {...field}
                       type="datetime-local"
                       step="1"
@@ -704,24 +777,28 @@ function RuleCard({
               {calendarWeek ? (
                 <Field label={copy.weekStartsOn} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={String(draft.week_starts_on ?? 1)}
                       disabled={disabled}
                       onChange={(event) => onChange({ week_starts_on: Number(event.target.value) })}
-                    >
-                      {[1, 2, 3, 4, 5, 6, 7].map((value) => (
-                        <option key={value} value={value}>
-                          {copy.weekValue(value)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[1, 2, 3, 4, 5, 6, 7].map((value) => ({
+                        value: String(value),
+                        label: copy.weekValue(value),
+                      }))}
+                    />
                   )}
                 </Field>
               ) : null}
               <Field
                 label={copy.timeZone}
-                help={zoneHint(draft.time_zone, serverNow, locale, copy)}
+                help={
+                  validTimeZone(draft.time_zone, zones) ? (
+                    <QuotaTimeText value={zoneHint(draft.time_zone, serverNow, locale, copy)} />
+                  ) : (
+                    withWordBreaks(copy.zonePrompt)
+                  )
+                }
               >
                 {(field) => (
                   <>
@@ -801,6 +878,7 @@ function structuralChangeMessages(
 function comparisonLines(
   rules: readonly RecurringLimitRuleView[] | readonly RecurringLimitRuleInput[],
   copy: RecurringLimitsCopy,
+  resetLabel: string,
 ): string[] {
   if (rules.length === 0) return [copy.noRules];
   return rules.map((rule, index) => {
@@ -813,6 +891,9 @@ function comparisonLines(
       `${copy.mode}: ${copy.modeValue[rule.mode]}`,
       `${copy.interval}: ${copy.intervalValue[rule.interval]}`,
       `${copy.alignment}: ${startsAt}`,
+      ...(rule.alignment === 'exact_time' && rule.anchor_local
+        ? [`${resetLabel}: ${rule.anchor_local.replace('T', ' ')}`]
+        : []),
       `${copy.timeZone}: ${rule.time_zone}`,
       `${copy.weekStartsOn}: ${copy.weekStartValue(rule.week_starts_on)}`,
       `${copy.limit}: ${metricWithUnit(rule.limit, rule.metric, copy)}`,
@@ -833,34 +914,36 @@ function ConflictPanel({
   onUseCurrent: () => void;
   onKeepDraft: () => void;
 }) {
+  const { t } = useTranslation();
+  const resetLabel = t('recurringLimits.exact.anchor');
   return (
     <aside className="recurring-limits__conflict" role="alert">
-      <h4>{copy.conflictTitle}</h4>
-      <p>{copy.conflictBody}</p>
+      <h4>{withWordBreaks(copy.conflictTitle)}</h4>
+      <p>{withWordBreaks(copy.conflictBody)}</p>
       <div className="recurring-limits__comparison">
         <div>
-          <strong>{copy.conflictAuthority}</strong>
+          <strong>{withWordBreaks(copy.conflictAuthority)}</strong>
           <ul>
-            {comparisonLines(comparison.authority.rules, copy).map((line) => (
-              <li key={line}>{line}</li>
+            {comparisonLines(comparison.authority.rules, copy, resetLabel).map((line) => (
+              <li key={line}>{withWordBreaks(line)}</li>
             ))}
           </ul>
         </div>
         <div>
-          <strong>{copy.conflictDraft}</strong>
+          <strong>{withWordBreaks(copy.conflictDraft)}</strong>
           <ul>
-            {comparisonLines(attempted, copy).map((line, index) => (
-              <li key={`${line}-${index}`}>{line}</li>
+            {comparisonLines(attempted, copy, resetLabel).map((line, index) => (
+              <li key={`${line}-${index}`}>{withWordBreaks(line)}</li>
             ))}
           </ul>
         </div>
       </div>
       <div className="recurring-limits__conflict-actions">
         <Button type="button" onClick={onUseCurrent}>
-          {copy.useCurrent}
+          <span>{withWordBreaks(copy.useCurrent)}</span>
         </Button>
         <Button type="button" variant="ghost" onClick={onKeepDraft}>
-          {copy.keepDraft}
+          <span>{withWordBreaks(copy.keepDraft)}</span>
         </Button>
       </div>
     </aside>
@@ -907,8 +990,52 @@ function scopeChanged(
   );
 }
 
+// Follow this editor's own action through a layout change, unless the operator
+// has already moved on. A disabled submit button may drop focus while saving.
+const leaveEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin'] as const;
+
+function useQuotaFeedback(scope: string, waiting: boolean) {
+  const form = useRef<HTMLFormElement>(null);
+  const next = useRef<'result' | 'controls' | null>(null);
+  const stop = useCallback(function stop() {
+    next.current = null;
+    for (const event of leaveEvents) document.removeEventListener(event, stop, true);
+  }, []);
+  useLayoutEffect(() => stop, [scope, stop]);
+
+  const follow = (target: 'result' | 'controls') => {
+    next.current = target;
+    for (const event of leaveEvents)
+      document.addEventListener(event, stop, { capture: true, passive: true });
+  };
+
+  useLayoutEffect(() => {
+    if (!next.current || waiting) return;
+    const root = form.current;
+    if (!root?.getClientRects().length) return stop();
+    const target =
+      next.current === 'controls'
+        ? root.querySelector('button[type="submit"]')
+        : (root.querySelector(':scope > [role="alert"]') ??
+          root.querySelector(':scope > [role="status"]'));
+    if (!target) return;
+    stop();
+    // Read long comparisons from the heading. Bring a distant receipt back
+    // into the middle of the window but leave an already visible one in place.
+    const { height, top, bottom } = target.getBoundingClientRect();
+    const outside = top < 0 || bottom > window.innerHeight;
+    target.scrollIntoView?.({
+      block: height > window.innerHeight / 2 ? 'start' : outside ? 'center' : 'nearest',
+      behavior: 'instant',
+      inline: 'nearest',
+    });
+  });
+  return { form, follow };
+}
+
 export function RecurringLimits({
   upstreamModelID,
+  visible = true,
   disabled = false,
   role,
   donationId,
@@ -917,6 +1044,7 @@ export function RecurringLimits({
   readOnly = false,
   onSaved,
   onCapabilityLoss,
+  onQuotaDenied,
 }: RecurringLimitsProps) {
   const modelID = useCharityModelScope();
   const { t, i18n } = useTranslation();
@@ -965,7 +1093,7 @@ export function RecurringLimits({
   const [authoritySyncUnavailable, setAuthoritySyncUnavailable] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState(false);
   const [savedScope, setSavedScope] = useState<string | null>(null);
-  const [capabilityRevoked, setCapabilityRevoked] = useState(false);
+  const [capabilityRevoked, setCapabilityRevoked] = useState<'quota' | 'station' | null>(null);
   const draftID = useRef(0);
   const operationRef = useRef<{
     scope: string;
@@ -983,7 +1111,12 @@ export function RecurringLimits({
     ),
     queryFn: ({ signal }) =>
       getRecurringLimits(role, donationId, keyId, signal, modelID, upstreamModelID),
+    // After a failed reconciliation only the receipt or comparison retry
+    // can apply the next response to the pending operation.
     enabled:
+      visible &&
+      !authoritySyncUnavailable &&
+      !comparisonUnavailable &&
       !capabilityRevoked &&
       role !== undefined &&
       accountId !== '' &&
@@ -997,7 +1130,12 @@ export function RecurringLimits({
     queryKey: ['time-zones', ownerStation(role)],
     queryFn: ({ signal }) => fetchTimeZones(ownerStation(role), signal),
     enabled:
-      editable && !capabilityRevoked && accountId !== '' && donationId !== '' && keyId !== '',
+      visible &&
+      editable &&
+      !capabilityRevoked &&
+      accountId !== '' &&
+      donationId !== '' &&
+      keyId !== '',
     retry: false,
     staleTime: Infinity,
   });
@@ -1121,6 +1259,13 @@ export function RecurringLimits({
   const readCapabilityLost = readOrWriteError(read.error);
   const mutationCapabilityLost = readOrWriteError(mutationError);
   const zonesCapabilityLost = readOrWriteError(zones.error);
+  const quotaDenied = useQuotaPermissionDenied(
+    role,
+    onQuotaDenied,
+    read.error,
+    mutationError,
+    zonesCapabilityLost,
+  );
   const capabilityLost = readCapabilityLost || mutationCapabilityLost || zonesCapabilityLost;
   const dirty =
     baseline !== null && draftRules !== null
@@ -1145,6 +1290,53 @@ export function RecurringLimits({
     comparisonUnavailable ||
     authoritySyncPending ||
     authoritySyncUnavailable;
+  const refreshFailed = Boolean(
+    (read.error || read.isPaused) && baseline && !unresolvedCommand && !save.isPending,
+  );
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retryFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (refreshFailed && visible) return;
+    if (
+      retryFocused.current &&
+      visible &&
+      read.isSuccess &&
+      document.activeElement === document.body
+    )
+      heading.current?.focus();
+    retryFocused.current = false;
+  }, [refreshFailed, visible, read.isSuccess]);
+  const { form, follow } = useQuotaFeedback(
+    scope,
+    save.isPending || authoritySyncPending || read.isFetching,
+  );
+  const addButton = useRef<HTMLButtonElement>(null);
+  const ruleToggles = useRef(new Map<string, HTMLButtonElement>());
+  const followRule = useRef<{
+    id: string | undefined;
+    moveButton?: HTMLButtonElement;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const action = followRule.current;
+    followRule.current = null;
+    if (!action) return;
+    // Keep repeated moves available. At either end, or after deletion, land
+    // on the summary so a second Enter cannot delete the neighboring rule.
+    const button = action.moveButton;
+    const target =
+      button?.isConnected && !button.disabled
+        ? button
+        : action.id
+          ? ruleToggles.current.get(action.id)
+          : addButton.current;
+    target?.focus({ preventScroll: true });
+    // Keep the previous rule's inputs above the new summary and out of view.
+    target?.scrollIntoView?.({
+      block: target === button || !action.id ? 'center' : 'start',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+  }, [draftRules]);
   const addRuleWithOverrides = (overrides?: Partial<DraftRule>) => {
     if (
       disabled ||
@@ -1157,6 +1349,7 @@ export function RecurringLimits({
     draftID.current += 1;
     const zone = browserTimeZone() ?? 'UTC';
     const item: DraftRule = { ...newDraftRule(`new-${draftID.current}`, zone), ...overrides };
+    followRule.current = { id: item.draftId };
     setDraftRules((current) => (current ? [...current, item] : current));
     setExpanded((current) => new Set(current).add(item.draftId));
     setSaveFeedback(false);
@@ -1171,8 +1364,9 @@ export function RecurringLimits({
     );
     setSaveFeedback(false);
   };
-  const removeRule = (draftId: string) => {
-    if (save.isPending || unresolvedCommand) return;
+  const removeRule = (draftId: string, index: number) => {
+    if (save.isPending || unresolvedCommand || !draftRules) return;
+    followRule.current = { id: (draftRules[index + 1] ?? draftRules[index - 1])?.draftId };
     setDraftRules((current) => current?.filter((rule) => rule.draftId !== draftId) ?? current);
     setExpanded((current) => {
       const next = new Set(current);
@@ -1181,8 +1375,9 @@ export function RecurringLimits({
     });
     setSaveFeedback(false);
   };
-  const moveRule = (draftId: string, direction: -1 | 1) => {
+  const moveRule = (draftId: string, direction: -1 | 1, moveButton: HTMLButtonElement) => {
     if (save.isPending || unresolvedCommand) return;
+    followRule.current = { id: draftId, moveButton };
     setDraftRules((current) => {
       if (!current) return current;
       const index = current.findIndex((rule) => rule.draftId === draftId);
@@ -1204,6 +1399,7 @@ export function RecurringLimits({
       !baseline ||
       !expectedRevision ||
       save.isPending ||
+      refreshFailed ||
       validationError ||
       !dirty ||
       unresolvedCommand
@@ -1227,6 +1423,7 @@ export function RecurringLimits({
     setAuthoritySyncPending(false);
     setAuthoritySyncUnavailable(false);
     setSaveFeedback(false);
+    follow('result');
     save.mutate(payload);
   };
   const retryOriginal = () => {
@@ -1241,6 +1438,7 @@ export function RecurringLimits({
     )
       return;
     setUnknownScope(null);
+    follow('result');
     save.mutate(attemptedPayload);
   };
   const retryAuthorityRead = async () => {
@@ -1256,6 +1454,7 @@ export function RecurringLimits({
       read.isFetching
     )
       return;
+    follow('result');
     await syncAuthoritativeRead(operation, attempted, true);
   };
   const retryAuthoritySync = async () => {
@@ -1272,10 +1471,12 @@ export function RecurringLimits({
       !authoritySyncUnavailable
     )
       return;
+    follow('result');
     await syncAuthoritativeRead(operation, attempted, false);
   };
   const useCurrent = () => {
     if (!comparison) return;
+    follow('controls');
     loadedDataRef.current = comparison.authority;
     setBaseline(comparison.authority);
     setExpectedRevision(comparison.authority.donation_revision);
@@ -1295,6 +1496,7 @@ export function RecurringLimits({
   };
   const keepDraft = () => {
     if (!comparison) return;
+    follow('controls');
     loadedDataRef.current = comparison.authority;
     setBaseline(comparison.authority);
     setExpectedRevision(comparison.authority.donation_revision);
@@ -1311,6 +1513,7 @@ export function RecurringLimits({
   };
   const discardChanges = () => {
     if (!baseline || save.isPending || unresolvedCommand) return;
+    follow('controls');
     loadedDataRef.current = baseline;
     setDraftRules(draftFromResponse(baseline));
     setExpanded(new Set(baseline.rules.map((rule) => rule.id ?? '')));
@@ -1357,7 +1560,7 @@ export function RecurringLimits({
     setAuthoritySyncUnavailable(false);
     setSaveFeedback(false);
     setSavedScope(null);
-    setCapabilityRevoked(false);
+    setCapabilityRevoked(null);
     setExpanded(new Set());
     operationRef.current = null;
     notifiedReceiptRef.current = null;
@@ -1380,8 +1583,15 @@ export function RecurringLimits({
       loadedDataRef.current = read.data;
       setBaseline(read.data);
       setExpectedRevision(read.data.donation_revision);
-      setDraftRules(draftFromResponse(read.data));
-      setExpanded(new Set(read.data.rules.map((rule) => rule.id ?? '')));
+      const next = draftFromResponse(read.data);
+      const previous = new Set(draftRules?.map((rule) => rule.draftId));
+      setDraftRules(next);
+      setExpanded(
+        (current) =>
+          new Set(
+            next.map((rule) => rule.draftId).filter((id) => !previous.has(id) || current.has(id)),
+          ),
+      );
     }
   }, [attemptScope, comparison, dirty, draftRules, identity, read.data, save.isPending]);
 
@@ -1390,7 +1600,7 @@ export function RecurringLimits({
     // Stop observers before evicting the station cache after an authority loss.
     // This state transition is intentionally driven by the external auth result.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCapabilityRevoked(true);
+    setCapabilityRevoked(quotaDenied ? 'quota' : 'station');
     if ([read.error, mutationError, zones.error].some(isUnauthorized))
       clearStationSession(client, authorityFrame(role));
     void client.cancelQueries({ queryKey: recurringLimitsKeys.root(role, accountId) });
@@ -1411,8 +1621,9 @@ export function RecurringLimits({
     setExpanded(new Set());
     operationRef.current = null;
     notifiedReceiptRef.current = null;
-    onCapabilityLoss?.();
+    if (!quotaDenied) onCapabilityLoss?.();
   }, [
+    quotaDenied,
     accountId,
     capabilityLost,
     capabilityRevoked,
@@ -1432,6 +1643,8 @@ export function RecurringLimits({
     onSaved?.(save.data);
   }, [onSaved, save.data, savedScope, scope, scopeMismatch]);
 
+  if (quotaDenied || capabilityRevoked === 'quota')
+    return <StewardPermissionNotice permission="donations.recurring" />;
   if (capabilityLost || capabilityRevoked) {
     return (
       <p className="field-error recurring-limits__access-lost" role="alert">
@@ -1439,6 +1652,10 @@ export function RecurringLimits({
       </p>
     );
   }
+  const paused = read.isPaused
+    ? withWordBreaks(copy.pausedRead, ['读取', '暂停', '联网', '自动', '继续'])
+    : null;
+  if (paused && baseline === null && !scopeMismatch) return <Note>{paused}</Note>;
   if (read.error && baseline === null)
     return <ErrorState error={read.error} onRetry={() => void read.refetch()} />;
   if (scopeMismatch || read.isPending || draftRules === null) return <LoadingState />;
@@ -1450,20 +1667,65 @@ export function RecurringLimits({
     <section className="recurring-limits" aria-label={copy.title}>
       <header className="recurring-limits__header">
         <div>
-          <h3>{copy.title}</h3>
-          <p>{copy.description}</p>
+          <h3 ref={heading} tabIndex={-1}>
+            {copy.title}
+          </h3>
+          <p>{quotaExplanation(copy.description)}</p>
         </div>
-        <p className="recurring-limits__account-scope">{copy.browserZone(browserZone)}</p>
+        <p className="recurring-limits__account-scope">
+          <BreakablePathText value={copy.browserZone(browserZone)} />
+        </p>
       </header>
       {role === 'owner' ? (
-        <p className="recurring-limits__notice">{copy.readOnly}</p>
+        <p className="recurring-limits__notice">{quotaExplanation(copy.readOnly)}</p>
       ) : readOnly ? (
-        <p className="recurring-limits__notice">{copy.readOnlyRestricted}</p>
+        <p className="recurring-limits__notice">{quotaExplanation(copy.readOnlyRestricted)}</p>
       ) : null}
       <Fold plain className="recurring-limits__help" title={copy.helpTitle}>
-        <p>{copy.charityOnly}</p>
-        <p>{copy.privacyNote}</p>
+        <p>{quotaExplanation(copy.charityOnly)}</p>
+        <p>{quotaExplanation(copy.privacyNote)}</p>
       </Fold>
+      {refreshFailed ? (
+        <div className="recurring-limits__refresh">
+          <Note
+            tone="warn"
+            action={
+              <RetryButton
+                pending={read.isFetching || read.isPaused}
+                onFocus={() => {
+                  retryFocused.current = true;
+                }}
+                onBlur={() => {
+                  retryFocused.current = false;
+                }}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  void read.refetch({ cancelRefetch: false });
+                }}
+              >
+                {t('common.retry')}
+              </RetryButton>
+            }
+          >
+            {withWordBreaks(copy.staleUsage, [
+              '暂时',
+              '无法',
+              '更新',
+              '循环',
+              '限量',
+              '规则',
+              '用量',
+              '上次',
+              '读取',
+              '结果',
+            ])}
+            {paused ? <p>{paused}</p> : null}
+            {editable && dirty ? (
+              <p>{withWordBreaks(copy.staleDraft, ['草稿', '保留', '重试', '成功', '保存'])}</p>
+            ) : null}
+          </Note>
+        </div>
+      ) : null}
       <div className="recurring-limits__toolbar">
         <span>{copy.ruleCount(draftRules.length)}</span>
         {editable ? (
@@ -1483,7 +1745,7 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetDaily}
+              <span>{withWordBreaks(copy.presetDaily, ['每日', '重置'])}</span>
             </button>
             <button
               type="button"
@@ -1500,7 +1762,7 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetHourly}
+              <span>{withWordBreaks(copy.presetHourly, ['每小时', '限量'])}</span>
             </button>
             <button
               type="button"
@@ -1517,24 +1779,27 @@ export function RecurringLimits({
                 })
               }
             >
-              {copy.presetWeekly}
+              <span>{withWordBreaks(copy.presetWeekly, ['每周', '重置'])}</span>
             </button>
             <Button
               type="button"
               disabled={
                 disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
               }
+              ref={addButton}
               onClick={addRule}
             >
-              {copy.addRule}
+              <span>{withWordBreaks(copy.addRule, ['添加', '循环', '规则'])}</span>
             </Button>
           </div>
         ) : null}
       </div>
       {draftRules.length >= MAX_RULES ? (
-        <p className="recurring-limits__limit-note">{copy.maxRules}</p>
+        <p className="recurring-limits__limit-note">{quotaExplanation(copy.maxRules)}</p>
       ) : null}
-      {draftRules.length === 0 ? <p className="recurring-limits__empty">{copy.noRules}</p> : null}
+      {draftRules.length === 0 ? (
+        <p className="recurring-limits__empty">{quotaExplanation(copy.noRules)}</p>
+      ) : null}
       <div className="recurring-limits__rules">
         {draftRules.map((rule, index) => (
           <RuleCard
@@ -1547,6 +1812,7 @@ export function RecurringLimits({
             editable={editable}
             disabled={disabled || save.isPending || unresolvedCommand}
             expanded={expanded.has(rule.draftId)}
+            visible={visible}
             zones={currentZones}
             serverNow={serverNow}
             locale={locale}
@@ -1560,13 +1826,18 @@ export function RecurringLimits({
               })
             }
             onChange={(update) => updateRule(rule.draftId, update)}
-            onDelete={() => removeRule(rule.draftId)}
-            onMove={(direction) => moveRule(rule.draftId, direction)}
+            toggleRef={(button) => {
+              if (button) ruleToggles.current.set(rule.draftId, button);
+              else ruleToggles.current.delete(rule.draftId);
+            }}
+            onDelete={() => removeRule(rule.draftId, index)}
+            onMove={(direction, button) => moveRule(rule.draftId, direction, button)}
           />
         ))}
       </div>
       {editable ? (
         <form
+          ref={form}
           className="recurring-limits__form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -1582,7 +1853,7 @@ export function RecurringLimits({
                 disabled={zones.isFetching}
                 onClick={() => void zones.refetch()}
               >
-                {copy.retryTimeZones}
+                <span>{withWordBreaks(copy.retryTimeZones)}</span>
               </Button>
             </div>
           ) : null}
@@ -1593,13 +1864,13 @@ export function RecurringLimits({
           ) : null}
           {structureMessages.length > 0 ? (
             <aside className="recurring-limits__changes" aria-label={copy.structuralChanges}>
-              <strong>{copy.structuralChanges}</strong>
+              <strong>{withWordBreaks(copy.structuralChanges)}</strong>
               <ul>
                 {structureMessages.map((message) => (
-                  <li key={message}>{message}</li>
+                  <li key={message}>{withWordBreaks(message)}</li>
                 ))}
               </ul>
-              <p>{copy.preserveUsage}</p>
+              <p>{quotaExplanation(copy.preserveUsage)}</p>
             </aside>
           ) : null}
           {comparison ? (
@@ -1613,48 +1884,48 @@ export function RecurringLimits({
           ) : null}
           {comparisonUnavailable ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{copy.conflictTitle}</strong>
-              <p>{copy.authorityUnavailable}</p>
+              <strong>{withWordBreaks(copy.conflictTitle)}</strong>
+              <p>{withWordBreaks(copy.authorityUnavailable)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending || read.isFetching}
                 onClick={() => void retryAuthorityRead()}
               >
-                {copy.retryAuthority}
+                <span>{withWordBreaks(copy.retryAuthority)}</span>
               </Button>
             </aside>
           ) : null}
           {authoritySyncPending ? (
             <p className="recurring-limits__saved" role="status">
-              {copy.authoritySyncPending}
+              {withWordBreaks(copy.authoritySyncPending)}
             </p>
           ) : null}
           {authoritySyncUnavailable ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{copy.authoritySyncTitle}</strong>
-              <p>{copy.authoritySyncUnavailable}</p>
+              <strong>{withWordBreaks(copy.authoritySyncTitle)}</strong>
+              <p>{withWordBreaks(copy.authoritySyncUnavailable)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending || read.isFetching || authoritySyncPending}
                 onClick={() => void retryAuthoritySync()}
               >
-                {copy.retryAuthority}
+                <span>{withWordBreaks(copy.retryAuthority)}</span>
               </Button>
             </aside>
           ) : null}
           {unknownScope === scope ? (
             <aside className="recurring-limits__unknown" role="alert">
-              <strong>{copy.unknownTitle}</strong>
-              <p>{copy.unknownBody}</p>
+              <strong>{withWordBreaks(copy.unknownTitle)}</strong>
+              <p>{withWordBreaks(copy.unknownBody)}</p>
               <Button
                 type="button"
 
                 disabled={save.isPending}
                 onClick={retryOriginal}
               >
-                {copy.retryOriginal}
+                <span>{withWordBreaks(copy.retryOriginal)}</span>
               </Button>
             </aside>
           ) : null}
@@ -1664,9 +1935,9 @@ export function RecurringLimits({
           !mutationCapabilityLost ? (
             <ErrorState error={mutationError} />
           ) : null}
-          {saveFeedback ? (
+          {saveFeedback && !authoritySyncPending ? (
             <p className="recurring-limits__saved" role="status">
-              {copy.saveSuccess}
+              {withWordBreaks(copy.saveSuccess)}
             </p>
           ) : null}
           <FormActions>
@@ -1676,6 +1947,7 @@ export function RecurringLimits({
               disabled={
                 disabled ||
                 save.isPending ||
+                refreshFailed ||
                 !dirty ||
                 Boolean(validationError) ||
                 unresolvedCommand ||
@@ -1684,7 +1956,7 @@ export function RecurringLimits({
                 !expectedRevision
               }
             >
-              {save.isPending ? copy.saving : copy.save}
+              <span>{withWordBreaks(save.isPending ? copy.saving : copy.save)}</span>
             </Button>
             {dirty ? (
               <Button

@@ -83,11 +83,17 @@ function MemoryEditor({
   ) : (
     <div className="nb-stack">
       <p className="nb-small nb-muted">
-        {t('common.agent.memoryUpdated', {
-          revision: query.data.revision,
-          actor: query.data.updated_by || '—',
-        })}{' '}
-        · <AgentTime value={query.data.updated_at} />
+        {kind === 'personal' && query.data.revision === '0' && query.data.updated_at === 0 ? (
+          t('common.agent.noPersonalMemoryYet')
+        ) : (
+          <>
+            {t('common.agent.memoryUpdated', {
+              revision: query.data.revision,
+              actor: query.data.updated_by || '—',
+            })}{' '}
+            · <AgentTime value={query.data.updated_at} />
+          </>
+        )}
       </p>
       <div className="agent-before-after">
         <Field span label={t('common.agent.memoryContent')}>

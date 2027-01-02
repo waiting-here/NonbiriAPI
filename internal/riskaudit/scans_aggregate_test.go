@@ -124,6 +124,64 @@ func TestAggregateScansFilterAfterCandidatesAndResumeAcrossLargeIPGroup(t *testi
 	assertNoScanIdentityCheckpoint(t, f, large.ID)
 }
 
+func TestAggregateLinksRollbackAndStopAtTheCandidateLimit(t *testing.T) {
+	f := newAuditFixture(t)
+	ctx := t.Context()
+	a, b, c := f.user(1), f.user(1), f.user(1)
+	actor := Actor{Admin: true, UserID: f.admin}
+	ids := []int64{}
+	for _, uid := range []int64{a, b, a, c, a, b, a} {
+		ids = append(ids, f.source(uid, "self", "192.0.2.144", "direct_peer", "Example/1", "model", "success", 0))
+	}
+	create := func(token string) string {
+		t.Helper()
+		task, err := f.repository.CreateScan(ctx, actor, ScanInput{RequestToken: token, LookbackHours: 24, ScanKind: "shared_ips"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	checkLinks := func(id string, sources, users int) {
+		t.Helper()
+		var n, u int
+		err := f.store.DB().QueryRow(`SELECT
+       (SELECT count(*) FROM risk_scan_result_sources WHERE scan_id=?1),
+       (SELECT count(*) FROM risk_scan_result_users WHERE scan_id=?1)`, id).Scan(&n, &u)
+		if err != nil || n != sources || u != users {
+			t.Fatalf("links %d/%d, want %d/%d: %v", n, u, sources, users, err)
+		}
+	}
+	id := create("retry_links_after_abort")
+	f.exec(fmt.Sprintf(`CREATE TEMP TRIGGER stop_links BEFORE INSERT ON risk_scan_result_users
+     WHEN NEW.user_id=%d BEGIN SELECT RAISE(ABORT,'stop links'); END`, c))
+	if _, err := f.repository.ProcessScanBatch(ctx); err == nil || !strings.Contains(err.Error(), "stop links") {
+		t.Fatal(err)
+	}
+	checkLinks(id, 0, 0)
+	f.exec("DROP TRIGGER stop_links")
+	finishAggregateScan(t, f.repository)
+	checkLinks(id, len(ids), 3)
+	result, err := f.repository.TaskResults(ctx, actor, id, 1, 20)
+	if err != nil || result.TotalItems != "1" {
+		t.Fatal(result.TotalItems, err)
+	}
+	ip := result.Items.([]SharedIP)[0]
+	if ip.Users != 3 || ip.Requests != int64(len(ids)) {
+		t.Fatal(ip)
+	}
+	// Items after the budget are present in the read batch only.
+	id = create("limit_mid_link_group")
+	f.exec("UPDATE risk_client_scans SET scanned=? WHERE id=?", MaxScanCandidates-5, id)
+	f.exec(fmt.Sprintf(`CREATE TEMP TRIGGER past_limit BEFORE INSERT ON risk_scan_result_sources
+     WHEN NEW.request_log_id>=%d BEGIN SELECT RAISE(ABORT,'past limit'); END`, ids[5]))
+	finishAggregateScan(t, f.repository)
+	checkLinks(id, 0, 0)
+	result, err = f.repository.TaskResults(ctx, actor, id, 1, 20)
+	if err != nil || result.Scan.State != "limited" || result.Scan.TruncatedReason != "candidate_limit" || result.Scan.Scanned != MaxScanCandidates || result.TotalItems != "0" {
+		t.Fatal(result.Scan, err)
+	}
+}
+
 func TestAggregatePendingContributorDeletionNeverPublishesStaleIP(t *testing.T) {
 	f := newAuditFixture(t)
 	ctx := context.Background()

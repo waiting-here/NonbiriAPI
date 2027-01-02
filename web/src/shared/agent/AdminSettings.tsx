@@ -27,6 +27,7 @@ import {
   PanelHead,
   Toggle,
   Tabs,
+  WrappingSelect,
 } from '@shared/components/ui';
 import {
   AGENT_TOOLS,
@@ -44,6 +45,7 @@ import { AgentError } from './AgentParts';
 import { ChatGPTConnection } from './ChatGPTConnection';
 import { CodexConnection } from './CodexConnection';
 import { DriverPanel } from './DriverPanel';
+import { OutputTokenParameterField } from './OutputTokenParameterField';
 import { ReasoningEffortField } from './ReasoningEffortField';
 import { isToolSetting, mergeAgentSettings, type SettingChoice } from './settingsRevision';
 import { SettingsReview } from './SettingsReview';
@@ -161,25 +163,18 @@ function TemplateEditor({
               ) : (
                 <Field label={t('common.agent.messageRole')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={row.role}
                       onChange={(event) =>
                         patch(index, { role: event.target.value as TemplateMessage['role'] })
                       }
-                    >
-                      {(['system', 'user', 'assistant'] as const).map((role) => (
-                        <option key={role} value={role}>
-                          {t(
-                            {
-                              system: 'common.agent.roles.system',
-                              user: 'common.agent.templateUser',
-                              assistant: 'common.agent.roles.assistant',
-                            }[role],
-                          )}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: 'system', label: t('common.agent.roles.system') },
+                        { value: 'user', label: t('common.agent.templateUser') },
+                        { value: 'assistant', label: t('common.agent.roles.assistant') },
+                      ]}
+                    />
                   )}
                 </Field>
               )}
@@ -486,18 +481,10 @@ function DriverForm({
             </Fields>
             <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
               <Fields>
-                <Field size="short" label={t('common.agent.tokenParameter')}>
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={draft.output_token_parameter}
-                      onChange={(event) => patch({ output_token_parameter: event.target.value })}
-                    >
-                      <option value="max_tokens">max_tokens</option>
-                      <option value="max_completion_tokens">max_completion_tokens</option>
-                    </select>
-                  )}
-                </Field>
+                <OutputTokenParameterField
+                  value={draft.output_token_parameter}
+                  onChange={(value) => patch({ output_token_parameter: value })}
+                />
                 {numbers.field('concurrency')}
                 {numbers.field('timeout_seconds')}
                 {numbers.field('temperature')}
@@ -699,17 +686,18 @@ function AgentConfigForm({
                   />
                   <Field label={t('common.agent.autoMode')} help={t('common.agent.modeHelp')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={draft.mode}
                         onChange={(event) =>
                           patch({ mode: event.target.value as AgentSettings['mode'] })
                         }
-                      >
-                        <option value="off">{t('common.agent.modes.off')}</option>
-                        <option value="preview">{t('common.agent.modes.preview')}</option>
-                        <option value="auto">{t('common.agent.modes.auto')}</option>
-                      </select>
+                        options={[
+                          { value: 'off', label: t('common.agent.modes.off') },
+                          { value: 'preview', label: t('common.agent.modes.preview') },
+                          { value: 'auto', label: t('common.agent.modes.auto') },
+                        ]}
+                      />
                     )}
                   </Field>
                 </Fields>

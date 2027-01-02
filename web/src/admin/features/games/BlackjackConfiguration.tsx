@@ -1,5 +1,6 @@
 import { FeeFields } from './FeeFields';
-import { Affix, Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import type { BlackjackConfig } from '@shared/games/blackjack';
 import { useGameAdminText } from './copy';
 
@@ -38,7 +39,7 @@ export function BlackjackConfiguration({
               }
             >
               {(props) => (
-                <Affix
+                <NumberEntry
                   {...props}
                   unit={t('积分', 'credits')}
                   type="text"
@@ -73,7 +74,7 @@ export function BlackjackConfiguration({
             <div key={index} className="blackjack-quick-stake">
               <Field size="short" label={`${t('快捷金额', 'Quick amount')} ${index + 1}`}>
                 {(props) => (
-                  <Affix
+                  <NumberEntry
                     {...props}
                     unit={t('积分', 'credits')}
                     type="text"

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 )
 
@@ -212,6 +213,53 @@ func TestMiddlewareRPMCapacityOmitsRetryAfter(t *testing.T) {
 	handler.ServeHTTP(second, request)
 	if second.Code != http.StatusTooManyRequests || second.Header().Get("Retry-After") != "" {
 		t.Fatalf("capacity status=%d retry=%q body=%s", second.Code, second.Header().Get("Retry-After"), second.Body.String())
+	}
+}
+
+func TestAdmissionCountersUseTheWinningLimit(t *testing.T) {
+	for _, want := range []string{"user_concurrency", "global_rpm", "user_rpm", "charity_user_rpm", "rpm_capacity"} {
+		t.Run(want, func(t *testing.T) {
+			cfg := testRPMConfig()
+			cfg.PerUserLimit = 1
+			charity := want == "charity_user_rpm"
+			if charity {
+				// Exhaust both user caps. The charity check takes precedence.
+				cfg.CharityPerUserLimit = 1
+			}
+			first := int64(7)
+			switch want {
+			case "global_rpm":
+				cfg.GlobalLimit = 1
+				first = 8
+			case "rpm_capacity":
+				cfg.MaxUserKeys = 1
+				first = 8
+			}
+			middleware, controller := newTestMiddleware(t, cfg, fixedUserLimits(1), newFakeClock())
+			reservation, _, err := controller.AdmitModel(t.Context(), first, charity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want == "user_concurrency" {
+				defer reservation.Release()
+			} else {
+				reservation.Commit()
+			}
+			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("denial reached handler") })
+			gate := middleware.WrapClassified(next, func(r *http.Request) (*http.Request, bool, func(), error) {
+				return r, charity, nil, nil
+			})
+			perf := observability.NewPerformance()
+			result := call(perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkInferenceIdentity(r.Context())
+				gate.ServeHTTP(w, r)
+			})), http.MethodPost, "/v1/chat/completions")
+			got := perf.Drain()[0].Chat
+			if result.Code != 429 || strings.Contains(result.Body.String(), want) || got == nil ||
+				got.Attempts != 0 || len(got.BeforeAttempt429) != 1 || got.BeforeAttempt429[want] != 1 {
+				t.Fatalf("status=%d, counters=%+v", result.Code, got)
+			}
+		})
 	}
 }
 

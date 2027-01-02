@@ -2,6 +2,12 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { writeHarborHint } from '../../src/user/games/bluewhale/harbor/statusText';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import type { HarborProgress, RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
@@ -118,6 +124,35 @@ async function screenshot(page: Page, name: string) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: dir + '/bluewhale-' + name + '.png' });
 }
+
+test('harbor filters keep their full labels and challenge selection at large text sizes', async ({
+  page,
+}) => {
+  const { ranks } = await setup(page, 'light');
+  const panel = page.locator('#game-rankings');
+  const level = panel.getByRole('combobox', { name: '进阶等级' });
+  await expect(level).toHaveValue('');
+  await withEnlargedView(page, 320, 'both', async () => {
+    const choices = panel.locator('.harbor-board-controls label');
+    await expectControlsInFrame(choices, '.nb-panel__body');
+    await expectSingleLineActions(choices, 8);
+    const visibleLevel = panel.locator('.nb-wrapping-select__label');
+    await expect(visibleLevel).toHaveText('全部进阶');
+    await expectControlsInFrame(visibleLevel, '.nb-panel__body');
+    await level.focus();
+    await level.press('End');
+    await expect(level).toHaveValue('20');
+    await expect(level).toBeFocused();
+    await expect(visibleLevel).toHaveText('A20');
+    await panel.getByText('无尽深潜', { exact: true }).click();
+    await expect.poll(() => ranks.at(-1)).toBe('endless');
+    await expect(level).toHaveValue('');
+    await expect(visibleLevel).toHaveText('全部进阶');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+});
 
 test('harbor notices use the lane and wrap between complete clauses when it narrows', async ({
   page,
@@ -796,6 +831,22 @@ test('recovers the saved ticket refund in the harbor while a different A4 voyage
     '游戏积分 76.125 积分 · 通用积分 23.875 积分',
   );
   await expect(page.locator('#harbor-last')).toContainText('标准 A4 · 航行中');
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectControlsInFrame(tickets, '.nb-fold');
+    await expectControlsInFrame(refundPanel.locator('.game-money'), 'section');
+    await expectWholeWords(tickets, '[0-9]+:[0-9]+|[0-9]+|积分');
+    await expect(page.locator('#harbor-last')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+    await refundPanel.locator('summary').press('Enter');
+    await expect(tickets).toHaveCount(0);
+    await refundPanel.locator('summary').press('Enter');
+    await expect(tickets).toHaveCount(2);
+    await expect(tickets.filter({ hasText: '急速 A6' })).toContainText(
+      '游戏积分 76.125 积分 · 通用积分 23.875 积分',
+    );
+  });
   await expect(frame.locator('#challenge-value')).toHaveText('A4');
   await expect(start).toHaveText('返回本航次');
   await start.click();

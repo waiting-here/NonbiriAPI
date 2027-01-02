@@ -95,6 +95,69 @@ func TestPerformanceConcurrentDrain(t *testing.T) {
 	}
 }
 
+func TestHTTPPerformancePairsServerErrorsWithTheSameRequest(t *testing.T) {
+	p := NewPerformance()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer stop()
+	serve := func(ctx context.Context, status int) {
+		h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "GET", "/api/me", nil))
+		if rec.Code != status {
+			t.Fatalf("changed response to %d", rec.Code)
+		}
+	}
+	check := func(overlap, deadlines int64) {
+		t.Helper()
+		rows := p.Drain()
+		if len(rows) != 1 || rows[0].Completed != 2 || rows[0].ServerErrors != 1 || rows[0].Canceled != 1 || rows[0].Deadlines != deadlines {
+			t.Fatalf("unexpected HTTP totals: %+v", rows)
+		}
+		raw, err := json.Marshal(rows[0])
+		var wire struct {
+			Overlap *int64 `json:"canceled_server_errors"`
+		}
+		if err != nil || json.Unmarshal(raw, &wire) != nil || wire.Overlap == nil || *wire.Overlap != overlap {
+			t.Fatalf("expected an explicit overlap of %d: %s", overlap, raw)
+		}
+	}
+	// Identical totals can describe different requests.
+	serve(t.Context(), http.StatusServiceUnavailable)
+	serve(canceled, http.StatusOK)
+	check(0, 0)
+	serve(canceled, http.StatusServiceUnavailable)
+	serve(t.Context(), http.StatusOK)
+	check(1, 0)
+	serve(expired, http.StatusServiceUnavailable)
+	serve(t.Context(), http.StatusOK)
+	check(1, 1)
+	serve(expired, http.StatusOK)
+	serve(t.Context(), http.StatusServiceUnavailable)
+	check(0, 1)
+
+	for _, response := range []struct {
+		ctx    context.Context
+		status int
+	}{{canceled, http.StatusOK}, {t.Context(), http.StatusServiceUnavailable}} {
+		serve(response.ctx, response.status)
+		row := p.Drain()[0]
+		if row.CanceledServerErrors == nil || *row.CanceledServerErrors != 0 || row.Deadlines != 0 {
+			t.Fatalf("missing measurement for a single nonempty group: %+v", row)
+		}
+	}
+
+	serve(t.Context(), http.StatusOK)
+	p.begin(performanceKey{route: "operation.test"})(0, 0, true, true)
+	raw, err := json.Marshal(p.Drain())
+	if err != nil || strings.Contains(string(raw), "canceled_server_errors") || strings.Contains(string(raw), "deadlines") {
+		t.Fatalf("unexpected HTTP fields on successful requests or non-HTTP operations: %s", raw)
+	}
+}
+
 func TestPerformancePreservesStreamingCancellationAndPanic(t *testing.T) {
 	p := NewPerformance()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -207,9 +270,81 @@ func TestCharityManagementPerformanceUsesBoundedRouteTemplates(t *testing.T) {
 	}
 }
 
+func TestDebugStreamDoesNotSetOtherReadLatency(t *testing.T) {
+	p := NewPerformance()
+	begin := func(path string) func(time.Duration, time.Duration, bool, bool) {
+		return p.begin(performanceKey{performanceRoute(path), http.MethodGet})
+	}
+	stream := begin("/api/debug/events")
+	begin("/api/debug/session")(8*time.Millisecond, time.Millisecond, false, false)
+	stream(2*time.Minute, time.Millisecond, false, true)
+	rows := p.Drain()
+	if len(rows) != 2 {
+		t.Fatalf("stream and ordinary reads shared a row: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.Route == "/api/debug/events" && row.Completed == 1 && row.MaxMS == 120000 && row.Canceled == 1 {
+			continue
+		}
+		if row.Route != "/api/other" || row.Completed != 1 || row.MaxMS != 8 || row.Canceled != 0 {
+			t.Fatalf("unexpected timing or cancellation: %+v", row)
+		}
+	}
+}
+
+func TestActivityAndForegroundPerformanceKeepIndependentCounters(t *testing.T) {
+	p := NewPerformance()
+	h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	send := func(ctx context.Context, method, path string) {
+		req := httptest.NewRequestWithContext(ctx, method, path+"?user=private", nil)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	send(canceled, "GET", "/api/activities")
+	send(t.Context(), "GET", "/api/attendance")
+	send(t.Context(), "HEAD", "/api/me/foreground-language")
+	send(t.Context(), "PUT", "/api/me/foreground-language")
+	for _, path := range []string{"/api/activities/private", "/api/attendance-extra", "/api/me/foreground-language/private"} {
+		send(t.Context(), "GET", path)
+	}
+	want := map[string]int64{
+		"GET /api/activities":              1,
+		"GET /api/attendance":              1,
+		"HEAD /api/me/foreground-language": 1,
+		"PUT /api/me/foreground-language":  1,
+		"GET /api/other":                   3,
+	}
+	for _, row := range p.Drain() {
+		key := row.Method + " " + row.Route
+		if row.Completed != want[key] {
+			t.Fatalf("unexpected performance group: %+v", row)
+		}
+		if key == "GET /api/activities" {
+			if row.Canceled != 1 || row.ServerErrors != 1 || row.CanceledServerErrors == nil || *row.CanceledServerErrors != 1 {
+				t.Fatalf("missing canceled activity error: %+v", row)
+			}
+		} else if row.Canceled != 0 || row.ServerErrors != 0 || row.CanceledServerErrors != nil {
+			t.Fatalf("activity error counted on another route: %+v", row)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing groups: %v", want)
+	}
+}
+
 func TestPerformanceSeparatesEventStreamsAndLeaderboards(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/events":                         "/api/events",
+		"/api/debug/events":                   "/api/debug/events",
+		"/api/debug/events/private":           "/api/other",
 		"/api/games/fishing/leaderboard":      "game.fishing.leaderboard",
 		"/api/games/fishing/state":            "game.fishing.state",
 		"/api/games/fishing/private-name":     "game.fishing",

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AttemptErrors, RawErrorViewer } from './RequestDiagnostics';
+import { AttemptErrors, RawErrorViewer, RequestSource } from './RequestDiagnostics';
 import { errorBytes, type ErrorBody } from './api';
 
 const requests = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -22,6 +22,48 @@ afterEach(() => {
 });
 
 describe('request diagnostics', () => {
+  it('keeps the source warning when an invalid or truncated field has no stored value', async () => {
+    requests.apiFetch.mockResolvedValueOnce({
+      effective_ip: '192.0.2.17',
+      ip_quality: 'trusted_forwarded',
+      http_referer: 'https://client.example.test',
+      origin: 'https://origin.example.test',
+      quality: {
+        referer: { invalid: true },
+        origin: { multiple: true, truncated: false },
+        user_agent: { truncated: true },
+        sdk_lang: { invalid: false },
+      },
+    });
+    const requestID = 'req_AAAAAAAAAAAAAAAAAAAAAA';
+    render(<RequestSource role="steward" requestID={requestID} />);
+    expect(await screen.findByText('Address supplied by a trusted proxy')).toBeVisible();
+    const valueFor = (field: string) => screen.getByText(field).nextElementSibling;
+    expect(valueFor('Referer')).toHaveTextContent('Invalid format');
+    expect(valueFor('HTTP-Referer')).toHaveTextContent(/^https:\/\/client\.example\.test$/);
+    expect(valueFor('User-Agent')).toHaveTextContent('Truncated');
+    expect(valueFor('Origin')).toHaveTextContent('Multiple values received');
+    expect(valueFor('Origin')).not.toHaveTextContent('Truncated');
+    expect(screen.queryByText('X-Stainless-Lang')).toBeNull();
+    expect(requests.apiFetch).toHaveBeenCalledTimes(1);
+    expect(requests.apiFetch.mock.calls[0][0]).toBe('/api/steward/logs/' + requestID + '/source');
+  });
+
+  it('keeps the exact source text with no active links or added break characters', async () => {
+    const fields = {
+      origin: 'https://a.b.c.example.test:8443',
+      referer: 'https://[2001:db8::1]:443',
+      http_referer: 'https://' + 'a.'.repeat(40) + 'test',
+    };
+    requests.apiFetch.mockResolvedValueOnce(fields);
+    const view = render(<RequestSource role="steward" requestID="req_AAAAAAAAAAAAAAAAAAAAAA" />);
+    await screen.findByText('Origin');
+    expect(Array.from(view.container.querySelectorAll('dd'), (el) => el.textContent)).toEqual(
+      Object.values(fields),
+    );
+    expect(view.container.querySelector('a')).toBeNull();
+  });
+
   it('fetches metadata and original bodies only after explicit requests', async () => {
     const metadata = {
       event_seq: 1,
@@ -103,6 +145,66 @@ describe('request diagnostics', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the error body.');
     expect(screen.queryByRole('button', { name: 'Download error body' })).toBeNull();
   });
+  it('keeps other 429 responses and incomplete diagnostics generic', () => {
+    const fields = {
+      type: 'https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/',
+      status: 429,
+      error_code: 1015,
+      error_name: 'rate_limited',
+      retryable: true,
+      retry_after: 30,
+    };
+    const body = {
+      event_seq: 1,
+      content_type: 'application/json',
+      http_status: 429,
+      encoding: 'utf-8',
+      save_state: 'saved',
+      truncated: false,
+      body: JSON.stringify(fields),
+    } as ErrorBody;
+    const { rerender } = render(<RawErrorViewer body={body} />);
+    expect(screen.getByText(/Cloudflare rate limiting/)).toBeVisible();
+    const other = (overrides: Record<string, unknown>) => ({
+      body: JSON.stringify({ ...fields, ...overrides }),
+    });
+    const skipped: Partial<ErrorBody>[] = [
+      { http_status: 401 },
+      { truncated: true },
+      { save_state: 'unavailable' },
+      { failure_reason: 'read_failure' },
+      { encoding: 'base64', body: btoa(body.body) },
+      { content_type: 'application/vnd.nonbiriapi.image-diagnostic+json' },
+      { body: 'not json' },
+      { body: 'null' },
+      { body: JSON.stringify([fields]) },
+      { body: '{"error":"quota exceeded"}' },
+      other({ type: 'https://developers.cloudflare.com.example.invalid/error-1015/' }),
+      other({ type: null }),
+      other({ status: 503 }),
+      other({ error_code: '1015' }),
+      other({ error_name: 'access_denied' }),
+      other({ detail: 'x'.repeat(16 * 1024) }),
+    ];
+    for (const value of skipped) {
+      rerender(<RawErrorViewer body={{ ...body, ...value }} />);
+      expect(screen.queryByText(/Cloudflare rate limiting/)).toBeNull();
+    }
+    for (const value of [
+      { retry_after: -1 },
+      { retry_after: 0 },
+      { retry_after: 0.5 },
+      { retry_after: '30' },
+      { retry_after: Number.MAX_SAFE_INTEGER + 1 },
+      { retry_after: null },
+      { retryable: false },
+    ]) {
+      rerender(<RawErrorViewer body={{ ...body, ...other(value) }} />);
+      expect(screen.getByText(/Avoid repeated retries/)).toBeVisible();
+    }
+    expect(requests.apiFetch).not.toHaveBeenCalled();
+  });
+
   it('does not label non UTF-8 or truncated bytes as formattable JSON', () => {
     const body = {
       event_seq: 2,

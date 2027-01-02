@@ -1,10 +1,13 @@
 import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
-import { DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
+import { DISCOVERY_FORMATS, discoveryAddressHelp, type DiscoveryPreset } from '@shared/connections';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { credentialLabel, CredentialPicker } from './CredentialPicker';
-import { ConnectionOperationNotice } from './OperationNotice';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
+import { DraftReview } from './DraftReview';
+import { draftReview, type DraftReadback } from './draftState';
 import { connectionAPI, normalizeDiscoverySource, resourcePath } from './api';
 import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
@@ -14,6 +17,7 @@ export function SourceForm({
   accountId,
   connectionId,
   source,
+  readback,
   preset,
   onSaved,
   pairSettings = false,
@@ -24,6 +28,7 @@ export function SourceForm({
   accountId: string;
   connectionId: string;
   source?: DiscoverySource;
+  readback?: DraftReadback;
   preset?: DiscoveryPreset;
   onSaved: (source: DiscoverySource) => void;
 }) {
@@ -34,7 +39,8 @@ export function SourceForm({
     source?.list_format ?? preset?.list_format ?? DISCOVERY_FORMATS[0],
   );
   const [credential, setCredential] = useState<Credential | null>(null);
-  const [expectedRevision, setExpectedRevision] = useState(source?.revision ?? '');
+  const [baseline, setBaseline] = useState(source);
+  const expectedRevision = baseline?.revision ?? '';
   const create = useConnectionOperation(accountId, (result) => {
     if (result.kind === 'discovery_source') onSaved(result.source);
   });
@@ -46,43 +52,50 @@ export function SourceForm({
     () => {
       if (source) onSaved(source);
     },
-    undefined,
+    (saved) => {
+      setBaseline(saved);
+      setName(saved.name);
+      setBaseURL(saved.base_url);
+      setFormat(saved.list_format);
+    },
     source && {
       key: [...connectionKeys.root(accountId), 'source', source.id],
       id: source.id,
       decode: normalizeDiscoverySource,
+      refetchConflict: readback?.refetch,
     },
   );
   const operation = source ? edit : create;
-  const locked = operation.isPending || operation.outcome === 'unknown';
+  const review = draftReview(operation, source?.revision, expectedRevision, readback);
+  const { locked } = review;
+  const cannotSave =
+    review.blocked || !baseURL.trim() || (!credential && !source && !fixedCredentialId);
   return (
     <form
-      className="nb-form"
+      className="nb-form connection-draft-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (cannotSave) return;
         const input = {
-          name: name.trim(),
           base_url: baseURL.trim(),
           list_format: format,
-          ...(fixedCredentialId
-            ? { credential_id: fixedCredentialId }
-            : credential
-              ? { credential_id: credential.id }
-              : source
-                ? {}
-                : { credential_id: '' }),
-          enabled: source?.enabled ?? true,
         };
+        const credentialId = fixedCredentialId ?? credential?.id;
         if (source)
           void edit
-            .mutateAsync({ ...input, expected_revision: expectedRevision })
+            .mutateAsync({
+              ...input,
+              ...(!pairSettings ? { name: name.trim() } : {}),
+              ...(credentialId ? { credential_id: credentialId } : {}),
+              expected_revision: expectedRevision,
+            })
             .catch(() => undefined);
-        else
+        else if (credentialId)
           void create
             .run({
               kind: 'discovery_source',
               connectionId,
-              input: { ...input, credential_id: fixedCredentialId ?? credential!.id },
+              input: { ...input, name: name.trim(), enabled: true, credential_id: credentialId },
             })
             .catch(() => undefined);
       }}
@@ -104,7 +117,7 @@ export function SourceForm({
         <Field
           label={t('common.connections.discoveryBaseURL')}
           size="long"
-          help={t('common.connections.independentDiscovery')}
+          help={t(discoveryAddressHelp(baseURL, format))}
         >
           {(props) => (
             <input
@@ -117,22 +130,7 @@ export function SourceForm({
             />
           )}
         </Field>
-        <Field label={t('common.connections.listFormat')}>
-          {(props) => (
-            <select
-              {...props}
-              value={format}
-              disabled={locked}
-              onChange={(event) => setFormat(event.target.value as typeof format)}
-            >
-              {DISCOVERY_FORMATS.map((value) => (
-                <option key={value} value={value}>
-                  {t(`common.connections.discoveryFormats.${value}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <DiscoveryFormatField value={format} disabled={locked} onChange={setFormat} />
       </Fields>
       {!pairSettings && credential ? (
         <Note>
@@ -162,29 +160,34 @@ export function SourceForm({
           onPick={setCredential}
         />
       ) : null}
-      <ConnectionOperationNotice operation={operation} />
-      {edit.outcome === 'conflict' ? (
-        <Note tone="warn">
-          <p>{t('common.connections.conflictDraft')}</p>
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              setExpectedRevision(source!.revision);
-              edit.reset();
-            }}
-          >
-            {t('common.connections.useCurrentRevision')}
-          </button>
-        </Note>
-      ) : null}
+      <DraftReview
+        state={review}
+        onReview={() => {
+          if (!source) return;
+          if (name === baseline?.name) setName(source.name);
+          if (baseURL === baseline?.base_url) setBaseURL(source.base_url);
+          if (format === baseline?.list_format) setFormat(source.list_format);
+          setBaseline(source);
+        }}
+      >
+        {source ? (
+          <>
+            {!pairSettings && source.name ? <bdi>{source.name}</bdi> : null}
+            <bdi className="nb-mono">{source.base_url}</bdi>
+            <span>{t(`common.connections.discoveryFormats.${source.list_format}`)}</span>
+            <span>
+              {t('common.connections.listCredentialVersion', {
+                version: source.credential_version,
+              })}
+            </span>
+          </>
+        ) : null}
+      </DraftReview>
       <FormActions>
-        <button
-          type="submit"
-          className="nb-btn nb-btn--primary"
-          disabled={locked || !baseURL.trim() || (!credential && !source && !fixedCredentialId)}
-        >
-          {t(pairSettings ? 'user.services.saveListSettings' : 'common.connections.saveSource')}
+        <button type="submit" className="nb-btn nb-btn--primary" disabled={cannotSave}>
+          {actionLabel(
+            t(pairSettings ? 'user.services.saveListSettings' : 'common.connections.saveSource'),
+          )}
         </button>
       </FormActions>
     </form>

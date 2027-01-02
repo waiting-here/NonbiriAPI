@@ -1,10 +1,19 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { GameBackLink, GameNavigationText } from '../common/GameBackLink';
 import { ApiError } from '@shared/query/http';
 import type { Match } from '../companion/api';
 import { useUserSession } from '../../data';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel, readHistory, readDetail, readRounds, type DuelIntent } from '../common/duel/api';
+import { useGameCenterReturn } from '../../components/directoryNavigation';
+import { useQueryCountdown } from '../common/countdown';
+import {
+  duelKeys,
+  useDuel,
+  readHistory,
+  readDetail,
+  readRounds,
+  type DuelIntent,
+} from '../common/duel/api';
 import { DuelDialog } from '../common/duel/Dialog';
 import type { DuelLobbyContext, Page, DuelRound } from '../common/duel/types';
 import { useDuelText } from '../common/duel/copy';
@@ -38,10 +47,13 @@ export function GwentGame({
   const t = useGwentText(),
     text = useDuelText(),
     navigate = useNavigate();
+  const returnState = useGameCenterReturn();
   const account = useUserSession(false);
   const duel = useDuel(gwentCodec, refreshWallets, !companion);
   const frame = useRef<HTMLIFrameElement>(null);
-  const readSequence = useRef(0);
+  const fallback = useRef<HTMLDivElement>(null);
+  const focusOnMount = useRef<HTMLIFrameElement>(null);
+  const activeRead = useRef<AbortController | null>(null);
   const lastIntent = useRef<Extract<DuelIntent, { kind: 'queue' }> | null>(null);
   const [frameVersion, setFrameVersion] = useState(0);
   const [frameStatus, setFrameStatus] = useState<{
@@ -60,7 +72,8 @@ export function GwentGame({
   const home = companion ? undefined : duel.query.data,
     current = home?.current,
     queue = home?.queue;
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(gwentCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,
@@ -108,24 +121,41 @@ export function GwentGame({
     readOnly: companion?.readOnly,
     accepting,
     blocked: companion?.busy ?? duel.blocked,
+    retryPending: companion?.busy ?? (duel.pending || (!duel.uncertain && duel.retryingRead)),
     uncertain: duel.uncertain,
+    hostDialog: rankings || (!!proof && proof.accountID === (account.data?.user.id ?? null)),
     canRematch: rematchFor?.accountID === (account.data?.user.id ?? null),
     remaining,
     error: feedback ?? bridgeError,
     availableCredits: formatCredits(spendableGameCredits(wallets).total),
   };
-  const send = (message: Record<string, unknown>) =>
+  const mounted = frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'mounted';
+  useLayoutEffect(() => {
+    const target = focusOnMount.current;
+    focusOnMount.current = null;
+    // Wait until the frame is interactive and the loading controls have left the DOM.
+    if (mounted && target && target === frame.current && document.activeElement === document.body)
+      target.focus({ preventScroll: true });
+  }, [mounted]);
+  // Avoid tail calls to postMessage in both directions (see platform.js).
+  const send = (message: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage({ channel, ...message }, location.origin);
+  };
   const viewport = () => {
-    const rect = frame.current?.getBoundingClientRect();
+    const node = frame.current;
+    const rect = node?.getBoundingClientRect();
+    // Client rects include the outer page's scaling. The child positions
+    // dialogs in its own CSS pixels, even after the parent scrolls.
+    const scale = (rect && node?.offsetHeight && rect.height / node.offsetHeight) || 1;
     const headerBottom =
       document.querySelector('.nb-user-header')?.getBoundingClientRect().bottom ?? 0;
     const visibleTop = Math.max(0, headerBottom, rect?.top ?? 0);
     const visibleBottom = Math.min(innerHeight, rect?.bottom ?? innerHeight);
     return {
-      top: Math.max(0, visibleTop - (rect?.top ?? 0)),
-      height: Math.max(1, visibleBottom - visibleTop),
-      screenHeight: innerHeight,
+      top: Math.max(0, (visibleTop - (rect?.top ?? 0)) / scale),
+      height: Math.max(1, (visibleBottom - visibleTop) / scale),
+      screenHeight: innerHeight / scale,
+      width: node?.clientWidth || innerWidth / scale,
     };
   };
   const publish = useEffectEvent(() =>
@@ -134,7 +164,7 @@ export function GwentGame({
   useEffect(() => {
     publish();
   });
-  const onMessage = useEffectEvent((event: MessageEvent, controller: AbortController) => {
+  const onMessage = useEffectEvent((event: MessageEvent) => {
     if (
       event.origin !== location.origin ||
       event.source !== frame.current?.contentWindow ||
@@ -147,8 +177,11 @@ export function GwentGame({
       return;
     }
     if (message.type === 'ready' || message.type === 'mounted') {
-      if (message.type === 'mounted')
+      if (message.type === 'mounted') {
+        if (fallback.current?.contains(document.activeElement))
+          focusOnMount.current = frame.current;
         setFrameStatus({ accountID: snapshot.accountID, status: 'mounted' });
+      }
       publish();
       return;
     }
@@ -158,11 +191,12 @@ export function GwentGame({
       return;
     }
     if (message.type === 'back') {
-      navigate('/games');
+      navigate('/games', { state: returnState });
       return;
     }
     if (message.type === 'cancel-read') {
-      readSequence.current++;
+      activeRead.current?.abort();
+      activeRead.current = null;
       return;
     }
     if (message.type === 'proof') {
@@ -178,7 +212,7 @@ export function GwentGame({
       return;
     }
     if (companion) {
-      if (message.type === 'retry') companion.onRefresh?.();
+      if (message.type === 'retry' && !companion.busy) companion.onRefresh?.();
       if (!companion.busy && !companion.readOnly) {
         if (message.type === 'companion-start') companion.onStart?.(message.deck);
         if (companion.match && message.id === companion.match.id) {
@@ -194,8 +228,10 @@ export function GwentGame({
       return;
     }
     if (message.type === 'retry') {
+      // A delayed refresh must never retry an operation submitted after the click.
+      if (snapshot.retryPending || (message.uncertain ?? false) !== duel.uncertain) return;
       if (duel.uncertain) duel.retry();
-      else duel.refresh();
+      else duel.retryRead();
       return;
     }
     if (message.type === 'queue') {
@@ -256,63 +292,62 @@ export function GwentGame({
       duel.run({ kind: 'surrender', id: current.id, phaseSeq: current.phaseSeq });
       return;
     }
-    if (message.type === 'history') {
-      const readID = ++readSequence.current;
-      void readHistory(gwentCodec, message.cursor ?? null, controller.signal)
-        .then((page) => {
-          if (!controller.signal.aborted && readID === readSequence.current)
-            send({ type: 'history', page });
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && readID === readSequence.current)
-            send({
-              type: 'read-error',
-              message: t('对局记录未能加载，请重试。', 'Could not load match history. Try again.'),
-            });
+    if (message.type !== 'history' && message.type !== 'replay') return;
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const { signal } = controller;
+    const requestID: number = message.requestID;
+    void (async () => {
+      try {
+        if (message.type === 'history') {
+          const page = await readHistory(gwentCodec, message.cursor ?? null, signal);
+          if (!signal.aborted) send({ type: 'history', requestID, page });
+          return;
+        }
+        const detail = await readDetail(gwentCodec, message.id, signal);
+        if (signal.aborted) return;
+        const rounds: DuelRound<View, Round, never>[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Page<DuelRound<View, Round, never>> = await readRounds(
+            gwentCodec,
+            message.id,
+            false,
+            cursor,
+            signal,
+          );
+          if (signal.aborted) return;
+          rounds.push(...page.items);
+          cursor = page.nextCursor;
+        } while (cursor);
+        send({
+          type: 'replay',
+          requestID,
+          replay: { result: detail.result, initial: detail.initial, rounds },
         });
-    }
-    if (message.type === 'replay') {
-      const readID = ++readSequence.current;
-      void (async () => {
-        try {
-          const detail = await readDetail(gwentCodec, message.id, controller.signal);
-          if (controller.signal.aborted || readID !== readSequence.current) return;
-          const rounds: DuelRound<View, Round, never>[] = [];
-          let cursor: string | null = null;
-          do {
-            const page: Page<DuelRound<View, Round, never>> = await readRounds(
-              gwentCodec,
-              message.id,
-              false,
-              cursor,
-              controller.signal,
-            );
-            if (controller.signal.aborted || readID !== readSequence.current) return;
-            rounds.push(...page.items);
-            cursor = page.nextCursor;
-          } while (cursor);
-          if (controller.signal.aborted || readID !== readSequence.current) return;
-          send({
-            type: 'replay',
-            replay: { result: detail.result, initial: detail.initial, rounds },
-          });
-        } catch {
-          if (controller.signal.aborted || readID !== readSequence.current) return;
+      } catch {
+        if (!signal.aborted)
           send({
             type: 'read-error',
-            message: t('回放未能加载，请重试。', 'Could not load the replay. Try again.'),
+            requestID,
+            message:
+              message.type === 'history'
+                ? t('对局记录未能加载，请重试。', 'Could not load match history. Try again.')
+                : t('回放未能加载，请重试。', 'Could not load the replay. Try again.'),
           });
-        }
-      })();
-    }
+      } finally {
+        if (activeRead.current === controller) activeRead.current = null;
+      }
+    })();
   });
   useEffect(() => {
     lastIntent.current = null;
-    const controller = new AbortController();
-    const listener = (event: MessageEvent) => onMessage(event, controller);
+    const listener = (event: MessageEvent) => onMessage(event);
     window.addEventListener('message', listener);
     return () => {
-      controller.abort();
+      activeRead.current?.abort();
+      activeRead.current = null;
       window.removeEventListener('message', listener);
     };
   }, [snapshot.accountID]);
@@ -331,13 +366,18 @@ export function GwentGame({
   }, []);
   return (
     <div className="gwent-original">
-      {!(frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'mounted') && (
-        <div className="gwent-frame-fallback">
-          <Link to="/games">← {t('返回游戏中心', 'Back to game center')}</Link>
+      {!mounted && (
+        <div ref={fallback} className="gwent-frame-fallback">
+          <GameBackLink
+            className="gwent-back-link"
+            label={t('← 返回游戏中心', '← Back to game center')}
+          />
           <p role="status">
-            {frameStatus?.status === 'failed'
-              ? t('卡牌界面未能加载。', 'Could not load the card interface.')
-              : t('正在加载卡牌界面…', 'Loading the card interface…')}
+            <GameNavigationText>
+              {frameStatus?.accountID === snapshot.accountID && frameStatus.status === 'failed'
+                ? t('卡牌界面未能加载。', 'Could not load the card game.')
+                : t('正在加载卡牌界面…', 'Loading the card game…')}
+            </GameNavigationText>
           </p>
           <button
             type="button"
@@ -347,7 +387,7 @@ export function GwentGame({
               setFrameVersion((value) => value + 1);
             }}
           >
-            {t('重新加载', 'Reload')}
+            <GameNavigationText>{t('重新加载', 'Reload')}</GameNavigationText>
           </button>
         </div>
       )}
@@ -357,7 +397,8 @@ export function GwentGame({
         className="gwent-original-frame"
         src="/assets/gwent/interface/index.html"
         title={t('AI昆特牌竞技场', 'AI Gwent Arena')}
-        style={{ height }}
+        inert={!mounted}
+        style={{ height: mounted ? height : 1 }}
         sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-top-navigation-by-user-activation"
         onError={() => setFrameStatus({ accountID: snapshot.accountID, status: 'failed' })}
         onLoad={() => send({ type: 'snapshot', snapshot: { ...snapshot, viewport: viewport() } })}

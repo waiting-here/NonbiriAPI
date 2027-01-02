@@ -241,6 +241,75 @@ describe('original battlefield with authoritative actions', () => {
       f.send.mock.calls.filter(([message]) => ['action', 'surrender'].includes(message.type)),
     ).toHaveLength(0);
   });
+  it('keeps the score, time and actions with each player result when changing pages', () => {
+    const { renderer, send } = fixture();
+    renderer.openHistory();
+    const first = { id: 'first', outcome: 'loss', you: 1, scores: [2, 0], terminalAt: 1799900000 };
+    const last = { ...first, id: 'last', outcome: 'system_cancelled', you: 0 };
+    const receive = (items: (typeof first)[], nextCursor: string | null) =>
+      renderer.history.receive({
+        type: 'history',
+        requestID: send.mock.calls.at(-1)![0].requestID,
+        page: { items, nextCursor },
+      });
+    receive([first, last], 'more');
+    const list = document.querySelector<HTMLElement>('.platform-ledger')!;
+    const firstRow = list.firstElementChild!;
+    expect(firstRow.textContent).toContain('失败');
+    expect(firstRow.textContent).toContain('0 : 2');
+    expect(firstRow.querySelector('time')?.dateTime).toBe(
+      new Date(first.terminalAt * 1000).toISOString(),
+    );
+    const lastRow = list.lastElementChild!;
+    expect(lastRow.textContent).toContain('系统取消');
+    lastRow.querySelectorAll('button')[1].click();
+    expect(send).toHaveBeenLastCalledWith({ type: 'proof', id: last.id, terminal: true });
+    list.scrollTop = 120;
+    const next = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('#dialog-actions button'),
+    ).find((button) => button.textContent === '下一页')!;
+    next.click();
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'history', cursor: 'more' }),
+    );
+    receive([{ ...first, id: 'second', outcome: 'draw', scores: [1, 1] }], null);
+    expect(list.scrollTop).toBe(0);
+    expect(list.children).toHaveLength(1);
+    expect(list.textContent).toContain('平局');
+    list.querySelector('button')!.click();
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'replay', id: 'second' }),
+    );
+  });
+  it('keeps leader help readable between ticks and yields to the next choice', () => {
+    const f = fixture();
+    const help = document.querySelector<HTMLButtonElement>('#arena-leader-help')!;
+    const dialog = document.getElementById('arena-help')!;
+    expect(help).toHaveAttribute('aria-haspopup', 'dialog');
+    help.click();
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveTextContent('领袖尚未使用');
+    dialog.scrollTop = 40;
+    f.renderer.render({ ...f.snapshot, remaining: 24 });
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog.scrollTop).toBe(40);
+    expect(f.send).not.toHaveBeenCalled();
+
+    const target = { ...f.view.hand[0], instance_id: 3 };
+    const view = {
+      ...f.view,
+      choice: { kind: 'medic', cards: [target], rows: [], remaining: 1, can_quit: false },
+      legal_actions: [{ kind: 'choose', card: 3 }],
+    };
+    const current = { ...f.snapshot.home.current, decisionID: 'next', view };
+    f.renderer.render({ ...f.snapshot, home: { current } });
+    expect(dialog).not.toHaveAttribute('open');
+    const choice = document.getElementById('arena-dialog')!;
+    expect(choice).toHaveAttribute('open');
+    expect(choice.dispatchEvent(new Event('cancel', { cancelable: true }))).toBe(false);
+    expect(choice).toHaveAttribute('open');
+    expect(f.send).not.toHaveBeenCalled();
+  });
   it('restores the current target choice immediately after history, rules and card information close', () => {
     const f = fixture();
     const target = { ...f.view.hand[0], instance_id: 3 };
@@ -250,8 +319,19 @@ describe('original battlefield with authoritative actions', () => {
       legal_actions: [{ kind: 'choose', card: 3 }],
     };
     f.renderer.render({ ...f.snapshot, home: { current: { ...f.snapshot.home.current, view } } });
-    f.renderer.history({ items: [], nextCursor: null });
-    document.querySelector<HTMLButtonElement>('#dialog-actions button:last-child')!.click();
+    const dialog = document.getElementById('arena-dialog')!;
+    const dismiss = () => dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(dismiss()).toBe(false);
+    expect(dialog.hasAttribute('open')).toBe(true);
+    f.renderer.openHistory();
+    const requestID = f.send.mock.calls.at(-1)![0].requestID;
+    f.renderer.history.receive({
+      type: 'history',
+      requestID,
+      page: { items: [], nextCursor: null },
+    });
+    expect(document.getElementById('dialog-title')!.textContent).toBe('对局记录');
+    expect(dismiss()).toBe(false);
     expect(document.getElementById('dialog-title')!.textContent).toContain('检查点恢复');
     expect(document.querySelectorAll('#dialog-cards button')).toHaveLength(1);
     f.renderer.arena.view.showDialog('规则', '说明', []);
@@ -284,20 +364,28 @@ describe('original battlefield with authoritative actions', () => {
     expect(document.getElementById('round-summary-rows')!.children).toHaveLength(0);
     expect(document.getElementById('round-summary-lives')!.textContent).toContain('未保存生命变动');
   });
-  it('keeps results, refund amounts and the return link reachable', () => {
-    const f = fixture();
-    f.renderer.showResult({
-      outcome: 'win',
-      prize: '12',
-      refund: { balance: '0', gameBalance: '0' },
-      view: f.view,
-      you: 0,
-      ai: { first_clear: true, reward: '3' },
-    });
-    expect(document.getElementById('result-overlay')!.hidden).toBe(false);
-    expect(document.getElementById('result-subtitle')!.textContent).toContain('首次胜利奖励 3');
-    expect(document.querySelector('#result-overlay a[href="/games"]')).not.toBeNull();
-    document.getElementById('return-lobby')!.click();
-    expect(document.getElementById('lobby')!.hidden).toBe(false);
-  });
+  it.each([false, true])(
+    'keeps the result reachable without arming a rematch (focused: %s)',
+    (focused) => {
+      const f = fixture();
+      const frame = vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+      f.renderer.showResult({
+        outcome: 'win',
+        prize: '12',
+        refund: { balance: '0', gameBalance: '0' },
+        view: f.view,
+        you: 0,
+        ai: { first_clear: true, reward: '3' },
+      });
+      frame.mockRestore();
+      expect(document.activeElement).toBe(
+        focused ? document.getElementById('result-title') : document.body,
+      );
+      expect(document.getElementById('result-overlay')!.hidden).toBe(false);
+      expect(document.getElementById('result-subtitle')!.textContent).toContain('首次胜利奖励 3');
+      expect(document.querySelector('#result-overlay a[href="/games"]')).not.toBeNull();
+      document.getElementById('return-lobby')!.click();
+      expect(document.getElementById('lobby')!.hidden).toBe(false);
+    },
+  );
 });

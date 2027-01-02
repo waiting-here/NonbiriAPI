@@ -1,4 +1,5 @@
 import { expect, test } from './test';
+import { clickDisclosure } from '../controls';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
@@ -157,7 +158,7 @@ test('administrator preview and draft guard save prices without generation', asy
   ).toBeDisabled();
   await page.getByRole('tab', { name: 'Model catalog', exact: true }).click();
   await expect(page.getByLabel('Sketch paper per image')).toHaveValue('5');
-  await page.getByText('Try parameters and prices (no charge)', { exact: true }).click();
+  await clickDisclosure(page.getByText('Try parameters and prices (no charge)', { exact: true }));
   await expect(page.getByLabel(/^Prompt/)).toBeVisible();
   await page.locator('a[href="/"]').first().click();
   await expect(page.getByRole('button', { name: 'Save and leave' })).toBeVisible();

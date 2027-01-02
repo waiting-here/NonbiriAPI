@@ -1,3 +1,16 @@
+.management-history .nb-panel__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.management-history .nb-actions > .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.management-history .nb-filter__row {
+  align-items: start;
+}
 .management-history .nb-filter__row,
 .management-history__dates,
 .management-history__ids {
@@ -33,6 +46,9 @@
   padding-block: var(--nb-space-2);
 }
 .management-history__refine summary span {
+  display: inline-block;
+  max-inline-size: calc(100% - var(--nb-space-2));
+  text-wrap: balance;
   font-weight: normal;
   margin-inline-start: var(--nb-space-2);
 }
@@ -54,11 +70,11 @@
   font-size: var(--nb-font-size-sm);
 }
 .management-history__detail {
+  container: operation-detail / inline-size;
   display: grid;
   gap: var(--nb-space-4);
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-  scroll-margin-top: var(--nb-space-5);
 }
 .management-history__toolbar,
 .management-history__subject,
@@ -91,6 +107,7 @@
   font-weight: var(--nb-font-weight-semibold);
 }
 .management-history__overview {
+  grid-template-columns: minmax(0, 1fr);
   font-size: var(--nb-font-size-sm);
 }
 .management-history__references {
@@ -119,6 +136,7 @@
   }
   .management-history .nb-filter__actions {
     grid-column: auto;
+    margin-block-start: calc(var(--nb-font-size-sm) * 1.4 + var(--nb-space-1));
   }
 }
 @container nb-filter (width >= 45rem) {
@@ -138,9 +156,55 @@
     flex: 1;
   }
 }
-@media (width < 48rem) {
+@container nb-filter (width < 20rem) {
+  .management-history .nb-filter__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .management-history .nb-filter__actions > button {
+    flex: 1 1 auto;
+  }
+}
+/* The detail sheet is portalled outside the history list and its table container. */
+@container operation-detail (width < 42rem) {
+  .management-history__detail .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
   .management-history__detail :is(td, th)[data-column] {
     width: auto;
+  }
+}
+@container operation-detail (width < 22rem) {
+  .management-history__overview .management-history__counts > span,
+  .management-history__overview .agent-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .management-history__references .management-history__facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .management-history__references dt {
+    margin-block-start: var(--nb-space-2);
+  }
+  .management-history__overview :is(summary, dt) {
+    text-wrap: balance;
+  }
+}
+@container operation-detail (width < 13rem) {
+  .management-history__detail .management-history__subject {
+    font-size: min(var(--nb-font-size-lg), 20px);
+  }
+  .management-history__detail .management-history__overview,
+  .management-history__detail .management-history__byline,
+  .management-history__detail .agent-number {
+    font-size: min(var(--nb-font-size-sm), 17px);
+  }
+  .management-history__detail .nb-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    font-size: min(var(--nb-font-size-xs), 15px);
   }
 }
 
@@ -165,6 +229,26 @@
 }
 .management-history .nb-wide-table-region td {
   overflow-wrap: anywhere;
+}
+@container admin-frame (width < 20rem) {
+  .management-history .agent-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container admin-frame (width < 10rem) {
+  .management-history__toolbar > .nb-btn {
+    padding-inline: 4%;
+    font-size: min(var(--nb-font-size-sm), 18px);
+  }
+  .management-history .agent-number {
+    font-size: min(1em, 17px);
+  }
+}
+@container nb-wide-table (width >= 64rem) {
+  .management-history__reason {
+    white-space: nowrap;
+  }
 }
 @container nb-card-table (width >= 34rem) {
   .management-history .nb-wide-table-region td[data-column='time'] {
@@ -192,7 +276,7 @@
 }
 @container nb-card-table (width < 17rem) {
   .management-history .nb-wide-table-region .nb-table tbody tr {
-    padding-inline: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-2), 3%);
   }
   .management-history__counts > span {
     white-space: normal;

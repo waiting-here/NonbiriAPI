@@ -91,6 +91,67 @@ describe('public pages during session resolution', () => {
     },
   );
 
+  it.each([
+    { account: '1', status: 409, code: 'account_changed', link: '/report' },
+    { account: null, status: 409, code: 'account_changed', link: '/report' },
+    { account: null, status: 401, code: 'unauthorized', link: '/api/auth/discord/start' },
+  ])(
+    'clears a rejected report for $account at $status without resending',
+    async ({ account, status, code, link }) => {
+      bootstrap.session = account ? { user: { id: account } } : null;
+      const send = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code, message: 'synthetic report error' } }), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      vi.stubGlobal('fetch', send);
+      const view = await renderWithProviders(page('/report'), {
+        station: 'user',
+        route: '/report',
+      });
+      fireEvent.change(screen.getByLabelText('Service address (URL)'), {
+        target: { value: 'https://example.test/v1' },
+      });
+      fireEvent.change(screen.getByLabelText('Suspected leaked key or credential'), {
+        target: { value: 'synthetic-secret' },
+      });
+      await view.user.click(screen.getByRole('button', { name: 'Submit report' }));
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveFocus();
+      expect(notice).toHaveTextContent('Report not submitted');
+      expect(notice.querySelector('a')).toHaveAttribute('href', link);
+      expect(view.container.querySelector('[name="secret"]')).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(new Headers(send.mock.calls[0][1].headers).get('X-Expected-User-ID')).toBe(
+        account ?? 'anonymous',
+      );
+    },
+  );
+
+  it('keeps the report editable after an ordinary idempotency conflict', async () => {
+    bootstrap.session = { user: { id: '1' } };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: 'conflict', message: 'conflict' } }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const view = await renderWithProviders(page('/report'), { station: 'user', route: '/report' });
+    fireEvent.change(screen.getByLabelText('Service address (URL)'), {
+      target: { value: 'https://example.test/v1' },
+    });
+    const secret = screen.getByLabelText('Suspected leaked key or credential');
+    fireEvent.change(secret, { target: { value: 'synthetic-secret' } });
+    await view.user.click(screen.getByRole('button', { name: 'Submit report' }));
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('Report not submitted');
+    expect(secret).toHaveValue('synthetic-secret');
+    expect(screen.getByRole('button', { name: 'Submit report' })).toBeEnabled();
+  });
+
   it.each(['signed in', 'anonymous'])(
     'adopts the first %s report draft and clears it across account boundaries',
     async (initial) => {

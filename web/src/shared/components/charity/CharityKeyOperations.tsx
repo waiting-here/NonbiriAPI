@@ -2,13 +2,22 @@ import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
 import { DonationQuotaNotice, DonationQuotaValues } from '../DonationQuota';
 import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
-import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
+import { keyHealthDeadlines, serviceCoverageNotice } from '@shared/operations/resourceHealth';
 import { NullableValue } from './NullableValue';
 import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { Card, ErrorState, SectionHead } from '@shared/components/States';
 import { DonationDetailState } from './DonationDetailState';
-import { Button, Field, Fields, Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields,
+  Fold,
+  FormActions,
+  Note,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
 import {
   charityKeys,
   getManagedDonation,
@@ -40,6 +49,7 @@ import {
   type ManagedDonation,
 } from './donationKeyDraft';
 import { charityControlCopy } from '../charityControlCopy';
+import { useDonationActionAccess } from './donationActionAccess';
 import { useCharityModelScope } from '../charityModelScopeContext';
 import { CharitySourceBrowser } from '../CharitySourceBrowser';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
@@ -47,7 +57,7 @@ import { DonationKeyModels } from '../DonationKeyModels';
 import { DonationKeyUseControls } from '../DonationKeyUseControls';
 import { DonationSourceContext } from '../DonationSourceContext';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { ServiceHealth } from '../ResourceHealth';
+import { HealthLabel, ServiceHealth } from '../ResourceHealth';
 import { stationSessionWrite } from '@shared/charityManagement';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
 import { FailurePolicyControl } from '../FailurePolicyControl';
@@ -230,6 +240,7 @@ export function KeyQuotaFields({
 function ManagedKeyStatus({ item }: { item: ManagedDonationKey }) {
   const { t } = useTranslation();
   const endReason = keyEndReasonLabel(item.charity_state, item.ended_reason);
+  const notice = serviceCoverageNotice(item.charity_state, item.service_statuses);
   return (
     <>
       <div className="nb-toolbar">
@@ -240,13 +251,15 @@ function ManagedKeyStatus({ item }: { item: ManagedDonationKey }) {
             item.charity_state === 'exhausted'
               ? 'bad'
               : item.charity_state === 'available'
-                ? 'ok'
+                ? (notice?.tone ?? 'ok')
                 : item.charity_state === 'pending' || item.charity_state === 'rate_limited'
                   ? 'warn'
                   : 'neutral'
           }
         >
-          {t(charityStateKey(item.charity_state))}
+          <HealthLabel>
+            {notice ? t(notice.label) : t(charityStateKey(item.charity_state))}
+          </HealthLabel>
         </StatusBadge>
         <span>
           {t('common.operations.charity.physicalState', {
@@ -286,11 +299,18 @@ export function DonationKeyEditor(
   const { t } = useTranslation();
   const { role, item, layout = 'standalone', target } = props;
   const modelID = useCharityModelScope();
+  const { manageKeys, readLogs } = useDonationActionAccess();
+  const showLogs = readLogs && !modelID;
   const ended = managedKeyEnded(item, props.donation.status);
-  const editable = canMaintainDonationKey(props.donation, item);
+  const editable = canMaintainDonationKey(props.donation, item, manageKeys);
   return (
     <section className="nb-subcard nb-unframed donation-key-editor">
-      <h4 className="donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+      <h4
+        className="donation-key-heading"
+        tabIndex={-1}
+        ref={target?.headingRef}
+        onFocus={target?.onHeadingFocus}
+      >
         {layout !== 'standalone' ? <span className="nb-muted">#{item.id} · </span> : null}
         <bdi>
           {t('common.donationReview.memberHeading', {
@@ -326,10 +346,10 @@ export function DonationKeyEditor(
           smartBackoff={props.item.smart_backoff}
         />
       ) : null}
-      {props.binding || !modelID ? (
+      {props.binding || showLogs ? (
         <div className="nb-actions">
           {props.binding}
-          {!modelID ? (
+          {showLogs ? (
             item.endpoint_key_id ? (
               <Link
                 className="nb-btn nb-btn--secondary"
@@ -394,6 +414,7 @@ function DonationKeySettings({
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const modelID = useCharityModelScope();
+  const { manageKeys } = useDonationActionAccess();
   const client = useQueryClient();
   const copy = charityControlCopy(useTranslation().i18n.language);
   const quotas = managedDonationQuotas(item);
@@ -443,6 +464,18 @@ function DonationKeySettings({
   );
   const validationError = keySettingsError(draft, item.authorized_expires_at);
   const terminal = managedKeyEnded(item, donation.status);
+  function readOnlyReason() {
+    if (terminal) return t('common.operations.charity.terminalKeyImmutable');
+    if (!manageKeys)
+      return t('common.operations.charity.keyLimitsPermission', {
+        permission: t('management.permissions.labels.donations_manage_keys'),
+      });
+    return t(
+      item.charity_state === 'pending'
+        ? 'common.operations.charity.keyEditableAfterApproval'
+        : 'common.operations.charity.keyLimitsReadOnly',
+    );
+  }
   const capabilityLost = [save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
@@ -497,7 +530,7 @@ function DonationKeySettings({
           onRetry={() => void (save.isSuccess ? save.refresh() : save.check())}
         />
       ) : null}
-      {canMaintainDonationKey(donation, item) ? (
+      {canMaintainDonationKey(donation, item, manageKeys) ? (
         <>
           <p>{t('common.operations.charity.embeddingQuotaHelp')}</p>
           <Fold
@@ -524,7 +557,7 @@ function DonationKeySettings({
               </Field>
               <Field label={t('common.operations.charity.charitySwitchChange')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.enabled === null ? '' : String(draft.enabled)}
                     onChange={(event) =>
@@ -533,13 +566,12 @@ function DonationKeySettings({
                         enabled: event.target.value === '' ? null : event.target.value === 'true',
                       })
                     }
-                  >
-                    <option value="">{t('common.operations.charity.leaveUnchanged')}</option>
-                    <option value="true">{t('common.operations.charity.enableForCharity')}</option>
-                    <option value="false">
-                      {t('common.operations.charity.disableForCharity')}
-                    </option>
-                  </select>
+                    options={[
+                      { value: '', label: t('common.operations.charity.leaveUnchanged') },
+                      { value: 'true', label: t('common.operations.charity.enableForCharity') },
+                      { value: 'false', label: t('common.operations.charity.disableForCharity') },
+                    ]}
+                  />
                 )}
               </Field>
               <KeyExpiryEditor
@@ -621,13 +653,7 @@ function DonationKeySettings({
           </FormActions>
         </>
       ) : (
-        <p className="muted">
-          {t(
-            terminal
-              ? 'common.operations.charity.terminalKeyImmutable'
-              : 'common.operations.charity.keyEditableAfterApproval',
-          )}
-        </p>
+        <p className="muted steward-permission-message">{readOnlyReason()}</p>
       )}
     </div>
   );
@@ -744,6 +770,8 @@ export function ScopedKeyBrowser({
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <DonationDiscoveryControl
+                      key={`discovery:${accountId}:${snapshot.key_id}`}
+                      accountId={accountId}
                       role="steward"
                       target={{ donation_id: snapshot.donation_id, key_id: snapshot.key_id }}
                       disabled={managedKeyEnded(snapshot)}
@@ -865,12 +893,11 @@ export function PickerKeyManager({
               onCapabilityLoss={onCapabilityLoss}
             />
             <DonationDiscoveryControl
+              key={`discovery:${role}:${accountId}:${keyID}`}
+              accountId={accountId}
               role={role}
               target={{ donation_id: donationID, key_id: keyID }}
-              disabled={
-                managedKeyEnded(snapshot.key, snapshot.donation.status) ||
-                !(snapshot.key.can_manage ?? snapshot.key.charity_state === 'available')
-              }
+              disabled={managedKeyEnded(snapshot.key, snapshot.donation.status)}
               onCapabilityLoss={onCapabilityLoss}
             />
             <DonationKeyModels

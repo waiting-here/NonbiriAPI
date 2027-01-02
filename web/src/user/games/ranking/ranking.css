@@ -8,6 +8,33 @@
   align-items: start;
   gap: 1rem;
 }
+.progression-ranking p:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+.rank-games {
+  margin-block-start: var(--nb-space-3);
+}
+.rank-games h3 {
+  font-size: inherit;
+  margin: 0;
+}
+.rank-games ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.35em 1.25em;
+  padding-inline-start: 1.25em;
+  margin-block: 0.5em 0;
+}
+.rank-games li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rank-games :is(h3, li) {
+  text-wrap: balance;
+}
+.rank-games :is(h3, li):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
 .rank-actions {
   display: flex;
   align-items: flex-end;
@@ -73,7 +100,11 @@
 .rank-table-scroll :is(th, td):first-child {
   min-width: 3ch;
   width: 4rem;
-  white-space: nowrap;
+}
+.rank-table-scroll tbody td:first-child {
+  max-width: 9ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .rank-table-scroll th {
   white-space: nowrap;
@@ -85,10 +116,10 @@
   font-variant-numeric: tabular-nums;
 }
 .rank-table-scroll .public-game-identity__name {
-  max-width: 14rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .rank-table-scroll .public-game-identity {
   max-width: 14rem;
@@ -120,6 +151,34 @@
   flex: 1 1 10rem;
   overflow-wrap: anywhere;
 }
+@container (width < 16rem) {
+  .economy-charity-sidebar > .progression-ranking.card {
+    padding-inline: 3%;
+  }
+  .rank-empty {
+    padding-inline: 3%;
+  }
+  .progression-ranking .rank-heading__top h2 {
+    font-size: min(1.25rem, 19px);
+  }
+  .progression-ranking .rank-heading__top .nb-btn,
+  .progression-ranking .rank-empty__title,
+  .rank-privacy .nb-toggle__text strong {
+    font-size: min(1rem, 16px);
+  }
+  .progression-ranking .rank-empty .nb-small,
+  .rank-privacy .nb-toggle__text > span {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+
+@container (width < 8rem) {
+  .progression-ranking .rank-games,
+  .progression-ranking .nb-fold__body > p,
+  .progression-ranking > p.nb-small {
+    font-size: min(1rem, 16px);
+  }
+}
 
 .rank-switcher {
   min-width: 0;
@@ -144,12 +203,19 @@
   min-width: 0;
 }
 
-.rank-switcher .rank-table-scroll th:first-child {
-  width: 4rem;
-}
-.rank-switcher .rank-table-scroll :is(th, td):first-child {
-  padding-inline: 0.5rem;
-  white-space: nowrap;
+/* Leave ordinary amounts on one line even with optional breaks at commas.
+   Reserve room for the name and rank when a long amount needs more space. */
+@container (width >= 32rem) {
+  .rank-switcher .rank-table-scroll :is(th, td):first-child {
+    padding-inline: 0.5rem;
+  }
+  .rank-table-scroll td .credit-number {
+    display: inline-block;
+    width: max-content;
+    max-width: 42cqi;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* Keep full amounts readable when a leaderboard shares a narrow card. */
@@ -169,7 +235,7 @@
   }
   .rank-table-scroll tbody tr {
     display: grid;
-    grid-template-columns: 3ch minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr);
     column-gap: var(--nb-space-3);
     padding: var(--nb-space-3);
     border-bottom: 1px solid var(--nb-color-border);
@@ -182,6 +248,7 @@
   }
   .rank-table-scroll tbody td:first-child {
     grid-row: 1;
+    max-width: 25cqi;
     padding-top: var(--nb-space-1);
   }
   .rank-table-scroll tbody td:nth-child(2) {
@@ -194,6 +261,8 @@
     column-gap: 0.25em;
     grid-column: 1 / -1;
     width: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
     margin-top: var(--nb-space-1);
     font-size: clamp(var(--nb-font-size-xs), 4cqi, var(--nb-font-size-sm));
   }
@@ -205,5 +274,38 @@
   }
   .rank-table-scroll .public-game-identity {
     max-width: 100%;
+  }
+}
+@container (width < 13rem) {
+  .rank-table-scroll tbody tr {
+    padding-inline: 3%;
+  }
+  .rank-table-scroll tbody td:first-child,
+  .rank-table-scroll tbody td:nth-child(2) {
+    grid-column: 1 / -1;
+    max-width: 100%;
+  }
+  .rank-table-scroll .public-game-identity {
+    flex-wrap: wrap;
+    gap: var(--nb-space-1) var(--nb-space-2);
+  }
+}
+
+@container user-shell (width < 24rem) {
+  .rank-switcher .nb-tabs [role='tab'] {
+    padding: 0.3rem min(0.5rem, 3%);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 15rem) {
+  #game-rankings .progression-ranking.card {
+    padding-inline: min(0.75rem, 2%);
+  }
+}
+@container user-shell (width < 12rem) {
+  .rank-switcher .nb-tabs [role='tab'] {
+    padding-inline: 1%;
+    flex: 1 1 auto;
   }
 }

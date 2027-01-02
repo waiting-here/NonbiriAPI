@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import {
 import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RecurringLimits } from './RecurringLimits';
+import { DisplayTimeContext } from './timeContextValue';
 
 const RULE_ID = `qlr_${'A'.repeat(21)}Q`;
 const U128_MAX = ((1n << 128n) - 1n).toString();
@@ -116,7 +117,7 @@ function installQuotaFetch({
         ),
       });
     }
-    if (path === `${base}/time-zones` && method === 'GET') {
+    if (path === `${role === 'steward' ? '/api' : base}/time-zones` && method === 'GET') {
       const value = zoneReads[Math.min(zoneReadIndex++, zoneReads.length - 1)];
       if (value instanceof Response) return value;
       if (value instanceof Error) throw value;
@@ -165,6 +166,294 @@ async function renderAdmin(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('RecurringLimits', () => {
+  it('keeps the draft on a failed refresh and retries just the rule read', async () => {
+    const fail = () =>
+      jsonResponse({ error: { code: 'internal', message: 'private upstream text' } }, 503);
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        fail(),
+        fail(),
+        response({ revision: '10', rules: [rule({ used: '92', remaining: '3' })] }),
+      ],
+      writes: [jsonResponse({ donation_id: '7', key_id: '8', donation_revision: '11' })],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const limit = await screen.findByLabelText('Limit');
+    const save = screen.getByRole('button', { name: 'Save recurring limits' });
+    fireEvent.change(limit, { target: { value: '123' } });
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('last successful read');
+    expect(alert).not.toHaveTextContent('private upstream text');
+    expect(limit).toHaveValue('123');
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(putRequests(requests)).toHaveLength(0);
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+    await user.click(retry);
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    fireEvent.change(limit, { target: { value: '125' } });
+    await user.click(retry);
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Recurring charity limits' })).toHaveFocus();
+    expect(limit).toHaveValue('125');
+    expect(getDetailRequests(requests)).toHaveLength(4);
+    expect(putRequests(requests)).toHaveLength(0);
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(putRequests(requests)).toHaveLength(1));
+    expect(JSON.parse(String(putRequests(requests)[0].init?.body))).toMatchObject({
+      expected_revision: '10',
+      rules: [{ limit: '125' }],
+    });
+  });
+
+  it('waits for reconnection on retry and leaves focus on an edited limit', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10' }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const limit = await screen.findByLabelText('Limit');
+    fireEvent.change(limit, { target: { value: '120' } });
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    try {
+      onlineManager.setOnline(false);
+      await user.click(retry);
+      await waitFor(() => expect(retry).toHaveAttribute('aria-busy', 'true'));
+      expect(screen.getByRole('alert')).toHaveTextContent('when you reconnect');
+      await user.click(retry);
+      expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeDisabled();
+      expect(getDetailRequests(requests)).toHaveLength(2);
+      await user.click(limit);
+      fireEvent.change(limit, { target: { value: '125' } });
+      await act(async () => onlineManager.setOnline(true));
+      await waitFor(() => expect(retry).not.toBeInTheDocument());
+      expect(limit).toHaveFocus();
+      expect(limit).toHaveValue('125');
+      expect(getDetailRequests(requests)).toHaveLength(3);
+      expect(putRequests(requests)).toHaveLength(0);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('lets the owner refresh stale usage without exposing any write controls', async () => {
+    const { requests } = installQuotaFetch({
+      role: 'owner',
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10', rules: [rule({ limit: '120', remaining: '25' })] }),
+      ],
+    });
+    const { user, queryClient } = await renderWithProviders(
+      <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />,
+      { station: 'user', role: 'user', locale: 'zh' },
+    );
+    await screen.findByRole('progressbar');
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('owner', 'account-a'),
+      });
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('上次读取');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('progressbar')).toHaveAttribute(
+        'aria-valuetext',
+        expect.stringContaining('25次'),
+      ),
+    );
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
+  it('retains the rule fold when refreshing usage and opens new rule IDs', async () => {
+    const nextId = 'qlr_' + 'B'.repeat(21) + 'Q';
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        response({
+          revision: '10',
+          rules: [
+            rule({ limit: '101', remaining: '6' }),
+            rule({ id: nextId, limit: '102', remaining: '7' }),
+          ],
+        }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const first = await screen.findByRole('button', { name: /^Collapse.*Rule 1/i });
+    await user.click(first);
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: recurringLimitsKeys.root('admin', 'account-a'),
+      });
+    });
+    await screen.findByRole('button', { name: /^Collapse.*Rule 2/i });
+    expect(getDetailRequests(requests)).toHaveLength(2);
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Limit')).toHaveValue('102');
+    await user.click(first);
+    expect(screen.getAllByLabelText('Limit')[0]).toHaveValue('101');
+  });
+
+  it('leaves the post-save read to the receipt retry when the editor is reopened', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response(),
+        jsonResponse({ error: { code: 'internal' } }, 503),
+        response({ revision: '10', rules: [rule({ limit: '104', remaining: '9' })] }),
+      ],
+    });
+    const rendered = await renderAdmin();
+    fireEvent.change(await screen.findByLabelText('Limit'), { target: { value: '104' } });
+    await rendered.user.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+    const retry = await screen.findByRole('button', { name: 'Reload current server rules' });
+    for (const visible of [false, true]) {
+      rendered.rerender(
+        <AdminSessionFixture>
+          <RecurringLimits
+            role="admin"
+            donationId="7"
+            keyId="8"
+            accountId="account-a"
+            visible={visible}
+          />
+        </AdminSessionFixture>,
+      );
+    }
+    expect(getDetailRequests(requests)).toHaveLength(2);
+    await rendered.user.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(getDetailRequests(requests)).toHaveLength(3);
+    expect(putRequests(requests)).toHaveLength(1);
+  });
+
+  it('defers an invalidated reset preview while the rule is collapsed', async () => {
+    const { requests } = installQuotaFetch({
+      reads: [
+        response({
+          rules: [
+            rule({
+              interval: 'month',
+              alignment: 'exact_time',
+              anchor_local: '2027-01-31T03:00:01',
+            }),
+          ],
+        }),
+      ],
+    });
+    const { user, queryClient } = await renderAdmin();
+    const previews = () => requests.filter(({ path }) => path.includes('/time/recurrence?'));
+    const first = (_: string, element: Element | null) =>
+      element?.tagName === 'LI' && element.textContent === '2027-01-31 03:00:01 (UTC+00:00)';
+    await screen.findByText(first);
+    expect(previews()).toHaveLength(1);
+    const toggle = screen.getByRole('button', { name: /^Collapse.*Rule 1/i });
+    await user.click(toggle);
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'quota-recurrence'] });
+    });
+    expect(previews()).toHaveLength(1);
+    await user.click(toggle);
+    await waitFor(() => expect(previews()).toHaveLength(2));
+    await screen.findByText(first);
+  });
+
+  it.each(['read', 'save'] as const)(
+    'keeps other steward actions available after a quota %s refusal',
+    async (phase) => {
+      const rejected = jsonResponse(
+        { error: { code: 'steward_permission_denied', message: 'Permission denied.' } },
+        403,
+      );
+      const { requests } = installQuotaFetch({
+        role: 'steward',
+        reads: phase === 'read' ? [rejected] : [response()],
+        writes: [rejected],
+      });
+      const lost = vi.fn();
+      const view = await renderWithProviders(
+        <RecurringLimits
+          role="steward"
+          donationId="7"
+          keyId="8"
+          accountId="3"
+          onCapabilityLoss={lost}
+        />,
+        { station: 'user', locale: 'en' },
+      );
+      const recheck = vi.spyOn(view.queryClient, 'invalidateQueries');
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 5 },
+      });
+      if (phase === 'save') {
+        const field = await screen.findByLabelText('Limit', { selector: 'input' });
+        fireEvent.change(field, { target: { value: '101' } });
+        await view.user.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+        await waitFor(() => expect(putRequests(requests)).toHaveLength(1));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'View and edit recurring and per-model quotas',
+      );
+      expect(lost).not.toHaveBeenCalled();
+      expect(getDetailRequests(requests)).toHaveLength(1);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(view.queryClient.getQueryState(['user', 'session'])?.isInvalidated).toBe(true);
+      expect(
+        recheck.mock.calls.filter(([options]) => options?.queryKey?.[1] === 'session'),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('shows a local example only for a complete server time zone', async () => {
+    const { requests } = installQuotaFetch({
+      zoneReads: [{ ...ZONES, zones: ['Asia/Kolkata', 'Mars/Phobos', 'UTC'] }],
+    });
+    await renderAdmin();
+    const field = await screen.findByRole('combobox', { name: 'Time zone' });
+    const save = screen.getByRole('button', { name: 'Save recurring limits' });
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/UTC · current offset UTC/));
+    for (const value of ['', 'Asia/Kol', 'Asia/Tokyo', 'Unknown/City']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveValue(value);
+      expect(field).toHaveAccessibleDescription(
+        'Choose a time zone from the list to see local time.',
+      );
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(field, { target: { value: 'Asia/Kolkata' } });
+    expect(field).toHaveAccessibleDescription(
+      /Asia\/Kolkata · current offset UTC\+5:30 · local example/,
+    );
+    expect(save).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'Mars/Phobos' } });
+    expect(field).toHaveAccessibleDescription('Mars/Phobos · This browser cannot show local time.');
+    expect(save).toBeEnabled();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
   it('closes a rule timezone portal when its ancestor donation read becomes locked', async () => {
     const { requests } = installQuotaFetch();
     const rendered = await renderAdmin();
@@ -201,7 +490,9 @@ describe('RecurringLimits', () => {
     });
     await renderAdmin();
     await screen.findByText('Next three resets');
-    await screen.findByText('2027-01-31 03:00:01 (UTC+00:00)');
+    const preview = (await screen.findByText('2027-01-31')).closest('li')!;
+    expect(preview).toBeVisible();
+    expect(preview.textContent).toBe('2027-01-31 03:00:01 (UTC+00:00)');
     await waitFor(() =>
       expect(requests.some(({ path }) => path.includes('/admin/api/time/recurrence?'))).toBe(true),
     );
@@ -567,9 +858,11 @@ describe('RecurringLimits', () => {
 
     await screen.findByRole('heading', { name: 'Recurring charity limits' });
     await waitFor(() => expect(screen.getAllByTitle(U128_MAX)).toHaveLength(2));
-    expect(
-      screen.getAllByText(`${U128_MAX.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} calls`),
-    ).toHaveLength(2);
+    const amount = `${U128_MAX.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} calls`;
+    expect(screen.getAllByText(amount, { selector: 'dd' })).toHaveLength(2);
+    const toggle = screen.getByRole('button', { name: /Collapse rule/ });
+    expect(toggle).toHaveTextContent(`${amount} / ${amount}`);
+    expect(toggle.getAttribute('aria-label')).toContain(`${amount} / ${amount}`);
     expect(screen.queryByRole('button', { name: 'Save recurring limits' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move up' })).not.toBeInTheDocument();
   });
@@ -584,7 +877,7 @@ describe('RecurringLimits', () => {
 
     expect(await screen.findByRole('heading', { name: '公益循环限量' })).toBeVisible();
     expect(screen.getByText('当前密钥所有者只能查看。')).toBeVisible();
-    expect(screen.getByText(/次 \/ 100次/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /次 \/ 100次/ })).toHaveTextContent(/次 \/ 100次/);
     expect(screen.getByRole('progressbar')).toHaveAttribute(
       'aria-valuetext',
       expect.stringContaining('在途预留: 5次'),
@@ -594,9 +887,7 @@ describe('RecurringLimits', () => {
       expect.stringContaining('剩余: 5次'),
     );
     expect(screen.getByText(/此周期从所选时区内首次成功公益调用开始/)).toBeVisible();
-    expect(
-      screen.queryByText('所选时区决定此规则的业务时间；同时显示浏览器当地时间供参考。'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('刷新时间按规则所选时区的日历计算。')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存循环限量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '添加循环规则' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除规则' })).not.toBeInTheDocument();
@@ -622,6 +913,71 @@ describe('RecurringLimits', () => {
     expect(requests.some(({ path }) => path.endsWith('/time-zones'))).toBe(false);
   });
 
+  it('keeps a rule in reach through insertion, repeated moves and deletion', async () => {
+    const { requests } = installQuotaFetch();
+    const { user } = await renderAdmin();
+    const add = await screen.findByRole('button', { name: 'Add recurring rule' });
+    const summary = (n: number) =>
+      screen.getByRole('button', { name: new RegExp(`^(Expand|Collapse) rule: Rule ${n} `) });
+    const action = (name: string, i: number) => screen.getAllByRole('button', { name })[i]!;
+    const first = summary(1);
+    await user.click(screen.getByRole('button', { name: '+ Daily reset' }));
+    expect(summary(2)).toHaveFocus();
+    const daily = summary(2);
+    await user.click(daily);
+    await user.click(add);
+    const last = summary(3);
+    expect(last).toHaveFocus();
+    await user.type(screen.getAllByLabelText('Limit').at(-1)!, '77');
+    const move = action('Move up', 2);
+    await user.click(move);
+    expect(move).toHaveFocus();
+    expect(summary(2)).toBe(last);
+    await user.keyboard('{Enter}');
+    expect(summary(1)).toBe(last);
+    expect(last).toHaveFocus();
+    expect(screen.getAllByLabelText('Limit')[0]).toHaveValue('77');
+    expect(daily).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(action('Delete rule', 1));
+    expect(first).not.toBeInTheDocument();
+    expect(daily).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(daily).toHaveAttribute('aria-expanded', 'true');
+    await user.click(action('Delete rule', 1));
+    expect(last).toHaveFocus();
+    expect(screen.getByLabelText('Limit')).toHaveValue('77');
+    await user.click(action('Delete rule', 0));
+    expect(add).toHaveFocus();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
+  it('follows the last preset even as the action is disabled by the rule cap', async () => {
+    const rules = Array.from({ length: 15 }, (_, i) =>
+      rule({ id: `qlr_${String.fromCharCode(65 + i).repeat(21)}Q` }),
+    );
+    const { requests } = installQuotaFetch({ reads: [response({ rules })] });
+    const { user, container } = await renderAdmin({}, { locale: 'zh' });
+    const cards = () => container.querySelectorAll<HTMLElement>('.recurring-limits__rule');
+    await waitFor(() => expect(cards()).toHaveLength(15));
+    const toolbar = container.querySelector<HTMLElement>('.recurring-limits__toolbar')!;
+    const weekly = within(toolbar).getByRole('button', { name: '+ 每周重置' });
+    await user.click(weekly);
+    expect(weekly).toBeDisabled();
+    expect(cards()).toHaveLength(16);
+    const added = cards()[15]!;
+    const last = within(added).getByRole('button', { name: /^收起规则: 规则 16 / });
+    expect(last).toHaveFocus();
+    await user.click(within(added).getByRole('button', { name: '上移' }));
+    expect(cards()[14]).toBe(added);
+    expect(last).toHaveAccessibleName(/^收起规则: 规则 15 /);
+    await user.click(within(added).getByRole('button', { name: '下移' }));
+    expect(cards()[15]).toBe(added);
+    expect(last).toHaveAccessibleName(/^收起规则: 规则 16 /);
+    expect(last).toHaveFocus();
+    expect(putRequests(requests)).toHaveLength(0);
+  });
+
   it('labels unsaved rules and empty comparison collections clearly', async () => {
     installQuotaFetch({
       reads: [response({ rules: [] }), response({ revision: '10', rules: [] })],
@@ -640,6 +996,51 @@ describe('RecurringLimits', () => {
     expect(await screen.findByText('The rules changed while you were editing.')).toBeVisible();
     expect(screen.getByText('No recurring rules are configured for this key.')).toBeVisible();
     expect(screen.getAllByText(/Unsaved new rule/).length).toBeGreaterThan(0);
+  });
+
+  it('compares the site offset at each end of a clock change', async () => {
+    const start = Date.UTC(2026, 2, 8, 9, 0) / 1000;
+    const end = start + 3600;
+    installQuotaFetch({
+      role: 'owner',
+      reads: [
+        response({
+          rules: [
+            rule({
+              time_zone: 'America/Los_Angeles',
+              interval: '1h',
+              period_start: start,
+              period_end: end,
+              next_transition_at: end,
+            }),
+          ],
+        }),
+      ],
+    });
+    await renderWithProviders(
+      <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: -480 }}>
+        <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />
+      </DisplayTimeContext.Provider>,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const period = (await screen.findByText('Current period:')).closest('p')!;
+    expect(period).toHaveTextContent('America/Los_Angeles UTC-8');
+    expect(period).toHaveTextContent('America/Los_Angeles UTC-7');
+    expect(period.textContent?.match(/Site time/g)).toHaveLength(1);
+    expect(period).not.toHaveTextContent('Browser time');
+  });
+
+  it('does not duplicate UTC or an identical reference time', async () => {
+    installQuotaFetch({ role: 'owner' });
+    await renderWithProviders(
+      <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: 0 }}>
+        <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />
+      </DisplayTimeContext.Provider>,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const period = (await screen.findByText('Current period:')).closest('p')!;
+    expect(period.textContent?.match(/\(UTC\)/g)).toHaveLength(2);
+    expect(period).not.toHaveTextContent('Site time');
   });
 
   it('uses the actual calendar alignment copy and marks unsupported offsets explicitly', async () => {
@@ -666,12 +1067,16 @@ describe('RecurringLimits', () => {
 
     expect(await screen.findByRole('heading', { name: 'Recurring charity limits' })).toBeVisible();
     expect(
-      screen.getByText(/The selected time zone defines this rule's business time/),
+      screen.getByText(/This rule resets at calendar boundaries in the selected time zone/),
     ).toBeVisible();
     expect(
       screen.queryByText(/This period starts at the first successful charity call/),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByText(/offset unavailable/).length).toBeGreaterThan(0);
+    const period = screen.getByText('Current period:').closest('p')!;
+    expect(period).toBeVisible();
+    expect(period).toHaveTextContent('Mars/Phobos offset unavailable');
+    expect(period).toHaveTextContent('2027-01-15 08:00:00 UTC');
+    expect(period).not.toHaveTextContent('1800000000s');
   });
 
   it('reads and saves a one-hour reset rule in the exact English wire shape', async () => {
@@ -719,7 +1124,7 @@ describe('RecurringLimits', () => {
     const alignment = screen.getByLabelText('起算方式');
     expect(interval).toHaveValue('5h');
     expect(alignment).toHaveValue('first_success');
-    expect(screen.getAllByText(/周期: 5 小时/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /周期: 5 小时/ })).toHaveTextContent('周期: 5 小时');
 
     await rendered.user.selectOptions(interval, 'week');
     await rendered.user.selectOptions(alignment, 'calendar');
@@ -730,7 +1135,7 @@ describe('RecurringLimits', () => {
     expect(screen.getByLabelText('起算方式')).toHaveValue('first_success');
     expect(screen.queryByLabelText('周起始日')).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: '自然边界' })).not.toBeInTheDocument();
-    expect(screen.getAllByText(/周期: 1 小时/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /周期: 1 小时/ })).toHaveTextContent('周期: 1 小时');
 
     await rendered.user.selectOptions(screen.getByLabelText('模式'), 'sliding');
     expect(screen.queryByLabelText('起算方式')).not.toBeInTheDocument();
@@ -999,6 +1404,7 @@ describe('RecurringLimits', () => {
     expect(screen.getAllByText(/140 calls/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/120 calls/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Starts at: Calendar boundary/)).toBeVisible();
+    expect(screen.queryByText(/Reset date and time:/)).not.toBeInTheDocument();
     expect(screen.getByText(/Time zone: Europe\/Berlin/)).toBeVisible();
     expect(screen.getByText(/Week starts on: Wednesday/)).toBeVisible();
     expect(limit).toHaveValue('120');
@@ -1015,6 +1421,35 @@ describe('RecurringLimits', () => {
     expect(screen.queryByText('The rules changed while you were editing.')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Limit')).toHaveValue('120');
     expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeEnabled();
+  });
+
+  it('shows both local reset times when only the seconds differ in a conflict', async () => {
+    const local = (seconds: string) => `2027-01-31T03:00:${seconds}`;
+    const exact = (seconds: string) =>
+      rule({ interval: 'month', alignment: 'exact_time', anchor_local: local(seconds) });
+    const { requests } = installQuotaFetch({
+      reads: [
+        response({ rules: [exact('01')] }),
+        response({ revision: '10', rules: [exact('02')] }),
+      ],
+      writes: [jsonResponse({ error: { code: 'conflict', message: 'stale revision' } }, 409)],
+    });
+    await renderAdmin();
+    const input = await screen.findByLabelText('Reset date and time');
+    fireEvent.change(input, { target: { value: local('03') } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recurring limits' }));
+
+    const warning = await screen.findByText('The rules changed while you were editing.');
+    const comparison = within(warning.closest('aside')!).getAllByRole('listitem');
+    expect(comparison).toHaveLength(2);
+    expect(comparison[0]).toHaveTextContent('Reset date and time: 2027-01-31 03:00:02');
+    expect(comparison[1]).toHaveTextContent('Reset date and time: 2027-01-31 03:00:03');
+    for (const line of comparison) expect(line).toHaveTextContent('Time zone: UTC');
+    expect(putRequests(requests)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save recurring limits' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my draft' }));
+    expect((input as HTMLInputElement).value).toMatch(/^2027-01-31T03:00:03(?:\.000)?$/);
+    expect(putRequests(requests)).toHaveLength(1);
   });
 
   it('anchors a kept draft to the latest authority revision', async () => {

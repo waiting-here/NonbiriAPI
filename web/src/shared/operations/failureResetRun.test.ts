@@ -21,6 +21,34 @@ const success = (items: FailureResetRef[], revision: string): FailureResetBatch 
 const noop = () => {};
 const yieldNow = async () => {};
 describe('failure reset selection and execution', () => {
+  it.each(
+    (['account_changed', 'steward_permission_denied'] as const).flatMap((reason) =>
+      (['select', 'reset'] as const).map((step) => [reason, step] as const),
+    ),
+  )('does not resume after %s during %s', async (reason, step) => {
+    const changed = new ApiError(
+      reason,
+      'Access changed',
+      reason === 'account_changed' ? 409 : 403,
+    );
+    const select = vi.fn(async () => ({ items: refs(1, 101), next_cursor: null }));
+    const reset = vi.fn(async (items: FailureResetRef[]) => success(items, '9'));
+    if (step === 'select') select.mockRejectedValueOnce(changed);
+    else reset.mockRejectedValueOnce(changed);
+    const run = new FailureResetRun([{ view: 'sources' }], {
+      select,
+      reset,
+      guard: noop,
+      progress: noop,
+      yield: yieldNow,
+    });
+    await run.resume();
+    await run.resume();
+    expect(run.error).toBe(changed);
+    expect(run.counts.processed).toBe(0);
+    expect(select).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledTimes(step === 'select' ? 0 : 1);
+  });
   it('finishes enumeration before writes and carries only its own revisions across 100-item chunks', async () => {
     const events: string[] = [];
     const select = vi.fn(async (_query, cursor: string | null): Promise<FailureSelectionPage> => {
@@ -85,6 +113,62 @@ describe('failure reset selection and execution', () => {
     await run.resume();
     expect(select.mock.calls.map(([, cursor]) => cursor)).toEqual([null, 'next']);
     expect(run.counts.reset).toBe(2);
+  });
+  it.each([1, 100, 101])(
+    'finishes on pause only after all results arrive (selection size %i)',
+    async (count) => {
+      const reset = vi.fn(async (items: FailureResetRef[]): Promise<FailureResetBatch> => {
+        run.stop();
+        return success(items, String(BigInt(items[0].expected_revision) + BigInt(items.length)));
+      });
+      const run = new FailureResetRun(refs(1, count), {
+        select: vi.fn(),
+        reset,
+        guard: noop,
+        progress: noop,
+        yield: yieldNow,
+      });
+      await run.resume();
+      expect(run.phase).toBe(count > 100 ? 'paused' : 'done');
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(run.counts.processed).toBe(Math.min(count, 100));
+      await run.resume();
+      expect(run.phase).toBe('done');
+      expect(reset).toHaveBeenCalledTimes(Math.ceil(count / 100));
+      expect(reset.mock.calls.flatMap(([items]) => items.map((item) => item.key_id))).toEqual(
+        refs(1, count).map((item) => item.key_id),
+      );
+    },
+  );
+  it('waits for confirmation after a pause during the last selection read', async () => {
+    const phases: string[] = [];
+    const reset = vi.fn(async (items: FailureResetRef[]) => success(items, '8'));
+    const run = new FailureResetRun(
+      [{ view: 'donations' }],
+      {
+        select: async () => {
+          run.stop();
+          return { items: refs(1, 1), next_cursor: null };
+        },
+        reset,
+        guard: noop,
+        progress: () => {
+          phases.push(run.phase);
+        },
+        yield: yieldNow,
+      },
+      true,
+    );
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    await run.resume();
+    expect(run.phase).toBe('confirming');
+    expect(reset).not.toHaveBeenCalled();
+    expect(phases).not.toContain('resetting');
+    await run.confirm();
+    expect(phases).toContain('resetting');
+    expect(run.phase).toBe('done');
+    expect(reset).toHaveBeenCalledTimes(1);
   });
   it('retains exact items and idempotency key after a lost response', async () => {
     const reset = vi.fn(

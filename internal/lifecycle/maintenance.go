@@ -250,7 +250,7 @@ func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow in
 				finishBatch := t.timer.Begin(ctx, t.stage.domain)
 				batchCtx := observability.RetentionWriterContext(ctx, t.stage.domain)
 				more, err := t.batch.nextRetention(batchCtx, decisionNow, coordinator.database)
-				finishBatch(more, err)
+				finishBatch(t.batch.sample, more, err)
 				if more {
 					pending = append(pending, t)
 					continue
@@ -293,6 +293,7 @@ type maintenanceBatch struct {
 	adapt, retried  bool
 	ledgerRetention bool
 	limitedGrowth   int
+	sample          observability.RetentionBatch
 }
 
 func newMaintenanceBatch(domain string, run maintenanceAction, retention bool) maintenanceBatch {
@@ -333,14 +334,17 @@ func (batch *maintenanceBatch) nextRetention(ctx context.Context, decisionNow in
 	if !more {
 		return false, err
 	}
+	proposed := batch.limit
 	if writer.Stats().WaitCount == before {
 		if batch.limitedGrowth > 0 {
 			batch.limitedGrowth--
 			batch.limit = min(batch.limit, 40)
+			batch.sample.GrowthCap = batch.limit < proposed
 		}
 		return true, nil
 	}
 	batch.limit = min(batch.limit, WorkerBatchLimit/4)
+	batch.sample.WaitCap = batch.limit < proposed
 	if !batch.ledgerRetention {
 		return true, nil
 	}
@@ -362,11 +366,13 @@ func (batch *maintenanceBatch) nextRetention(ctx context.Context, decisionNow in
 // next releases the transaction before another domain takes its turn. The
 // adapter resumes from committed state, including after a rolled-back query.
 func (batch *maintenanceBatch) next(ctx context.Context, decisionNow int64) (bool, error) {
+	batch.sample = observability.RetentionBatch{}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	deadline := time.Now().Add(WorkerBudget)
 	batchCtx, cancel := context.WithDeadline(ctx, deadline)
+	batch.sample.Limit = batch.limit
 	result, err := batch.run(batchCtx, decisionNow, batch.limit, deadline)
 	childErr := batchCtx.Err()
 	expired := !time.Now().Before(deadline)
@@ -382,6 +388,7 @@ func (batch *maintenanceBatch) next(ctx context.Context, decisionNow int64) (boo
 		return false, ErrInvariant
 	}
 	if missedBudget {
+		batch.sample.BudgetMiss = true
 		if batch.retried {
 			return false, fmt.Errorf("two consecutive maintenance batches exhausted their time budget: %w", context.DeadlineExceeded)
 		}
@@ -389,12 +396,18 @@ func (batch *maintenanceBatch) next(ctx context.Context, decisionNow int64) (boo
 			// Retry a single unit, then grow below the failed batch size.
 			batch.ceiling = max(1, batch.limit/2)
 			batch.limit = 1
+			batch.sample.BudgetCut = batch.limit < batch.sample.Limit
 		}
 		batch.retried = true
 		return true, nil
 	}
 	if result.More && result.Processed == 0 {
 		return false, ErrInvariant
+	}
+	batch.sample.Accepted = true
+	batch.sample.Processed = result.Processed
+	if batch.ledgerRetention {
+		batch.sample.LedgerWork = result.LedgerWork
 	}
 	batch.limit = min(batch.ceiling, batch.limit*2)
 	batch.retried = false

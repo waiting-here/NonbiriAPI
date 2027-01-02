@@ -5,10 +5,35 @@ import { Field, FormActions, Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
 import { connectionAPI } from './api';
 import { catalogTextError } from '../catalogInput';
+import { useCoreCopy } from '../copy';
 import { ConnectionResourceList } from './ResourceList';
 import { DirectoryBatch } from './DirectoryBatch';
 import type { DiscoveryModel, DiscoverySource } from './types';
 import type { Endpoint, EndpointKey } from '../types';
+
+const emptyTitles = {
+  unknown: 'endpoints.discoveryUnknown',
+  checking: 'endpoints.discoveryChecking',
+  succeeded: 'endpoints.discoveryEmpty',
+  failed: 'endpoints.discoveryFailedTitle',
+} as const;
+
+type SelectedModel = DiscoveryModel & { catalogKey?: string };
+
+// Each run assigns new row IDs, even to unchanged models. Preserve the
+// original draft, but let a different source or different settings be chosen.
+function catalogKey(source: DiscoverySource, row: DiscoveryModel) {
+  return JSON.stringify([
+    source.discovery_source_revision,
+    source.credential_id,
+    source.credential_version,
+    row.upstream_model_id,
+    row.provider,
+    row.native_services,
+    row.service_evidence,
+    row.needs_service_selection,
+  ]);
+}
 
 export function SourceModelMapping({
   accountId,
@@ -20,7 +45,10 @@ export function SourceModelMapping({
   initialTarget?: { entry: Endpoint; key: EndpointKey };
 }) {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState<DiscoveryModel[]>([]);
+  const { t: core } = useCoreCopy();
+  const [selected, setSelected] = useState<SelectedModel[]>([]);
+  const selectedIds = new Set(selected.map((row) => row.id));
+  const catalogKeys = new Set(selected.map((row) => row.catalogKey));
   const [params, setParams] = useSearchState();
   const states = params.getAll('source_models_state');
   const rawState = states.length === 1 ? states[0] : '';
@@ -36,11 +64,18 @@ export function SourceModelMapping({
       return next;
     });
   const [manual, setManual] = useState('');
-  const manualError = catalogTextError(t, manual);
+  const manualId = 'manual:' + manual;
+  const manualError =
+    catalogTextError(t, manual) ??
+    (selectedIds.has(manualId) ? t('common.connections.manualModelSelected') : undefined);
   const canAdd = Boolean(manual && !manualError);
-  const add = (row: DiscoveryModel) =>
+  const add = (row: SelectedModel) =>
     setSelected((previous) =>
-      previous.some((item) => item.id === row.id) ? previous : [...previous, row],
+      previous.some(
+        (item) => item.id === row.id || (row.catalogKey && item.catalogKey === row.catalogKey),
+      )
+        ? previous
+        : [...previous, row],
     );
   return (
     <div className="nb-stack">
@@ -52,7 +87,14 @@ export function SourceModelMapping({
         invalidFilter={Boolean(stateError)}
         clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
-        searchPlaceholder={t('common.connections.modelSearch')}
+        rowsNotice={
+          state !== 'current' && (source.state === 'checking' || source.state === 'failed') ? (
+            <Note>{t('common.connections.previousCatalog')}</Note>
+          ) : null
+        }
+        emptyTitle={core(emptyTitles[source.state])}
+        emptyDescription={t('common.connections.manualModelNote')}
+        searchLabel={t('common.workflow.upstreamSearch')}
         filterKey={state}
         filters={
           <Field label={t('common.connections.catalogState')} error={stateError}>
@@ -99,8 +141,8 @@ export function SourceModelMapping({
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
-                disabled={selected.some((item) => item.id === row.id)}
-                onClick={() => add(row)}
+                disabled={selectedIds.has(row.id) || catalogKeys.has(catalogKey(source, row))}
+                onClick={() => add({ ...row, catalogKey: catalogKey(source, row) })}
               >
                 {t('common.connections.configureModel')}
               </button>
@@ -115,7 +157,7 @@ export function SourceModelMapping({
             event.preventDefault();
             if (!canAdd) return;
             add({
-              id: 'manual:' + manual,
+              id: manualId,
               upstream_model_id: manual,
               provider: '',
               native_services: [],
@@ -144,7 +186,12 @@ export function SourceModelMapping({
         </form>
       </Fold>
       {selected.length ? (
-        <DirectoryBatch accountId={accountId} rows={selected} initialTarget={initialTarget} />
+        <DirectoryBatch
+          accountId={accountId}
+          rows={selected}
+          initialTarget={initialTarget}
+          onRemove={(id) => setSelected((current) => current.filter((item) => item.id !== id))}
+        />
       ) : null}
     </div>
   );

@@ -27,3 +27,11 @@ it('keeps exact protocols separate from extensible display responses', () => {
   expect(responseRecord(extended, ['revision'])).toEqual({ revision: '1' });
   expect(() => exactRecord(extended, ['revision'])).toThrow();
 });
+
+it('reads own fields even when the payload has no prototype or shadows the method', () => {
+  const payload = Object.assign(Object.create(null), { id: 'ok', hasOwnProperty: null });
+  expect(responseFields(payload, ['id'], ['id', 'note'], invalid)).toEqual({ id: 'ok' });
+  const extension = Object.assign(Object.create({ note: 'inherited' }), payload);
+  expect(responseFields(extension, ['id'], ['id', 'note'], invalid)).toEqual({ id: 'ok' });
+  expect(() => responseFields(extension, ['note'], ['note'], invalid)).toThrow('invalid response');
+});

@@ -25,3 +25,63 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+/* Only reading views share this layout. Decisions and confirmations
+   keep their own button bar and game timer. */
+#arena-help,
+#arena-dialog:has(.rules-guide, .dialog-card) {
+  --reading-padding: clamp(6px, calc(var(--frame-viewport-width, 100vw) / 24), 24px);
+  padding: var(--reading-padding);
+  overflow-wrap: anywhere;
+  scroll-padding-bottom: 64px;
+}
+#arena-help h2,
+#arena-dialog:has(.rules-guide, .dialog-card) h2 {
+  font-size: clamp(16px, calc(var(--frame-viewport-width, 100vw) / 7), 22px);
+  text-wrap: balance;
+}
+#arena-dialog:has(.rules-guide, .dialog-card) #dialog-description,
+.rules-guide h3,
+.rules-guide summary {
+  text-wrap: balance;
+}
+#arena-dialog:has(.rules-guide, .dialog-card) .dialog-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+  padding: 14px 0;
+}
+#arena-help .dialog-actions,
+#arena-dialog:has(.rules-guide, .dialog-card) .dialog-actions {
+  /* Let the footer scroll out of the way when it would cover the text. */
+  bottom: min(calc(0px - var(--reading-padding)), calc(var(--visible-height, 100vh) - 140px));
+  padding: 8px var(--reading-padding);
+  margin: 0 calc(0px - var(--reading-padding)) calc(0px - var(--reading-padding));
+  background: var(--panel-solid);
+  border-top: 1px solid var(--line-2);
+}
+#arena-help .dialog-actions button,
+#arena-dialog:has(.rules-guide, .dialog-card) .dialog-actions button {
+  min-height: 36px;
+  padding: 8px clamp(6px, calc(var(--frame-viewport-width, 100vw) / 18), 18px);
+  max-width: 100%;
+}
+.dialog-card p {
+  color: var(--soft);
+}
+.rules-guide summary {
+  padding-block: 4px;
+}
+#arena-help {
+  width: min(480px, calc(var(--frame-viewport-width, 100vw) - 12px));
+}
+#arena-help-text {
+  font-size: 14px;
+  color: var(--soft);
+  margin: 12px 0;
+  white-space: pre-line;
+  line-height: 1.7;
+}
+#arena-help-title:focus-visible {
+  outline: 2px solid var(--selected-color);
+  outline-offset: 1px;
+  border-radius: 4px;
+}

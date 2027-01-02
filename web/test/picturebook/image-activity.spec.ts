@@ -1,4 +1,11 @@
-import { setControlChecked } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -167,6 +174,60 @@ async function chooseLinkedSize(page: Page | Locator, mode: SizeCapability['mode
 }
 
 test.describe.configure({ mode: 'serial' });
+test('changing accounts between quote and submission cannot charge the next artist', async ({
+  browser,
+}) => {
+  const original = await context(browser);
+  const next = await context(browser, 1);
+  const editor = await context(browser);
+  const snapshot = async () => {
+    const values = [];
+    for (const owner of [original, next]) {
+      for (const path of ['/wallet', '/tasks?page_size=20']) {
+        const response = await api(owner, base + path);
+        expect(response.status()).toBe(200);
+        values.push(await response.json());
+      }
+    }
+    return values;
+  };
+  try {
+    const page = await editor.newPage();
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const prompt = page.getByRole('textbox', { name: /^Prompt/ });
+    await prompt.fill('draft for the first account');
+    const before = await snapshot();
+    const calls: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === base + '/tasks') {
+        calls.push(request.headers()['x-expected-user-id'] ?? '');
+      }
+    });
+    await page.route(
+      '**' + base + '/quote',
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await editor.addCookies(await next.cookies(fixture().user_url + base));
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    const submission = page.waitForResponse(fixture().user_url + base + '/tasks');
+    await page.getByRole('button', { name: 'Reserve currency and join queue' }).click();
+    expect((await submission).status()).toBe(409);
+    await expect(page.getByRole('heading', { name: 'Your account changed' })).toBeVisible();
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(prompt).toHaveValue('');
+    expect(calls).toEqual([fixture().users[0].id]);
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    await editor.close();
+    await next.close();
+    await original.close();
+  }
+});
+
 test('editing a draft while its real quote is in flight leaves the queue and wallet untouched', async ({
   browser,
 }) => {
@@ -348,6 +409,20 @@ test('real queue cancellation and partial success retain exact accounting and br
     await page.setViewportSize({ width: 390, height: 844 });
     await noHorizontalOverflow(page);
     await preview(page, 'user-wait-queued-en-390.png');
+    await withEnlargedView(page, 320, 'page', async () => {
+      await noHorizontalOverflow(page);
+      const cancel = details(page).getByRole('button', { name: 'Cancel and refund reservation' });
+      await expectControlsInFrame(cancel, '.card');
+      await expectWholeWords(cancel);
+    });
+    // A viewport that is wide in pixels can still be too narrow for two panels.
+    await withEnlargedView(page, 1024, 'text', async () => {
+      await expectControlsInFrame(page.locator('.picturebook-checkout'), '.picturebook-main');
+      await expectControlsInFrame(
+        page.locator('.limited-exchange-footer'),
+        '.limited-exchange-main',
+      );
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.clock.resume();
     const admin = await context(browser, 0, 'en', true);
@@ -630,6 +705,23 @@ test('real administrator editor and narrow bilingual user pages preserve role an
       ).status(),
     ).toBe(404);
     await preview(page, 'admin-settings-en.png');
+    await withEnlargedView(page, 320, 'page', async () => {
+      const modelPicker = page.getByLabel('Choose a model to configure');
+      const label = modelPicker.locator('..').locator('.nb-wrapping-select__label');
+      await expect(label).toContainText(current.upstream_model_id);
+      await expect(label).toContainText(current.enabled ? 'Enabled' : 'Not enabled');
+      await expectControlsInFrame(label, '.nb-field');
+      await modelPicker.focus();
+      await expect(modelPicker).toBeFocused();
+      await expectControlsInFrame(
+        page.getByRole('button', { name: 'Refresh model catalog' }),
+        '.nb-panel',
+      );
+      await expectControlsInFrame(
+        page.locator('.picturebook-catalog-list button:visible'),
+        '.picturebook-catalog-list',
+      );
+    });
   } finally {
     await admin.close();
   }
@@ -665,10 +757,74 @@ test('real administrator editor and narrow bilingual user pages preserve role an
         expect([401, 403]).toContain(result.status());
       }
       await checkPrivacy();
-      if (index === 0) await preview(page, 'user-form-zh-390.png');
+      if (index === 0) {
+        await preview(page, 'user-form-zh-390.png');
+        const exchange = page.getByRole('button', { name: '确认兑换', exact: true });
+        await expectSingleLineActions(exchange);
+        await withEnlargedView(page, 320, 'page', async () => {
+          await expectSingleLineActions(exchange);
+          const modelPicker = page.getByRole('combobox', { name: '图像模型' });
+          const label = modelPicker.locator('..').locator('.nb-wrapping-select__label');
+          await expect(label).toHaveText(modelName);
+          await expectControlsInFrame(label, '.nb-field');
+          await modelPicker.focus();
+          await expect(modelPicker).toBeFocused();
+          await expectWholeWords(page.locator('.picturebook-form summary'), '高级参数');
+        });
+      }
     } finally {
       await user.close();
     }
+  }
+});
+
+test('the catalog keeps keyboard browsing separate from opening a model', async ({ browser }) => {
+  const admin = await context(browser, 0, 'en', true);
+  try {
+    const page = await admin.newPage();
+    await page.goto(fixture().admin_url + '/limited-activities?activity=picture-book');
+    await page.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+    const picker = page.getByLabel('Choose a model to configure');
+    const editor = page.getByRole('group', { name: 'Edit model', exact: true });
+    await expect(picker.locator('option')).toHaveCount(6);
+    const values = await picker
+      .locator('option')
+      .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
+    const browse = async (key: string, index: number) => {
+      await page.keyboard.press(key);
+      await expect(picker).toHaveValue(values[index]);
+      // Selection used to move focus on the next frame, before another key could reach it.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(picker).toBeFocused();
+    };
+    await picker.focus();
+    await browse('ArrowDown', 1);
+    await browse('ArrowDown', 2);
+    await browse('End', 5);
+    await browse('ArrowUp', 4);
+    await page.keyboard.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(picker).toHaveValue(values[4]);
+    await picker.focus();
+    await picker.selectOption(values[1]);
+    await expect(editor).toBeFocused();
+    const paper = page.getByRole('textbox', { name: 'Sketch paper per image', exact: true });
+    await paper.fill('187');
+    await picker.focus();
+    await page.keyboard.press('ArrowDown');
+    const keep = page.getByRole('button', { name: 'Keep draft and switch' });
+    await expect(keep).toBeVisible();
+    await expect(picker).toHaveValue(values[1]);
+    await page.getByRole('button', { name: 'Continue editing' }).click();
+    await expect(editor).toBeFocused();
+    await expect(paper).toHaveValue('187');
+  } finally {
+    await admin.close();
   }
 });
 
@@ -711,7 +867,7 @@ test('real linked size editors preserve drafts and quote all four modes without 
       await editor.getByLabel('Brushes per image', { exact: true }).fill('1');
       await setControlChecked(editor.getByLabel('Make this model available'), true);
       if (!(await editor.getByRole('button', { name: 'Add tier price', exact: true }).isVisible()))
-        await editor.getByText('Optional size prices', { exact: true }).click();
+        await clickDisclosure(editor.getByText('Optional size prices', { exact: true }));
       if (hasTier) {
         await page.getByRole('button', { name: 'Add tier price', exact: true }).click();
         await editor.getByLabel('Tier sketch paper 1').fill('4');
@@ -725,7 +881,9 @@ test('real linked size editors preserve drafts and quote all four modes without 
       await editor.getByLabel('Price height 1').fill('768');
       await editor.getByLabel('Size sketch paper 1').fill('7');
       await editor.getByLabel('Size brushes 1').fill('3');
-      await editor.getByText('Try parameters and prices (no charge)', { exact: true }).click();
+      await clickDisclosure(
+        editor.getByText('Try parameters and prices (no charge)', { exact: true }),
+      );
       if (capability.mode === 'resolution_ratio_grid') {
         await expect(editor.getByLabel('Aspect ratio', { exact: true })).toHaveValue('4:3');
         await expect(
@@ -1016,7 +1174,7 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
     const path = '/api/endpoints/' + endpoint.id + '/request-adaptation';
     const page = await owner.newPage();
     await page.goto(fixture().user_url + '/endpoints/' + endpoint.id);
-    await page.getByText('Request rewriting (advanced)', { exact: true }).click();
+    await clickDisclosure(page.getByText('Request rewriting (advanced)', { exact: true }));
     const fixed = page.getByRole('group', {
       name: 'Headers added to requests',
       exact: true,
@@ -1050,7 +1208,7 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
     expect(await receipt.text()).not.toContain('synthetic-private-header');
     await expect(fixed.getByText('Saved value is hidden')).toBeVisible();
     await page.reload();
-    await page.getByText('Request rewriting (advanced)', { exact: true }).click();
+    await clickDisclosure(page.getByText('Request rewriting (advanced)', { exact: true }));
     await expect(fixed.getByText('Saved value is hidden')).toBeVisible();
     await expect(protection).toHaveValue('whole');
     await fixed.getByRole('combobox', { name: 'Edit', exact: true }).selectOption('replace');
@@ -1181,5 +1339,42 @@ test('exchange checks the displayed price and recovers the same receipt across p
     if ((await readConfig()).module_config.paper_price !== original) await price(original);
     await admin.close();
     await user.close();
+  }
+});
+
+test('a history filter cannot mix a later purchase with the first wallet', async ({ browser }) => {
+  const oldPage = await context(browser);
+  const buyer = await context(browser, 1);
+  try {
+    const result = await api(buyer, base + '/exchange', 'POST', {
+      asset: 'sketch_paper',
+      quantity: '7',
+      expected_unit_price: '1000',
+    });
+    expect(result.status()).toBe(200);
+    const wallet = (await result.json()).wallet as ActivityWallet;
+    const page = await oldPage.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/credits');
+    const direction = page.getByRole('combobox', { name: 'Money in / out' });
+    const table = page.locator('.credit-history__table');
+    await expect(table).toBeVisible();
+    await expect(table).not.toContainText('7,000');
+    await oldPage.addCookies(await buyer.cookies(fixture().user_url + base));
+    const filtered = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/credits/history',
+    );
+    await direction.selectOption('expense');
+    expect((await filtered).status()).toBe(409);
+    await expect(page.getByRole('heading', { name: 'Your account changed' })).toBeVisible();
+    await expect(table).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(table).toContainText('7,000');
+    await expect(
+      page.locator('.credit-history__overview').getByText(wallet.sketch_paper, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await buyer.close();
+    await oldPage.close();
   }
 });

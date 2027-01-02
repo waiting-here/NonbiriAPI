@@ -17,6 +17,10 @@
   width: 100%;
   min-width: 0;
 }
+.mfa-setup .nb-fold > summary {
+  padding-inline: min(var(--nb-space-5), 4%);
+  gap: min(var(--nb-space-3), 3%);
+}
 .mfa-qr {
   width: 14rem;
   height: auto;
@@ -50,7 +54,7 @@
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-  padding-inline: var(--nb-page-gutter);
+  padding-inline: min(var(--nb-page-gutter), 4%);
 }
 
 .mfa-shell .nb-public-shell__main {

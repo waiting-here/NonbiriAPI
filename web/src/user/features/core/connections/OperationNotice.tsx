@@ -6,7 +6,7 @@ import { CoreErrorPanel } from '../components';
 import type { OperationOutcome } from '@shared/operations/useRetainedOperation';
 import type { ResourceStatus } from '../resourceOperation';
 
-interface ConnectionOperation {
+export interface ConnectionOperation {
   error: unknown;
   refreshError: unknown;
   outcome: OperationOutcome;

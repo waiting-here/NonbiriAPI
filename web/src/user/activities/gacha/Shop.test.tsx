@@ -218,3 +218,37 @@ it('keeps doubled prices exact beyond safe JSON-number balance limits', () => {
   expect(row.getByTitle('18,014,398,509,481,982 N 碎片')).toBeVisible();
   expect(row.getByRole('button', { name: '碎片不足' })).toBeDisabled();
 });
+
+it('keeps a single message visible after the player leaves a pending offer', () => {
+  const state = gachaSnapshot();
+  state.fragments.SSR = 50;
+  const act = vi.fn();
+  const show = (pending: boolean) => (
+    <Shop
+      state={state}
+      english
+      act={act}
+      busy={pending}
+      inspect={vi.fn()}
+      feedback={
+        pending
+          ? { product: 'ticket-ssr-unlimited', content: <div role="alert">Check offer</div> }
+          : undefined
+      }
+    />
+  );
+  const view = render(show(false));
+  const ssr = screen.getByRole('region', { name: 'SSR shard exchange' });
+  fireEvent.click(within(ssr).getByRole('button', { name: 'Exchange unlimited' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Card collection' }));
+  view.rerender(show(true));
+  expect(screen.getByRole('alert')).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(within(ssr).queryByRole('alert')).toBeNull();
+  view.rerender(show(false));
+  fireEvent.click(within(ssr).getByRole('button', { name: 'Exchange unlimited' }));
+  view.rerender(show(true));
+  expect(within(ssr).getByRole('alert')).toBeVisible();
+  expect(act).toHaveBeenCalledTimes(2);
+});

@@ -119,6 +119,40 @@ func browseCalls(service *Service, user int64) map[string]func(context.Context) 
 	}
 }
 
+func TestBrowseValidatesDistinctRolePoliciesWithinEachSnapshot(t *testing.T) {
+	service, user := newCatalogSuccessFixture(t, 8, 0)
+	set := func(id int, name string) {
+		t.Helper()
+		result, err := service.db.Exec(`UPDATE charity_models SET role_policy=json_object(
+			'default_action','native','rules',json_object(?,'user')) WHERE id=?`, name, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			t.Fatalf("updated %d models: %v", n, err)
+		}
+	}
+	check := func(want error) {
+		t.Helper()
+		calls := browseCalls(service, user)
+		for _, name := range []string{"models", "capability"} {
+			if err := calls[name](t.Context()); !errors.Is(err, want) {
+				t.Fatalf("%s: got %v, want %v", name, err, want)
+			}
+		}
+	}
+	for id := 2; id <= 8; id += 2 {
+		set(id, "extra")
+	}
+	check(nil)
+	// SQLite's trim leaves non-breaking spaces intact. The role policy
+	// decoder rejects them at either edge, even for a later, similar row.
+	set(8, "extra\u00a0")
+	check(ErrInvariant)
+	set(8, "extra")
+	check(nil)
+}
+
 func TestBrowseSQLCallsStayBoundedAsModelsGrow(t *testing.T) {
 	counts := map[string]int64{}
 	for _, count := range []int{1, 50} {

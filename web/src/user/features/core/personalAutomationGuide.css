@@ -1,5 +1,35 @@
 .personal-automation-guide {
   min-width: 0;
+  container: automation-guide / inline-size;
+}
+@container automation-guide (width < 32rem) {
+  .api-access-page .personal-automation-guide .core-copy-value {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .personal-automation-guide h4 {
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+}
+@container automation-guide (width < 12rem) {
+  .personal-automation-guide > .nb-fold > .nb-fold__body {
+    padding-inline: 3%;
+  }
+}
+@container automation-guide (width < 14rem) {
+  .personal-automation-guide .core-copy-value__button {
+    max-width: 100%;
+    min-width: 0;
+    font-size: min(1rem, 18px);
+    padding-inline: 0.35em;
+    white-space: normal;
+  }
+}
+@container automation-guide (width < 9rem) {
+  .personal-automation-guide .core-mono {
+    font-size: min(1rem, 18px);
+  }
 }
 .personal-automation-guide .core-copy-value {
   align-items: flex-start;

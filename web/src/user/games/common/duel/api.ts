@@ -155,6 +155,7 @@ export function useDuel<V, F, P, S, L, A>(
   const inFlight = useRef(false);
   const retained = useRef<{ intent: DuelIntent; key: string } | null>(null);
   const [pending, setPending] = useState(false);
+  const [retryingRead, setRetryingRead] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [uncertain, setUncertain] = useState(false);
   const [intentKind, setIntentKind] = useState<DuelIntent['kind'] | null>(null);
@@ -187,6 +188,23 @@ export function useDuel<V, F, P, S, L, A>(
   return {
     query,
     refresh,
+    retryingRead,
+    retryRead: () => {
+      // Subscribe the table only to manual retries. A poll starting or
+      // finishing should not redraw the entire arena for a hidden control.
+      if (
+        inFlight.current ||
+        retryingRead ||
+        client.getQueryState(duelKeys.state(codec.game))?.fetchStatus === 'fetching'
+      )
+        return;
+      setRetryingRead(true);
+      void Promise.allSettled([refetch({ cancelRefetch: false }), refreshWallets?.()]).finally(
+        () => {
+          setRetryingRead(false);
+        },
+      );
+    },
     pending,
     error,
     uncertain,

@@ -153,12 +153,9 @@ function mount(search: string, name = 'one', nested = false) {
 }
 
 function mountWithState(search: string, state: unknown) {
-  const router = createMemoryRouter(
-    [{ path: '*', element: <StateProbe /> }],
-    {
-      initialEntries: [{ pathname: '/list', search: `?${search}`, state }],
-    },
-  );
+  const router = createMemoryRouter([{ path: '*', element: <StateProbe /> }], {
+    initialEntries: [{ pathname: '/list', search: `?${search}`, state }],
+  });
   render(
     <StrictMode>
       <RouterProvider router={router} />
@@ -258,6 +255,18 @@ describe('shared URL control updates', () => {
       fireEvent.click(view.getByRole('button', { name: 'Increment' }));
     });
     await waitFor(() => expect(Object.fromEntries(params())).toEqual({ tab: 'other', count: '1' }));
+  });
+
+  it('does not carry a pending edit into another action after an immediate Back', async () => {
+    const view = mount('q=original');
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Filter' }));
+      fireEvent.click(view.getByRole('button', { name: 'Back' }));
+    });
+    expect(params().get('q')).toBe('original');
+    fireEvent.click(view.getByRole('button', { name: 'Increment' }));
+    await waitFor(() => expect(params().get('count')).toBe('1'));
+    expect(params().get('q')).toBe('original');
   });
 
   it('takes the restored location as authority after external navigation and history changes', async () => {

@@ -450,6 +450,7 @@ export const duelCopyKeys = {
   'likes.unavailable': 'user.games.duel.likes.unavailable',
   'likes.name': 'user.games.duel.likes.name',
   'likes.saveName': 'user.games.duel.likes.saveName',
+  'likes.nameDraft': 'user.games.duel.likes.nameDraft',
   'likes.clearName': 'user.games.duel.likes.clearName',
   'likes.useUpTo20CharactersWithoutLine': 'user.games.duel.likes.useUpTo20CharactersWithoutLine',
   'likes.mode': 'user.games.duel.likes.mode',
@@ -490,6 +491,7 @@ export const duelCopyKeys = {
   'likes.readingDoesNotPauseALiveGame': 'user.games.duel.likes.readingDoesNotPauseALiveGame',
   'likes.guideNavigation': 'user.games.duel.likes.guideNavigation',
   'likes.findAnEntry': 'user.games.duel.likes.findAnEntry',
+  'likes.noMatchingEntries': 'user.games.duel.likes.noMatchingEntries',
   'likes.backToPreviousEntry': 'user.games.duel.likes.backToPreviousEntry',
   'likes.skillVersion': 'user.games.duel.likes.skillVersion',
   'likes.baseCostsAndUses': 'user.games.duel.likes.baseCostsAndUses',
@@ -1080,6 +1082,7 @@ export const duelCopyKeys = {
   'likes.tutorialLocalPractice': 'user.games.duel.likes.tutorialLocalPractice',
   'likes.noSiteCreditsSpentOrEarned': 'user.games.duel.likes.noSiteCreditsSpentOrEarned',
   'likes.skipTutorial': 'user.games.duel.likes.skipTutorial',
+  'likes.showAction': 'user.games.duel.likes.showAction',
   'likes.thisTutorialDoesNotMatchTheCurrent':
     'user.games.duel.likes.thisTutorialDoesNotMatchTheCurrent',
   'likes.round10': 'user.games.duel.likes.round10',
@@ -1108,7 +1111,7 @@ export const duelCopyKeys = {
   'ranking.anonymousAngler': 'user.games.duel.ranking.anonymousAngler',
   'ranking.allTimeDonationCreditsIncludingAdministratorAdjustments':
     'user.games.duel.ranking.allTimeDonationCreditsIncludingAdministratorAdjustments',
-  'ranking.acrossAllSixGames': 'user.games.duel.ranking.acrossAllSixGames',
+  'ranking.acrossRankedGames': 'user.games.duel.ranking.acrossRankedGames',
   'ranking.inPondFishing': 'user.games.duel.ranking.inPondFishing',
   'ranking.inBiddingDuel': 'user.games.duel.ranking.inBiddingDuel',
   'ranking.inBlackjack': 'user.games.duel.ranking.inBlackjack',

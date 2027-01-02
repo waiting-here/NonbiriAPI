@@ -118,7 +118,58 @@ it('keeps an active-match replay through snapshots, resumes play on return and s
   };
   const active = { ...snapshot, home: { current, latestResult: result } };
   dispatch({ type: 'snapshot', snapshot: active });
-  dispatch({ type: 'replay', replay: { result, initial: view, rounds: [] } });
+  const history = document.getElementById('platform-history')!;
+  const request = () => posted.mock.calls.at(-1)![0];
+  const table = document.getElementById('arena-dialog')!;
+  const action = (name: string) =>
+    Array.from(table.querySelectorAll('button')).find((button) => button.textContent === name)!;
+  history.click();
+  const old = request().requestID;
+  expect(table).toHaveAttribute('open');
+  action('关闭').click();
+  history.click();
+  const first = request().requestID;
+  expect(first).not.toBe(old);
+  dispatch({ type: 'read-error', requestID: old, message: 'Stale' });
+  expect(table).not.toHaveTextContent('Stale');
+  const page = {
+    items: [{ ...result, scores: [2, 0], terminalAt: 1700000000 }],
+    nextCursor: 'next',
+  };
+  dispatch({ type: 'history', requestID: first, page });
+  const next = action('下一页');
+  next.focus();
+  next.click();
+  const more = request().requestID;
+  expect(next).toHaveAttribute('aria-busy', 'true');
+  next.click();
+  action('回放').click();
+  expect(request().requestID).toBe(more);
+  dispatch({ type: 'read-error', requestID: more, message: 'Missing page' });
+  expect(table).toHaveTextContent('Missing page');
+  expect(table).toHaveTextContent('胜利');
+  expect(document.activeElement).toBe(next);
+  next.click();
+  expect(request().cursor).toBe('next');
+  dispatch({
+    type: 'history',
+    requestID: request().requestID,
+    page: { ...page, nextCursor: null },
+  });
+  expect(table.contains(document.activeElement)).toBe(true);
+  expect(table).not.toHaveTextContent('Missing page');
+  const watch = action('回放');
+  watch.click();
+  dispatch({ type: 'read-error', requestID: request().requestID, message: 'Replay failed' });
+  expect(table).toHaveTextContent('Replay failed');
+  expect(table).toHaveTextContent('胜利');
+  watch.click();
+  expect(request().id).toBe(result.id);
+  dispatch({
+    type: 'replay',
+    requestID: request().requestID,
+    replay: { result, initial: view, rounds: [] },
+  });
   dispatch({ type: 'snapshot', snapshot: { ...active, remaining: 19 } });
   expect(document.querySelector('.platform-replay-controls')).not.toBeNull();
   expect(document.getElementById('battle-status')!.textContent).toContain('回放');

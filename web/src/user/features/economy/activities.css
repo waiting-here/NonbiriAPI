@@ -1,8 +1,157 @@
+/* The list can replace a shorter activity page at its saved scroll offset. */
+main:has(.economy-activities-page[data-restoring]) {
+  overflow-anchor: none;
+}
+/* Each section has its own inline size container. Leave enough space for
+   whole words, also on the padded headings used over artwork. */
+.economy-activities-page > section > .nb-section-head h2 {
+  text-wrap: balance;
+}
+.economy-activities-page > .attendance-section > .nb-section-head p:has(wbr),
+.economy-activities-page
+  .limited-entry:not(.gacha-pool-entry)
+  :is(h3, p, .limited-entry__action):has(wbr) {
+  word-break: keep-all;
+}
+@container (width < 18rem) {
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 26px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 19px);
+  }
+}
+@container (width < 210px) {
+  html[data-appearance]:not([data-appearance='default'])
+    .economy-activities-page
+    > section
+    > .nb-section-head {
+    padding-inline: min(var(--nb-space-3), 5%);
+  }
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 20px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+}
+@container (width < 158px) {
+  .economy-activities-page > section > .nb-section-head h2 {
+    font-size: min(var(--nb-font-size-lg), 16px);
+  }
+  .economy-activities-page > .attendance-section > .nb-section-head p {
+    font-size: min(var(--nb-font-size-sm), 14px);
+  }
+}
+@container (width < 118px) {
+  .economy-activities-page > .attendance-section > .nb-section-head p:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 13px);
+  }
+}
+@container limited-list (width < 18rem) {
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__copy {
+    font-size: min(1rem, var(--activity-copy, 22px));
+  }
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head h3 {
+    font-size: min(var(--nb-font-size-xl), var(--activity-name, 26px));
+    text-wrap: balance;
+  }
+  .limited-entry:not(.gacha-pool-entry) :is(.limited-entry__action, .limited-entry__next) {
+    font-size: min(var(--nb-font-size-sm), var(--activity-hint, 19px));
+    text-wrap: balance;
+  }
+}
+@container limited-list (width < 210px) {
+  .limited-entry:not(.gacha-pool-entry) {
+    --activity-name: 21px;
+    --activity-copy: 17px;
+    --activity-hint: 16px;
+  }
+}
+@container limited-list (width < 158px) {
+  .limited-entry:not(.gacha-pool-entry) {
+    --activity-name: 18px;
+    --activity-copy: 14px;
+    --activity-hint: 14px;
+  }
+}
+.limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge span:has(wbr) {
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@container (width < 125px) {
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge,
+  .economy-activity-card .card-title-row .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 13px);
+    padding-inline: 0.2em;
+    gap: 0.2em;
+  }
+  .limited-entry:not(.gacha-pool-entry) .limited-entry__head .nb-badge::before,
+  .economy-activity-card .card-title-row .nb-badge::before {
+    width: 0.45em;
+    height: 0.45em;
+  }
+}
 .economy-permanent-section {
   container: permanent-activities / inline-size;
   display: grid;
   gap: var(--nb-space-4);
   min-width: 0;
+}
+@container permanent-activities (width < 7rem) {
+  .economy-permanent-section > .nb-section-head {
+    margin-bottom: 0;
+  }
+}
+.economy-read-state .nb-note {
+  align-items: center;
+  font-size: min(var(--nb-font-size-md), 18px);
+}
+.economy-read-state .nb-note > .nb-btn {
+  min-height: min(2.75rem, 44px);
+}
+:is(.economy-stream-state, .economy-read-state) {
+  min-width: 0;
+}
+.economy-permanent-section > .nb-note > div:lang(zh):has(wbr),
+:is(.economy-stream-state, .economy-read-state) .nb-note > div:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container permanent-activities (width < 17rem) {
+  .economy-permanent-section > .nb-note,
+  :is(.economy-stream-state, .economy-read-state) .nb-note {
+    gap: min(var(--nb-space-2), 8px);
+    padding: min(0.65rem, 8px) 4%;
+    font-size: min(1rem, 17px);
+    line-height: 1.35;
+  }
+  :is(.economy-stream-state, .economy-read-state) .nb-note > .nb-btn {
+    flex-basis: 100%;
+    min-height: min(2.75rem, 44px);
+    padding: min(0.5rem, 7px) 4%;
+    font-size: min(1rem, 18px);
+  }
+}
+@container permanent-activities (width < 158px) {
+  .economy-permanent-section > .nb-note {
+    border-radius: min(var(--nb-radius-md), 10px);
+    text-wrap: balance;
+    font-size: min(1rem, 14px);
+  }
+  :is(.economy-stream-state, .economy-read-state) .nb-note {
+    padding: 4px 2%;
+    gap: 4px;
+    font-size: min(1rem, 14px);
+  }
+  .economy-permanent-section > .nb-note > .nb-note__icon,
+  :is(.economy-stream-state, .economy-read-state) .nb-note > .nb-note__icon {
+    display: none;
+  }
+  :is(.economy-stream-state, .economy-read-state) .nb-note > .nb-btn {
+    font-size: inherit;
+    min-height: min(2.75rem, 36px);
+    padding-block: 4px;
+  }
 }
 .economy-activities-page .economy-activities-grid {
   display: grid;
@@ -16,7 +165,8 @@
   display: contents;
 }
 .activity-slot.is-available > summary {
-  display: none;
+  /* Never revive the closed-state label when compact folds change layout. */
+  display: none !important;
 }
 .activity-slot > .nb-fold__body {
   padding: 0;
@@ -27,6 +177,12 @@
 }
 .activity-slot:not(.is-available) {
   align-self: start;
+}
+.activity-slot > summary .nb-fold__title strong {
+  text-wrap: balance;
+}
+.activity-slot > summary .nb-fold__title strong:has(wbr) {
+  word-break: keep-all;
 }
 .activity-slot__body > .card {
   margin: 0;
@@ -47,6 +203,20 @@
     overflow-wrap: anywhere;
   }
 }
+@container permanent-activities (width < 158px) {
+  .activity-slot:not(.is-available) > summary {
+    gap: 4px;
+    padding: min(0.625rem, 10px) 4%;
+  }
+  .activity-slot:not(.is-available) > summary::after {
+    width: min(0.55rem, 9px);
+    height: min(0.55rem, 9px);
+  }
+  .activity-slot > summary .nb-badge {
+    padding-inline: 0.2em;
+    gap: 0.2em;
+  }
+}
 .economy-activities-page .loan-card {
   grid-column: 1 / -1;
 }
@@ -60,6 +230,25 @@
 .economy-activity-card .card-title-row {
   flex-wrap: wrap;
 }
+.economy-activity-card .card-title-row h2:has(wbr) {
+  word-break: keep-all;
+}
+.economy-activity-card .card-title-row h2,
+:is(.economy-thursday-card, .economy-thursday-preview, .economy-thursday-result) > h3 {
+  text-wrap: balance;
+}
+@container activity-card (width < 8rem) {
+  /* Keep the weekday together. WebKit can count page zoom again in cqi. */
+  .economy-activity-card .card-title-row h2 {
+    font-size: min(var(--nb-font-size-lg), 32cqi, 32px);
+  }
+  .economy-activity-card .card-title-row h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 19cqi, 20px);
+  }
+  :is(.economy-thursday-card, .economy-thursday-preview, .economy-thursday-result) > h3:lang(en) {
+    font-size: min(1rem, 21cqi, 20px);
+  }
+}
 .economy-activity-card .card-title-row > * {
   max-inline-size: 100%;
   white-space: normal;
@@ -67,9 +256,100 @@
 .economy-activities-page .economy-activity-card > :is(p, h3, .card-title-row) {
   margin-block: 0;
 }
-.economy-activities-page .economy-activity-card > .nb-form-actions {
+.economy-activity-card > p:has(wbr),
+.economy-activity-card .nb-fold--plain .nb-fold__body > p:has(wbr),
+.economy-thursday-result > p:has(wbr),
+.economy-activity-card .economy-stat-grid > section > span:has(wbr) {
+  word-break: keep-all;
+}
+.economy-activity-card > p:not(.economy-notice, .economy-entry-total),
+.economy-activity-card .nb-fold--plain .nb-fold__body > p,
+.economy-thursday-result > p {
+  text-wrap: pretty;
+}
+.economy-activity-card > .inline-notice,
+.economy-thursday-result > .inline-notice {
+  text-wrap: balance;
+}
+@container activity-card (width < 9rem) {
+  .economy-activity-card > p:not(.economy-notice, .economy-entry-total),
+  .economy-activity-card .nb-fold--plain .nb-fold__body > p,
+  .economy-thursday-result > .eyebrow {
+    font-size: min(1rem, 19px);
+  }
+}
+@container activity-card (width < 158px) {
+  .economy-activity-card > p:not(.economy-notice, .economy-entry-total),
+  .economy-activity-card .nb-fold--plain .nb-fold__body > p,
+  .economy-thursday-result > .eyebrow {
+    font-size: min(1rem, 15px);
+  }
+  .economy-welfare-card > .muted time {
+    display: block;
+  }
+}
+.economy-activity-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-3);
+  min-width: 0;
   margin-top: auto;
-  padding-top: var(--nb-space-2);
+}
+:is(.economy-stream-state, .economy-read-state) .nb-btn[aria-busy='true'],
+.economy-activity-actions .nb-btn[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.75;
+}
+.economy-activity-actions:empty {
+  display: none;
+}
+.economy-activity-actions :is(.economy-notice, .nb-btn):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container activity-card (width < 17rem) {
+  .economy-activity-actions {
+    gap: min(var(--nb-space-2), 8px);
+  }
+  .economy-activity-card .inline-notice {
+    padding: min(0.6rem, 8px) 4%;
+    border-radius: min(var(--nb-radius-md), 10px);
+    font-size: min(0.95rem, 17px);
+    line-height: 1.35;
+  }
+  .economy-activity-actions .nb-form-actions {
+    padding-top: 0;
+  }
+  .economy-activity-actions .nb-form-actions__buttons {
+    gap: min(var(--nb-space-2), 8px);
+  }
+  .economy-activity-actions .nb-form-actions__buttons .nb-btn {
+    min-height: min(2.75rem, 44px);
+    /* Include both insets in the button's intrinsic width. */
+    padding: min(0.5rem, 7px) min(4cqi, 0.55em);
+    font-size: min(1rem, 18px);
+  }
+}
+@container activity-card (width < 158px) {
+  .economy-activity-actions {
+    gap: 4px;
+  }
+  .economy-entry-total {
+    font-size: min(1rem, 15px);
+  }
+  .economy-entry-total:lang(zh):has(wbr) {
+    word-break: keep-all;
+  }
+  .economy-activity-card .inline-notice {
+    font-size: min(1rem, 14px);
+    line-height: 1.2;
+    padding: 3px 2%;
+  }
+  .economy-activity-actions .nb-form-actions__buttons .nb-btn {
+    min-height: min(2.75rem, 35px);
+    padding: 4px 2cqi;
+    font-size: min(1rem, 14px);
+    line-height: 1.2;
+  }
 }
 .economy-activities-page .economy-stat-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -115,6 +395,98 @@
   .economy-activity-card .economy-countdown strong {
     white-space: normal;
     font-size: clamp(1rem, 17cqi, var(--nb-font-size-xl));
+  }
+}
+/* Nested card padding can crowd out even a zero balance and its unit. */
+@container permanent-activities (width < 22rem) {
+  .economy-activities-page .activity-slot__body > .economy-activity-card {
+    padding-inline: 4%;
+  }
+}
+@container activity-card (width < 16rem) {
+  .economy-thursday-card .economy-countdown small,
+  .economy-thursday-preview p:has(> time) {
+    font-size: min(1em, 20px);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-thursday-card .economy-countdown small,
+  .economy-thursday-preview p:has(> time) {
+    font-size: min(1em, 14px);
+  }
+}
+@container activity-card (width < 14rem) {
+  .economy-thursday-card .economy-literature {
+    padding: min(5%, var(--nb-space-4));
+    border-inline-start-width: min(0.25rem, 4px);
+    font-size: min(1em, 20px);
+  }
+  .economy-thursday-card .economy-literature table {
+    font-size: min(1em, 0.88rem);
+  }
+  .economy-thursday-card .economy-literature th {
+    font-size: min(1em, 0.76rem);
+  }
+  .economy-thursday-card .economy-literature :is(th, td) {
+    min-width: min(8rem, 5.5em);
+    padding-inline: 0.4em;
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-thursday-card .economy-literature {
+    font-size: min(1em, 16px);
+  }
+  .economy-thursday-card .economy-literature :is(ol, ul) {
+    padding-inline-start: 0;
+    list-style-position: inside;
+    text-wrap: balance;
+  }
+  .economy-thursday-card .economy-literature :is(th, td) {
+    min-width: 4.5em;
+  }
+}
+@container activity-card (width < 13rem) {
+  .economy-activity-card .economy-thursday-result {
+    padding-inline: 2%;
+  }
+  .economy-activities-page .economy-stat-grid > section {
+    padding-inline: 3%;
+  }
+  .economy-activities-page .economy-stat-grid > section > strong {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 20px);
+  }
+}
+@container activity-card (width < 7.5rem) {
+  .economy-activity-card .economy-countdown {
+    padding-inline: 3%;
+  }
+  .economy-activity-card .economy-countdown strong,
+  .economy-activity-card .economy-countdown > span,
+  .economy-activities-page .economy-stat-grid > section > strong {
+    font-size: min(1rem, 23px);
+  }
+}
+@container activity-card (width < 155px) {
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .economy-activity-card .economy-countdown strong,
+  .economy-activity-card .economy-countdown > span {
+    font-size: min(1rem, 18px);
+  }
+}
+@container activity-card (width < 119px) {
+  .economy-activities-page .economy-stat-grid > section > strong {
+    font-size: min(1rem, 20px);
+  }
+  .economy-activities-page .economy-stat-grid > section > span:lang(en) {
+    font-size: min(var(--nb-font-size-sm), 14px);
   }
 }
 .economy-activities-page .nb-fold > summary,
@@ -173,6 +545,10 @@
     flex-flow: row wrap;
     align-items: center;
     gap: var(--nb-space-2);
+  }
+  .economy-activities-page .nb-page-header__lead {
+    flex-basis: max-content;
+    max-width: 100%;
   }
   .economy-activities-page .nb-page-header__description {
     display: none;

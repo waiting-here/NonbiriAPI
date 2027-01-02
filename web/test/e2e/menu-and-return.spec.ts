@@ -1,3 +1,4 @@
+import { withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -67,6 +68,19 @@ for (const width of [1024, 390]) {
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(menu).toBeHidden();
+    if (width === 390) {
+      await withEnlargedView(page, 320, 'both', async () => {
+        await trigger.evaluate((button) =>
+          button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        );
+        await trigger.click();
+        await expect(remove).toBeVisible();
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+        expect(writes).toBe(0);
+      });
+    }
     await trigger.click();
     await remove.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();

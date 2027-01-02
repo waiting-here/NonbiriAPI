@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/httpmw"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 )
 
@@ -180,6 +181,7 @@ func (r *Runtime) oauthCallback(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordStateCheck, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -193,6 +195,7 @@ func (r *Runtime) oauthCallback(w http.ResponseWriter, req *http.Request) {
 	}
 	login, err := r.provider.Exchange(req.Context(), code, r.redirectURI)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordExchange, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -258,12 +261,14 @@ func (r *Runtime) completeLogin(w http.ResponseWriter, req *http.Request, login 
 	r.revokeDenial(req)
 	userID, exists, err := r.findDiscordUser(req.Context(), login.Identity.ID)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordAccountRead, 0)
 		writeAuthFailure(w, err)
 		return
 	}
 	if !exists {
 		open, err := r.registrationOpen(req.Context())
 		if err != nil {
+			observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordConfiguration, 0)
 			writeAuthFailure(w, err)
 			return
 		}
@@ -292,6 +297,7 @@ func (r *Runtime) completeLogin(w http.ResponseWriter, req *http.Request, login 
 		if r.redirectForbiddenLogin(w, req, err) {
 			return
 		}
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -315,6 +321,7 @@ func (r *Runtime) redirectForbiddenLogin(w http.ResponseWriter, req *http.Reques
 	if errors.As(err, &verified) {
 		token, issueErr := r.issueDenial(req.Context(), verified.discordID)
 		if issueErr != nil {
+			observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 			writeAuthFailure(w, issueErr)
 			return true
 		}
@@ -348,10 +355,10 @@ func (r *Runtime) completeUserElevation(w http.ResponseWriter, req *http.Request
 	}
 	token, expiry, err := r.elevation.IssueBound(principal.actor.UserID, elevation.KindUser, principal.actor.SessionTokenHash)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 		writeStableError(w, httperr.CodeServiceUnavailable, "elevation unavailable")
 		return
 	}
-	setUserSessionCookie(w, raw, timeFromUnix(principal.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 	setElevatedCookie(w, token, secureCookieForRequest(req, r.siteOrigin), expiry, r.now())
 	noStoreRedirect(w, req, target)
 }
@@ -372,6 +379,14 @@ func dereference(value *string) string {
 func timeFromUnix(v int64) time.Time { return time.Unix(v, 0) }
 
 func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
+	r.writeUserSession(w, req, false)
+}
+
+func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) {
+	r.writeUserSession(w, req, true)
+}
+
+func (r *Runtime) writeUserSession(w http.ResponseWriter, req *http.Request, checkAccount bool) {
 	if !requireEmptyQuery(w, req) || !requireEmptyBody(w, req) {
 		return
 	}
@@ -386,12 +401,17 @@ func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	envelope.User.DiscordAccess, _ = req.Context().Value(discordAccessKey{}).(string)
+	// Observe the authenticated browser even if an old page must not
+	// receive this profile. Session bootstrap discovers the current user.
 	r.observeUserBrowser(w, req, actor.UserID, actor.SessionTokenHash)
+	if checkAccount && !matchesExpectedUser(w, req, strconv.FormatInt(actor.UserID, 10)) {
+		return
+	}
 	// The station anchors foreground events to server time across devices.
 	w.Header().Set("X-Server-Time-Ms", strconv.FormatInt(r.now().UnixMilli(), 10))
 	httpmwWriteJSON(w, http.StatusOK, envelope)
 }
-func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) { r.userSession(w, req) }
+
 func (r *Runtime) userUsage(w http.ResponseWriter, req *http.Request) {
 	if !requireEmptyQuery(w, req) || !requireEmptyBody(w, req) {
 		return

@@ -562,6 +562,51 @@ it.each([
   },
 );
 
+it.each(['user', 'admin', 'steward'] as const)(
+  'separates the final status from a reply that already started for %s',
+  async (role) => {
+    fixtures(role, true, { status: 502, summary: [] }, [{}], { failed: false, charge: '1.531' });
+    const view = await renderHistoricalLogs(<RoleLogPanel role={role} accountId="viewer" />, {
+      station: role === 'admin' ? 'admin' : 'user',
+      role: role === 'steward' ? 'level6' : role,
+      route: '/logs?status=502&request_id=' + requestID,
+    });
+    const message = 'This site sent HTTP 200. The final status recorded here was 502.';
+    const dialog = await screen.findByRole('dialog', { name: /Log details/ });
+    expect(await within(dialog).findByText(message)).toBeVisible();
+    expect(dialog.querySelector('.nb-note')).toHaveTextContent('Failed (502)');
+    expect(dialog.querySelector('.nb-note')).toHaveTextContent('1.531');
+    expect(screen.getByText('Failed (502)', { selector: '.nb-badge' })).toBeInTheDocument();
+    expect(screen.queryByText(/Provider error 502/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('HTTP status sent by this site')).toBeVisible();
+    expect(screen.getByLabelText('Final status code')).toHaveValue('502');
+    await view.user.click(
+      within(dialog).getByRole('button', { name: 'Copy request summary for this page' }),
+    );
+    const summary = await navigator.clipboard.readText();
+    expect(summary).toContain(message);
+    if (role === 'user') {
+      expect(dialog).toHaveTextContent(charityHint);
+      expect(summary).not.toContain('example.test');
+      expect(summary).not.toContain('Attempt 1');
+    }
+  },
+);
+
+it('keeps the final failure visible without guessing a missing HTTP delivery status', async () => {
+  fixtures('user', true, { status: 502, summary: [] });
+  await renderHistoricalLogs(<RoleLogPanel role="user" accountId="viewer" />, {
+    station: 'user',
+    role: 'user',
+    route: '/logs?request_id=' + requestID,
+  });
+  const dialog = await screen.findByRole('dialog', { name: /Log details/ });
+  await within(dialog).findByText(requestID);
+  expect(dialog.querySelector('.nb-note')).toHaveTextContent('Failed (502)');
+  expect(dialog.querySelector('.nb-note')).not.toHaveTextContent('This site sent HTTP');
+  expect(within(dialog).getByText('HTTP status sent by this site')).not.toBeVisible();
+});
+
 it('accepts only matching station log return paths', () => {
   const carried = new URLSearchParams({
     log_context:

@@ -33,13 +33,47 @@ it('separates raw errors and headers, keeps sub-KiB space visible, and hides set
     role: 'level5',
     locale: 'zh',
   });
-  expect(await screen.findByText(/剩余 38 B/)).toBeVisible();
+  const headers = await screen.findByText(/剩余 38 B/);
+  expect(headers).toBeVisible();
+  expect(headers.textContent).toContain('1024.0\u00a0KiB / 1\u00a0MiB，剩余 38\u00a0B');
   expect(screen.getByText(/已用至少 90%/)).toBeVisible();
   expect(screen.queryByText('查看容量设置')).toBeNull();
   expect(fetcher.mock.calls[0][0]).toContain('/api/steward/logs/diagnostic-capacity');
   await view.user.click(screen.getByRole('button', { name: '刷新用量' }));
   expect(await screen.findByText(/部分存储用量/)).toBeVisible();
-  expect(screen.getByText(/历史累计 0 条未保存/)).toBeVisible();
+  const storage = screen.getByText(/历史累计 0 条未保存/);
+  expect(storage).toBeVisible();
+  expect(storage.textContent).toContain('2\u00a0MiB · 历史累计 0\u00a0条');
+});
+
+it('keeps fractional header sizes and their units together before the warning threshold', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      budget_bytes: 2097152,
+      used_bytes: 0,
+      capacity_omissions: 0,
+      unavailable: 0,
+      current_missing: 0,
+      headers: {
+        budget_bytes: 2097152,
+        used_bytes: 1280,
+        remaining_bytes: 2095872,
+        near_limit: false,
+      },
+    }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  await renderWithProviders(<RawStorageSummary role="admin" accountID="admin" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+  });
+  const headers = await screen.findByText(/Request and response headers use/);
+  expect(headers.textContent).toBe(
+    'Request and response headers use 1.3\u00a0KiB of 2\u00a0MiB · 2\u00a0MiB left',
+  );
+  expect(screen.getByText(/bodies omitted/).textContent).toContain('2\u00a0MiB used');
+  expect(screen.queryByRole('link', { name: 'View storage settings' })).toBeNull();
 });
 
 it('reads missing records only when opened and filters them to the available period', async () => {

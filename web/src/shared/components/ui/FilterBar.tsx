@@ -1,6 +1,6 @@
 import { QueryFeedback } from '../QueryFeedback';
 import { Button } from '@shared/components/ui/Button';
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEventHandler, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FilterFieldLayoutContext } from './FieldLayoutContext';
 
@@ -58,12 +58,12 @@ export function FilterBar({
    * When set, the bar renders its own Search and Reset buttons after the search slot, so
    * pages share one wording. Selects and toggles should still apply on change.
    */
-  onReset?: () => void;
+  onReset?: MouseEventHandler<HTMLButtonElement>;
   /** Label of the built-in Search button. */
   submitLabel?: string;
   /** Disables Search while a request or input check runs. */
   submitDisabled?: boolean;
-  resetLabel?: string;
+  resetLabel?: ReactNode;
   /** Disables Reset during an in-flight request, independently of invalid input. */
   resetDisabled?: boolean;
   role?: 'search';

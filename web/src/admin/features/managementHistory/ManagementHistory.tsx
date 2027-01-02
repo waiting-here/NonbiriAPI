@@ -1,5 +1,7 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { Link, useLocation } from 'react-router';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
+import { useInspectionFocus } from '@shared/components/log/useInspectionFocus';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -201,7 +203,7 @@ function ActionTitle({
   const domainLabel = t(`admin.managementHistory.domains.${domain}`, { defaultValue: domain });
   const verbLabel = t(`admin.managementHistory.actions.${verb}`, { defaultValue: verb });
   const actionKey = domain + '/' + action;
-  const known = Object.hasOwn(actionTitles, actionKey)
+  const known = hasOwn(actionTitles, actionKey)
     ? actionTitles[actionKey as keyof typeof actionTitles]
     : undefined;
   const chinese = i18n.resolvedLanguage?.startsWith('zh');
@@ -240,14 +242,13 @@ export function ManagementHistory({ account }: { account: string }) {
   const root = historyRoot(account);
   const scope = JSON.stringify([account, filter, view, invalid]);
   const [unapplied, setUnapplied] = useState(false);
-  const detailPosition = useRef<HTMLDivElement>(null);
+  const { list, record, originRef } = useInspectionFocus(selected || null, !job);
   const progressPosition = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected && detailPosition.current)
-      detailPosition.current.scrollIntoView?.({ block: 'start' });
-  }, [selected]);
-  useEffect(() => {
-    if (job && !selected) progressPosition.current?.focus();
+    if (!job || selected) return;
+    // A job opened from a record takes precedence over modal focus restoration.
+    const frame = requestAnimationFrame(() => progressPosition.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [job, selected]);
   const snapshot = useRef<{ scope: string; id: string } | null>(null);
   const pager = useUrlPagePager({
@@ -482,6 +483,7 @@ export function ManagementHistory({ account }: { account: string }) {
             <div
               className="nb-tab-content nb-wide-table-region"
               role="tabpanel"
+              ref={list}
               id="management-history-results"
               aria-labelledby={'management-history-tab-' + (query.data?.view ?? view)}
               tabIndex={0}
@@ -551,7 +553,17 @@ export function ManagementHistory({ account }: { account: string }) {
                             key: 'outcome',
                             header: t('admin.managementHistory.fields.outcome'),
                             cell: 'status',
-                            render: (row) => <OutcomeBadge outcome={row.outcome} />,
+                            render: (row) =>
+                              row.outcome === 'rejected' && row.code === 'account_changed' ? (
+                                <span className="management-history__outcome">
+                                  <OutcomeBadge outcome={row.outcome} />
+                                  <small className="management-history__reason">
+                                    {t('admin.managementHistory.accountMismatch')}
+                                  </small>
+                                </span>
+                              ) : (
+                                <OutcomeBadge outcome={row.outcome} />
+                              ),
                           },
                           {
                             key: 'counts',
@@ -569,7 +581,11 @@ export function ManagementHistory({ account }: { account: string }) {
                                 variant="secondary"
                                 size="sm"
                                 aria-label={`${t('admin.managementHistory.details')} · ${row.id}`}
-                                onClick={() => update('mh_detail', row.id)}
+                                data-inspect-id={row.id}
+                                onClick={(event) => {
+                                  originRef.current = event.currentTarget;
+                                  update('mh_detail', row.id);
+                                }}
                               >
                                 {t('admin.managementHistory.details')}
                               </Button>
@@ -594,7 +610,11 @@ export function ManagementHistory({ account }: { account: string }) {
         <Sheet
           open
           size="lg"
-          title={t('admin.managementHistory.detailTitle', { id: selected })}
+          title={
+            <span className="nb-sheet__record-title">
+              {t('admin.managementHistory.detailTitle', { id: selected })}
+            </span>
+          }
           onClose={() => update('mh_detail', '')}
           closeLabel={t('admin.managementHistory.closeDetails')}
           footer={
@@ -625,7 +645,7 @@ export function ManagementHistory({ account }: { account: string }) {
             ) : undefined
           }
         >
-          <div className="management-history__detail" ref={detailPosition}>
+          <div className="management-history__detail" ref={record}>
             <OperationDetail
               key={selected}
               id={selected}
@@ -700,6 +720,9 @@ function OperationDetail({
             <AgentTime value={detail.data.created_at} />
           </div>
           <CountDetails value={detail.data} />
+          {detail.data.outcome === 'rejected' && detail.data.code === 'account_changed' && (
+            <p>{t('admin.managementHistory.accountMismatchExplanation')}</p>
+          )}
           {detail.data.code && (
             <div className="nb-small">
               {t('admin.managementHistory.resultCode')} · {detail.data.code}

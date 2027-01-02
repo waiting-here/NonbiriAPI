@@ -53,17 +53,17 @@ function DuelPage({ game }: { readonly game: DuelGame }) {
   }, [playing, refetch]);
   if (snapshot.isPending)
     return (
-      <main className="game-page">
+      <div className="game-page">
         <GameBackLink />
         <LoadingState />
-      </main>
+      </div>
     );
   if (snapshot.error && !snapshot.data && !isMaintenance(snapshot.error))
     return (
-      <main className="game-page">
+      <div className="game-page">
         <GameBackLink />
         <ErrorState error={snapshot.error} onRetry={refreshWallets} />
-      </main>
+      </div>
     );
   const context: DuelLobbyContext = {
     config: snapshot.data?.[game] ?? unavailable,
@@ -73,7 +73,7 @@ function DuelPage({ game }: { readonly game: DuelGame }) {
     refreshWallets,
   };
   return (
-    <main className="game-page">
+    <div className="game-page">
       <Suspense
         fallback={
           <>
@@ -92,7 +92,7 @@ function DuelPage({ game }: { readonly game: DuelGame }) {
           <Likes {...context} />
         )}
       </Suspense>
-    </main>
+    </div>
   );
 }
 export function BiddingPage() {

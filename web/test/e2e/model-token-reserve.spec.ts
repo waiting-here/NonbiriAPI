@@ -1,5 +1,11 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -15,7 +21,7 @@ import {
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
 import { expectCharityModelSettings } from './charity-model-settings';
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 
 const EVIDENCE_DIR = process.env.NONBIRI_VISUAL_DIR
   ? resolve(process.env.NONBIRI_VISUAL_DIR)
@@ -500,6 +506,43 @@ async function exerciseScenario(
 }
 
 for (const scenario of scenarios) {
+  test(`${scenario.name} keeps model prices readable in the list and detail`, async ({
+    context,
+    page,
+  }) => {
+    const model = initialModel();
+    const request = scenario.station === 'admin';
+    if (request) {
+      model.pricing = {
+        mode: 'per_request',
+        user_price: '1234567890.123',
+        donor_reward: '1234.567',
+      };
+      model.token_reserve_credits = null;
+    }
+    const state: FixtureState = { model, patchBodies: [], conflictNext: false };
+    const guard = await prepare(context, page, scenario);
+    await installManagementRoutes(page, scenario, state);
+    await page.goto(scenario.origin + scenario.pagePath);
+    const row = page.getByRole('row').filter({ hasText: MODEL_NAME });
+    await expect(row).toBeVisible();
+    const check = async (brief: Locator, frame: string) => {
+      await expect(brief.locator('.credit-number')).toHaveText(
+        request ? ['1,234,567,890.123', '1,234.567'] : ['0.001', '0.004'],
+      );
+      await expectControlsInFrame(brief.locator('.nb-amount'), frame);
+      await expectWholeWords(brief, '[A-Za-z]{3,}|[0-9]{3}|积分|输入|输出');
+    };
+    await withEnlargedView(page, 280, 'both', async () => {
+      await check(row.locator('.nb-workflow-price-brief'), 'td');
+      await row.getByRole('button', { name: /Manage|管理/ }).click();
+      const frame = '.charity-model-summary-bar';
+      await check(page.locator(frame + ' .nb-workflow-price-brief'), frame);
+    });
+    expect(state.patchBodies).toHaveLength(0);
+    guard.beforeConflict();
+  });
+
   test(`${scenario.name} preserves exact model token reserve controls at 390px`, async ({
     context,
     page,
@@ -534,12 +577,14 @@ for (const scenario of scenarios) {
         (format) => url.pathname === `${scenario.root}/logs/export.${format}`,
       );
       if (format) {
+        if (scenario.frame !== 'admin')
+          expect(route.request().headers()['x-expected-user-id']).toBeTruthy();
         exportReads.push(url);
         await route.fulfill({
           status: 200,
           headers: {
             'content-type': format === 'csv' ? 'text/csv' : 'application/json',
-            'content-disposition': `attachment; filename="logs.${format}"`,
+            'content-disposition': `attachment; filename="nonbiri-logs.${format}"`,
             'cache-control': 'no-store',
           },
           body: format === 'csv' ? 'request_id,charity_model\n' : '[]',
@@ -564,9 +609,9 @@ for (const scenario of scenarios) {
     await row.getByRole('button', { name: /Manage|管理/ }).click();
     await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
     const editor = await expectCharityModelSettings(page, MODEL_NAME);
-    await editor
-      .getByText(chinese ? '高级请求设置' : 'Advanced request settings', { exact: true })
-      .click();
+    await clickDisclosure(
+      editor.getByText(chinese ? '高级请求设置' : 'Advanced request settings', { exact: true }),
+    );
     const transport = editor.getByRole('radiogroup', { name: ruleLabel });
     await expect(transport.getByRole('radio', { name: options[0], exact: true })).toBeChecked();
     await expect(transport.locator('label')).toHaveText(options);
@@ -627,30 +672,34 @@ for (const scenario of scenarios) {
       .toBe(nameFragment);
     expect(new URL(page.url()).searchParams.get('page')).toBe('1');
 
-    await page.locator('.log-export summary').click();
+    const native = scenario.frame === 'admin';
     for (const format of ['csv', 'json'] as const) {
-      const link = page.getByRole('link', {
+      if (!(await page.locator('.log-export[open]').count()))
+        await page.locator('.log-export summary').click();
+      const link = page.getByRole(native ? 'link' : 'button', {
         name: `${chinese ? '导出' : 'Export'} ${format.toUpperCase()}${chinese ? (format === 'csv' ? '（表格软件）' : '（程序处理）') : format === 'csv' ? ' (spreadsheets)' : ' (programs)'}`,
         exact: true,
       });
       await expect(link).toBeVisible();
-      const href = await link.getAttribute('href');
+      const href = await link.getAttribute(native ? 'href' : 'value');
       expect(href).not.toBeNull();
       const exportURL = new URL(href!, scenario.origin);
       expect(exportURL.pathname).toBe(`${scenario.root}/logs/export.${format}`);
       expect(exportURL.searchParams.get('charity_model')).toBe(nameFragment);
       expect(exportURL.searchParams.has('page')).toBe(false);
-      await expect(link).toHaveAttribute('download', '');
-      // Chromium download-only requests bypass these routes without a CDP
-      // networkId, and the fixture server has no per-test HTTP export hook.
-      // The attachment response checks the URL and bytes; the native download
-      // attribute is checked above, but its download behavior is not exercised.
-      await link.evaluate((element) => element.removeAttribute('download'));
+      if (native) {
+        await expect(link).toHaveAttribute('download', '');
+        // Chromium native downloads bypass page routes. Let the mocked
+        // Content-Disposition start the transfer for the admin link.
+        await link.evaluate((element) => element.removeAttribute('download'));
+      } else {
+        await expect(link).toHaveAttribute('data-download', format);
+      }
       const downloaded = page.waitForEvent('download');
       await link.click();
       const download = await downloaded;
-      expect(download.url()).toBe(exportURL.href);
-      expect(download.suggestedFilename()).toBe(`logs.${format}`);
+      expect(native ? download.url() : exportReads.at(-1)?.href).toBe(exportURL.href);
+      expect(download.suggestedFilename()).toBe(`nonbiri-logs.${format}`);
       expect(await download.failure()).toBeNull();
       const path = await download.path();
       expect(path).not.toBeNull();
@@ -690,6 +739,32 @@ for (const width of [390, 1440] as const) {
       const types = editor.getByRole('group', { name: 'Model types' });
       await types.scrollIntoViewIfNeeded();
       await saveScreenshot(page, 'charity-types-' + width + '-' + theme, false);
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        const previous = await page.evaluate(() => {
+          const style = document.documentElement.style;
+          const size = style.fontSize;
+          style.fontSize = '32px';
+          return size;
+        });
+        await types.locator('details:not([open]) > summary').click();
+        const choices = types.locator('.nb-choice-row');
+        await expectControlsInFrame(choices, '.model-types-field');
+        await expectWholeWords(choices.locator('strong'));
+        const chatPath = choices.first().locator('code');
+        await expect(chatPath).toHaveText('/v1/chat/completions');
+        expect(
+          await chatPath.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.toString();
+          }),
+        ).toBe('/v1/chat/completions');
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size;
+        }, previous);
+        await page.setViewportSize({ width, height: 900 });
+      }
       await assertPresentation(page, scenario, guard);
     });
   }

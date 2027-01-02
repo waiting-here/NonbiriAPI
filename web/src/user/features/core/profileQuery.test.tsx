@@ -24,7 +24,7 @@ function harness(client: QueryClient) {
 }
 
 function setupFetch(id = '1', balance = '12') {
-  const fetch = vi.fn(
+  const fetch = vi.fn<typeof globalThis.fetch>(
     async () =>
       new Response(JSON.stringify(envelope(id, balance)), {
         headers: { 'Content-Type': 'application/json' },
@@ -127,6 +127,34 @@ describe('profile reuse from the current session', () => {
     client.clear();
   });
 });
+
+it.each(['game_profile_public', 'charity_profile_public'] as const)(
+  'binds a change to %s to the account shown by the control',
+  async (field) => {
+    const client = new QueryClient();
+    const account = '9007199254740991';
+    const current = envelope(account);
+    current.user[field] = false;
+    client.setQueryData(coreKeys.session, current);
+    const fetch = setupFetch(account);
+    const saved = envelope(account);
+    saved.user[field] = true;
+    fetch.mockResolvedValueOnce(Response.json(saved));
+    const view = renderHook(() => useProfileVisibility(field), { wrapper: harness(client) });
+    await act(async () => {
+      await view.result.current.save.mutateAsync(true);
+    });
+    const writes = fetch.mock.calls.filter(([, options]) => options?.method === 'PATCH');
+    expect(writes).toHaveLength(1);
+    const [path, init] = writes[0];
+    expect(path).toBe('/api/me');
+    expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe(account);
+    expect(JSON.parse(String(init?.body))).toEqual({ [field]: true });
+    expect(client.getQueryData<typeof current>(coreKeys.session)?.user[field]).toBe(true);
+    view.unmount();
+    client.clear();
+  },
+);
 
 it('rechecks the session when a privacy save returns a different account', async () => {
   const client = new QueryClient();

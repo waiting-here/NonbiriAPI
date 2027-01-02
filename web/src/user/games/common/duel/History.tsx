@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useHistoryPageFocus } from '../useHistoryPageFocus';
 import { RandomnessProof } from '../RandomnessProof';
 import { useQuery } from '@tanstack/react-query';
 import { duelKeys, readDetail, readHistory, readRounds } from './api';
@@ -40,19 +41,31 @@ export function DuelRoundLog<V, F, P, S, L, A>({
     queryFn: ({ signal }) => readRounds(codec, id, active, cursor, signal),
     retry: false,
   });
+  const {
+    begin,
+    intro,
+    item: itemRef,
+    retry,
+    empty,
+  } = useHistoryPageFocus<HTMLElement>(query.isFetching);
   return (
     <div>
-      <p>{text('common.readingTheLogDoesNotPauseThe')}</p>
+      <p tabIndex={-1} ref={intro}>
+        {text('common.readingTheLogDoesNotPauseThe')}
+      </p>
       <DuelFeedback
+        retryRef={retry}
         error={query.error}
         pending={query.isPending}
+        refreshing={query.isFetching}
         onRetry={() => {
-          void query.refetch();
+          begin();
+          void query.refetch({ cancelRefetch: false });
         }}
       />
-      {query.data?.items.map((round) => (
+      {query.data?.items.map((round, index) => (
         <details className="duel-round" key={round.round}>
-          <summary>
+          <summary ref={index === 0 ? itemRef : undefined}>
             {text('common.round')} {round.round} {text('bidding.message')}
           </summary>
           {renderRound(round, you)}
@@ -69,14 +82,19 @@ export function DuelRoundLog<V, F, P, S, L, A>({
           )}
         </details>
       ))}
-      {query.data?.items.length === 0 && <p>{text('common.noSettledRoundsYet')}</p>}
+      {query.data?.items.length === 0 && (
+        <p ref={empty} tabIndex={-1}>
+          {text('common.noSettledRoundsYet')}
+        </p>
+      )}
       <div className="duel-actions">
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
           disabled={query.isFetching}
           onClick={() => {
-            if (cursors.length === 1) void query.refetch();
+            begin();
+            if (cursors.length === 1) void query.refetch({ cancelRefetch: false });
             else setCursors([null]);
           }}
         >
@@ -86,7 +104,10 @@ export function DuelRoundLog<V, F, P, S, L, A>({
           type="button"
           className="nb-btn nb-btn--secondary"
           disabled={cursors.length === 1 || query.isFetching}
-          onClick={() => setCursors((previous) => previous.slice(0, -1))}
+          onClick={() => {
+            begin();
+            setCursors((previous) => previous.slice(0, -1));
+          }}
         >
           {text('common.previousPage')}
         </button>
@@ -97,7 +118,10 @@ export function DuelRoundLog<V, F, P, S, L, A>({
           disabled={!query.data?.nextCursor || query.isFetching}
           onClick={() => {
             const nextCursor = query.data?.nextCursor;
-            if (nextCursor) setCursors((previous) => [...previous, nextCursor]);
+            if (nextCursor) {
+              begin();
+              setCursors((previous) => [...previous, nextCursor]);
+            }
           }}
         >
           {text('common.nextPage')}
@@ -124,8 +148,9 @@ function HistoryDetail<V, F, P, S, L, A>({
       <DuelFeedback
         error={query.error}
         pending={query.isPending}
+        refreshing={query.isFetching}
         onRetry={() => {
-          void query.refetch();
+          void query.refetch({ cancelRefetch: false });
         }}
       />
       {query.data && (
@@ -161,19 +186,44 @@ export function DuelHistory<V, F, P, S, L, A>({
   const text = useDuelText();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const cursor = cursors.at(-1) ?? null;
-  const [id, setID] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; open: boolean } | null>(null);
+  const id = selection?.open ? selection.id : null;
   const query = useQuery({
     queryKey: [...duelKeys.root(codec.game), 'history', 'list', cursor],
     queryFn: ({ signal }) => readHistory(codec, cursor, signal),
     retry: false,
     enabled: id === null,
   });
+  const {
+    begin,
+    intro,
+    item: itemRef,
+    retry,
+    empty,
+  } = useHistoryPageFocus<HTMLButtonElement>(!id && query.isFetching);
+  const items = query.data?.items;
+  const selected = items?.find((item) => item.id === selection?.id) ?? items?.[0];
+  const changePage = (next: (string | null)[]) => {
+    begin();
+    setSelection(null);
+    setCursors(next);
+  };
   return (
     <DuelDialog title={text('bidding.gameHistory')} onClose={onClose}>
-      <p>{text('common.yourCompleteGamesFromTheLast30')}</p>
+      <p ref={intro} tabIndex={-1}>
+        {text('common.yourCompleteGamesFromTheLast30')}
+      </p>
       {id ? (
         <>
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={() => setID(null)}>
+          <button
+            ref={itemRef}
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            onClick={() => {
+              begin();
+              setSelection({ id, open: false });
+            }}
+          >
             {text('blackjack.backToList')}
           </button>
           <HistoryDetail
@@ -187,16 +237,26 @@ export function DuelHistory<V, F, P, S, L, A>({
       ) : (
         <>
           <DuelFeedback
+            retryRef={retry}
             error={query.error}
             pending={query.isPending}
+            refreshing={query.isFetching}
             onRetry={() => {
-              void query.refetch();
+              begin();
+              void query.refetch({ cancelRefetch: false });
             }}
           />
           <ul className="duel-history-list">
-            {query.data?.items.map((item) => (
+            {items?.map((item) => (
               <li key={item.id}>
-                <button type="button" onClick={() => setID(item.id)}>
+                <button
+                  ref={item === selected ? itemRef : undefined}
+                  type="button"
+                  onClick={() => {
+                    begin();
+                    setSelection({ id: item.id, open: true });
+                  }}
+                >
                   <strong>{outcomeText(item.outcome, text)}</strong>
                   <span>{new Date(item.terminalAt * 1000).toLocaleString()}</span>
                   <span>
@@ -206,14 +266,18 @@ export function DuelHistory<V, F, P, S, L, A>({
               </li>
             ))}
           </ul>
-          {query.data?.items.length === 0 && <p>{text('blackjack.noGamesYet')}</p>}
-          {!(query.data?.items.length === 0 && cursors.length === 1 && !query.data?.nextCursor) && (
+          {items?.length === 0 && (
+            <p tabIndex={-1} ref={empty}>
+              {text('blackjack.noGamesYet')}
+            </p>
+          )}
+          {!(items?.length === 0 && cursors.length === 1 && !query.data?.nextCursor) && (
             <div className="duel-actions">
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
                 disabled={cursors.length === 1 || query.isFetching}
-                onClick={() => setCursors([null])}
+                onClick={() => changePage([null])}
               >
                 {text('common.firstPage')}
               </button>
@@ -221,7 +285,7 @@ export function DuelHistory<V, F, P, S, L, A>({
                 type="button"
                 className="nb-btn nb-btn--secondary"
                 disabled={cursors.length === 1 || query.isFetching}
-                onClick={() => setCursors((previous) => previous.slice(0, -1))}
+                onClick={() => changePage(cursors.slice(0, -1))}
               >
                 {text('common.previousPage')}
               </button>
@@ -234,7 +298,7 @@ export function DuelHistory<V, F, P, S, L, A>({
                 disabled={!query.data?.nextCursor || query.isFetching}
                 onClick={() => {
                   const nextCursor = query.data?.nextCursor;
-                  if (nextCursor) setCursors((previous) => [...previous, nextCursor]);
+                  if (nextCursor) changePage([...cursors, nextCursor]);
                 }}
               >
                 {text('common.nextPage')}

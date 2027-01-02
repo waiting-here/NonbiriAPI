@@ -1,6 +1,10 @@
+import { BreakableDateText } from '@shared/components/BreakableDateText';
+import { Trans } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { RetryButton } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { GameToolbar } from '../common/GameToolbar';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
@@ -21,9 +25,10 @@ import { Leaderboard } from '../ranking/Leaderboard';
 import { LeaderboardTabs } from '../ranking/LeaderboardTabs';
 import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuelText } from '../common/duel/copy';
+import { useQueryCountdown } from '../common/countdown';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
 import { DuelDialog } from '../common/duel/Dialog';
+import { useHistoryPageFocus } from '../common/useHistoryPageFocus';
 import { creditsToMilli, formatCredits } from '../common/strict';
 import { useGamesSnapshot, gameKeys } from '../common/snapshot';
 import {
@@ -127,7 +132,8 @@ function History({ close }: { readonly close: () => void }) {
   const text = useDuelText();
   const formatDateTime = useDateTimeFormatter();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; open: boolean } | null>(null);
+  const selected = selection?.open ? selection.id : null;
   const cursor = cursors.at(-1) ?? null;
   const page = useQuery({
     queryKey: [...blackjackKeys.root, 'history', cursor],
@@ -140,18 +146,45 @@ function History({ close }: { readonly close: () => void }) {
     enabled: selected !== null,
     retry: false,
   });
+  const { begin, intro, item, retry, empty } = useHistoryPageFocus<HTMLButtonElement>(
+    !selected && page.isFetching,
+  );
+  const items = page.data?.items;
+  const target = items?.find((row) => row.id === selection?.id) ?? items?.[0];
+  function changePage(next: (string | null)[]) {
+    begin();
+    setSelection(null);
+    setCursors(next);
+  }
   return (
-    <DuelDialog title={text('blackjack.blackjackHistory')} onClose={close}>
-      <p>{text('blackjack.yourSettledTablesFromTheLast30')}</p>
+    <DuelDialog title={text('blackjack.blackjackHistory')} onClose={close} className="bj-history">
+      <p ref={intro} tabIndex={-1}>
+        <Trans
+          i18nKey={duelCopyKeys['blackjack.yourSettledTablesFromTheLast30']}
+          components={{ term: <span className="game-review-term" /> }}
+        />
+      </p>
       {selected ? (
         <>
-          <button className="nb-btn nb-btn--secondary" onClick={() => setSelected(null)}>
+          <button
+            ref={item}
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            onClick={() => {
+              begin();
+              setSelection({ id: selected, open: false });
+            }}
+          >
             {text('blackjack.backToList')}
           </button>
           {detail.isPending ? (
             <LoadingState />
           ) : detail.error ? (
-            <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+            <ErrorState
+              error={detail.error}
+              retryPending={detail.isFetching}
+              onRetry={() => void detail.refetch({ cancelRefetch: false })}
+            />
           ) : (
             <div className="blackjack-game">
               <RandomnessProof game="blackjack" id={detail.data.table.id} terminal />
@@ -172,31 +205,52 @@ function History({ close }: { readonly close: () => void }) {
           {page.isPending ? (
             <LoadingState />
           ) : page.error ? (
-            <ErrorState error={page.error} onRetry={() => void page.refetch()} />
+            <ErrorState
+              error={page.error}
+              retryRef={retry}
+              retryPending={page.isFetching}
+              onRetry={() => {
+                begin();
+                void page.refetch({ cancelRefetch: false });
+              }}
+            />
           ) : (
             <>
               <div className="bj-history-list">
                 {page.data.items.map((h) => (
                   <button
                     key={h.id}
+                    ref={h === target ? item : undefined}
+                    type="button"
                     className="nb-btn nb-btn--secondary"
-                    onClick={() => setSelected(h.id)}
+                    onClick={() => {
+                      begin();
+                      setSelection({ id: h.id, open: true });
+                    }}
                   >
-                    <span>{formatDateTime(new Date(h.started_at * 1000).toISOString())}</span>
+                    <span>
+                      <BreakableDateText
+                        value={formatDateTime(new Date(h.started_at * 1000).toISOString())}
+                      />
+                    </span>
                     <span>
                       {h.phase === 'cancelled' ? (
                         text('blackjack.refunded')
                       ) : (
                         <>
                           {text('blackjack.generalPaid')}{' '}
-                          <CreditNumber value={formatCredits(h.net)} />
+                          <CreditNumber wrapThousands value={formatCredits(h.net)} />
                         </>
                       )}
                     </span>
                   </button>
                 ))}
               </div>
-              {!page.data.items.length && <p>{text('blackjack.noGamesYet')}</p>}
+              {!page.data.items.length && (
+                <p ref={empty} tabIndex={-1}>
+                  {text('blackjack.noGamesYet')}
+                </p>
+              )}
             </>
           )}
           {!(page.data?.items.length === 0 && cursors.length === 1 && !page.data?.next_cursor) && (
@@ -204,7 +258,7 @@ function History({ close }: { readonly close: () => void }) {
               <button
                 className="nb-btn nb-btn--secondary"
                 disabled={cursors.length === 1}
-                onClick={() => setCursors((v) => v.slice(0, -1))}
+                onClick={() => changePage(cursors.slice(0, -1))}
               >
                 {text('blackjack.previous')}
               </button>
@@ -212,7 +266,7 @@ function History({ close }: { readonly close: () => void }) {
                 className="nb-btn nb-btn--secondary"
                 disabled={!page.data?.next_cursor}
                 onClick={() => {
-                  if (page.data?.next_cursor) setCursors((v) => [...v, page.data.next_cursor]);
+                  if (page.data?.next_cursor) changePage([...cursors, page.data.next_cursor]);
                 }}
               >
                 {text('blackjack.next')}
@@ -243,14 +297,9 @@ function TableEmotes({ id, disabled }: { readonly id: string; readonly disabled:
       ))}
       {!!write.error && <ErrorState error={write.error} />}
       {write.uncertain && (
-        <button
-          type="button"
-          className="nb-btn nb-btn--secondary"
-          disabled={disabled || write.pending}
-          onClick={write.retry}
-        >
+        <RetryButton disabled={disabled || write.pending} onClick={write.retry}>
           {text('blackjack.confirmEmote')}
-        </button>
+        </RetryButton>
       )}
     </div>
   );
@@ -362,7 +411,7 @@ function QueueForm({
                 />
                 <circle cx="10" cy="10" r="4.8" fill="currentColor" fillOpacity="0.22" />
               </svg>
-              <CreditNumber value={formatCredits(amount)} />
+              <CreditNumber wrapThousands value={formatCredits(amount)} />
             </button>
           ))}
         </div>
@@ -396,6 +445,7 @@ export function BlackjackGame() {
     home.table.phase !== 'cancelled',
   );
   const snapshot = useGamesSnapshot({ paused: activeHand });
+  useRankingDestination(game.query.isPending || snapshot.isPending);
   const audioFacts = useSnapshotAudioFacts(home, blackjackAudioFacts);
   const audio = useArcadeAudio('blackjack', {
     facts: audioFacts,
@@ -406,7 +456,8 @@ export function BlackjackGame() {
   const surface = useTableMotion(home);
   const [panel, setPanel] = useState<'rules' | 'history' | null>(null);
   const close = useCallback(() => setPanel(null), []);
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    blackjackKeys.state,
     `${home?.next_round_at}:${home?.phase}`,
     home?.deadline ?? null,
     home?.server_now ?? 0,
@@ -462,7 +513,7 @@ export function BlackjackGame() {
                   {(action === 'double' || action === 'split') && (
                     <small>
                       {' '}
-                      +<CreditNumber value={formatCredits(own.stake)} />
+                      +<CreditNumber wrapThousands value={formatCredits(own.stake)} />
                     </small>
                   )}
                 </button>
@@ -480,7 +531,7 @@ export function BlackjackGame() {
     </section>
   );
   return (
-    <main className="game-page">
+    <div className="game-page">
       <div ref={surface} className="bidding-game blackjack-game">
         <header className="bid-heading">
           <div>
@@ -533,7 +584,11 @@ export function BlackjackGame() {
         {game.query.isPending ? (
           <LoadingState />
         ) : game.query.error ? (
-          <ErrorState error={game.query.error} onRetry={game.refresh} />
+          <ErrorState
+            error={game.query.error}
+            retryPending={game.query.isFetching}
+            onRetry={() => void game.query.refetch({ cancelRefetch: false })}
+          />
         ) : null}
         {home && (
           <>
@@ -608,11 +663,12 @@ export function BlackjackGame() {
                         : text('blackjack.playingThisRound')}
                   </h2>
                   <p>
-                    {text('blackjack.baseStake')} <CreditNumber value={formatCredits(own.stake)} />{' '}
-                    · {text('blackjack.gameCreditsHeld')}{' '}
-                    <CreditNumber value={formatCredits(own.payment.game)} /> ·{' '}
+                    {text('blackjack.baseStake')}{' '}
+                    <CreditNumber wrapThousands value={formatCredits(own.stake)} /> ·{' '}
+                    {text('blackjack.gameCreditsHeld')}{' '}
+                    <CreditNumber wrapThousands value={formatCredits(own.payment.game)} /> ·{' '}
                     {text('blackjack.generalCredits')}{' '}
-                    <CreditNumber value={formatCredits(own.payment.general)} />
+                    <CreditNumber wrapThousands value={formatCredits(own.payment.general)} />
                   </p>
                   <p>
                     {text('blackjack.frozenFees')} {text('blackjack.platform')}{' '}
@@ -640,7 +696,11 @@ export function BlackjackGame() {
                 <>
                   <h2>{text('blackjack.yourNextHandIsYourChoice')}</h2>
                   {snapshot.error ? (
-                    <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
+                    <ErrorState
+                      error={snapshot.error}
+                      retryPending={snapshot.isFetching}
+                      onRetry={() => void snapshot.refetch({ cancelRefetch: false })}
+                    />
                   ) : snapshot.isPending ? (
                     <LoadingState />
                   ) : null}
@@ -653,10 +713,12 @@ export function BlackjackGame() {
                     }
                   />
                   <p>
-                    <CreditNumber value={formatCredits(home.config.min_stake)} />–
-                    <CreditNumber value={formatCredits(home.config.max_stake)} /> ·{' '}
-                    {text('blackjack.step')}{' '}
-                    <CreditNumber value={formatCredits(home.config.stake_step)} /> ·{' '}
+                    <CreditNumber wrapThousands value={formatCredits(home.config.min_stake)} />–
+                    <CreditNumber
+                      wrapThousands
+                      value={formatCredits(home.config.max_stake)}
+                    /> · {text('blackjack.step')}{' '}
+                    <CreditNumber wrapThousands value={formatCredits(home.config.stake_step)} /> ·{' '}
                     {text('blackjack.totalFeesOnEachReturn')}{' '}
                     {(home.config.rake_bp.platform +
                       home.config.rake_bp.welfare +
@@ -677,13 +739,13 @@ export function BlackjackGame() {
         )}
         {!!game.error && <ErrorState error={game.error} />}
         {game.uncertain && (
-          <button className="nb-btn nb-btn--primary" disabled={game.pending} onClick={game.retry}>
+          <RetryButton variant="primary" disabled={game.pending} onClick={game.retry}>
             {text('blackjack.confirmPreviousAction')}
-          </button>
+          </RetryButton>
         )}
         {panel === 'rules' && <Rules close={close} />}
         {panel === 'history' && <History close={close} />}
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <LeaderboardTabs
             items={[
               {
@@ -700,6 +762,6 @@ export function BlackjackGame() {
           />
         </div>
       </div>
-    </main>
+    </div>
   );
 }

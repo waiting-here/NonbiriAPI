@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@shared/components/Icon';
+import { WrappingSelect } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 
 export type LoadoutStepID = 'mode' | 'role' | 'harness' | 'skills';
@@ -67,18 +68,42 @@ export function LoadoutEditor({
 }) {
   const { t } = useTranslation();
   const [inspectedRole, setInspectedRole] = useState<string | null>(null);
-  const detailRole = catalog.roles.find((entry) => entry.id === inspectedRole);
+  const roleTrigger = useRef<HTMLButtonElement>(null);
+  const roleHeading = useRef<HTMLHeadingElement>(null);
+  const closeRole = () => {
+    setInspectedRole(null);
+    roleTrigger.current?.scrollIntoView?.({
+      block: 'center',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+    roleTrigger.current?.focus({ preventScroll: true });
+  };
+  const inspect = (trigger: HTMLElement, id: string) => {
+    // WebKit does not always focus a tapped button before the glossary opens.
+    trigger.focus({ preventScroll: true });
+    onInspect(id);
+  };
   const text = useDuelText(),
     slots = 4 + (catalog.harnesses.find((h) => h.id === value.harness)?.activeSlots ?? 0);
   const problem = selectionProblem(catalog, value),
     role = catalog.roles.find((r) => r.id === value.role)!;
+  const detailRole = role.id === inspectedRole ? role : null;
   return (
     <div className="likes-loadout">
       <LoadoutStep
         id="role"
         title={t('user.games.presentation.stepRole')}
         summary={role.name}
-        disclosure={disclosure}
+        disclosure={
+          disclosure && {
+            active: disclosure.active,
+            onToggle: (id, open) => {
+              if (!open) setInspectedRole(null);
+              disclosure.onToggle(id, open);
+            },
+          }
+        }
       >
         <div className="likes-step-panel">
           <div className="likes-section-heading">
@@ -90,6 +115,7 @@ export function LoadoutEditor({
               <button
                 type="button"
                 className="likes-role-option"
+                ref={value.role === role.id ? roleTrigger : undefined}
                 data-guide={`role:${role.id}`}
                 key={role.id}
                 aria-pressed={value.role === role.id}
@@ -98,9 +124,15 @@ export function LoadoutEditor({
                   onChange({
                     role: role.id,
                     harness: value.harness,
-                    skills: [...catalog.loadouts.find((p) => p.role === role.id)!.skills],
+                    skills:
+                      value.role === role.id
+                        ? value.skills
+                        : [...catalog.loadouts.find((p) => p.role === role.id)!.skills],
                   });
-                  if (disclosure && mobileLoadout()) setInspectedRole(role.id);
+                  if (disclosure && mobileLoadout()) {
+                    if (inspectedRole === role.id) roleHeading.current?.focus();
+                    setInspectedRole(role.id);
+                  }
                 }}
               >
                 <LikesArt slot={characterSlot(role.id, 'portrait')} label={role.name} />
@@ -132,7 +164,9 @@ export function LoadoutEditor({
               type="button"
               aria-pressed={value.harness === null}
               disabled={disabled}
-              onClick={() => onChange({ ...value, harness: null, skills: value.skills.slice(0, 4) })}
+              onClick={() =>
+                onChange({ ...value, harness: null, skills: value.skills.slice(0, 4) })
+              }
             >
               <strong>{text('likes.none2')}</strong>
               <small>4 {text('likes.activeSlots')}</small>
@@ -144,13 +178,13 @@ export function LoadoutEditor({
                   aria-pressed={value.harness === h.id}
                   data-guide={`harness:${h.id}`}
                   disabled={disabled}
-                  onClick={() => {
+                  onClick={(event) => {
                     onChange({
                       ...value,
                       harness: h.id,
                       skills: value.skills.slice(0, 4 + h.activeSlots),
                     });
-                    if (disclosure && mobileLoadout()) onInspect(h.id);
+                    if (disclosure && mobileLoadout()) inspect(event.currentTarget, h.id);
                   }}
                 >
                   <LikesArt slot={artRegistry[`harness.${h.id}`]} label={h.name} />
@@ -165,7 +199,7 @@ export function LoadoutEditor({
                   type="button"
                   className="likes-info"
                   aria-label={`${h.name} ${text('likes.details')}`}
-                  onClick={() => onInspect(h.id)}
+                  onClick={(event) => inspect(event.currentTarget, h.id)}
                 >
                   <Icon name="info" width={16} height={16} />
                 </button>
@@ -190,26 +224,25 @@ export function LoadoutEditor({
             </h3>
             <label className="likes-preset-picker">
               {text('likes.suggestedSet')}
-              <select
+              <WrappingSelect
                 value=""
                 disabled={disabled}
                 onChange={(e) => {
                   const preset = catalog.loadouts.find((p) => p.id === e.target.value);
                   if (preset) onChange({ ...value, skills: [...preset.skills] });
                 }}
-              >
-                <option value="">{text('likes.chooseAPreset')}</option>
-                {catalog.loadouts
-                  .filter((p) => p.role === value.role || p.role === '任意角色')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: '', label: text('likes.chooseAPreset') },
+                  ...catalog.loadouts
+                    .filter((p) => p.role === value.role || p.role === '任意角色')
+                    .map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
             </label>
           </div>
-          <p className="likes-step-help">{text('likes.includeAtLeastOneSustainableStableScoring')}</p>
+          <p className="likes-step-help">
+            {text('likes.includeAtLeastOneSustainableStableScoring')}
+          </p>
           <div className="likes-skill-grid">
             {catalog.skills
               .filter((s) => s.owner === value.role || s.owner === '全局公共')
@@ -221,7 +254,8 @@ export function LoadoutEditor({
                       data-guide={`equip:${skill.id}`}
                       checked={value.skills.includes(skill.id)}
                       disabled={
-                        disabled || (!value.skills.includes(skill.id) && value.skills.length >= slots)
+                        disabled ||
+                        (!value.skills.includes(skill.id) && value.skills.length >= slots)
                       }
                       onChange={(e) => {
                         onChange({
@@ -230,7 +264,7 @@ export function LoadoutEditor({
                             ? [...value.skills, skill.id]
                             : value.skills.filter((id) => id !== skill.id),
                         });
-                        if (disclosure && mobileLoadout()) onInspect(skill.id);
+                        if (disclosure && mobileLoadout()) inspect(e.currentTarget, skill.id);
                       }}
                     />
                     <span>
@@ -246,7 +280,7 @@ export function LoadoutEditor({
                     type="button"
                     className="likes-info"
                     aria-label={`${skill.name} ${text('likes.details')}`}
-                    onClick={() => onInspect(skill.id)}
+                    onClick={(event) => inspect(event.currentTarget, skill.id)}
                   >
                     <Icon name="info" width={16} height={16} />
                   </button>
@@ -264,12 +298,15 @@ export function LoadoutEditor({
         </p>
       )}
       <ExpandablePanel
+        key={detailRole?.id}
+        restoreFocus={false}
+        headingRef={roleHeading}
         unmountOnClose
         dismissOnEscape
         open={!!detailRole}
         title={detailRole?.name ?? ''}
         closeLabel={t('common.close')}
-        onClose={() => setInspectedRole(null)}
+        onClose={closeRole}
       >
         {detailRole && (
           <>
@@ -283,7 +320,7 @@ export function LoadoutEditor({
             <CharacterPassive
               role={detailRole}
               onInspect={(id) => {
-                setInspectedRole(null);
+                closeRole();
                 onInspect(id);
               }}
             />

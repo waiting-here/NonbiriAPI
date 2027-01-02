@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import {
   collectConsoleViolations,
   mockPublicConfig,
@@ -8,9 +8,47 @@ import {
   userSession,
 } from './support';
 import { USER_ORIGIN } from './ports';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
+
+// End-aligned amounts can lose leading digits at the left edge without
+// increasing scrollWidth. Check the text itself, including the fraction.
+async function expectRankingAmounts(page: Page, path: string) {
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  try {
+    if (path !== '/charity')
+      await expectWholeWords(page.locator('#game-rankings .rank-heading__top > button:visible'));
+    const amounts = page.locator('.rank-table-scroll tbody .credit-number');
+    await expect(amounts.first()).toBeVisible();
+    const clipped = await amounts.evaluateAll((values) =>
+      values
+        .filter((amount) => {
+          const frame = amount.closest('.rank-table-scroll')!.getBoundingClientRect();
+          const cell = amount.closest('td')!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(amount);
+          return Array.from(range.getClientRects()).some(
+            (rect) =>
+              rect.width > 0 &&
+              (rect.left < Math.max(frame.left, cell.left, 0) - 1 ||
+                rect.right > Math.min(frame.right, cell.right, innerWidth) + 1),
+          );
+        })
+        .map((amount) => amount.textContent),
+    );
+    expect.soft(clipped, path + ' keeps the entire amount visible at double zoom').toEqual([]);
+  } finally {
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
+    await page.setViewportSize({ width: 390, height: 900 });
+  }
+}
 
 for (const scenario of [
   { locale: 'zh', theme: 'dark', width: 390 },
@@ -136,12 +174,46 @@ for (const scenario of [
       await page.goto(`${USER_ORIGIN}${path}`);
       const cards = page.locator('.progression-ranking');
       await expect(cards).toHaveCount(path === '/games' ? 2 : 1);
+      const ranking = page.locator('#game-rankings');
+      const trigger = page.locator('a[href$="#game-rankings"]');
+      if (path === '/games') {
+        await page.goto(`${USER_ORIGIN}${path}#game-rankings`);
+        await expect(ranking).toBeFocused();
+        await expect(ranking.getByRole('heading').first()).toBeInViewport({ ratio: 1 });
+      } else {
+        await trigger.click();
+        const selected = ranking.getByRole('tab', { selected: true });
+        await expect
+          .poll(() =>
+            selected.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              const x = (rect.left + rect.right) / 2;
+              return [rect.top + 2, rect.bottom - 2].every((y) =>
+                el.contains(document.elementFromPoint(x, y)),
+              );
+            }),
+          )
+          .toBe(true);
+        await expect(ranking).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(selected).toBeFocused();
+        await page.goBack();
+        await expect(trigger).toBeFocused();
+        await page.goForward();
+        await expect(ranking).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(selected).toBeFocused();
+        await page.goBack();
+        await expect(trigger).toBeFocused();
+        await trigger.press('Enter');
+        await expect(ranking).toBeFocused();
+      }
       if (path === '/games/blackjack' || path === '/games/bidding') {
         await expect(cards.first().getByRole('heading')).toHaveText(
           path === '/games/blackjack'
             ? zh
               ? '赌神榜'
-              : 'Card master leaderboard'
+              : 'Card masters'
             : zh
               ? '竞标高手榜'
               : 'Bidding masters',
@@ -157,7 +229,7 @@ for (const scenario of [
           path === '/games/blackjack'
             ? zh
               ? '利润榜'
-              : 'Profit leaderboard'
+              : 'Profit ranks'
             : zh
               ? '竞标利润榜'
               : 'Bidding profits',
@@ -193,31 +265,48 @@ for (const scenario of [
       }
       if (path !== '/games/bidding') {
         if (path === '/games/blackjack')
-          await page.getByRole('tab', { name: zh ? '赌神榜' : 'Card master leaderboard' }).click();
+          await page.getByRole('tab', { name: zh ? '赌神榜' : 'Card masters' }).click();
         const profit = cards.last();
         await expect(profit.getByRole('heading')).toHaveText(
-          path === '/games'
-            ? zh
-              ? '游戏暴富榜'
-              : 'Game fortune leaderboard'
-            : zh
-              ? '赌神榜'
-              : 'Card master leaderboard',
+          path === '/games' ? (zh ? '游戏暴富榜' : 'Game fortune') : zh ? '赌神榜' : 'Card masters',
         );
         await expect(profit.locator('tbody tr')).toHaveCount(21);
         await expect(profit.locator('select')).toHaveCount(0);
         await expect(profit).toContainText('7×24');
       }
+      if (scenario.width === 390) {
+        const board = page.locator('#game-rankings');
+        for (const top of await board.locator('.rank-heading__top').all()) {
+          const name = await top.getByRole('heading').innerText();
+          await expect(top.getByRole('button')).toHaveAccessibleName(
+            (zh ? '刷新 ' : 'Refresh ') + name.replace(/\s+/g, ' '),
+          );
+        }
+        for (const width of [320, 640])
+          await withEnlargedView(page, width, 'both', async () => {
+            if (path !== '/games') {
+              const tabs = board.getByRole('tablist').first();
+              await expect(tabs).toBeVisible();
+              expect(await tabs.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(
+                1,
+              );
+              await expectWholeWords(tabs.getByRole('tab'), '[a-zA-Z]{3,}|利润|高手|赌神');
+            }
+            await expectWholeWords(
+              board.locator('.rank-heading__top > :is(h2,button):visible'),
+              '[a-zA-Z]{3,}|暴富|慈善|刷新|榜单|高手|赌神',
+            );
+          });
+        await expectRankingAmounts(page, path);
+      }
       await card.scrollIntoViewIfNeeded();
       if (path === '/games/blackjack')
-        await page
-          .locator('.rank-switcher')
-          .screenshot({
-            path: resolve(
-              evidence,
-              'blackjack-rankings-' + scenario.width + '-' + scenario.theme + '.png',
-            ),
-          });
+        await page.locator('.rank-switcher').screenshot({
+          path: resolve(
+            evidence,
+            'blackjack-rankings-' + scenario.width + '-' + scenario.theme + '.png',
+          ),
+        });
       expect(
         await card
           .locator('.rank-table-scroll')
@@ -231,6 +320,7 @@ for (const scenario of [
     const card = page.locator('.progression-ranking');
     await expect(card).toBeVisible();
     await expect(card.locator('tbody tr')).toHaveCount(20);
+    if (scenario.width === 390) await expectRankingAmounts(page, '/charity');
     const privacy = card.getByRole('switch');
     await expect(privacy).toBeChecked();
     await privacy.focus();
@@ -251,5 +341,62 @@ for (const scenario of [
       true,
     );
     guard.assertNone();
+  });
+}
+
+for (const leave of [false, true]) {
+  test(`a delayed game snapshot ${leave ? 'respects a move away' : 'opens the linked board'}`, async ({
+    page,
+  }) => {
+    const errors = collectConsoleViolations(page);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/games**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/games') {
+        await gate;
+        return route.fulfill({ json: gamesSnapshotWire() });
+      }
+      if (url.pathname === '/api/games/linklink/session') return route.fulfill({ json: null });
+      if (url.pathname === '/api/games/linklink/leaderboard')
+        return route.fulfill({
+          json: {
+            spec: url.searchParams.get('spec'),
+            window_days: 7,
+            window_start: 1700000000,
+            as_of: 1800000000,
+            rules_version: 2,
+            rows: [],
+            me: null,
+          },
+        });
+      return route.fallback();
+    });
+    const waiting = page.waitForRequest(USER_ORIGIN + '/api/games');
+    await page.goto(USER_ORIGIN + '/games/linklink?view=lobby#game-rankings');
+    await waiting;
+    if (leave) await page.keyboard.press('Tab');
+    release();
+    const ranking = page.locator('#game-rankings');
+    const fold = ranking.locator(':scope > details');
+    await expect(fold).toBeVisible();
+    if (leave) {
+      await expect(fold).not.toHaveAttribute('open', '');
+      await expect(ranking).not.toBeFocused();
+    } else {
+      await expect(ranking).toBeFocused();
+      await expect(fold).toHaveAttribute('open', '');
+      await fold.locator('summary').click();
+      await expect(fold).not.toHaveAttribute('open', '');
+    }
+    await page.locator('a[href$="#game-rankings"]').press('Enter');
+    await expect(fold).toHaveAttribute('open', '');
+    await expect(ranking).toBeFocused();
+    await expect(page).toHaveURL(USER_ORIGIN + '/games/linklink?view=lobby#game-rankings');
+    errors.assertNone();
   });
 }

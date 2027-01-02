@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useState, type FocusEventHandler, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { maskedKey } from '@shared/operations/maskedKey';
 import { Field, Fold } from './ui';
@@ -95,6 +95,7 @@ export function keyLayout(total: number, shown: number): KeyLayout {
 export interface KeyTarget {
   selection: string;
   headingRef: Ref<HTMLHeadingElement>;
+  onHeadingFocus: FocusEventHandler<HTMLHeadingElement>;
 }
 
 export function DonationKeyDetails({

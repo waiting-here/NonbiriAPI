@@ -216,12 +216,11 @@ function HeaderList({ entries, responses }: { entries: HeaderRow[]; responses: b
           setPage('1');
         }}
         search={
-          <Field label={t('common.headers.search')}>
+          <Field label={t('common.headers.search')} help={t('common.headers.searchHelp')}>
             {(props) => (
               <input
                 {...props}
                 type="search"
-                placeholder={t('common.headers.searchPlaceholder')}
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);

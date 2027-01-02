@@ -4,7 +4,7 @@ import {
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +49,9 @@ import {
   PanelBody,
   SaveBar,
   Tabs,
+  WrappingSelect,
 } from './ui';
+import { ForwardingText } from './CloudflareProxyField';
 import './EndpointPolicies.css';
 
 type Props = {
@@ -151,6 +153,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
   useEffect(() => {
     if (denied(list.error)) onCapabilityLoss?.();
   }, [list.error, onCapabilityLoss]);
+  const configureId = useId();
   const { listRef, detailRef, remember } = useDetailNavigation(
     selection,
     !selected || ready === selection,
@@ -175,7 +178,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
     });
   const rules = (
     <div aria-label={t('common.endpointPolicies.rulesTab')} hidden={view !== 'rules'}>
-      <div hidden={Boolean(selection)} ref={listRef} tabIndex={-1} className="nb-form">
+      <div hidden={Boolean(selection)} className="nb-form">
         <Panel>
           <PanelBody>
             <TextFilterBar
@@ -201,7 +204,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
                 })
               }
               label={t('common.endpointPolicies.search')}
-              placeholder={t('common.endpointPolicies.searchPlaceholder')}
+              searchHelp={t('common.endpointPolicies.searchHelp')}
               value={search}
               onChange={setSearch}
               trim
@@ -315,7 +318,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
   );
   return (
     <DraftLeaveScope>
-      <div className="page nb-form endpoint-policies">
+      <div className="page nb-form endpoint-policies" ref={listRef} tabIndex={-1}>
         <PageHeader
           title={t('common.endpointPolicies.title')}
           description={t(
@@ -343,10 +346,11 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
           actions={
             view === 'rules' && !selection ? (
               <Button
+                id={configureId}
                 type="button"
                 variant="primary"
-                onClick={() => {
-                  remember();
+                onClick={(event) => {
+                  remember(event.currentTarget);
                   setParams((previous) => {
                     const next = new URLSearchParams(previous);
                     next.set('new', '1');
@@ -479,20 +483,17 @@ function NewEndpoint({
               <Fields>
                 <Field label={t('common.endpointPolicies.connector')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={connector}
                       required
                       disabled={reading}
                       onChange={(event) => setConnector(event.target.value)}
-                    >
-                      <option value="">{t('common.endpointPolicies.chooseConnector')}</option>
-                      {options.data.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('common.endpointPolicies.chooseConnector') },
+                        ...options.data.map((type) => ({ value: type, label: type })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
@@ -684,16 +685,17 @@ function PolicyEditor({
                     label={t('common.endpointPolicies.kindLabel', { number: index + 1 })}
                   >
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={rule.kind}
                         onChange={(event) =>
                           change(index, { kind: event.target.value as EndpointBackoffRule['kind'] })
                         }
-                      >
-                        <option value="code">{t('common.endpointPolicies.code')}</option>
-                        <option value="message">{t('common.endpointPolicies.message')}</option>
-                      </select>
+                        options={[
+                          { value: 'code', label: t('common.endpointPolicies.code') },
+                          { value: 'message', label: t('common.endpointPolicies.message') },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field
@@ -718,7 +720,7 @@ function PolicyEditor({
                     label={t('common.endpointPolicies.periodLabel', { number: index + 1 })}
                   >
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={rule.period}
                         onChange={(event) =>
@@ -726,13 +728,11 @@ function PolicyEditor({
                             period: event.target.value as EndpointBackoffRule['period'],
                           })
                         }
-                      >
-                        {BACKOFF_PERIODS.map((period) => (
-                          <option key={period} value={period}>
-                            {t(periodKeys[period])}
-                          </option>
-                        ))}
-                      </select>
+                        options={BACKOFF_PERIODS.map((period) => ({
+                          value: period,
+                          label: t(periodKeys[period]),
+                        }))}
+                      />
                     )}
                   </Field>
                 </Fields>
@@ -883,7 +883,9 @@ function LoadedRoutes({
     <Panel>
       <PanelBody>
         <div className="nb-form">
-          <Note>{t('common.endpointPolicies.routesHelp')}</Note>
+          <Note>
+            <ForwardingText>{t('common.endpointPolicies.routesHelp')}</ForwardingText>
+          </Note>
           <div className="nb-actions">
             <Button
               type="button"
@@ -903,7 +905,9 @@ function LoadedRoutes({
               <dl className="nb-facts">
                 <div>
                   <dt>{t('common.endpointPolicies.proxyStatus')}</dt>
-                  <dd>{t(proxyModeCopy[routes.data.mode])}</dd>
+                  <dd>
+                    <ForwardingText>{t(proxyModeCopy[routes.data.mode])}</ForwardingText>
+                  </dd>
                 </div>
                 {routes.data.worker_origin ? (
                   <div>
@@ -913,7 +917,9 @@ function LoadedRoutes({
                 ) : null}
               </dl>
               {routes.data.mode === 'worker' && routes.data.routes.length > 0 ? (
-                <Note>{t('common.endpointPolicies.legacyInactive')}</Note>
+                <Note>
+                  <ForwardingText>{t('common.endpointPolicies.legacyInactive')}</ForwardingText>
+                </Note>
               ) : null}
               {routes.data.routes.length ? (
                 <>

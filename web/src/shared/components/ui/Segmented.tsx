@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { RadioGroup, Radio } from 'react-aria-components';
+import { followFocusRing } from './followFocusRing';
 
 export function Segmented<V extends string>({
   label,
@@ -28,7 +29,9 @@ export function Segmented<V extends string>({
     >
       {options.map((option) => (
         <Radio key={option.value} value={option.value}>
-          <span>{option.label}</span>
+          {({ isFocusVisible }) => (
+            <span ref={isFocusVisible ? followFocusRing : undefined}>{option.label}</span>
+          )}
         </Radio>
       ))}
     </RadioGroup>

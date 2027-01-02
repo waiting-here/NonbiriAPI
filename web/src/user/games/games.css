@@ -4,6 +4,11 @@
   overflow-wrap: anywhere;
 }
 
+#game-privacy[tabindex='-1'],
+#game-rankings[tabindex='-1'] {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-2));
+}
+
 .game-page > #game-rankings {
   min-width: 0;
 }
@@ -18,7 +23,16 @@
   }
 }
 
+/* A late Haven card must not anchor the rankings in its place on Back. */
+main:has(.game-center[data-restoring]) {
+  overflow-anchor: none;
+}
+
 /* Game Center portal launcher grid & cards */
+.game-center {
+  container: game-center / inline-size;
+  min-width: 0;
+}
 .game-center-loading-badge {
   display: inline-block;
   inline-size: 3rem;
@@ -46,8 +60,7 @@
   text-decoration: none;
   transition:
     border-color var(--nb-motion-standard) var(--nb-motion-ease),
-    box-shadow var(--nb-motion-standard) var(--nb-motion-ease),
-    transform var(--nb-motion-standard) var(--nb-motion-ease);
+    box-shadow var(--nb-motion-standard) var(--nb-motion-ease);
 }
 
 .game-center-card:hover {
@@ -56,10 +69,6 @@
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .game-center-card:hover {
-    transform: translateY(-4px);
-  }
-
   .game-center-card:hover .game-hero {
     transform: scale(1.035);
   }
@@ -173,6 +182,7 @@
 }
 
 .game-card-heading h2 {
+  text-wrap: balance;
   margin: 0;
   font-size: var(--nb-font-size-lg);
   line-height: var(--nb-line-tight);
@@ -181,9 +191,11 @@
   overflow-wrap: break-word;
 }
 
-.game-card-heading .nb-badge {
-  flex-shrink: 0;
-  white-space: nowrap;
+.game-card-heading .nb-badge,
+.game-card-cta {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .game-card-foot {
@@ -207,15 +219,20 @@
   overflow-wrap: anywhere;
 }
 
+.game-card-detail:lang(zh),
+.game-card-desc:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+
 .game-card-detail .game-money,
 .game-card-reward {
   white-space: normal;
 }
 
 .game-card-detail {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
+  /* Keep the translated prefix, amount and unit in one text flow. */
+  display: inline-block;
+  text-wrap: balance;
   padding: 0.14rem 0.55rem;
   border-radius: var(--nb-radius-pill);
   border: 1px solid var(--nb-color-border);
@@ -228,6 +245,7 @@
 
 .game-card-reward {
   border: 1px solid transparent;
+  text-wrap: balance;
 }
 .game-card-reward::before {
   display: none;
@@ -258,7 +276,6 @@
   color: var(--nb-color-accent);
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-semibold);
-  white-space: nowrap;
   transition:
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     color var(--nb-motion-micro) var(--nb-motion-ease);
@@ -283,6 +300,13 @@
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-medium);
   text-decoration: none;
+}
+
+.game-navigation-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .game-back-link:hover {
@@ -314,6 +338,14 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: var(--nb-font-weight-bold);
+}
+
+.nb-dialog .dialog-body .game-money {
+  white-space: normal;
+}
+
+.game-review-term {
+  white-space: nowrap;
 }
 
 .game-money__unit {
@@ -395,7 +427,12 @@ button .game-money__unit {
 
 @media (width < 64rem) {
   .game-center-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container game-center (width < 42rem) {
+  .game-center-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -450,6 +487,8 @@ button .game-money__unit {
 
 /* Two-line wallets: never wrap ordinary balances, safely wrap extreme balances */
 .game-wallets {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: var(--nb-space-2) var(--nb-space-4);
@@ -458,6 +497,7 @@ button .game-money__unit {
 }
 .game-wallets > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
   min-width: 0;
   max-width: 100%;
@@ -466,7 +506,9 @@ button .game-money__unit {
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-medium);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .game-wallets dd {
   margin: 0;
@@ -485,15 +527,15 @@ button .game-money__unit {
     min-width: 0;
     width: 100%;
   }
-  .game-page :is(.nb-page-header__actions, .duel-actions) > .game-wallets {
+  :is(.nb-page-header__actions, .game-page .duel-actions) > .game-wallets {
     width: 100%;
     min-width: 0;
     container-type: inline-size;
   }
-  .game-page :is(.nb-page-header__actions, .duel-actions) > .game-wallets dd {
+  :is(.nb-page-header__actions, .game-page .duel-actions) > .game-wallets dd {
     font-size: clamp(var(--nb-font-size-xs), 4cqi, var(--nb-font-size-md));
   }
-  .game-page .nb-page-header__actions > .game-wallets {
+  .nb-page-header__actions > .game-wallets {
     flex-basis: 100%;
     text-align: start;
   }
@@ -540,7 +582,13 @@ button .game-money__unit {
 .game-center-wallet > a {
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-semibold);
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.game-center-wallet > a:lang(zh):has(wbr) {
+  word-break: keep-all;
 }
 
 .game-center-rankings {
@@ -556,6 +604,79 @@ button .game-money__unit {
   box-shadow: none;
   border: 0;
   padding: 0;
+}
+.game-rank-term {
+  white-space: nowrap;
+}
+@container user-shell (width < 24rem) {
+  #game-rankings > .nb-fold > summary {
+    gap: min(0.5rem, 3%);
+    padding: 0.375rem min(0.75rem, 4%);
+    line-height: 1.25;
+  }
+}
+@container user-shell (width < 15rem) {
+  #game-rankings :is(.linklink-leaderboard.card, .nb-fold__body, .rps-board.card) {
+    padding-inline: min(0.75rem, 2%);
+  }
+  #game-rankings .rank-heading__top > .nb-btn {
+    padding-inline: min(0.5rem, 5%);
+  }
+}
+@container user-shell (width < 12rem) {
+  #game-rankings:has(> .nb-fold),
+  .fishing-page > #game-rankings,
+  .game-center-rankings {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+  }
+  #game-rankings h2,
+  .game-privacy-control > a {
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 7rem) {
+  #game-rankings > .nb-fold > summary {
+    flex-direction: column;
+    gap: 0.15rem;
+    padding-inline: 2%;
+    text-align: center;
+  }
+  #game-rankings > .nb-fold > summary::after {
+    margin-inline: auto;
+  }
+}
+.game-privacy-control {
+  min-width: 0;
+  max-width: 100%;
+}
+.game-privacy-control .nb-toggle {
+  position: relative;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--nb-space-2);
+}
+.game-privacy-control .nb-toggle__text {
+  flex: 1 1 13rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.game-privacy-control .nb-toggle__text strong {
+  text-wrap: pretty;
+}
+.game-privacy-control .nb-toggle__text .game-rank-term {
+  font: inherit;
+  color: inherit;
+}
+p.game-privacy-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1) 0.4em;
+  margin-block: var(--nb-space-3);
+}
+p.game-privacy-control > a {
+  max-width: 100%;
+  padding-block: 0.35em;
 }
 .game-center-rankings .game-privacy-control {
   margin: 0;
@@ -578,9 +699,89 @@ button .game-money__unit {
   margin: 0;
   max-width: 30rem;
 }
+:is(.game-onboarding > .nb-fold, .nb-fold.random-proof) {
+  container: game-details / inline-size;
+}
+.game-onboarding :is(.nb-fold__title, li > span:last-child),
+.random-proof :is(.nb-fold__heading, .nb-btn) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.game-onboarding :is(.nb-fold__title, li > span:last-child) .credit-number {
+  display: inline-block;
+  max-width: 100%;
+}
+.game-onboarding li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+@container game-details (width < 22rem) {
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > :is(summary, .nb-fold__body) {
+    padding-inline: min(var(--nb-space-3), 3%);
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary {
+    gap: 0.25rem;
+    flex-wrap: wrap;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary > span {
+    min-width: min(100%, 6.25rem);
+  }
+  .random-proof .nb-fold__meta {
+    text-wrap: balance;
+  }
+}
 .game-onboarding .nb-fold > summary {
   min-height: 2.5rem;
   padding-block: var(--nb-space-3);
+}
+/* On short screens the progress and disclosure arrow need to fit with
+   the title. Keep the credit amount together even at enlarged text sizes. */
+@container game-details (width < 19rem) {
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary {
+    padding: min(4%, 0.45rem);
+    flex-wrap: nowrap;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary > span {
+    min-width: 0;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) .nb-fold__title strong {
+    font-size: clamp(max(15px, 0.54rem), 8.2cqi, 1rem);
+    line-height: 1.2;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof)
+    :is(.nb-fold__title > span, .nb-fold__meta) {
+    font-size: clamp(max(14px, 0.55rem), 7.3cqi, var(--nb-font-size-sm));
+    line-height: 1.25;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary::after {
+    width: 0.5em;
+    height: 0.5em;
+    font-size: clamp(14px, 6cqi, 1rem);
+  }
+  .game-onboarding li {
+    font-size: clamp(max(15px, 0.62rem), 9.5cqi, 1rem);
+  }
+  .game-onboarding li > span:first-child {
+    flex: 1 1 12ch;
+    font-size: clamp(max(15px, 0.55rem), 8.8cqi, 1rem);
+  }
+  .game-onboarding .nb-fold__body > p {
+    font-size: clamp(max(14px, 0.5rem), 8cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__body {
+    font-size: clamp(max(14px, 0.56rem), 8cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__body dt,
+  .random-proof .random-proof-note,
+  .random-proof.nb-fold .nb-btn {
+    font-size: clamp(max(14px, 0.53rem), 7.3cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__meta:lang(zh) {
+    word-break: normal;
+    text-wrap: balance;
+  }
 }
 .game-onboarding__note {
   display: none;
@@ -593,7 +794,7 @@ button .game-money__unit {
     display: block;
   }
 }
-@media (width < 48rem) {
+@container game-center (width < 48rem) {
   .game-center-rankings .game-leaderboards {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -664,19 +865,73 @@ button .game-money__unit {
   }
 }
 
+@container game-center (width < 10rem) {
+  .game-center-wallet > a {
+    font-size: min(var(--nb-font-size-xs), 17px);
+    line-height: 1.4;
+  }
+  .game-card-heading h2 {
+    font-size: min(var(--nb-font-size-lg), 22px);
+  }
+}
+
+@container game-center (width < 6rem) {
+  .game-center-card__body .game-card-heading h2:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 18px);
+  }
+  .game-center-card__body .game-card-desc,
+  .game-card-detail,
+  .game-center-rankings .nb-toggle__text > span {
+    font-size: min(var(--nb-font-size-xs), 16px);
+  }
+}
+
+@container game-center (width < 16rem) {
+  .game-center-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .game-center-card__hero {
+    aspect-ratio: 2 / 1;
+    min-height: 0;
+  }
+  .game-center-card__body,
+  .game-center-rankings > :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 4%;
+  }
+  .game-card-cta,
+  .game-card-detail,
+  .game-card-reward {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+  .game-center-rankings .rank-heading + .nb-fold--plain {
+    margin-block-start: var(--nb-space-2);
+  }
+  .game-center-rankings .nb-fold--plain[open] > summary {
+    margin-block-end: 0;
+  }
+}
+
 .game-actionbar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-4);
   width: 100%;
   padding-top: var(--nb-space-2);
 }
+.game-actionbar[data-inline] {
+  position: static;
+  min-width: 0;
+  width: 100%;
+  z-index: auto;
+  box-shadow: none;
+}
 .game-actionbar__cost {
   display: grid;
   gap: 0.1rem;
   flex: 0 0 auto;
-  max-width: 48%;
+  max-width: 100%;
   overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
@@ -688,9 +943,29 @@ button .game-money__unit {
   font-size: var(--nb-font-size-md);
   color: var(--nb-color-text);
 }
+/* Keep the last integer group and its fraction on the same line. */
+@container user-shell (width < 6rem) {
+  :is(
+      .game-actionbar__cost,
+      .fishing-entry-summary,
+      .fishing-choice-grid,
+      .linklink-specs,
+      .duel-terms,
+      .bid-modes
+    )
+    .game-money
+    .credit-number:has(.credit-number__fraction) {
+    font-size: min(1em, 0.7rem);
+  }
+}
 .game-actionbar > button {
   margin-left: auto;
   min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .likes-loadout-step {
@@ -743,15 +1018,13 @@ button .game-money__unit {
 }
 
 @media (width < 40rem) {
-  html:has(.game-actionbar) {
+  html:has(.game-actionbar:not([data-inline])) {
     scroll-padding-bottom: calc(var(--game-actionbar-h, 4.5rem) + var(--nb-space-8));
   }
   .game-page :is(input, select, textarea) {
     scroll-margin-bottom: var(--nb-space-4);
   }
-  .game-page:has(.game-actionbar),
-  .bidding-game:has(.game-actionbar),
-  .likes-game:has(.game-actionbar) {
+  :is(.game-page, .bidding-game, .likes-game):has(.game-actionbar:not([data-inline])) {
     padding-bottom: calc(
       var(--game-actionbar-h, 4.5rem) + env(safe-area-inset-bottom) + var(--nb-space-4)
     );
@@ -763,15 +1036,17 @@ button .game-money__unit {
     z-index: 30;
     margin: 0;
     border-radius: 0;
-    padding: 0.65rem max(1rem, env(safe-area-inset-left))
-      calc(0.65rem + env(safe-area-inset-bottom));
+    gap: 0.25rem min(var(--nb-space-4), 3%);
+    padding-block: min(0.65rem, 3%) calc(min(0.65rem, 3%) + env(safe-area-inset-bottom));
+    padding-left: max(min(1rem, 4%), env(safe-area-inset-left));
+    padding-right: max(min(1rem, 4%), env(safe-area-inset-right));
     background: var(--nb-color-surface);
     border-top: 1px solid var(--nb-color-border);
     box-shadow: 0 -4px 18px rgb(8 14 30 / 0.14);
   }
-  .game-actionbar > button {
-    flex: 0 1 auto;
-    max-width: 68%;
+  .game-actionbar.nb-actionbar > button {
+    flex: 1 1 auto;
+    padding-inline: min(1rem, 4%);
   }
   .likes-game .likes-loadout-step {
     display: block;
@@ -798,7 +1073,6 @@ button .game-money__unit {
   .likes-loadout-step .likes-role-grid,
   .likes-loadout-step .likes-harness-grid,
   .likes-loadout-step .likes-skill-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--nb-space-2);
   }
   .likes-loadout-step .likes-role-option > small,
@@ -811,13 +1085,6 @@ button .game-money__unit {
   .likes-loadout-step .likes-role-option > .likes-art,
   .likes-loadout-step .likes-harness-option .likes-art {
     max-height: 6rem;
-  }
-  .likes-reader {
-    margin: auto 0 0;
-    width: 100%;
-    max-width: none;
-    max-height: 88dvh;
-    border-radius: var(--nb-radius-card) var(--nb-radius-card) 0 0;
   }
   .bj-controls,
   .bid-control-panel,
@@ -837,6 +1104,12 @@ button .game-money__unit {
   font-size: var(--nb-font-size-2xl);
   letter-spacing: normal;
 }
+@container bidding (width < 228px) {
+  .bidding-game .bid-heading h1:lang(en) {
+    font-size: min(var(--nb-font-size-2xl), 27px);
+    text-wrap: balance;
+  }
+}
 .likes-game .likes-heading p,
 .bidding-game .bid-heading p {
   display: none;
@@ -848,6 +1121,57 @@ button .game-money__unit {
 .bidding-game .game-actionbar {
   background: var(--bid-paper);
   border-color: var(--bid-line);
+}
+
+/* Keep stacked card padding from taking the space needed by the action label. */
+@container user-shell (width < 17rem) {
+  .game-page:has(.game-actionbar)
+    :is(
+      .fishing-controls,
+      .rps-lobby,
+      .linklink-lobby,
+      .bj-queue,
+      .bid-lobby,
+      .likes-entry-bar,
+      .bidding-game,
+      .likes-game:where(:not(dialog))
+    ) {
+    padding-inline: min(0.5rem, 2%);
+  }
+  .game-actionbar[data-inline] {
+    padding-inline: 0;
+  }
+  .game-actionbar[data-inline] > button {
+    padding-inline: min(0.5rem, 2%);
+    width: 100%;
+  }
+  .game-actionbar[data-inline] > button:lang(zh) {
+    text-wrap: pretty;
+  }
+}
+@container user-shell (width < 10rem) {
+  .game-page:has(.game-actionbar)
+    :is(
+      .fishing-layout,
+      .rps-lobby,
+      .linklink-lobby,
+      .bidding-game,
+      .likes-game:where(:not(dialog))
+    ) {
+    width: auto;
+    margin-inline: calc(3px - var(--nb-page-gutter));
+  }
+}
+
+.bid-companion-bar > .nb-btn,
+.likes-game > a.nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  padding-inline: min(1rem, 4%);
 }
 
 .game-header-tool {
@@ -864,6 +1188,7 @@ button .game-money__unit {
 }
 
 .game-gwent-hero {
+  container: gwent-art / inline-size;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   position: relative;
@@ -880,13 +1205,27 @@ button .game-money__unit {
   position: absolute;
   bottom: 0;
   inset-inline: 0;
-  padding: 0.6rem;
-  background: linear-gradient(transparent, #09251feb);
+  padding: min(0.6rem, 5%);
+  background: linear-gradient(transparent, #09251fcc 50%, #09251feb);
   color: #fff;
   font-size: 1.5rem;
   font-weight: 800;
   letter-spacing: 0.18em;
+  line-height: 1.25;
+  white-space: nowrap;
   text-align: center;
+}
+@container gwent-art (width < 13rem) {
+  .game-center-card--gwent .game-gwent-hero span {
+    font-size: min(var(--nb-font-size-xs), 18px);
+    letter-spacing: 0.08em;
+  }
+}
+@container gwent-art (width < 7rem) {
+  .game-center-card--gwent .game-gwent-hero span {
+    font-size: min(var(--nb-font-size-xs), 12px);
+    letter-spacing: 0.04em;
+  }
 }
 
 /* Shared game toolbar: solid paired contrast across light, dark, and custom game surfaces */
@@ -896,13 +1235,17 @@ button .game-money__unit {
 }
 .game-toolbar__items {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-2);
 }
 .game-toolbar .game-toolbar__button {
   min-width: 40px;
   min-height: 40px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   padding: var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
   text-decoration: none;
@@ -941,11 +1284,13 @@ button .game-money__unit {
   border-color: var(--nb-color-border-strong);
 }
 .game-toolbar__menu [role^='menuitem'] {
+  min-height: 2.75rem;
+  color: var(--nb-color-text);
+}
+.game-toolbar__menu [role^='menuitem'] > span {
   display: flex;
   align-items: center;
   gap: var(--nb-space-2);
-  min-height: 2.75rem;
-  color: var(--nb-color-text);
 }
 .game-toolbar__menu [role^='menuitem']:hover,
 .game-toolbar__menu [role^='menuitem']:focus-visible {
@@ -966,7 +1311,7 @@ button .game-money__unit {
 
 .duel-dialog.game-rules-dialog {
   width: min(44rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  --duel-dialog-height: calc(100dvh - 2rem);
 }
 
 .game-whale-cover {

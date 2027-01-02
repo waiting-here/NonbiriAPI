@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { Switch } from 'react-aria-components';
+import { followFocusRing } from './followFocusRing';
 
 export function Toggle({
   label,
@@ -24,11 +25,19 @@ export function Toggle({
       aria-labelledby={id}
       aria-describedby={description ? id + '-description' : undefined}
     >
-      <span className="nb-toggle__text">
-        <strong id={id}>{label}</strong>
-        {description ? <span id={id + '-description'}>{description}</span> : null}
-      </span>
-      <span className="nb-toggle__indicator" aria-hidden="true" />
+      {({ isFocusVisible }) => (
+        <>
+          <span className="nb-toggle__text">
+            <strong id={id}>{label}</strong>
+            {description ? <span id={id + '-description'}>{description}</span> : null}
+          </span>
+          <span
+            className="nb-toggle__indicator"
+            aria-hidden="true"
+            ref={isFocusVisible ? followFocusRing : undefined}
+          />
+        </>
+      )}
     </Switch>
   );
 }

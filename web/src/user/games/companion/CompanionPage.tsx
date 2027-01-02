@@ -3,11 +3,11 @@ import { Link } from 'react-router';
 import { useCompanionCopy, type CompanionCopyKey } from '@shared/companionCopy';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
+import { Field, Fields, Fold, Toggle, WrappingSelect } from '@shared/components/ui';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PageSize } from '@shared/operations/pageNumbers';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
 import {
   companionUploadsAvailable,
   type CompanionGame,
@@ -98,6 +98,7 @@ function History({
   context: DuelLobbyContext;
   close: () => void;
 }) {
+  const formatDateTime = useDateTimeFormatter();
   const text = useCompanionCopy();
   const [page, setPage] = useState('1'),
     [size, setSize] = useState<PageSize>(10);
@@ -137,7 +138,7 @@ function History({
     setRecord('');
   };
   return (
-    <DuelDialog title={text('history')} onClose={close}>
+    <DuelDialog className="companion-history" title={text('history')} onClose={close}>
       {record && (
         <div className="nb-stack">
           <button ref={back} className="nb-btn nb-btn--secondary" type="button" onClick={leave}>
@@ -333,7 +334,7 @@ export function CompanionPage({
       <Fields columns={1}>
         <Field label={text('memory')} help={text('memoryHelp')}>
           {(field) => (
-            <select
+            <WrappingSelect
               {...field}
               disabled={busy}
               value={choices.memory}
@@ -343,13 +344,11 @@ export function CompanionPage({
                   memory: e.target.value as Preferences['memory'],
                 })
               }
-            >
-              {(['none', 'opponent', 'shared'] as const).map((m) => (
-                <option key={m} value={m}>
-                  {text(m === 'opponent' ? 'separate' : m)}
-                </option>
-              ))}
-            </select>
+              options={(['none', 'opponent', 'shared'] as const).map((value) => ({
+                value,
+                label: text(value === 'opponent' ? 'separate' : value),
+              }))}
+            />
           )}
         </Field>
         <Toggle
@@ -476,14 +475,15 @@ export function CompanionPage({
                   {game === 'likes' && (
                     <Field label={text('mode')}>
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={mode}
                           onChange={(e) => setMode(e.target.value as Match['mode'])}
-                        >
-                          <option value="quick">{text('quick')}</option>
-                          <option value="standard">{text('standard')}</option>
-                        </select>
+                          options={[
+                            { value: 'quick', label: text('quick') },
+                            { value: 'standard', label: text('standard') },
+                          ]}
+                        />
                       )}
                     </Field>
                   )}
@@ -536,18 +536,15 @@ export function CompanionPage({
                   {game === 'gwent' && (
                     <Field label={text('aiFaction')}>
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={faction}
                           onChange={(e) => setFaction(e.target.value)}
-                        >
-                          <option value="">{text('aiChoice')}</option>
-                          {FACTIONS.map((f) => (
-                            <option key={f} value={f}>
-                              {factionName[f]}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: '', label: text('aiChoice') },
+                            ...FACTIONS.map((value) => ({ value, label: factionName[value] })),
+                          ]}
+                        />
                       )}
                     </Field>
                   )}

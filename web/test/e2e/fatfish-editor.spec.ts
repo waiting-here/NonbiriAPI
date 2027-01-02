@@ -131,6 +131,52 @@ test('admin level and period editors remain usable at desktop and mobile widths'
   await expect(page.getByRole('heading', { name: 'Level directory' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Fish' })).toBeVisible();
   await expect(page.getByLabel('Level canvas')).toBeVisible();
+  const original = page.viewportSize();
+  for (const [width, font] of [
+    [1280, 16],
+    [320, 32],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(async (size) => {
+      document.documentElement.style.fontSize = size + 'px';
+      await document.fonts.ready;
+    }, font);
+    await page.emulateMedia({ forcedColors: 'active' });
+    const snap = page.locator('.ff-tools-toggles .nb-toggle').first();
+    const toggle = snap.getByRole('switch');
+    const marked = () =>
+      snap.evaluate((node) => getComputedStyle(node, '::after').borderTopStyle === 'solid');
+    const before = await toggle.isChecked();
+    expect(await marked()).toBe(before);
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked({ checked: !before });
+    expect(await marked()).toBe(!before);
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked({ checked: before });
+    await page.emulateMedia({ forcedColors: 'none' });
+    const fields = page.locator('.ff-rules .nb-field__label,.ff-targets .nb-field__label');
+    await expect(fields).toHaveCount(5);
+    const split = await fields.evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const parts: string[] = [];
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const word of (node.textContent ?? '').matchAll(/[a-z]+/gi)) {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            if (range.getClientRects().length > 1) parts.push(word[0]);
+          }
+        }
+        return parts;
+      }),
+    );
+    expect(split).toEqual([]);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('font-size');
+  });
+  if (original) await page.setViewportSize(original);
   const pieces = page.getByRole('button', { name: 'All 12 pieces' });
   await expect(pieces).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -169,6 +215,7 @@ test('admin level and period editors remain usable at desktop and mobile widths'
 });
 
 test('anonymous visitors cannot load the administrator editor data', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   const requests: string[] = [];
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.startsWith(base)) requests.push(request.url());
@@ -176,6 +223,6 @@ test('anonymous visitors cannot load the administrator editor data', async ({ pa
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'anonymous');
   await page.goto(`${ADMIN_ORIGIN}/limited-activities/fat-fish`);
-  await expect(page.getByRole('heading', { name: /sign in|log in/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Admin sign-in', exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });

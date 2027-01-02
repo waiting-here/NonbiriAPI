@@ -54,7 +54,7 @@ export function CatchResult({
       {result.first_clear && (
         <p className="first-clear-badge">
           {t('首次通关！获得游戏积分：', 'First clear! Game credits awarded: ')}
-          <CreditNumber value={formatCredits(result.reward)} />
+          <CreditNumber value={formatCredits(result.reward)} wrapThousands />
         </p>
       )}
       <div className="result-stats">
@@ -85,14 +85,21 @@ export function CatchResult({
             {nextPrice !== undefined && (
               <>
                 {' '}
-                · <GameMoney value={nextPrice} />
+                · <GameMoney value={nextPrice} wrapThousands />
               </>
             )}
           </>
         )}
       </button>
       <button className="secondary" onClick={openCatalog}>
-        {t('看本局接住的梗', 'See this round’s catches')}
+        {t(
+          <>
+            看本局
+            <wbr />
+            接住的梗
+          </>,
+          'See this round’s catches',
+        )}
       </button>
     </div>
   );

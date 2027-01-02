@@ -50,7 +50,6 @@ const CANONICAL_AMOUNT = /^(0|[1-9][0-9]*)(?:\.([0-9]{0,2}[1-9]))?$/;
 const CANONICAL_SIGNED_AMOUNT = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]{0,2}[1-9]))?$/;
 const OPAQUE_BODY = '[A-Za-z0-9_-]{21}[AQgw]';
 const PERIOD_ID = new RegExp(`^thu_${OPAQUE_BODY}$`);
-const SSE_ID = new RegExp(`^sse_${OPAQUE_BODY}$`);
 const MAX_UNIX_SECONDS = 253_402_300_799;
 
 function invalid(field: string): never {
@@ -315,10 +314,6 @@ function canonicalSiteDay(value: unknown, field: string, allowEmpty = false): st
     invalid(field);
   }
   return candidate;
-}
-
-export function isCanonicalSSEID(value: unknown): value is string {
-  return typeof value === 'string' && SSE_ID.test(value);
 }
 
 function charityModelName(value: unknown, field: string): string {
@@ -1042,6 +1037,41 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
   };
 }
 
+export function isInvalidActivityResponse(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.code === 'invalid_response' &&
+    error.status >= 200 &&
+    error.status < 300
+  );
+}
+
+type ActivitySection = 'master' | 'loan' | 'welfare' | 'thursday';
+
+// Only attach a locally chosen section. A malformed payload must never
+// supply display text or let part of a financial snapshot through.
+export class ActivityReadError extends ApiError {
+  constructor(
+    readonly section: ActivitySection | 'body' | 'document' | 'timeout',
+    error?: ApiError,
+  ) {
+    super(
+      error?.code ?? 'invalid_response',
+      error?.message ?? 'Could not read the activity response.',
+      error?.status ?? 200,
+    );
+  }
+}
+
+function activitySection<T>(section: ActivitySection, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (isInvalidActivityResponse(error)) throw new ActivityReadError(section, error);
+    throw error;
+  }
+}
+
 export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot {
   const item = record(
     value,
@@ -1049,10 +1079,10 @@ export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot 
     ['master', 'welfare', 'thursday', 'loan'],
     ['refresh_at'],
   );
-  const loan = normalizeLoanView(item.loan);
-  const master = normalizeMaster(item.master);
-  const welfare = normalizeWelfare(item.welfare);
-  const thursday = normalizeThursday(item.thursday);
+  const loan = activitySection('loan', () => normalizeLoanView(item.loan));
+  const master = activitySection('master', () => normalizeMaster(item.master));
+  const welfare = activitySection('welfare', () => normalizeWelfare(item.welfare));
+  const thursday = activitySection('thursday', () => normalizeThursday(item.thursday));
   if (master.reason === 'disabled') {
     if (welfare.state !== 'unavailable' || thursday.state !== 'unavailable') {
       invalid('activities disabled overlay');

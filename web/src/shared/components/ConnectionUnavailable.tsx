@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { useTranslation } from 'react-i18next';
 
 const reasons = {
@@ -12,7 +13,7 @@ const reasons = {
 
 export function ConnectionUnavailable({ reason }: { reason: string }) {
   const { t } = useTranslation();
-  const key = Object.hasOwn(reasons, reason)
+  const key = hasOwn(reasons, reason)
     ? reasons[reason as keyof typeof reasons]
     : 'common.connections.unavailableReasons.unavailable';
   return <p className="nb-sub">{t(key)}</p>;

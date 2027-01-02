@@ -203,6 +203,59 @@ func TestCatalogPagesSearchAndCurrentCallerLevel(t *testing.T) {
 	}
 }
 
+func TestCatalogUsabilityViewFollowsCurrentCaller(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	other := env.seedUser(t, false, nil)
+	const route = routeCapability + "?view=has_usable_model"
+	read := func(id int64, suffix string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		(&httpAPI{service: env.service}).capability(response, httptest.NewRequest(http.MethodGet, route+suffix, nil), UserPrincipal{UserID: id})
+		return response
+	}
+	check := func(id int64, want bool) {
+		t.Helper()
+		w := read(id, "")
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != fmt.Sprintf(`{"has_usable_model":%t}`, want) || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("model usability: %d %s %v", w.Code, w.Body.String(), w.Header())
+		}
+	}
+	check(env.caller, false)
+	for _, suffix := range []string{"&view=has_usable_model", "&q=", "&page=1", "&allowed_for_me=true", "&available_for_me=false", "&user_id=2"} {
+		if response := read(env.caller, suffix); response.Code != http.StatusBadRequest {
+			t.Fatalf("unexpected query %q: %d", suffix, response.Code)
+		}
+	}
+	if w := read(999999, ""); w.Code != http.StatusUnauthorized {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	change := func(query string, args ...any) {
+		t.Helper()
+		if _, err := env.store.DB().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("UPDATE users SET level=2 WHERE id IN (?,?)", other, env.caller)
+	_, key, _ := env.seedCandidate(t, env.caller, 'k', "upstream")
+	model := catalogCreate(t, env, 'a', "caller", []int{2, 5, 6}, true)
+	catalogBind(t, env, model, key, 'b')
+	check(other, true)
+	check(env.caller, false)
+	change("UPDATE users SET level=3 WHERE id=?", other)
+	check(other, false)
+	for _, level := range []int{5, 6} {
+		change("UPDATE users SET level=? WHERE id=?", level, env.caller)
+		check(env.caller, true)
+	}
+	change("UPDATE users SET charity_suspended_until=? WHERE id=?", env.clock.Load()+1, env.caller)
+	check(env.caller, false)
+	change("UPDATE users SET charity_suspended_until=? WHERE id=?", env.clock.Load(), env.caller)
+	check(env.caller, true)
+	env.setCapabilityGates(t, "0", "0")
+	check(env.caller, false)
+}
+
 func TestCatalogHTTPRejectsAmbiguousQueriesAndPreservesCapability(t *testing.T) {
 	env := newRoutingTestEnv(t)
 	intake := func(userID int64, query string) *httptest.ResponseRecorder {

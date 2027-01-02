@@ -52,7 +52,7 @@ export function InferenceLimitFields({
             <input
               {...props}
               inputMode="numeric"
-              placeholder={t('management.users.inheritLimit')}
+              placeholder={t('management.users.inheritLimitHint')}
               value={value[key]}
               onChange={(event) => onChange({ ...value, [key]: event.target.value })}
             />

@@ -601,9 +601,14 @@ describe('charity catalog panel', () => {
     expect(
       await screen.findByText('Active catalog filters are hiding models. Clear them to see more.'),
     ).toBeVisible();
-    await rendered.user.click(screen.getByRole('button', { name: 'Show all models' }));
+    const search = screen.getByRole('searchbox');
+    await rendered.user.type(search, 'unsubmitted');
+    screen.getByRole('button', { name: 'Show all models' }).focus();
+    await rendered.user.keyboard(' ');
 
     expect(await screen.findByText('[公益]provider/chat model')).toBeVisible();
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('unsubmitted');
     expect(screen.getByLabelText('Model type')).toHaveValue('all');
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
       catalogPath('1', 20, '', 'true', '', 'true', 'images_generations'),
@@ -624,6 +629,7 @@ describe('charity catalog panel', () => {
     const search = await screen.findByRole('searchbox');
     await view.user.click(await screen.findByRole('button', { name: 'Clear search term' }));
     await screen.findByText('[公益]provider/visible');
+    expect(search).not.toHaveFocus();
     expect(search).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Remove access filter' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove availability filter' })).toBeVisible();

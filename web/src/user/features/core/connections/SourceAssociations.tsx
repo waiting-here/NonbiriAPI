@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
@@ -25,14 +26,18 @@ export function SourceAssociations({
   return (
     <div className="nb-stack">
       <Note>{t('common.connections.sourceAssociationNote')}</Note>
-      <Fold title={t('common.connections.chooseOtherConnection')} defaultOpen={!connectionId}>
+      <Fold
+        lazy
+        title={actionLabel(t('common.connections.chooseOtherConnection'))}
+        defaultOpen={!connectionId}
+      >
         <ConnectionResourceList
           embedded
           accountId={accountId}
           scope="all"
           listType="source-connections"
           title={t('common.connections.title')}
-          searchPlaceholder={t('common.connections.connectionSearch')}
+          searchLabel={t('common.connections.connectionSearch')}
           load={connectionAPI.list}
           rowKey={(row) => row.id}
           columns={[
@@ -69,7 +74,7 @@ export function SourceAssociations({
           scope={connectionId}
           listType="source-entries"
           title={t('common.connections.chooseEntry')}
-          searchPlaceholder={t('common.connections.entrySearch')}
+          searchLabel={t('common.connections.entrySearch')}
           load={(window, q, signal) => connectionAPI.entries(connectionId, window, q, signal)}
           rowKey={(row) => row.id}
           columns={[
@@ -98,7 +103,7 @@ export function SourceAssociations({
       ) : entry ? (
         <>
           <button type="button" className="nb-btn nb-btn--secondary" onClick={() => setEntry(null)}>
-            {t('common.connections.changeEntry')}
+            {actionLabel(t('common.connections.changeEntry'))}
           </button>
           <ConnectionResourceList
             embedded
@@ -106,7 +111,7 @@ export function SourceAssociations({
             scope={entry.id}
             listType="source-entry-keys"
             title={entry.note || entry.base_url}
-            searchPlaceholder={t('common.connections.credentialSearch')}
+            searchLabel={t('common.connections.keySearch')}
             load={(window, q, signal) => listEndpointKeysPage(entry.id, window, signal, q)}
             rowKey={(row) => row.id}
             columns={[
@@ -177,11 +182,13 @@ function AssociateKey({
             .catch(() => undefined)
         }
       >
-        {associated
-          ? t('common.connections.detachSource')
-          : !compatible
-            ? t('common.connections.differentVersion')
-            : t('common.connections.useSource')}
+        {actionLabel(
+          associated
+            ? t('common.connections.detachSource')
+            : !compatible
+              ? t('common.connections.differentVersion')
+              : t('common.connections.useSource'),
+        )}
       </button>
       <ConnectionOperationNotice operation={operation} />
     </div>

@@ -493,6 +493,32 @@ describe('PagePagination', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps a long page visible without rounding or editing the draft on a narrow screen', async () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const onPageChange = vi.fn();
+    const view = await renderWithProviders(
+      <StandalonePager
+        metadata={metadata()}
+        maxPage={9223372036854775807n}
+        onPageChange={onPageChange}
+        onPageSizeChange={vi.fn()}
+      />,
+      { station: 'admin', role: 'admin' },
+    );
+    const input = screen.getByRole('textbox', { name: 'Go to page' });
+    await view.user.clear(input);
+    await view.user.paste('9223372036854775807');
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('9223372036854775807');
+    const reading = view.container.querySelector('.nb-number-entry__reading');
+    expect(reading).toHaveAttribute('aria-hidden', 'true');
+    expect(reading).toHaveTextContent('9,223,372,036,854,775,807');
+    await view.user.keyboard('{Enter}');
+    expect(onPageChange).toHaveBeenCalledWith('10');
+    expect(input).toHaveValue('10');
+    expect(reading).not.toHaveTextContent('9,223,372,036,854,775,807');
+  });
+
   it('preserves full integer page identifiers for existing domain protocols', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(

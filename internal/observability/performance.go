@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
 )
 
@@ -20,14 +21,25 @@ type Performance struct {
 	http   HTTPPerformance
 }
 
+const (
+	chatPath             = "/v1/chat/completions"
+	embeddingsPath       = "/v1/embeddings"
+	imageGenerationsPath = "/v1/images/generations"
+)
+
 type performanceKey struct{ route, method string }
 type performanceSeries struct {
 	count, failed, canceled, deadlines, active, peak int64
+	canceledServerErrors                             int64
 	slowCount                                        int64
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
 	lake                                             *LakeCheckpointPerformance
-	chat                                             *ChatPerformance
+	inference                                        *InferencePerformance
+	discord503                                       map[string]int64
+	gachaDraws                                       map[string]int64
+	retention                                        *RetentionPerformance
+	riskMinutes                                      *RiskMinutePerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -82,26 +94,33 @@ func (h latencyHistogram) percentile(count, percent int64) int64 {
 }
 
 type PerformanceRow struct {
-	Route           string                     `json:"route"`
-	Method          string                     `json:"method,omitempty"`
-	Completed       int64                      `json:"completed"`
-	ServerErrors    int64                      `json:"server_errors,omitempty"`
-	Failures        int64                      `json:"failures,omitempty"`
-	Canceled        int64                      `json:"canceled,omitempty"`
-	Deadlines       int64                      `json:"deadlines,omitempty"`
-	SlowCount       int64                      `json:"slow_count,omitempty"`
-	SlowMaxMS       int64                      `json:"slow_max_ms,omitempty"`
-	Chat            *ChatPerformance           `json:"chat,omitempty"`
-	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
-	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
-	Active          int64                      `json:"active"`
-	Peak            int64                      `json:"peak"`
-	ActiveMS        int64                      `json:"active_ms"`
-	P50MS           int64                      `json:"p50_ms"`
-	P95MS           int64                      `json:"p95_ms"`
-	P99MS           int64                      `json:"p99_ms"`
-	MaxMS           int64                      `json:"max_ms"`
-	FirstP95MS      int64                      `json:"first_response_p95_ms,omitempty"`
+	Route                string                     `json:"route"`
+	Method               string                     `json:"method,omitempty"`
+	Completed            int64                      `json:"completed"`
+	ServerErrors         int64                      `json:"server_errors,omitempty"`
+	CanceledServerErrors *int64                     `json:"canceled_server_errors,omitempty"`
+	Failures             int64                      `json:"failures,omitempty"`
+	Canceled             int64                      `json:"canceled,omitempty"`
+	Deadlines            int64                      `json:"deadlines,omitempty"`
+	SlowCount            int64                      `json:"slow_count,omitempty"`
+	SlowMaxMS            int64                      `json:"slow_max_ms,omitempty"`
+	Chat                 *InferencePerformance      `json:"chat,omitempty"`
+	Embeddings           *InferencePerformance      `json:"embeddings,omitempty"`
+	ImageGenerations     *InferencePerformance      `json:"image_generations,omitempty"`
+	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
+	GachaDraws           map[string]int64           `json:"gacha_draws,omitempty"`
+	Retention            *RetentionPerformance      `json:"retention,omitempty"`
+	RiskMinutes          *RiskMinutePerformance     `json:"risk_minutes,omitempty"`
+	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
+	SlowestShape         *LogReadShape              `json:"slowest_shape,omitempty"`
+	Active               int64                      `json:"active"`
+	Peak                 int64                      `json:"peak"`
+	ActiveMS             int64                      `json:"active_ms"`
+	P50MS                int64                      `json:"p50_ms"`
+	P95MS                int64                      `json:"p95_ms"`
+	P99MS                int64                      `json:"p99_ms"`
+	MaxMS                int64                      `json:"max_ms"`
+	FirstP95MS           int64                      `json:"first_response_p95_ms,omitempty"`
 }
 
 type HTTPPerformance struct {
@@ -141,10 +160,14 @@ func NewPerformance() *Performance {
 }
 
 type performanceResult struct {
-	chat                       *chatSample
-	origin                     *chatOrigin
+	inference                  *inferenceSample
+	origin                     *inferenceOrigin
 	status                     int
 	checkpoint                 *checkpointSample
+	discord                    *discordCallbackSample
+	draw                       *drawSample
+	retention                  *RetentionBatch
+	riskMinutes                *RiskMinutePerformance
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
 }
@@ -180,14 +203,37 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 			p.http.Active--
 			p.http.Completed++
 		}
-		if result.chat != nil {
-			s.addChat(result)
+		if result.retention != nil {
+			s.addRetention(*result.retention)
+		}
+		if result.riskMinutes != nil {
+			s.addRiskMinutes(*result.riskMinutes)
+		}
+		if result.inference != nil {
+			s.addInference(key, result, total, first)
 		}
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)
 		}
+		if result.draw != nil {
+			if decision := result.draw.bucket.Load(); decision != nil {
+				if s.gachaDraws == nil {
+					s.gachaDraws = make(map[string]int64)
+				}
+				s.gachaDraws[*decision]++
+			}
+		}
+		if result.discord != nil && result.status == http.StatusServiceUnavailable {
+			if s.discord503 == nil {
+				s.discord503 = make(map[string]int64)
+			}
+			s.discord503[result.discord.atResponse]++
+		}
 		if result.failed {
 			s.failed++
+			if key.method != "" && result.canceled {
+				s.canceledServerErrors++
+			}
 		}
 		if result.canceled {
 			s.canceled++
@@ -216,6 +262,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 		key := performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)}
 		finish := p.beginSample(key)
 		var checkpoint *checkpointSample
+		var draw *drawSample
 		writer := &performanceWriter{ResponseWriter: w, started: started}
 		returned := false
 		defer func() {
@@ -224,21 +271,32 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 			if !writer.responded {
 				first = elapsed
 			}
+			// Preserve canceled as the inclusive count for the incoming request.
+			// A timeout on a child context does not expire the request itself.
+			ctxErr := r.Context().Err()
 			finish(elapsed, first, performanceResult{
 				failed:   !returned || writer.status >= 500,
-				canceled: r.Context().Err() != nil,
+				canceled: ctxErr != nil,
+				deadline: ctxErr == context.DeadlineExceeded,
 				status:   writer.status, checkpoint: checkpoint,
-				chat: writer.chat, origin: writer.origin,
+				inference: writer.inference, origin: writer.origin,
+				discord: writer.discord, draw: draw,
 			})
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
-		if key.method == http.MethodPost && key.route == "/v1/chat/completions" {
-			writer.chat, _ = ctx.Value(chatKey{}).(*chatSample)
-			if writer.chat == nil {
-				writer.chat = &chatSample{}
-				ctx = context.WithValue(ctx, chatKey{}, writer.chat)
-			}
+		if key.method == http.MethodPost && (key.route == chatPath || key.route == embeddingsPath || key.route == imageGenerationsPath) {
+			writer.inference = &inferenceSample{}
+			ctx = context.WithValue(ctx, inferenceKey{}, writer.inference)
+			ctx = egress.WithGateWaitRecorder(ctx, &writer.inference.gateWaits)
+		}
+		if key.method == http.MethodGet && key.route == "/api/auth/discord/callback" {
+			writer.discord = &discordCallbackSample{}
+			ctx = context.WithValue(ctx, discordCallbackKey{}, writer.discord)
+		}
+		if key.method == http.MethodPost && key.route == "/api/gacha/actions" {
+			draw = &drawSample{}
+			ctx = context.WithValue(ctx, drawKey{}, draw)
 		}
 		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
 			checkpoint = &checkpointSample{}
@@ -290,10 +348,27 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
-			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
+			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake,
+			Retention:          s.retention,
+			RiskMinutes:        s.riskMinutes,
+			DiscordCallback503: s.discord503,
+			GachaDraws:         s.gachaDraws,
+		}
+		switch key.route {
+		case chatPath:
+			row.Chat = s.inference
+		case embeddingsPath:
+			row.Embeddings = s.inference
+		case imageGenerationsPath:
+			row.ImageGenerations = s.inference
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
+		} else if s.failed > 0 || s.canceled > 0 {
+			// An explicit zero distinguishes disjoint counts and signals that
+			// incoming deadlines are measured even in cancellation-only rows.
+			overlap := s.canceledServerErrors
+			row.CanceledServerErrors = &overlap
 		}
 		rows = append(rows, row)
 		*s = performanceSeries{active: s.active, peak: s.active, activeSince: now}
@@ -344,8 +419,9 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 
 type performanceWriter struct {
 	http.ResponseWriter
-	chat      *chatSample
-	origin    *chatOrigin
+	inference *inferenceSample
+	origin    *inferenceOrigin
+	discord   *discordCallbackSample
 	started   time.Time
 	first     time.Duration
 	status    int
@@ -356,8 +432,14 @@ func (w *performanceWriter) Unwrap() http.ResponseWriter { return w.ResponseWrit
 func (w *performanceWriter) WriteHeader(status int) {
 	if status >= 200 && !w.responded {
 		w.responded, w.status, w.first = true, status, time.Since(w.started)
-		if w.chat != nil {
-			w.origin = w.chat.pending.Load()
+		if w.inference != nil {
+			w.origin = w.inference.pending.Load()
+		}
+		if status == http.StatusServiceUnavailable && w.discord != nil {
+			w.discord.atResponse = "unclassified"
+			if bucket := w.discord.pending.Load(); bucket != nil {
+				w.discord.atResponse = *bucket
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -409,8 +491,9 @@ func performanceRoute(path string) string {
 		"/api/auth/discord/callback", "/api/auth/logout", "/api/auth/mfa/verify":
 		return path
 	case "/api/session", "/api/me", "/api/usage", "/api/config", "/api/homepage",
+		"/api/activities", "/api/attendance", "/api/me/foreground-language",
 		"/api/home/game-summary", "/api/games", "/api/checkin", "/api/checkin/game",
-		"/api/charity/models", "/api/models", "/api/model-preflight", "/api/caller-key", "/api/announcements", "/api/events":
+		"/api/charity/models", "/api/models", "/api/model-preflight", "/api/caller-key", "/api/announcements", "/api/events", "/api/debug/events":
 		return path
 	case "/v1/messages", "/v1/models":
 		return path

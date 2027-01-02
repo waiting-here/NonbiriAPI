@@ -11,7 +11,7 @@ import { artSourceSet, highResolutionArt } from '../activities/gacha/art-resolut
 import { portraits, wallpaperCrop, type WallpaperTheme } from './wallpaper-animation';
 import { useBackgroundPlayback } from './playback-context';
 import { startBackground } from './start-background';
-import { useStageSize } from './stage-size';
+import { useStageDimensions } from './stage-size';
 import { defaultMoment, momentByKey, type MomentArtwork } from './moments';
 
 const LunarBackdrop = lazy(() => import('./LunarBackdrop'));
@@ -57,7 +57,7 @@ function Wallpaper({ selected }: { selected: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { playback, animated } = useBackgroundPlayback();
   const theme = useColorMode();
-  const size = useStageSize();
+  const { layout, rendered: size } = useStageDimensions();
   const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) >= 1920;
   useEffect(() => {
     const surface = canvas.current;
@@ -82,7 +82,7 @@ function Wallpaper({ selected }: { selected: string }) {
     );
   if (isSpecialTheme(selected))
     return (
-      <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} stageSize={size} />
+      <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} stageSize={layout} />
     );
   if (selected !== 'celestial' && selected !== 'wandering') return null;
   const src = '/assets/gacha/appearances/' + selected + '-' + theme + '.webp?v=7';

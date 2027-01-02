@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../test/unit/support';
+import * as accountStream from '@shared/query/accountStream';
 import { userKeys } from '../data';
 import { GameCenter } from './GameCenter';
 import { gameKeys } from './common/snapshot';
@@ -1370,7 +1371,7 @@ describe('beta.1 game pages', () => {
     });
     const cells = await screen.findAllByRole('gridcell');
     expect(cells).toHaveLength(48);
-    expect(rendered.container.querySelector('a[href="#game-rankings"]')).toBeNull();
+    expect(rendered.container.querySelector('a[href$="#game-rankings"]')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'LinkLink' })).toBeInTheDocument();
     expect(within(cells[0]).getByRole('img', { name: 'Apple' })).toBeInTheDocument();
     expect(cells[0]).toHaveTextContent('');
@@ -1463,9 +1464,10 @@ describe('beta.1 game pages', () => {
       role: 'user',
     });
     expect(await screen.findByText('最后一对，消掉啦！')).toBeInTheDocument();
-    expect(screen.getByText('本局用时').parentElement).toHaveTextContent('140 秒');
-    expect(screen.getByText('剩余时间').parentElement).toHaveTextContent('10 秒');
-    expect(screen.getByText('表现分').parentElement).toHaveTextContent('2,410');
+    const facts = within(screen.getByText('本局用时', { selector: 'dt' }).closest('dl')!);
+    expect(facts.getByText('本局用时').parentElement).toHaveTextContent('140 秒');
+    expect(facts.getByText('剩余时间').parentElement).toHaveTextContent('10 秒');
+    expect(facts.getByText('表现分').parentElement).toHaveTextContent('2,410');
     await rendered.user.click(screen.getByRole('button', { name: '玩法说明' }));
     const rules = screen.getByRole('dialog', { name: '连连看怎么玩' });
     expect(rules).toHaveTextContent('消除所有配对');
@@ -1692,8 +1694,11 @@ describe('beta.1 game pages', () => {
     expect(stateReads).toBeGreaterThanOrEqual(2);
   });
 
-  it('finds a live RPS match during the queue countdown without EventSource', async () => {
-    vi.stubGlobal('EventSource', undefined);
+  it('finds a live RPS match during the queue countdown without streaming responses', async ({
+    onTestFinished,
+  }) => {
+    const support = vi.spyOn(accountStream, 'supportsAccountStream').mockReturnValue(false);
+    onTestFinished(() => support.mockRestore());
     const snapshot = gamesSnapshotWire();
     const queue = {
       id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
@@ -1719,13 +1724,21 @@ describe('beta.1 game pages', () => {
         return Response.json({ kind: 'session', session: rpsStateWire() });
       return fixtures(input, init);
     });
-    await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps', role: 'user' });
+    const view = await renderWithProviders(<RPSGame />, {
+      station: 'user',
+      route: '/games/rps',
+      role: 'user',
+    });
+    act(() => {
+      view.queryClient.setQueryData(userKeys.session, { user: { id: '71' } });
+    });
     expect(await screen.findByText('Waiting for the other seats to fill…')).toBeInTheDocument();
     matched = true;
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rock' })).toBeEnabled(), {
       timeout: 2500,
     });
-    expect(screen.getByText('Checking match status regularly')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([path]) => String(path) === '/api/events')).toBe(false);
+    expect(screen.getByText('Regular updates')).toBeInTheDocument();
   });
 
   it('keeps a newer identity epoch when a slower state GET resolves late', async () => {

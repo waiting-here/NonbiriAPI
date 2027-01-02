@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import {
   BellRing,
   Camera,
@@ -17,8 +26,6 @@ import {
   Soup,
   Star,
   Sun,
-  Trash2,
-  Upload,
   Volume2,
   VolumeX,
   Waves,
@@ -32,7 +39,12 @@ import {
   getAffectionLevel,
   getSceneAssetUrl,
 } from '../game/catalog';
-import { getActiveGuests, resolveStageConversations, resolveWhaleExpression } from '../game/scene';
+import {
+  getActiveGuests,
+  resolveStageConversations,
+  resolveWhaleExpression,
+  type StageConversationState,
+} from '../game/scene';
 import type { GameSnapshot, WhaleExpression } from '../game/types';
 import { SleepingBedCanvas } from '../pet/SleepingBedCanvas';
 import { WhalePetActor } from '../pet/WhalePetActor';
@@ -43,11 +55,13 @@ import type { NeighborHouse, Profile } from '../api';
 import { Amount } from '@shared/components/Amount';
 import { elapsedClock } from '@shared/operations/elapsedClock';
 import { NeighborScene } from './NeighborScene';
+import { BackgroundPicker } from './BackgroundPicker';
 import { UiSwitch } from './UiMotifs';
 import { WhaleNameEditor, type NameDraft, type RenameWhale } from './WhaleNameEditor';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
 
 import {
+  bowlRefillProblem,
   bowlRefillStatusLabel,
   formatBowlGrams,
   guestVisitLabel,
@@ -56,6 +70,13 @@ import {
 } from '../copy';
 
 const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const;
+
+function activateWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.click();
+}
 
 // A short viewport can show the dock while the top of its open panel is behind the site bar.
 function revealPanel(panel: HTMLElement | null) {
@@ -122,7 +143,8 @@ interface OceanStageProps {
   onInteractWhale: (zone: 'head' | 'body', pokeStreak: number) => WhaleExpression;
   onChatWithWhale?: () => void;
   onHarvestPearls: () => void;
-  onQuickRefill: () => void;
+  lastBankCount: number;
+  onQuickRefill?: () => void;
   onToggleSleep: (forceSleep: boolean) => void;
   onOpenGuestCatch: (neighborId?: string) => void;
   onSendWhaleHere: (neighborId: string) => void;
@@ -141,6 +163,100 @@ const BUBBLES = [
   { left: '76%', size: 16, dur: '10.2s', delay: '1.1s' },
   { left: '89%', size: 9, dur: '7.4s', delay: '3.9s' },
 ];
+
+// The automatic dialogue can add two rows while a finger is down. Keep
+// just the displayed lines still. The room and its clock continue to update.
+function useConversationPress(speakers: string | null, live: StageConversationState) {
+  const [pressed, setPressed] = useState<{
+    pointerId: number;
+    speakers: string;
+    lines: StageConversationState;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pressed) return;
+    const release = () => setPressed(null);
+    let frame: number | undefined;
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pressed.pointerId) return;
+      // Let the browser dispatch the click before a timed line can disappear.
+      if (frame === undefined) frame = requestAnimationFrame(release);
+    };
+    const moved = (event: PointerEvent) => {
+      if (!(event.buttons & 1)) finish(event);
+    };
+    // Don't capture the pointer. Releasing outside the bubble must cancel.
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+    window.addEventListener('pointermove', moved, true);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+    };
+  }, [pressed]);
+
+  return {
+    lines: pressed?.speakers === speakers ? pressed.lines : live,
+    onPointerDown(event: ReactPointerEvent) {
+      if (speakers && event.isPrimary && event.button === 0)
+        setPressed({ pointerId: event.pointerId, speakers, lines: live });
+    },
+  };
+}
+
+// Keep timed speech in its own space so it can't move a guest, the bowl
+// or the dock under a pointer. Only long conversations need a tab stop.
+function HavenConversation({
+  speakers,
+  label,
+  children,
+}: {
+  speakers: number;
+  label: string;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  const lastText = useRef('');
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const view = box.current;
+    const content = lines.current;
+    if (!view || !content) return;
+    const measure = () => setScrollable(view.scrollHeight > view.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const text = lines.current?.textContent ?? '';
+    if (text !== lastText.current && box.current) box.current.scrollTop = 0;
+    lastText.current = text;
+  });
+  return (
+    <div
+      className="home-conversation"
+      data-speakers={speakers}
+      ref={box}
+      role={scrollable ? 'region' : undefined}
+      aria-label={scrollable ? label : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
+      <div className="visit-lines home-lines" ref={lines}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function OceanStage({
   values,
@@ -177,6 +293,7 @@ export function OceanStage({
   onInteractWhale,
   onChatWithWhale,
   onHarvestPearls,
+  lastBankCount,
   onQuickRefill,
   onToggleSleep,
   onOpenGuestCatch,
@@ -214,6 +331,9 @@ export function OceanStage({
     }
   }
   const [nameDraft, setNameDraft] = useState<NameDraft | null>(null);
+  const partyRef = useRef<HTMLDivElement>(null);
+  const [partyWidth, setPartyWidth] = useState(0);
+  const atHome = !neighborHouse;
   const [stageWidth, setStageWidth] = useState(() =>
     typeof window !== 'undefined' ? Math.min(window.innerWidth, 1120) : 1120,
   );
@@ -247,17 +367,20 @@ export function OceanStage({
       ?.focus({ preventScroll: true });
     revealPanel(tools.current);
   }, [settingsOpen, pureView]);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backgroundToggle = useRef<HTMLButtonElement>(null);
   const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   useEffect(() => {
     const el = stageRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    const party = partyRef.current;
     // A field can keep focus but scroll out of its panel when the layout changes.
     let panel: HTMLElement | null = null;
     const ro = new ResizeObserver((entries) => {
       const w = entries.find((entry) => entry.target === el)?.contentRect.width;
       if (w && w > 0) setStageWidth(w);
+      const room = entries.find((entry) => entry.target === party)?.contentRect.width;
+      if (room && room > 0) setPartyWidth(room);
       const target = document.activeElement;
       if (!panel || !(target instanceof HTMLElement) || !panel.contains(target)) return;
       if (!target.getClientRects().length) return;
@@ -282,6 +405,7 @@ export function OceanStage({
       if (panel) ro.observe(panel);
     };
     ro.observe(el);
+    if (party) ro.observe(party);
     watchPanel();
     el.addEventListener('focusin', watchPanel);
     el.addEventListener('focusout', watchPanel);
@@ -290,7 +414,21 @@ export function OceanStage({
       el.removeEventListener('focusout', watchPanel);
       ro.disconnect();
     };
-  }, []);
+  }, [atHome]);
+
+  // The bed can be beside the host or one row above it. Both share the
+  // same offset parent, so this walk also works at non-default zoom.
+  useLayoutEffect(() => {
+    if (sleepWalkPhase !== 'walking_to_bed' && sleepWalkPhase !== 'spawning_at_bed') return;
+    const party = partyRef.current;
+    const bed = party?.querySelector<HTMLElement>('.cabin-bed-anchor');
+    const host = party?.querySelector<HTMLElement>('.whale-actor');
+    if (!bed || !host) return;
+    const x = bed.offsetLeft - host.offsetLeft + (bed.offsetWidth - host.offsetWidth) / 2;
+    const y = bed.offsetTop - host.offsetTop + (bed.offsetHeight - host.offsetHeight) / 2;
+    host.style.setProperty('--bed-x', x + 'px');
+    host.style.setProperty('--bed-y', y + 'px');
+  }, [partyWidth, sleepWalkPhase]);
 
   useEffect(() => {
     return () => {
@@ -335,13 +473,19 @@ export function OceanStage({
   const nowMs = useHavenTime(snapshot.lastTickAt);
   const workingAway = !!social.away?.working;
   const resolved = resolveWhaleExpression(snapshot, nowMs, values, workingAway, t);
-  const stageTalk = resolveStageConversations(
+  const liveTalk = resolveStageConversations(
     snapshot,
     resolved.speech,
     nowMs,
     banterState.seed,
     banterState.until,
   );
+  // A profile refresh can change the clock or food without changing the speakers.
+  const speakers =
+    canUseBed && !isSleepingInBed && !pureView
+      ? JSON.stringify(activeGuests.map(({ neighborId, arrivedAt }) => [neighborId, arrivedAt]))
+      : null;
+  const { lines: stageTalk, onPointerDown: holdSpeech } = useConversationPress(speakers, liveTalk);
   const triggerManualBanter = () => {
     soundEngine.play('chat_bubble');
     setBanterState((prev) => ({ seed: prev.seed + 1, until: nowMs + 12_000 }));
@@ -387,8 +531,16 @@ export function OceanStage({
   // Dynamically scale actor & roam distance with the stage width (including narrow 360~430px phones)
   const isNarrowPhone = stageWidth < 400;
   const isPhoneStage = stageWidth < 480;
+  const readyCoins = home.unclaimedPearls;
+  // Size the settled state like the previous offer. The receipt itself comes
+  // from the confirmed response, never from the amount shown before the tap.
+  const offerSize = readyCoins || lastBankCount;
+  const collectLabel = isPhoneStage
+    ? t(`收币 ×${offerSize}`, `Collect ×${offerSize}`)
+    : t(`收取小鲸币 ×${offerSize}`, `Collect whale coins ×${offerSize}`);
+  const collectHint = t('点击收币', 'Collect');
   const isCompactStage = stageWidth < 680;
-  const mainWhaleWidth = isNarrowPhone
+  const hostSize = isNarrowPhone
     ? 156
     : isPhoneStage
       ? 172
@@ -397,16 +549,27 @@ export function OceanStage({
         : stageWidth >= 1180
           ? 286
           : 262;
+  const guestSize = isNarrowPhone ? 114 : isPhoneStage ? 126 : isCompactStage ? 152 : 196;
+  // Keep the art on one row when space allows. Narrower rooms can wrap
+  // between guests, without shrinking the text or cutting off their tags.
+  const room = partyWidth || stageWidth;
+  const total = (canUseBed && !isSleepingInBed ? hostSize : 0) + guestSize * activeGuests.length;
+  // Reserve the walk on both sides of the host, including after a row wraps.
+  const guestWalk = isPhoneStage ? 14 : 24;
+  const hostWalk = canUseBed && !isSleepingInBed ? guestWalk : 0;
+  const scale =
+    activeGuests.length && room >= 520 ? Math.min(1, (room * 0.77 - 24 - 2 * hostWalk) / total) : 1;
+  const mainWhaleWidth = Math.max(60, Math.min(Math.floor(room), Math.floor(hostSize * scale)));
+  const guestWhaleWidth = Math.max(60, Math.min(Math.floor(room), Math.floor(guestSize * scale)));
   const mainWhaleHeight = Math.round(mainWhaleWidth * 1.08);
-  const guestWhaleWidth = isNarrowPhone ? 114 : isPhoneStage ? 126 : isCompactStage ? 152 : 196;
-  const roamRangePx =
+  const roamRangePx = Math.min(
+    Math.max(0, Math.floor((room - mainWhaleWidth) / 2)),
     activeGuests.length > 0
-      ? isPhoneStage
-        ? 14
-        : 24
+      ? guestWalk
       : isPhoneStage
-        ? Math.max(20, Math.min(48, Math.round(stageWidth * 0.1)))
-        : Math.max(36, Math.min(180, Math.round(stageWidth * 0.15)));
+        ? Math.min(24, Math.round(stageWidth * 0.05))
+        : Math.min(96, Math.round(stageWidth * 0.07)),
+  );
 
   const handleZoneClick = (zone: 'head' | 'body') => {
     const now = Date.now();
@@ -430,20 +593,6 @@ export function OceanStage({
     const icon =
       zone === 'head' ? '💖' : reaction === 'pout' ? '💢' : reaction === 'teary' ? '💧' : '💦';
     setFxSymbol({ key: now, icon });
-  };
-
-  const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onChangeCustomBg(reader.result);
-        setBgPopoverOpen(false);
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const closeFloatingPopovers = () => {
@@ -470,11 +619,93 @@ export function OceanStage({
 
   const isGoldenClam = home.equippedDecor.includes('golden_clam');
   const troughRatio = Math.max(0, Math.min(1, home.troughGrams / values.trough_grams));
+  const refillProblem = onQuickRefill
+    ? bowlRefillProblem(home, values.trough_grams, home.troughFeedType, t)
+    : '';
+  const bowlAction =
+    refillProblem || (onQuickRefill ? t('一键添饭', 'Refill the bowl') : t('打开背包', 'Open bag'));
+  const bowlAmount = `${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g`;
+
+  const bed = (
+    <button
+      type="button"
+      disabled={!canUseBed}
+      className={`cabin-bed-anchor ${isSleepingInBed ? 'is-sleeping' : ''}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        triggerSleepOrWake();
+      }}
+      title={
+        viewingNeighbor
+          ? t(
+              `「${viewingNeighbor.whaleName}」的深海蓝鲸软垫小窝`,
+              `${viewingNeighbor.whaleName}’s bed`,
+            )
+          : !canUseBed
+            ? resolved.statusLabel
+            : isSleepingInBed
+              ? t(
+                  `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`,
+                  `Tap to wake ${whale.name}`,
+                )
+              : t(
+                  `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`,
+                  `Put ${whale.name} down for a nap`,
+                )
+      }
+    >
+      {isSleepingInBed && (
+        <div className="cabin-bed__zzz" aria-hidden="true">
+          <span>z</span>
+          <span>Z</span>
+          <span>💤</span>
+        </div>
+      )}
+
+      <img
+        src={getSceneAssetUrl('props/whale-bed-base.webp')}
+        alt={t('深海蓝鲸软垫小床', 'Blue whale bed')}
+        className="cabin-bed__base"
+        style={isSleepingInBed && sleepCanvasReady ? { opacity: 0 } : undefined}
+        draggable={false}
+      />
+
+      {isSleepingInBed ? (
+        <SleepingBedCanvas
+          outfit={whale.outfit}
+          reloadToken={rigReloadToken}
+          onReadyChange={setSleepCanvasReady}
+        />
+      ) : (
+        <div className="cabin-bed__sleeper-slot" aria-hidden="true" />
+      )}
+
+      <img
+        src={getSceneAssetUrl('props/whale-bed-blanket.webp')}
+        alt=""
+        className="cabin-bed__blanket"
+        style={isSleepingInBed && sleepCanvasReady ? { opacity: 0 } : undefined}
+        draggable={false}
+      />
+
+      {!pureView && canUseBed && (
+        <span className={`cabin-bed__pill ${isSleepingInBed ? 'is-active' : ''}`}>
+          {isSleepingInBed ? t('🔔 点击唤醒', '🔔 Wake up') : t('💤 哄她趴睡', '💤 Nap')}
+        </span>
+      )}
+    </button>
+  );
 
   return (
     <section
       ref={stageRef}
-      style={{ '--whale-actor-height': `${mainWhaleHeight}px` } as CSSProperties}
+      style={
+        {
+          '--whale-actor-height': `${mainWhaleHeight}px`,
+          '--whale-actor-width': `${mainWhaleWidth}px`,
+          '--whale-roam': `${roamRangePx}px`,
+        } as CSSProperties
+      }
       className={`ocean-frame ocean-stage ${isIllustratedCabin ? 'has-custom-bg is-cabin-scene' : ''} ${
         pureView ? 'is-pure-view' : ''
       } ${isDeckOpen && menuMode === 'drawer' ? 'is-drawer-open' : ''}`}
@@ -554,80 +785,7 @@ export function OceanStage({
       {/* =======================================================
           LAYER 2: COZY SANDWICH WHALE BED & CABIN DECORATIONS
          ======================================================= */}
-      <button
-        type="button"
-        disabled={!canUseBed}
-        className={`cabin-bed-anchor ${isSleepingInBed ? 'is-sleeping' : ''}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          triggerSleepOrWake();
-        }}
-        title={
-          viewingNeighbor
-            ? t(
-                `「${viewingNeighbor.whaleName}」的深海蓝鲸软垫小窝`,
-                `${viewingNeighbor.whaleName}’s bed`,
-              )
-            : !canUseBed
-              ? resolved.statusLabel
-              : isSleepingInBed
-                ? t(
-                    `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`,
-                    `Tap to wake ${whale.name}`,
-                  )
-                : t(
-                    `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`,
-                    `Put ${whale.name} down for a nap`,
-                  )
-        }
-      >
-        {isSleepingInBed && !pureView && Boolean(stageTalk.hostSpeech) && (
-          <div className="whale-speech whale-speech--dream" key={stageTalk.hostSpeech}>
-            <span className="whale-speech__speaker">{whale.name}</span>
-            💭 {stageTalk.hostSpeech}
-          </div>
-        )}
-
-        {isSleepingInBed && (
-          <div className="cabin-bed__zzz" aria-hidden="true">
-            <span>z</span>
-            <span>Z</span>
-            <span>💤</span>
-          </div>
-        )}
-
-        <img
-          src={getSceneAssetUrl('props/whale-bed-base.webp')}
-          alt={t('深海蓝鲸软垫小床', 'Blue whale bed')}
-          className="cabin-bed__base"
-          style={isSleepingInBed && sleepCanvasReady ? { opacity: 0 } : undefined}
-          draggable={false}
-        />
-
-        {isSleepingInBed ? (
-          <SleepingBedCanvas
-            outfit={whale.outfit}
-            reloadToken={rigReloadToken}
-            onReadyChange={setSleepCanvasReady}
-          />
-        ) : (
-          <div className="cabin-bed__sleeper-slot" aria-hidden="true" />
-        )}
-
-        <img
-          src={getSceneAssetUrl('props/whale-bed-blanket.webp')}
-          alt=""
-          className="cabin-bed__blanket"
-          style={isSleepingInBed && sleepCanvasReady ? { opacity: 0 } : undefined}
-          draggable={false}
-        />
-
-        {!pureView && canUseBed && (
-          <span className={`cabin-bed__pill ${isSleepingInBed ? 'is-active' : ''}`}>
-            {isSleepingInBed ? t('🔔 点击唤醒', '🔔 Wake up') : t('💤 哄她趴睡', '💤 Nap')}
-          </span>
-        )}
-      </button>
+      {!canUseBed && bed}
 
       {activeDecor.includes('jelly_lamp') && (
         <>
@@ -682,8 +840,8 @@ export function OceanStage({
           awayDetail={awayDetail}
           bowlImage={bowlImage}
           stageWidth={stageWidth}
-          hostWidth={mainWhaleWidth}
-          guestWidth={guestWhaleWidth}
+          hostWidth={hostSize}
+          guestWidth={guestSize}
           rigReloadToken={rigReloadToken}
           showBonesDebug={showBonesDebug}
         />
@@ -717,13 +875,16 @@ export function OceanStage({
             <div className="diegetic-prop__badge">
               <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />
               <strong>
-                {home.unclaimedPearls}
+                <span className="bank-label" data-reserve={offerSize}>
+                  <span>{readyCoins}</span>
+                </span>
                 <small>/{maxPearls}</small>
               </strong>
-              <span className="diegetic-prop__sub">
-                {home.unclaimedPearls > 0
-                  ? t('点击收币', 'Collect')
-                  : `${Math.floor(home.pearlProgress)}%`}
+              <span
+                className="diegetic-prop__sub bank-label"
+                data-reserve={offerSize ? collectHint : undefined}
+              >
+                <span>{readyCoins > 0 ? collectHint : `${Math.floor(home.pearlProgress)}%`}</span>
               </span>
             </div>
 
@@ -743,66 +904,153 @@ export function OceanStage({
             </div>
           </button>
 
-          {/* Center: Player's Whale Maid (hidden when tucked into bed!) OR Away Signboard */}
-          {whale.location.kind === 'home'
-            ? !isSleepingInBed && (
+          <div className="home-room">
+            {!canUseBed && (
+              <div className="visit-lines">
+                {(() => {
+                  const targetNb = snapshot.neighbors.find(
+                    (n) => whale.location.kind === 'visiting' && n.id === whale.location.neighborId,
+                  );
+                  const targetName = targetNb
+                    ? displayNeighborName(targetNb, t('匿名饲养员', 'Anonymous keeper'))
+                    : t('邻家海湾', 'a neighbor');
+                  return (
+                    <div className="away-sign" onClick={(e) => e.stopPropagation()}>
+                      <div className="nb-badge nb-badge--warm" style={{ marginBottom: '0.45rem' }}>
+                        {resolved.statusLabel}
+                      </div>
+                      <div
+                        style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.35rem' }}
+                      >
+                        {atSea
+                          ? t(
+                              `「${whale.name}」饿着肚子游到海里去了`,
+                              `${whale.name} swam out to look for food`,
+                            )
+                          : t(
+                              `「${whale.name}」在${targetName}的小筑`,
+                              `${whale.name} is at ${targetName}’s haven`,
+                            )}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', opacity: 0.88, marginBottom: '0.75rem' }}>
+                        {atSea
+                          ? t('摇铃接她回家吃饭吧。', 'Ring the bell to bring her home for a meal.')
+                          : awayDetail}
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'center',
+                          gap: '0.5rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        {targetNb && (
+                          <button
+                            type="button"
+                            className="nb-btn nb-btn--sm"
+                            onClick={() => onViewNeighbor(targetNb.id)}
+                          >
+                            <Compass size={14} /> {t('去邻居家看她', 'View host haven')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="nb-btn nb-btn--sm nb-btn--primary"
+                          onClick={onRecallWhale}
+                        >
+                          <BellRing size={14} /> {t('摇铃喊她回家', 'Call my whale home')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+            {!pureView && (canUseBed || activeGuests.length > 0) && (
+              <HavenConversation
+                speakers={Number(canUseBed) + activeGuests.length}
+                label={t('小鲸对话', 'Whale conversation')}
+              >
+                {isSleepingInBed && Boolean(stageTalk.hostSpeech) && (
+                  <div className="whale-speech whale-speech--dream" key={stageTalk.hostSpeech}>
+                    <span className="whale-speech__speaker">{whale.name}</span>
+                    💭 {stageTalk.hostSpeech}
+                  </div>
+                )}
+                {canUseBed &&
+                  !isSleepingInBed &&
+                  (sleepWalkPhase === 'walking_to_bed' || Boolean(stageTalk.hostSpeech)) && (
+                    <div
+                      className={`whale-speech whale-speech--interactive ${
+                        stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''
+                      }`}
+                      key={speakers}
+                      onPointerDown={holdSpeech}
+                      role="button"
+                      tabIndex={0}
+                      title={
+                        activeGuests.length > 0
+                          ? t(
+                              '点击换一幕小鲸鱼们的对话 / 听她讲冷笑话与冷知识！',
+                              'Play another conversation or joke',
+                            )
+                          : t(
+                              '点击气泡听她讲冷笑话、深海冷知识或程序员梗！',
+                              'Hear a joke or an ocean fact',
+                            )
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (activeGuests.length > 0) {
+                          triggerManualBanter();
+                        } else {
+                          onChatWithWhale?.();
+                        }
+                      }}
+                      onKeyDown={activateWithKeyboard}
+                    >
+                      <span className="whale-speech__speaker">
+                        {whale.name} <Volume2 size={13} aria-hidden="true" />
+                      </span>
+                      {sleepWalkPhase === 'walking_to_bed'
+                        ? `哈啊～迈着小短腿去蓝鲸软窝趴着睡午觉咯……`
+                        : stageTalk.hostSpeech}
+                    </div>
+                  )}
+                {activeGuests.map((guest) => {
+                  const line = stageTalk.guestSpeeches[guest.neighborId];
+                  if (!line) return null;
+                  const visitor = snapshot.neighbors.find((n) => n.id === guest.neighborId);
+                  return (
+                    <div
+                      key={guest.neighborId}
+                      className={`whale-speech whale-speech--guest ${stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''}`}
+                    >
+                      <span className="whale-speech__speaker">
+                        {visitor?.whaleName ?? t('客鲸', 'Guest whale')}
+                      </span>
+                      {line}
+                    </div>
+                  );
+                })}
+              </HavenConversation>
+            )}
+            <div className="home-party" ref={partyRef}>
+              {canUseBed && bed}
+              {canUseBed && !isSleepingInBed && (
                 <div
-                  className={`whale-actor ${activeGuests.length > 0 ? 'whale-actor--shifted' : ''} ${
-                    activeGuests.length >= 2 ? 'whale-actor--shifted-two' : ''
-                  } ${
+                  className={`whale-actor ${
                     sleepWalkPhase === 'walking_to_bed' || sleepWalkPhase === 'spawning_at_bed'
                       ? 'is-at-bed'
                       : ''
-                  } ${sleepWalkPhase === 'spawning_at_bed' ? 'no-transition' : ''} ${
+                  } ${
                     sleepWalkPhase === 'walking_to_bed' || sleepWalkPhase === 'walking_to_rug'
                       ? 'is-bed-walking'
                       : ''
                   }`}
                   style={{ width: mainWhaleWidth, height: mainWhaleHeight }}
                 >
-                  {!pureView &&
-                    (sleepWalkPhase === 'walking_to_bed' || Boolean(stageTalk.hostSpeech)) && (
-                      <div
-                        className={`whale-speech whale-speech--interactive ${
-                          stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''
-                        }`}
-                        key={sleepWalkPhase !== 'none' ? sleepWalkPhase : stageTalk.hostSpeech}
-                        role="button"
-                        tabIndex={0}
-                        title={
-                          activeGuests.length > 0
-                            ? t(
-                                '点击换一幕小鲸鱼们的对话 / 听她讲冷笑话与冷知识！',
-                                'Play another conversation or joke',
-                              )
-                            : t(
-                                '点击气泡听她讲冷笑话、深海冷知识或程序员梗！',
-                                'Hear a joke or an ocean fact',
-                              )
-                        }
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (activeGuests.length > 0) {
-                            triggerManualBanter();
-                          } else {
-                            onChatWithWhale?.();
-                          }
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'Enter' && event.key !== ' ') return;
-                          event.preventDefault();
-                          event.currentTarget.click();
-                        }}
-                      >
-                        <span className="whale-speech__speaker">
-                          {whale.name} <Volume2 size={13} aria-hidden="true" />
-                        </span>
-                        {sleepWalkPhase === 'walking_to_bed'
-                          ? `哈啊～迈着小短腿去蓝鲸软窝趴着睡午觉咯……`
-                          : stageTalk.hostSpeech}
-                      </div>
-                    )}
-
                   {fxSymbol && (
                     <span key={fxSymbol.key} className="whale-fx">
                       {fxSymbol.icon}
@@ -917,166 +1165,98 @@ export function OceanStage({
                     )}
                   </div>
                 </div>
-              )
-            : (() => {
-                const targetNb = snapshot.neighbors.find(
-                  (n) => whale.location.kind === 'visiting' && n.id === whale.location.neighborId,
+              )}
+              {/* Sneaking / Hired Working Guest Whales (Up to 2 Slots!) */}
+              {activeGuests.map((guest, idx) => {
+                const slot = (guest.slotIndex ?? (idx === 0 ? 0 : 1)) as 0 | 1;
+                const guestNeighbor = snapshot.neighbors.find((n) => n.id === guest.neighborId);
+                const visitor = social.guests.find((g) => g.neighbor_id === guest.neighborId);
+                const guestName = guestNeighbor?.whaleName ?? t('小鲸', 'Whale');
+                const isWorking = guest.stage === 'working';
+                const visitStatus = guestVisitLabel(
+                  visitor ?? { working: isWorking, allow_hire: false },
+                  t,
                 );
-                const targetName = targetNb
-                  ? displayNeighborName(targetNb, t('匿名饲养员', 'Anonymous keeper'))
-                  : t('邻家海湾', 'a neighbor');
+                const isInteractive = guest.stage === 'eating' || isWorking;
+                const isLeaving = !isInteractive;
+                const isActivelyEating =
+                  guest.stage === 'eating' || (isWorking && home.troughGrams > 0);
+                const guestExpr: WhaleExpression =
+                  guest.stage === 'eating' || isWorking || guest.stage === 'treated_happy'
+                    ? 'cheerful'
+                    : guest.stage === 'panicked'
+                      ? 'panicked'
+                      : guest.stage === 'leaving_pout'
+                        ? 'pout'
+                        : 'teary';
+
                 return (
-                  <div className="away-sign" onClick={(e) => e.stopPropagation()}>
-                    <div className="nb-badge nb-badge--warm" style={{ marginBottom: '0.45rem' }}>
-                      {resolved.statusLabel}
-                    </div>
-                    <div style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                      {atSea
-                        ? t(
-                            `「${whale.name}」饿着肚子游到海里去了`,
-                            `${whale.name} swam out to look for food`,
-                          )
-                        : t(
-                            `「${whale.name}」在${targetName}的小筑`,
-                            `${whale.name} is at ${targetName}’s haven`,
-                          )}
-                    </div>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.88, marginBottom: '0.75rem' }}>
-                      {atSea
-                        ? t('摇铃接她回家吃饭吧。', 'Ring the bell to bring her home for a meal.')
-                        : awayDetail}
-                    </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      {targetNb && (
-                        <button
-                          type="button"
-                          className="nb-btn nb-btn--sm"
-                          onClick={() => onViewNeighbor(targetNb.id)}
-                        >
-                          <Compass size={14} /> {t('去邻居家看她', 'View host haven')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--sm nb-btn--primary"
-                        onClick={onRecallWhale}
-                      >
-                        <BellRing size={14} /> {t('摇铃喊她回家', 'Call my whale home')}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-
-          {/* Sneaking / Hired Working Guest Whales (Up to 2 Slots!) */}
-          {activeGuests.map((guest, idx) => {
-            const slot = (guest.slotIndex ?? (idx === 0 ? 0 : 1)) as 0 | 1;
-            const guestNeighbor = snapshot.neighbors.find((n) => n.id === guest.neighborId);
-            const visitor = social.guests.find((g) => g.neighbor_id === guest.neighborId);
-            const guestName = guestNeighbor?.whaleName ?? t('小鲸', 'Whale');
-            const isWorking = guest.stage === 'working';
-            const visitStatus = guestVisitLabel(
-              visitor ?? { working: isWorking, allow_hire: false },
-              t,
-            );
-            const isInteractive = guest.stage === 'eating' || isWorking;
-            const isLeaving = !isInteractive;
-            const isActivelyEating =
-              guest.stage === 'eating' || (isWorking && home.troughGrams > 0);
-            const guestExpr: WhaleExpression =
-              guest.stage === 'eating' || isWorking || guest.stage === 'treated_happy'
-                ? 'cheerful'
-                : guest.stage === 'panicked'
-                  ? 'panicked'
-                  : guest.stage === 'leaving_pout'
-                    ? 'pout'
-                    : 'teary';
-
-            return (
-              <button
-                type="button"
-                disabled={!isInteractive || pureView}
-                key={guest.neighborId}
-                aria-label={t(
-                  `查看客鲸${guestName}，${visitStatus}`,
-                  `View guest ${guestName}, ${visitStatus}`,
-                )}
-                className={`guest-actor guest-actor--slot-${slot} ${isWorking ? 'is-working' : ''} ${
-                  isLeaving ? 'is-leaving' : ''
-                }`}
-                style={{ width: guestWhaleWidth, height: Math.round(guestWhaleWidth * 1.08) }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isInteractive) onOpenGuestCatch(guest.neighborId);
-                }}
-                title={visitStatus}
-              >
-                {!pureView && Boolean(stageTalk.guestSpeeches[guest.neighborId]) && (
-                  <div
-                    className={`whale-speech whale-speech--guest ${
-                      slot === 1 ? 'whale-speech--guest-back' : ''
-                    } ${stageTalk.banterMode === 'trio_party' ? 'whale-speech--party' : ''}`}
-                    key={stageTalk.guestSpeeches[guest.neighborId]}
+                  <button
+                    type="button"
+                    disabled={!isInteractive || pureView}
+                    key={guest.neighborId}
+                    aria-label={t(
+                      `查看客鲸${guestName}，${visitStatus}`,
+                      `View guest ${guestName}, ${visitStatus}`,
+                    )}
+                    className={`guest-actor visit-actor guest-actor--slot-${slot} ${isWorking ? 'is-working' : ''} ${
+                      isLeaving ? 'is-leaving' : ''
+                    }`}
+                    style={{ '--visit-width': guestWhaleWidth + 'px' } as CSSProperties}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isInteractive) onOpenGuestCatch(guest.neighborId);
+                    }}
+                    title={visitStatus}
                   >
-                    <span className="whale-speech__speaker">
-                      {guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
-                    </span>
-                    {stageTalk.guestSpeeches[guest.neighborId]}
-                  </div>
-                )}
-                <div
-                  className={
-                    renderMode === 'sprite'
-                      ? `whale-sprite-wrap ${isActivelyEating ? 'is-eating' : ''}`
-                      : 'whale-rig-stage-wrap'
-                  }
-                >
-                  {renderMode === 'pet' ? (
-                    <WhalePetActor
-                      alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
-                      outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
-                      expression={guestExpr}
-                      isWorkerUniform={isWorking}
-                      activity={isActivelyEating ? 'eating' : isLeaving ? 'swimming' : 'idle'}
-                      alwaysEatingWhenActive={isActivelyEating}
-                      pinnedPetState={guest.stage === 'treated_happy' ? 'jumping' : null}
-                      lookTrackingEnabled={false}
-                      reloadToken={rigReloadToken}
-                      displayWidth={guestWhaleWidth - 8}
-                    />
-                  ) : (
-                    <WhaleRigActor
-                      alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
-                      outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
-                      expression={guestExpr}
-                      renderMode={renderMode}
-                      activity={isActivelyEating ? 'eating' : 'swimming'}
-                      heldProp={
-                        guest.stage === 'treated_happy'
-                          ? 'pearl'
-                          : isActivelyEating
-                            ? 'silver_fish'
-                            : 'none'
+                    <div
+                      className={
+                        renderMode === 'sprite'
+                          ? `whale-sprite-wrap ${isActivelyEating ? 'is-eating' : ''}`
+                          : 'whale-rig-stage-wrap'
                       }
-                      showBonesDebug={showBonesDebug}
-                      reloadToken={rigReloadToken}
-                      displayWidth={guestWhaleWidth - 8}
-                    />
-                  )}
-                </div>
-                <span className={`guest-tag ${isWorking ? 'guest-tag--worker' : ''}`}>
-                  {guestName} · {visitStatus}
-                </span>
-              </button>
-            );
-          })}
+                    >
+                      {renderMode === 'pet' ? (
+                        <WhalePetActor
+                          alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
+                          outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
+                          expression={guestExpr}
+                          isWorkerUniform={isWorking}
+                          activity={isActivelyEating ? 'eating' : isLeaving ? 'swimming' : 'idle'}
+                          alwaysEatingWhenActive={isActivelyEating}
+                          pinnedPetState={guest.stage === 'treated_happy' ? 'jumping' : null}
+                          lookTrackingEnabled={false}
+                          reloadToken={rigReloadToken}
+                          displayWidth={guestWhaleWidth - 8}
+                        />
+                      ) : (
+                        <WhaleRigActor
+                          alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
+                          outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
+                          expression={guestExpr}
+                          renderMode={renderMode}
+                          activity={isActivelyEating ? 'eating' : 'swimming'}
+                          heldProp={
+                            guest.stage === 'treated_happy'
+                              ? 'pearl'
+                              : isActivelyEating
+                                ? 'silver_fish'
+                                : 'none'
+                          }
+                          showBonesDebug={showBonesDebug}
+                          reloadToken={rigReloadToken}
+                          displayWidth={guestWhaleWidth - 8}
+                        />
+                      )}
+                    </div>
+                    <span className={`guest-tag ${isWorking ? 'guest-tag--worker' : ''}`}>
+                      <span>{guestName}</span> · <span>{visitStatus}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Right Diegetic Prop: DeepSeek Whale Porcelain Rice Bowl */}
           <button
@@ -1084,20 +1264,23 @@ export function OceanStage({
             className={`diegetic-prop diegetic-prop--right ${
               home.troughGrams <= 0 ? 'is-empty' : ''
             }`}
+            aria-disabled={!!refillProblem || undefined}
             onClick={(e) => {
               e.stopPropagation();
-              onQuickRefill();
+              if (!refillProblem) (onQuickRefill ?? onOpenFeed)();
             }}
             title={t(
-              `青花金鲸恒温饭碗：${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g（点击一键添饭）`,
-              `Refill the bowl (${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g)`,
+              `青花金鲸恒温饭碗 ${bowlAmount}（${bowlAction}）`,
+              `${bowlAction} (${bowlAmount})`,
             )}
           >
             <div className="diegetic-prop__badge">
               <span>{home.troughGrams > 0 ? '🍚' : '🥣'}</span>
               <strong>{formatBowlGrams(home.troughGrams)}</strong>
               <span className="diegetic-prop__sub">
-                {bowlRefillStatusLabel(home.troughGrams, values.trough_grams, t)}
+                {onQuickRefill
+                  ? bowlRefillStatusLabel(home.troughGrams, values.trough_grams, t)
+                  : t('去背包', 'Bag')}
               </span>
             </div>
 
@@ -1131,9 +1314,15 @@ export function OceanStage({
             e.stopPropagation();
             onTogglePureView();
           }}
+          aria-label={t('退出纯享画面', 'Show menus')}
           title={t('退出纯享观赏模式，恢复悬浮菜单', 'Show the menus again')}
         >
-          <Camera size={15} /> {t('退出纯享画面', 'Show menus')}
+          <Camera size={15} />{' '}
+          <span>
+            {t('退出', 'Show')}
+            <wbr />
+            {t('纯享画面', ' menus')}
+          </span>
         </button>
       ) : (
         <div className="hud-strip">
@@ -1161,11 +1350,7 @@ export function OceanStage({
                 setAudioPopoverOpen(false);
                 setHelpOpen(false);
               }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' && e.key !== ' ') return;
-                e.preventDefault();
-                e.currentTarget.click();
-              }}
+              onKeyDown={activateWithKeyboard}
               title={t(
                 '点击展开鲸鱼娘详细状态、改名与试衣间快捷入口',
                 'View status, change name or open the wardrobe',
@@ -1365,13 +1550,13 @@ export function OceanStage({
                   <div>
                     <dt>{t('游戏积分', 'Game credits')}</dt>
                     <dd>
-                      <Amount value={String(snapshot.wallet.gameMilli)} unit="" />
+                      <Amount value={String(snapshot.wallet.gameMilli)} unit="" wrapThousands />
                     </dd>
                   </div>
                   <div>
                     <dt>{t('通用积分', 'General credits')}</dt>
                     <dd>
-                      <Amount value={String(snapshot.wallet.generalMilli)} unit="" />
+                      <Amount value={String(snapshot.wallet.generalMilli)} unit="" wrapThousands />
                     </dd>
                   </div>
                 </dl>
@@ -1470,6 +1655,7 @@ export function OceanStage({
               {/* Custom Background Image Preview / Upload */}
               <button
                 type="button"
+                ref={backgroundToggle}
                 aria-expanded={bgPopoverOpen}
                 className={`hud-icon-btn ${bgPopoverOpen || hasCustomUploadBg ? 'is-active' : ''}`}
                 onClick={() => {
@@ -1530,9 +1716,10 @@ export function OceanStage({
             {/* Audio & Deep-Sea Ambient Settings Popover */}
             {settingsOpen && audioPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('🎵 小筑音效与海浪声', '🎵 Sounds and waves')}
-                </div>
+                <h3 className="hud-panel-title">
+                  <Volume2 size={16} aria-hidden="true" />{' '}
+                  <span>{t('小筑音效', 'Sounds and waves')}</span>
+                </h3>
 
                 <div className="ui-switch-group">
                   <UiSwitch
@@ -1557,13 +1744,13 @@ export function OceanStage({
                       setAudioSettings(next);
                     }}
                   >
-                    <Waves size={13} /> {t('深海潮汐白噪音', 'Ocean waves')}
+                    <Waves size={13} /> {t('海浪声', 'Ocean waves')}
                   </UiSwitch>
                 </div>
 
                 <div style={{ display: 'grid', gap: '0.25rem' }}>
                   <div className="hud-meter-label">
-                    <span>{t('🔉 主音量调节', '🔉 Volume')}</span>
+                    <span>{t('主音量', 'Volume')}</span>
                     <strong>{Math.round(audioSettings.volume * 100)}%</strong>
                   </div>
                   <input
@@ -1590,21 +1777,42 @@ export function OceanStage({
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('headpat')}
                   >
-                    {t('🫧 试听摸头', '🫧 Preview pat')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🫧
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('摸头', ' pat')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('poke')}
                   >
-                    {t('🍮 试听戳肚', '🍮 Preview poke')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🍮
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('戳肚', ' poke')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('coin_harvest', { coinCount: 4 })}
                   >
-                    {t('🪙 试听收币', '🪙 Preview coins')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🪙
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('收币', ' coins')}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1613,99 +1821,61 @@ export function OceanStage({
             {/* Custom Background Picker Popover */}
             {settingsOpen && bgPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('🖼️ 深海小筑背景设置', '🖼️ Background')}
-                </div>
-                <div style={{ fontSize: '0.76rem', opacity: 0.82, lineHeight: 1.45 }}>
-                  {t(
-                    '默认自动适配桌面横版与手机竖版温馨木屋插画，也支持上传任意自定义壁纸。',
-                    'The cabin fits both portrait and landscape screens. You can also choose your own picture.',
-                  )}
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handleBgUpload}
+                <BackgroundPicker
+                  current={customBgUrl}
+                  onChoose={(value) => {
+                    onChangeCustomBg(value);
+                    setBgPopoverOpen(false);
+                    focusControl(backgroundToggle.current);
+                  }}
                 />
-                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`nb-btn nb-btn--sm ${!customBgUrl ? 'nb-btn--primary' : ''}`}
-                    onClick={() => {
-                      onChangeCustomBg(null);
-                      setBgPopoverOpen(false);
-                    }}
-                  >
-                    {t('🏡 深海温馨木屋（默认）', '🏡 Cabin (default)')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`nb-btn nb-btn--sm ${isProceduralSea ? 'nb-btn--primary' : ''}`}
-                    onClick={() => {
-                      onChangeCustomBg('__procedural__');
-                      setBgPopoverOpen(false);
-                    }}
-                  >
-                    {t('🌊 极简蔚蓝浅湾', '🌊 Blue bay')}
-                  </button>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--sm"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={13} /> {t('上传自定义图', 'Choose an image')}
-                  </button>
-                  {hasCustomUploadBg && (
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--sm nb-btn--danger"
-                      onClick={() => {
-                        onChangeCustomBg(null);
-                        setBgPopoverOpen(false);
-                      }}
-                    >
-                      <Trash2 size={13} /> {t('清除上传', 'Remove image')}
-                    </button>
-                  )}
-                </div>
               </div>
             )}
 
             {/* Quick Help Popover */}
             {settingsOpen && helpOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('💡 深海小筑微交互指南', '💡 How to play')}
-                </div>
-                <div style={{ fontSize: '0.77rem', opacity: 0.88, lineHeight: 1.55 }}>
-                  • <strong>{t('视线与漫步', 'Looking around.')}</strong>
-                  {t(
-                    '：待机时瞳孔会平滑跟随鼠标，鲸鱼娘也会在木屋贝壳地毯上自由散步。',
-                    ' Your whale can watch your pointer and wander across the shell rug.',
-                  )}
-                  <br />• <strong>{t('摸头与戳肚子', 'Play together.')}</strong>
-                  {t(
-                    '：点击头顶顺毛挥手加心情；连戳肚子会触发受惊鼓腮抗议！',
-                    ' Pat her head to cheer her up. Poke her belly too often and she’ll puff up her cheeks.',
-                  )}
-                  <br />
-                  {t(
-                    '摸戳、聊天、哄睡及免费待客共享每日前三次羁绊奖励。',
-                    'Petting, chatting, bedtime and free guest interactions share three Bond XP awards per site day.',
-                  )}
-                  <br />• <strong>{t('场景家具', 'Around the cabin.')}</strong>
-                  {t(
-                    '：点击左下【蓝鲸存钱罐】收小鲸币，点击右下【青花鲸鱼碗】添白米饭，点击后方【蓝鲸软窝】互动。',
-                    ' Tap the bank on the left to collect coins, the bowl on the right to add food, or the bed to tuck her in or wake her up.',
-                  )}
-                  <br />• <strong>{t('双端自适应', 'Screen size.')}</strong>
-                  {t(
-                    '：桌面端宽屏横版小屋 + 手机端竖版错层榻榻米自动无缝切换。',
-                    ' The cabin switches between a wide room and a tall room as the screen changes.',
-                  )}
-                </div>
+                <h3 className="hud-panel-title">
+                  <HelpCircle size={16} aria-hidden="true" />{' '}
+                  <span>{t('小筑指南', 'How to play')}</span>
+                </h3>
+                <dl className="hud-help">
+                  <dt>{t('视线与漫步', 'Looking around')}</dt>
+                  <dd>
+                    {t(
+                      '小鲸会看向鼠标，也会在贝壳地毯上散步。',
+                      'Your whale can follow your pointer and stroll across the shell rug.',
+                    )}
+                  </dd>
+                  <dt>{t('摸头和戳肚子', 'Pat and poke')}</dt>
+                  <dd>
+                    {t(
+                      '摸摸头，小鲸会开心地挥手。连续戳肚子，她会鼓起脸颊抗议。',
+                      'Pat her head to cheer her up. Poke her belly too often and she’ll puff up her cheeks.',
+                    )}
+                  </dd>
+                  <dt>{t('羁绊奖励', 'Bond XP')}</dt>
+                  <dd>
+                    {t(
+                      '摸戳、聊天、哄睡和免费待客共享奖励，每个站内日的前三次可以获得。',
+                      'Petting, chatting, bedtime and free guest interactions share three Bond XP awards per site day.',
+                    )}
+                  </dd>
+                  <dt>{t('小筑家具', 'In the cabin')}</dt>
+                  <dd>
+                    {t(
+                      '点蓝鲸存钱罐收小鲸币，点青花鲸鱼碗添饭，点蓝鲸软窝哄睡或叫醒小鲸。',
+                      'Tap the bank to collect coins, the bowl to add food or the bed to tuck your whale in or wake her up.',
+                    )}
+                  </dd>
+                  <dt>{t('屏幕大小', 'Screen size')}</dt>
+                  <dd>
+                    {t(
+                      '小筑会随屏幕宽度调整布局。放大后可以上下滚动查看。',
+                      'The cabin fits your screen. Scroll up or down to see the whole room when zoomed in.',
+                    )}
+                  </dd>
+                </dl>
               </div>
             )}
           </div>
@@ -1845,19 +2015,17 @@ export function OceanStage({
                       )}
                 </button>
               )}
-              {home.unclaimedPearls > 0 && (
+              {offerSize > 0 && (
                 <button
                   type="button"
                   className="floating-action-pill floating-action-pill--pearl"
                   onClick={onHarvestPearls}
+                  disabled={busy || !readyCoins}
                 >
-                  <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />{' '}
-                  {isPhoneStage
-                    ? t(`收币 ×${home.unclaimedPearls}`, `Collect ×${home.unclaimedPearls}`)
-                    : t(
-                        `收取小鲸币 ×${home.unclaimedPearls}`,
-                        `Collect whale coins ×${home.unclaimedPearls}`,
-                      )}
+                  <img src={whaleCoinIconUrl} alt="" className="inline-coin-icon" />
+                  <span className="bank-label" data-reserve={collectLabel}>
+                    <span>{readyCoins ? collectLabel : t('已收币', 'Banked')}</span>
+                  </span>
                 </button>
               )}
               {whale.location.kind === 'home' && (

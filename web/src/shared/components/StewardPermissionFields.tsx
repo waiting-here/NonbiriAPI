@@ -1,6 +1,7 @@
 import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
-import { formatCount } from '@shared/utils/formatNumber';
+import { formatCredits } from '@shared/utils/formatNumber';
 import { useId } from 'react';
+import { NumberEntry } from './ui/NumberEntry';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fold, Segmented, Toggle } from './ui';
 import { permissionPresentationCopy } from './permissionPresentationCopy';
@@ -33,9 +34,7 @@ function limitSummary(key: StewardLimit, input: string, language: string) {
   if (value === null) return input || '—';
   if (key === 'users.ban_duration_max_seconds')
     return humanReadableSeconds(Number(value), language);
-  const [whole, fraction] = displayLimit(key, value).split('.');
-  const grouped = formatCount(whole).display;
-  return fraction ? grouped + '.' + fraction : grouped;
+  return formatCredits(displayLimit(key, value));
 }
 
 type Actions = {
@@ -318,9 +317,9 @@ export function PermissionLimits({
               >
                 {(field) => (
                   <div className="perm-value">
-                    <input
-                      {...field}
+                    <NumberEntry
                       type="number"
+                      {...field}
                       inputMode={isMoney(key) ? 'decimal' : 'numeric'}
                       min="0"
                       max={max}
@@ -350,7 +349,9 @@ export function PermissionLimits({
                       aria-pressed={days === n}
                       onClick={() => update(String(n * 86400))}
                     >
-                      {t('management.users.banPresetLabel', { days: n })}
+                      {n === 1
+                        ? t('management.users.banOneDay')
+                        : t('management.users.banPresetLabel', { days: n })}
                     </Button>
                   ))}
                   {value !== null && Number(value) > 0 && (

@@ -2,20 +2,13 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { retainQueryScope } from '@shared/query/retain';
 import { SimplePager } from '@shared/operations/SimplePager';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import {
-  Button,
-  Field,
-  FilterBar,
-  Fold,
-  Panel,
-  PanelBody,
-  PanelHead,
-} from '@shared/components/ui';
+import { Button, Field, FilterBar, Fold, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits } from '../../user/games/common/strict';
 import { useAdminSession } from '../data';
@@ -99,8 +92,7 @@ function Detail({
                       {p.user_id === null
                         ? t('已去身份', 'Deidentified')
                         : `${t('用户', 'User')} ${p.user_id}`}{' '}
-                      · {t('游戏', 'Game')}{' '}
-                      <CreditNumber value={formatCredits(p.payment.game)} />{' '}
+                      · {t('游戏', 'Game')} <CreditNumber value={formatCredits(p.payment.game)} />{' '}
                       {t('积分', 'credits')} / {t('通用', 'General')}{' '}
                       <CreditNumber value={formatCredits(p.payment.general)} />{' '}
                       {t('积分', 'credits')}
@@ -162,7 +154,7 @@ export function BlackjackHistoryPage() {
             search={
               <Field size="short" label={t('资料范围', 'Dataset')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={dataset}
                     onChange={(e) => {
@@ -170,10 +162,11 @@ export function BlackjackHistoryPage() {
                       setCursors([null]);
                       setSelected(null);
                     }}
-                  >
-                    <option value="recent">{t('近期', 'Recent')}</option>
-                    <option value="anonymous">{t('匿名留存', 'Anonymous')}</option>
-                  </select>
+                    options={[
+                      { value: 'recent', label: t('近期', 'Recent') },
+                      { value: 'anonymous', label: t('匿名留存', 'Anonymous') },
+                    ]}
+                  />
                 )}
               </Field>
             }
@@ -203,8 +196,7 @@ export function BlackjackHistoryPage() {
                             t('已取消', 'Cancelled')
                           ) : (
                             <>
-                              {t('到账', 'Paid')}{' '}
-                              <CreditNumber value={formatCredits(h.net)} />{' '}
+                              {t('到账', 'Paid')} <CreditNumber value={formatCredits(h.net)} />{' '}
                               {t('积分', 'credits')}
                             </>
                           )}

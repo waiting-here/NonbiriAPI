@@ -1,4 +1,4 @@
-import { useField } from 'react-aria';
+import { useLabel } from 'react-aria';
 import { useContext, useId, type ReactNode } from 'react';
 import { FieldLabelContext, FilterFieldLayoutContext } from './FieldLayoutContext';
 
@@ -28,13 +28,11 @@ export function Field({
 }) {
   const id = useId();
   const filterLayout = useContext(FilterFieldLayoutContext);
-  const { labelProps, fieldProps, descriptionProps, errorMessageProps } = useField({
-    id,
-    label,
-    description: help,
-    errorMessage: error,
-    isInvalid: Boolean(error),
-  });
+  const { labelProps, fieldProps } = useLabel({ id, label });
+  // A portal can mount these fields before its host joins the document.
+  // We render both messages here, so their IDs do not need a DOM lookup.
+  const descriptionId = id + '-help';
+  const errorMessageId = id + '-error';
   const control = children({
     ...fieldProps,
     // Native labels associate through htmlFor; allow a consumer's explicit aria-label to win.
@@ -42,19 +40,19 @@ export function Field({
     id,
     'aria-invalid': error ? true : undefined,
     'aria-describedby':
-      [error ? errorMessageProps.id : undefined, help ? descriptionProps.id : undefined]
+      [error ? errorMessageId : undefined, help ? descriptionId : undefined]
         .filter(Boolean)
         .join(' ') || undefined,
   });
   const messages = (
     <>
       {error ? (
-        <p {...errorMessageProps} className="nb-field__error" role="alert">
+        <p id={errorMessageId} className="nb-field__error" role="alert">
           {error}
         </p>
       ) : null}
       {help ? (
-        <p {...descriptionProps} className="nb-field__help">
+        <p id={descriptionId} className="nb-field__help">
           {help}
         </p>
       ) : null}

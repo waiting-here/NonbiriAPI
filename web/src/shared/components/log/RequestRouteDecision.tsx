@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import { rejectionFieldLabel } from './rejectionField';
 import { useTranslation } from 'react-i18next';
 import { NATIVE_SERVICE_LABEL_KEYS, type NativeService } from '@shared/nativeServices';
@@ -57,7 +58,7 @@ export function RequestRouteDecision({ decision }: { decision: RouteDecision }) 
             field,
           } = observation;
           const label =
-            service && Object.hasOwn(NATIVE_SERVICE_LABEL_KEYS, service)
+            service && hasOwn(NATIVE_SERVICE_LABEL_KEYS, service)
               ? t(NATIVE_SERVICE_LABEL_KEYS[service as NativeService])
               : service;
           return (
@@ -79,7 +80,7 @@ export function RequestRouteDecision({ decision }: { decision: RouteDecision }) 
                         failureReasonKey(reason) ?? 'common.failure.reason.google_model_quota',
                       ),
                     })
-                  : Object.hasOwn(reasonLabels, reason)
+                  : hasOwn(reasonLabels, reason)
                     ? t(reasonLabels[reason])
                     : reason}
                 {field && (

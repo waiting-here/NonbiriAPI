@@ -4,7 +4,6 @@ import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
   installURLPersistenceObserver,
-  mockJson,
   mockPublicConfig,
   mockRoleSession,
 } from './support';
@@ -192,11 +191,9 @@ async function prepareUser(
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');
   if (options.mockLogout) {
-    await mockJson(page, {
-      origin: USER_ORIGIN,
-      method: 'POST',
-      path: '/api/auth/logout',
-      body: {},
+    await page.route(USER_ORIGIN + '/api/auth/logout', (route) => {
+      expect(route.request().method()).toBe('POST');
+      return route.fulfill({ status: 204 });
     });
   }
   return guard;

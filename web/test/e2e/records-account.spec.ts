@@ -1,5 +1,6 @@
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import {
   collectConsoleViolations,
   mockJson,
@@ -75,6 +76,17 @@ for (const state of states)
       positions.indexOf('core-card core-account-preferences'),
     );
     expect(positions.at(-1)).toContain('account-delete-panel');
+    if (state.locale === 'en') {
+      await withEnlargedView(page, 844, 'page', async () => {
+        await expect(page.getByRole('heading', { name: 'Appearance strength' })).toBeVisible();
+      });
+      await withEnlargedView(page, 844, 'text', async () => {
+        await expectWholeWords(page.locator('.account-preference-row h3'));
+      });
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(page.locator('.account-workspace h2, .account-workspace .nb-btn'));
+      });
+    }
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
@@ -176,6 +188,45 @@ test('account language selection waits for confirmation and rolls back after fai
   expect(patches[0].key).not.toBe(patches[1].key);
   expect(unexpectedConsole).toEqual([]);
   expect(expectedNetworkErrors).toBe(1);
+});
+
+test('a current resource stays reachable from its banner with enlarged text', async ({ page }) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.route('**/api/issues**', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            id: `iss_${'A'.repeat(22)}`,
+            state: 'current',
+            source: 'model_discovery',
+            resource_kind: 'endpoint_key',
+            resource_label: 'Resource'.repeat(12),
+            summary_code: 'discovery_failed',
+            safe_detail: 'Unavailable',
+            deep_link: { route_id: 'endpoint-detail', resource_id: '11', key_id: '21' },
+            first_seen_at: 1800000000,
+            last_seen_at: 1800000001,
+            count: '1',
+            closed_at: null,
+          },
+        ],
+        next_cursor: null,
+        projection_incomplete: false,
+        pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+      },
+    }),
+  );
+  await page.goto(`${USER_ORIGIN}/models`);
+  const links = page.locator('.user-own-issues-banner').getByRole('link');
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute('href', '/endpoints/11?focus_key_id=21');
+  await expect(links.last()).toHaveAttribute('href', '/issues');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectControlsInFrame(links, '.user-own-issues-banner__inner');
+    await expectWholeWords(links);
+  });
 });
 
 test('issue rows expose real facts and unresolved count through record route links', async ({

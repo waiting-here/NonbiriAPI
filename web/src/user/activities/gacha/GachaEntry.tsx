@@ -1,11 +1,13 @@
 import { imageUrl } from '../../imageUrl';
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { Link } from 'react-router';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { Icon } from '@shared/components/Icon';
-import { formatDateTime } from '@shared/utils/datetime';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { CardName } from './CardName';
 import { cardById } from './catalog';
 import type { GachaPoolEntry } from './entry';
 import './gacha-entry.css';
@@ -25,7 +27,17 @@ export function GachaEntry() {
         <span className="gacha-entry__eyebrow">
           {english ? 'COLLECT A LITTLE JOY' : '收藏每一次心动'}
         </span>
-        <h2 id="gacha-entry-title">{english ? 'The Gacha Simulator' : '真·抽卡模拟器'}</h2>
+        <h2 id="gacha-entry-title">
+          {english ? (
+            'The Gacha Simulator'
+          ) : (
+            <>
+              真·
+              <wbr />
+              抽卡模拟器
+            </>
+          )}
+        </h2>
         <p>
           {english
             ? 'Collect cards, revisit your encounters and finish themes for credits, tickets and donation credit. An SP card lets you bring its scene to the whole site.'
@@ -33,7 +45,17 @@ export function GachaEntry() {
         </p>
         <Link className="nb-btn nb-btn--primary" to="/activities/gacha">
           <Icon name="spark" />
-          {english ? 'Open the collection' : '开启星光收藏册'}
+          <span>
+            {english ? (
+              'Open the collection'
+            ) : (
+              <>
+                开启
+                <wbr />
+                星光收藏册
+              </>
+            )}
+          </span>
         </Link>
       </div>
     </section>
@@ -49,6 +71,7 @@ export function GachaPoolEntries({ pools }: { pools: readonly GachaPoolEntry[] }
 }
 
 function GachaPoolBanner({ pool, english }: { pool: GachaPoolEntry; english: boolean }) {
+  const formatDateTime = useDateTimeFormatter();
   const policy = useArtworkPolicy();
   const [revealed, setRevealed] = useState(false);
   const artworkKey = 'cover:' + pool.cover;
@@ -70,19 +93,45 @@ function GachaPoolBanner({ pool, english }: { pool: GachaPoolEntry; english: boo
       <h3>{name}</h3>
       <ArtworkBadge artworkKey={artworkKey} />
       <ArtworkUnavailable artworkKey={artworkKey} />
-      <p>
-        {english ? 'Limited cards: ' : '可获取限定卡牌：'}
+      <p className="gacha-pool-entry__featured">
+        {english ? (
+          'Limited cards: '
+        ) : (
+          <>
+            可获取
+            <wbr />
+            限定卡牌：
+          </>
+        )}
         {new Intl.ListFormat(english ? 'en' : 'zh', {
           style: 'long',
           type: 'conjunction',
-        }).format(featured)}
+        })
+          .formatToParts(featured)
+          .map(({ type, value }, index) =>
+            type === 'element' ? (
+              <Fragment key={index}>
+                <wbr />
+                <CardName name={value} />
+              </Fragment>
+            ) : (
+              value
+            ),
+          )}
       </p>
       <p className="gacha-pool-entry__schedule">
         {english ? 'Open: ' : '开放时间：'}
-        {formatDateTime(pool.starts_at)} — {formatDateTime(pool.ends_at)}
+        <span>
+          <BreakableDateText value={formatDateTime(pool.starts_at)} />
+        </span>{' '}
+        —{' '}
+        <span>
+          <BreakableDateText value={formatDateTime(pool.ends_at)} />
+        </span>
       </p>
       <span className="limited-entry__action">
         {english ? 'Visit pool: ' : '进入奖池：'}
+        <wbr />
         {name}
       </span>
     </>
@@ -120,13 +169,19 @@ function GachaPoolBanner({ pool, english }: { pool: GachaPoolEntry; english: boo
           {cover}
           {allowed ? (
             <span className="gacha-pool-entry__hint">
-              {english
-                ? visible
-                  ? 'R-18 · Click to blur cover'
-                  : 'R-18 · Click to reveal cover'
-                : visible
-                  ? 'R-18 · 点击模糊封面'
-                  : 'R-18 · 点击显示封面'}
+              {english ? (
+                visible ? (
+                  'R-18 · Click to blur cover'
+                ) : (
+                  'R-18 · Click to reveal cover'
+                )
+              ) : (
+                <>
+                  R-18 · 点击
+                  <wbr />
+                  {visible ? '模糊封面' : '显示封面'}
+                </>
+              )}
             </span>
           ) : null}
         </button>

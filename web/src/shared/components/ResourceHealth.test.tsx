@@ -4,6 +4,7 @@ import { renderWithProviders } from '../../../test/unit/support';
 import {
   normalizeBindingAvailability,
   normalizeServiceStatuses,
+  serviceCoverageNotice,
   type ServiceStatus,
 } from '@shared/operations/resourceHealth';
 import { BindingHealth, ServiceHealth } from './ResourceHealth';
@@ -19,6 +20,25 @@ const service: ServiceStatus = {
 };
 
 describe('current service health', () => {
+  it('keeps the overall state without service details or when every service is ready', () => {
+    expect(serviceCoverageNotice('available')).toBeNull();
+    expect(serviceCoverageNotice('unavailable', [])).toBeNull();
+    const ready = { ...service, state: 'available', failure_streak: '0', failure_disabled: false };
+    expect(serviceCoverageNotice('available', [ready])).toBeNull();
+    expect(serviceCoverageNotice('expired', [service, ready])).toBeNull();
+    expect(serviceCoverageNotice('disabled', [service])).toBeNull();
+    expect(serviceCoverageNotice('suspended', [service])).toBeNull();
+  });
+
+  it('does not attribute a mixed or unknown failure to automatic pauses', () => {
+    const unknown = { ...service, use_id: '2', state: 'new_status', failure_disabled: false };
+    expect(serviceCoverageNotice('unavailable', [service, unknown])).toBeNull();
+    expect(serviceCoverageNotice('available', [service])).toMatchObject({
+      label: 'common.resourceHealth.noneReady',
+      tone: 'warn',
+    });
+  });
+
   it('shows a Google model quota wait only for the affected binding service', async () => {
     const waiting = {
       ...service,
@@ -44,6 +64,8 @@ describe('current service health', () => {
       ],
     });
     await renderWithProviders(<BindingHealth value={value} />, { station: 'admin' });
+    expect(screen.getByText('Some services available')).toBeVisible();
+    expect(screen.queryByText('Connection available')).not.toBeInTheDocument();
     expect(screen.getByText('Healthy services (1 of 2)')).toBeVisible();
     expect(screen.getByText('Google model input token quota per minute exhausted')).toBeVisible();
     expect(screen.getByText(/Rate limit wait until/)).toBeVisible();
@@ -68,6 +90,25 @@ describe('current service health', () => {
     expect(screen.getByText('Consecutive failures (10)')).toBeVisible();
     expect(screen.getByText(/Once the upstream recovers, reset failures/)).toBeVisible();
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
+  });
+
+  it('shows the cause when all services of an unavailable binding were paused', async () => {
+    await renderWithProviders(
+      <BindingHealth value={{ state: 'unavailable', service_statuses: [service] }} />,
+      { station: 'user' },
+    );
+    expect(screen.getByText('All services auto-paused')).toBeVisible();
+    expect(screen.getByText('Paused after consecutive failures')).toBeVisible();
+    expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
+  });
+
+  it('keeps the binding condition when an independent model or key limit blocks it', async () => {
+    await renderWithProviders(
+      <BindingHealth value={{ state: 'exhausted', service_statuses: [service] }} />,
+      { station: 'admin' },
+    );
+    expect(screen.getByText(/quota/i)).toBeVisible();
+    expect(screen.queryByText('All services auto-paused')).not.toBeInTheDocument();
   });
 
   it('distinguishes a recovery probe from manual suspension and avoids a fabricated deadline', async () => {

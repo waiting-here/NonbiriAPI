@@ -1,12 +1,13 @@
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
 import { cardById, isRare, themeById, tierOf } from './catalog';
 import { Artwork } from './Artwork';
 import { GachaDialog } from './GachaDialog';
+import { CardName } from './CardName';
 import { SceneClock } from './SceneClock';
 import { EYEBROW, PRELUDE, WHISPER, summaryLine, voiceLines } from './voice';
 import type { GachaAudio } from './audio';
@@ -32,7 +33,7 @@ export function DrawReveal({
   audio,
   english,
   onClose,
-  onAgain,
+  repeat,
   replay = false,
 }: {
   receipt: DrawReceipt;
@@ -40,11 +41,12 @@ export function DrawReveal({
   audio: GachaAudio;
   english: boolean;
   onClose(): void;
-  onAgain?: () => void;
+  repeat?: { poolName: string; cost: string; run(): void };
   replay?: boolean;
 }) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const artworkPolicy = useArtworkPolicy();
+  const repeatDescription = useId();
   const required = receipt.items.flatMap((item, i) =>
     !replay && !item.duplicate && isRare(cardById[item.card_id].rarity) ? [i] : [],
   );
@@ -68,7 +70,22 @@ export function DrawReveal({
   const [inspect, setInspect] = useState<number | null>(null);
   const [inspectMotion, setInspectMotion] = useState(true);
   const cues = useRef(new Set<string>());
+  const stage = useRef<HTMLDivElement>(null);
   const { phase, index } = scene;
+  useLayoutEffect(() => {
+    // A player may have scrolled to Continue. Start the next encounter at its
+    // first line, but keep their place through pauses and timed unlocks.
+    const dialog = stage.current?.closest('dialog');
+    if (!dialog) return;
+    if (phase === 'prelude' || phase === 'closeup') dialog.scrollTop = 0;
+    if (phase === 'flip') {
+      stage.current?.querySelector('.is-focus')?.scrollIntoView?.({
+        block: 'center',
+        inline: 'nearest',
+        behavior: 'instant',
+      });
+    }
+  }, [index, phase]);
   const current = receipt.items[index],
     card = cardById[current.card_id];
   const highest = receipt.items.reduce<Rarity>(
@@ -187,6 +204,16 @@ export function DrawReveal({
   }, [audio, card.rarity, cueKey, hidden, paused, preferences]);
   const lines = voiceLines(card.id, english, current.duplicate);
   const newCount = receipt.items.filter((item) => !item.duplicate).length;
+  const reunions = receipt.items.length - newCount;
+  const statusText = () => {
+    if (suspended) return t('已暂停', 'Paused');
+    if (phase === 'gather') return t('期待正在靠近', 'An encounter draws near');
+    if (phase === 'deal') return t('星光正在落位', 'Dealing starlight');
+    if (phase === 'settle') return t('重逢化作星光碎片', 'Reunions become shards');
+    if (readingFirst) return t('初次相遇，听她说完', 'Your first encounter · let her finish');
+    if (canContinue) return t('点击任意位置继续', 'Click anywhere to continue');
+    return t('自动播放', 'Playing automatically');
+  };
   const color =
     phase === 'closeup' || phase === 'prelude'
       ? card.rarity
@@ -197,7 +224,7 @@ export function DrawReveal({
     <GachaDialog
       title={
         complete
-          ? t('此次相遇', 'These encounters')
+          ? t('此次相遇', 'Draw results')
           : t('星光回应了你的期待', 'The stars have answered')
       }
       onClose={complete || replay ? onClose : skip}
@@ -209,6 +236,7 @@ export function DrawReveal({
       className={
         'gacha-cinema gacha-cinema--' +
         color +
+        (complete ? ' gacha-cinema--results' : '') +
         (preferences.reduced ? ' gacha-static' : '') +
         (suspended ? ' is-paused' : '')
       }
@@ -218,7 +246,12 @@ export function DrawReveal({
         <div className="gacha-cinema__stars" />
         <div className="gacha-cinema__horizon" />
       </div>
-      <div className="gacha-draw-stage" data-phase={phase} data-instant={instant || undefined}>
+      <div
+        ref={stage}
+        className="gacha-draw-stage"
+        data-phase={phase}
+        data-instant={instant || undefined}
+      >
         {readingFirst && (
           <SceneClock
             key={'read-' + index}
@@ -425,7 +458,9 @@ export function DrawReveal({
         )}
         {phase === 'flip' && card.rarity === 'SR' && (
           <p className="gacha-draw-sr-caption" key={index}>
-            <strong>SR · {t(card.name, card.name_en)}</strong>
+            <strong>
+              SR · <CardName name={t(card.name, card.name_en)} />
+            </strong>
             <span>{lines[0]}</span>
           </p>
         )}
@@ -434,18 +469,35 @@ export function DrawReveal({
             <h3>{summaryLine(receipt, english)}</h3>
             <p>
               {t(
-                '新收入图鉴 ' +
-                  newCount +
-                  ' 张 · 重逢化为碎片 ' +
-                  (receipt.items.length - newCount) +
-                  ' 枚',
-                newCount + ' new cards · ' + (receipt.items.length - newCount) + ' reunion shards',
+                `新收入图鉴 ${newCount} 张 · 重逢化为碎片 ${reunions} 枚`,
+                `${newCount} new ${newCount === 1 ? 'card' : 'cards'} · ${reunions} reunion ${reunions === 1 ? 'shard' : 'shards'}`,
               )}
             </p>
+            {repeat && (
+              <p className="gacha-draw-summary__cost" id={repeatDescription}>
+                <bdi>{repeat.poolName}</bdi>
+                {' · '}
+                <span>{repeat.cost}</span>
+              </p>
+            )}
             <div>
-              {onAgain && <Button onClick={onAgain}>{t('再来一次', 'Draw again')}</Button>}
+              {repeat && (
+                <Button onClick={repeat.run} aria-describedby={repeatDescription}>
+                  {receipt.items.length === 10
+                    ? t('再抽十次', 'Draw ten more')
+                    : t('再抽一次', 'Draw again')}
+                </Button>
+              )}
               <Button variant="primary" onClick={onClose}>
-                {t('收下这份星光', 'Keep these memories')}
+                {english ? (
+                  'Keep these memories'
+                ) : (
+                  <span>
+                    收下
+                    <wbr />
+                    这份星光
+                  </span>
+                )}
               </Button>
             </div>
           </section>
@@ -453,22 +505,11 @@ export function DrawReveal({
         {!complete && (
           <footer className="gacha-cinema__controls">
             <span aria-live="polite">
-              {phase === 'gather'
-                ? t('期待正在靠近', 'An encounter draws near')
-                : phase === 'deal'
-                  ? t('星光正在落位', 'Dealing starlight')
-                  : phase === 'settle'
-                    ? t('重逢化作星光碎片', 'Reunions become shards')
-                    : index +
-                      1 +
-                      ' / ' +
-                      receipt.items.length +
-                      ' · ' +
-                      (waiting
-                        ? readingFirst
-                          ? t('初次相遇，听她说完', 'Your first encounter · let her finish')
-                          : t('点击任意位置继续', 'Click anywhere to continue')
-                        : t('自动播放', 'Playing automatically'))}
+              {phase !== 'gather' &&
+                phase !== 'deal' &&
+                phase !== 'settle' &&
+                `${index + 1} / ${receipt.items.length} · `}
+              {statusText()}
             </span>
             <div>
               {waiting && !paused && (

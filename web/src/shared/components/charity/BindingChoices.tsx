@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { UpstreamModelID } from '../UpstreamModelID';
 import type {
   DonationSourceSummary,
   ManagedDonationKeySummary,
@@ -11,7 +12,8 @@ import { ConnectionUnavailable } from '../ConnectionUnavailable';
 import { DonationKeyNotes } from '../DonationControlFacts';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { KeyRateLimitTime } from '../KeyRateLimitTime';
-import { ServiceHealth } from '../ResourceHealth';
+import { HealthLabel, ServiceHealth } from '../ResourceHealth';
+import { serviceCoverageNotice } from '@shared/operations/resourceHealth';
 
 export function BindingSourceChoice({
   source,
@@ -77,6 +79,7 @@ export function BindingKeyChoice({
 }) {
   const { t } = useTranslation();
   const fingerprint = `${item.display_head}…${item.display_tail}`;
+  const notice = serviceCoverageNotice(item.charity_state, item.service_statuses);
   return (
     <>
       <button
@@ -101,7 +104,11 @@ export function BindingKeyChoice({
           {terminal && <small>{t('common.operations.charity.keyUnavailable')}</small>}
         </span>
         <span className="binding-source-counts">
-          <strong>{t(`common.operations.charity.charityState.${item.charity_state}`)}</strong>
+          <strong>
+            <HealthLabel>
+              {t(notice?.label ?? `common.operations.charity.charityState.${item.charity_state}`)}
+            </HealthLabel>
+          </strong>
           <span>
             {item.idle
               ? t('common.donationHandling.idle')
@@ -143,7 +150,7 @@ export function BindingModelChoice({
   selected: boolean;
   disabled: boolean;
   onSelect: (checked: boolean) => void;
-  inspect?: () => void;
+  inspect?: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useTranslation();
   const names = entry.other_bindings?.map((binding) => binding.full_name) ?? [];
@@ -151,7 +158,7 @@ export function BindingModelChoice({
   return (
     <>
       <ChoiceRow
-        label={entry.upstream_model_id}
+        label={<UpstreamModelID value={entry.upstream_model_id} />}
         checked={selected}
         disabled={disabled}
         onChange={onSelect}
@@ -178,7 +185,11 @@ export function BindingModelChoice({
           <ConnectionUnavailable reason={entry.capabilities.unavailable_reason} />
         )}
       {more > 0n && inspect && (
-        <button type="button" className="nb-btn nb-btn--ghost" onClick={inspect}>
+        <button
+          type="button"
+          className="nb-btn nb-btn--ghost"
+          onClick={(event) => inspect(event.currentTarget)}
+        >
           {t('common.keyModels.title')}
         </button>
       )}

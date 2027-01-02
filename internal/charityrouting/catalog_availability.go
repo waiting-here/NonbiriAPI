@@ -31,9 +31,6 @@ func candidateThresholdSQL(bindingID string, callerScoped bool, modelTypes strin
 	if len(memberID) > 1 && memberID[1] != "" {
 		scope += " AND target.id=" + memberID[1]
 	}
-	if callerScoped {
-		scope += " AND (d.user_id<>cx.caller_id OR cx.caller_level IN (5,6))"
-	}
 	price := `(CASE cm.pricing_mode WHEN 'per_request' THEN cm.request_user_price ELSE COALESCE((SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),CAST(cx.token_reserve AS INTEGER)) END)`
 	// The joined key has no extra quota predicate when neither independent
 	// token dimension nor current rules restrict it. CASE keeps the original
@@ -41,6 +38,11 @@ func candidateThresholdSQL(bindingID string, callerScoped bool, modelTypes strin
 	quota := `(CASE WHEN dk.input_token_limit_mag IS NULL AND dk.output_token_limit_mag IS NULL
  AND NOT EXISTS(SELECT 1 FROM donation_quota_rules qr WHERE qr.donation_key_id=dk.id AND qr.current_epoch IS NOT NULL AND qr.upstream_model_id='')
  THEN 1 ELSE ` + donationquota.AvailabilityPredicate("dk.id", "cx.decision_now", price, "dk.token_reserve") + ` END)`
+	if callerScoped {
+		// SQLite may evaluate the quota subqueries before a separate ownership
+		// predicate. Skip that work for the reader's ineligible keys.
+		quota = "(CASE WHEN d.user_id<>cx.caller_id OR cx.caller_level IN (5,6) THEN " + quota + " ELSE 0 END)"
+	}
 	// Count each binding once and stop at its first eligible target. A binding
 	// can hold many equivalent keys/models; testing every target before DISTINCT
 	// repeats the authorization and quota work without changing availability.

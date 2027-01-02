@@ -386,7 +386,21 @@ func (hub *Hub) touchLocked(current *session, now time.Time) {
 	}
 }
 
+type sessionTarget struct {
+	binding string
+	id      string
+}
+
+func (target sessionTarget) matches(current *session) bool {
+	return (target.binding == "" || target.binding == current.identityBinding) &&
+		(target.id == "" || target.id == current.id)
+}
+
 func (hub *Hub) ChangeMode(userID int64, expectedRevision string, mode Mode, liveConfirmation bool) (DebugSessionMetadata, error) {
+	return hub.changeMode(userID, expectedRevision, mode, liveConfirmation, sessionTarget{})
+}
+
+func (hub *Hub) changeMode(userID int64, expectedRevision string, mode Mode, liveConfirmation bool, target sessionTarget) (DebugSessionMetadata, error) {
 	if hub == nil {
 		return DebugSessionMetadata{}, ErrClosed
 	}
@@ -406,7 +420,7 @@ func (hub *Hub) ChangeMode(userID int64, expectedRevision string, mode Mode, liv
 	if hub.expireIfDueLocked(current, hub.config.now()) {
 		return DebugSessionMetadata{}, ErrNoActiveSession
 	}
-	if current.revision != revision {
+	if current.revision != revision || !target.matches(current) {
 		return DebugSessionMetadata{}, ErrConflict
 	}
 	if current.mode != mode {
@@ -418,6 +432,10 @@ func (hub *Hub) ChangeMode(userID int64, expectedRevision string, mode Mode, liv
 }
 
 func (hub *Hub) Stop(userID int64, expectedRevision string, confirmInflight bool) error {
+	return hub.stop(userID, expectedRevision, confirmInflight, sessionTarget{})
+}
+
+func (hub *Hub) stop(userID int64, expectedRevision string, confirmInflight bool, target sessionTarget) error {
 	revision, ok := parseRevision(expectedRevision)
 	if !ok {
 		return ErrInvalid
@@ -437,7 +455,7 @@ func (hub *Hub) Stop(userID int64, expectedRevision string, confirmInflight bool
 	if hub.expireIfDueLocked(current, hub.config.now()) {
 		return ErrNoActiveSession
 	}
-	if current.revision != revision || (current.inflight > 0 && !confirmInflight) {
+	if current.revision != revision || !target.matches(current) || (current.inflight > 0 && !confirmInflight) {
 		return ErrConflict
 	}
 	hub.endSessionLocked(current, EndStopped)
@@ -445,6 +463,10 @@ func (hub *Hub) Stop(userID int64, expectedRevision string, confirmInflight bool
 }
 
 func (hub *Hub) Replace(userID int64, identityBinding, expectedRevision string, confirmInflight bool) (DebugSessionMetadata, error) {
+	return hub.replace(userID, identityBinding, expectedRevision, confirmInflight, "")
+}
+
+func (hub *Hub) replace(userID int64, identityBinding, expectedRevision string, confirmInflight bool, expectedID string) (DebugSessionMetadata, error) {
 	revision, ok := parseRevision(expectedRevision)
 	if !ok || identityBinding == "" {
 		return DebugSessionMetadata{}, ErrInvalid
@@ -464,7 +486,8 @@ func (hub *Hub) Replace(userID int64, identityBinding, expectedRevision string, 
 	if hub.expireIfDueLocked(old, hub.config.now()) {
 		return DebugSessionMetadata{}, ErrNoActiveSession
 	}
-	if old.revision != revision || old.identityBinding != identityBinding || (old.inflight > 0 && !confirmInflight) {
+	if old.revision != revision || old.identityBinding != identityBinding ||
+		(expectedID != "" && expectedID != old.id) || (old.inflight > 0 && !confirmInflight) {
 		return DebugSessionMetadata{}, ErrConflict
 	}
 	// Remove and replace while holding the same decision lock used by capture.

@@ -5,6 +5,11 @@ const listeners = new Set<() => void>();
 let observedZone = browserTimeZone();
 let polling: ReturnType<typeof setInterval> | undefined;
 
+// Non-React formatting can reuse the one shared observer while the app is mounted.
+export function observedBrowserTimeZone(): string | null {
+  return listeners.size ? observedZone : browserTimeZone();
+}
+
 export function checkBrowserTimeZone() {
   const zone = browserTimeZone();
   if (zone === observedZone) return;

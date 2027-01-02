@@ -10,8 +10,14 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
+import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import type { ModelLimitView } from '../../src/shared/operations/modelLimits';
-import { expectSingleLineActions } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  withEnlargedView,
+} from '../controls';
 
 interface Cookie {
   Name: string;
@@ -39,7 +45,11 @@ test.skip(
   'Requires the isolated management fixture.',
 );
 
-async function session(browser: Browser, role: 'admin' | 'owner' | 'caller' | 'steward') {
+async function session(
+  browser: Browser,
+  role: 'admin' | 'owner' | 'caller' | 'steward',
+  language: 'en' | 'zh' = 'en',
+) {
   const state = fixture();
   const admin = role === 'admin';
   const origin = admin ? state.admin_url : state.user_url;
@@ -68,10 +78,10 @@ async function session(browser: Browser, role: 'admin' | 'owner' | 'caller' | 's
       sameSite: 'Lax',
     },
   ]);
-  await context.addInitScript(() => {
-    localStorage.setItem('nb.lang', 'en');
+  await context.addInitScript((locale) => {
+    localStorage.setItem('nb.lang', locale);
     localStorage.setItem('nb.theme', 'light');
-  });
+  }, language);
   return context;
 }
 async function read<T>(context: BrowserContext, origin: string, path: string): Promise<T> {
@@ -79,7 +89,8 @@ async function read<T>(context: BrowserContext, origin: string, path: string): P
   expect(response.status(), path).toBe(200);
   return response.json() as Promise<T>;
 }
-async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
+async function open(page: Page, role: 'admin' | 'owner' | 'steward', language: 'en' | 'zh' = 'en') {
+  const { modelLimits: labels, donationDiscovery } = (language === 'zh' ? commonZh : common).common;
   const state = fixture(),
     data = state.management.model_quotas;
   await page.goto(
@@ -91,16 +102,20 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
           data.donation_id
         : `${state.user_url}/charity/donations/${data.donation_id}`,
   );
-  await page.getByText(copy.title, { exact: true }).click();
+  await clickDisclosure(page.getByText(labels.title, { exact: true }));
   const fold = page
     .locator('details')
-    .filter({ has: page.locator('summary').filter({ hasText: copy.title }) })
+    .filter({ has: page.locator('summary').filter({ hasText: labels.title }) })
     .last();
   const action = fold.getByRole('button', {
-    name: role === 'owner' ? copy.view : copy.edit,
+    name: role === 'owner' ? labels.view : labels.edit,
     exact: true,
   });
   await expect(action.first()).toBeVisible();
+  // Playwright's text matchers normalize spaces, which can hide identical-looking IDs.
+  const models = fold.locator('tbody .model-limits__model');
+  await expect(models).toHaveCount(data.upstream_models.length);
+  expect((await models.allInnerTexts()).sort()).toEqual([...data.upstream_models].sort());
   const size = page.viewportSize()!;
   try {
     for (const [width, scale] of [
@@ -114,6 +129,14 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
       });
       try {
         await expectSingleLineActions(action, data.upstream_models.length);
+        if (width === 390 && role !== 'owner') {
+          const names =
+            language === 'zh'
+              ? [donationDiscovery.one, donationDiscovery.donation]
+              : [donationDiscovery.one];
+          for (const name of names)
+            await expectSingleLineActions(page.getByRole('button', { name, exact: true }));
+        }
       } finally {
         await style.evaluate((element) => element.parentNode?.removeChild(element));
       }
@@ -124,13 +147,17 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
   return fold;
 }
 async function choose(fold: Locator, model: string, editable: boolean) {
-  await fold
-    .getByRole('row')
-    .filter({ hasText: model })
+  const table = fold.getByRole('table', { name: copy.title });
+  const index = (await table.locator('tbody .model-limits__model').allInnerTexts()).indexOf(model);
+  expect(index).toBeGreaterThanOrEqual(0);
+  await table
+    .locator('tbody tr')
+    .nth(index)
     .getByRole('button', { name: editable ? copy.edit : copy.view, exact: true })
     .click();
   const editor = fold.getByRole('region', { name: model, exact: true });
   await expect(editor).toBeVisible();
+  expect(await editor.locator('h3.model-limits__model').innerText()).toBe(model);
   return editor;
 }
 async function visuals(page: Page, focus: Locator, info: TestInfo, name: string) {
@@ -161,6 +188,155 @@ async function visuals(page: Page, focus: Locator, info: TestInfo, name: string)
       });
     }
 }
+
+test('zoomed model quotas keep the model name and return button clear of the station header', async ({
+  browser,
+}) => {
+  for (const role of ['steward', 'owner'] as const) {
+    const language = role === 'steward' ? 'zh' : 'en';
+    const labels = language === 'zh' ? commonZh.common.modelLimits : copy;
+    const context = await session(browser, role, language);
+    try {
+      const page = await context.newPage();
+      const fold = await open(page, role, language);
+      const table = fold.getByRole('table', { name: labels.title, exact: true });
+      const spaces = table.locator('tbody .nb-upstream-model__spaces');
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(spaces).toHaveJSProperty('textContent', '  ');
+      await expect(spaces).not.toHaveCSS('background-image', 'none');
+      await page.emulateMedia({ forcedColors: 'none' });
+      const launch = table
+        .getByRole('button', {
+          name: role === 'owner' ? labels.view : labels.edit,
+          exact: true,
+        })
+        .last();
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      for (const size of [
+        { width: 568, height: 320 },
+        { width: 320, height: 820 },
+      ]) {
+        await page.setViewportSize(size);
+        const header = page.locator('.site-header');
+        await expect
+          .poll(() => header.evaluate((el) => el.hasAttribute('data-inline')))
+          .toBe(size.height === 320);
+        await launch.press('Enter');
+        const title = fold.getByRole('heading', { level: 3 });
+        const back = fold.getByRole('button', { name: labels.back, exact: true });
+        await expect(title).toBeFocused();
+        await expect(title).toBeInViewport({ ratio: 0.95 });
+        await expect(back).toBeInViewport({ ratio: 0.95 });
+        if (language === 'zh') await expectSingleLineActions(back);
+        await expect
+          .poll(() =>
+            back.evaluate((button) => {
+              const box = button.getBoundingClientRect();
+              return button.contains(
+                document.elementFromPoint(box.left + box.width / 2, box.top + 3),
+              );
+            }),
+          )
+          .toBe(true);
+        await back.press('Enter');
+        await expect(launch).toBeFocused();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('a steward cannot submit the open quota editor under a different steward login', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const quota = state.management.model_quotas;
+  const steward = await session(browser, 'steward');
+  const admin = await session(browser, 'admin');
+  try {
+    const requestPath = `/donations/${quota.donation_id}/keys/${quota.key_id}/model-limits`;
+    const snapshot = async () => {
+      const limits = await read(
+        admin,
+        state.admin_url,
+        '/admin/api' + requestPath + '?page=1&page_size=10',
+      );
+      const history = await read<{
+        operations: {
+          id: string;
+          action: string;
+          outcome: string;
+          code: string;
+          succeeded: string;
+          actor: { id: string };
+        }[];
+      }>(admin, state.admin_url, '/admin/api/management-operations?view=operations');
+      return {
+        limits,
+        updates: history.operations.filter((r) => r.action === 'keys.model-limits.update'),
+      };
+    };
+    const page = await steward.newPage();
+    const first = await read<{ user: { id: string } }>(steward, state.user_url, '/api/session');
+    const fold = await open(page, 'steward');
+    const editor = await choose(fold, quota.upstream_models[1]!, true);
+    const input = editor.getByLabel(copy.tokens, { exact: true });
+    await input.fill((await input.inputValue()) === '115' ? '116' : '115');
+    const before = await snapshot();
+    // Both reviewers can edit this key. Change the shared login while
+    // keeping the first tab's edit and its otherwise valid revision.
+    const other = await steward.newPage();
+    const cookie = state.users.find((user) => user.level === 5)!.cookie;
+    await steward.addCookies([
+      {
+        name: cookie.Name,
+        value: cookie.Value,
+        domain: new URL(state.user_url).hostname,
+        path: '/api',
+        httpOnly: true,
+        sameSite: 'Lax',
+      },
+    ]);
+    const second = await read<{ user: { id: string } }>(
+      other.context(),
+      state.user_url,
+      '/api/session',
+    );
+    expect(second.user.id).not.toBe(first.user.id);
+    const writes: string[] = [];
+    const path = '/api/steward' + requestPath;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === path && request.method() === 'PUT')
+        writes.push(request.headers()['x-expected-user-id'] ?? '');
+    });
+    const result = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === 'PUT',
+    );
+    await editor.getByRole('button', { name: copy.save, exact: true }).click();
+    expect((await result).status()).toBe(409);
+    await expect(page.getByText('Your account changed', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(page.getByText(copy.title, { exact: true }).first()).toBeVisible();
+    expect(writes).toEqual([first.user.id]);
+    const after = await snapshot();
+    expect(after.limits).toEqual(before.limits);
+    const added = after.updates.filter(
+      (r) => !before.updates.some((previous) => previous.id === r.id),
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      actor: { id: second.user.id },
+      outcome: 'rejected',
+      code: 'account_changed',
+      succeeded: '0',
+    });
+  } finally {
+    await Promise.all([steward.close(), admin.close()]);
+  }
+});
 
 test('model quotas preserve another upstream and show the owner read-only amounts', async ({
   browser,
@@ -196,7 +372,41 @@ test('model quotas preserve another upstream and show the owner read-only amount
       const editor = await choose(index === 0 ? fold : stewardFold, model, true);
       const total = editor.getByLabel(copy.tokens, { exact: true });
       await expect(total).toBeEnabled();
+      await withEnlargedView(managerPage, 320, 'text', async () => {
+        const credits = editor.getByLabel(copy.credits, { exact: true });
+        const before = await credits.inputValue();
+        await total.fill('340282366920938463463374607431768211455');
+        await credits.fill('340282366920938463463374607431768211.455');
+        const readings = editor.locator('.nb-number-entry__reading');
+        await expect(readings).toHaveCount(2);
+        await expectControlsInFrame(readings, '.model-limits__editor');
+        await expect(total.locator('..')).toContainText(
+          '340,282,366,920,938,463,463,374,607,431,768,211,455',
+        );
+        await expect(credits.locator('..')).toContainText(
+          '340,282,366,920,938,463,463,374,607,431,768,211.455',
+        );
+        await credits.fill(before);
+        await total.fill('0');
+        await expect(readings).toHaveCount(0);
+      });
       await total.fill(index === 0 ? '5' : '10');
+      if (index === 1) {
+        const cumulative = editor.getByRole('button', { name: copy.cumulative, exact: true });
+        const recurring = editor.getByRole('button', { name: copy.recurring, exact: true });
+        await expect(cumulative).toHaveCSS('text-decoration-line', 'underline');
+        await expect(recurring).not.toHaveCSS('text-decoration-line', 'underline');
+        await managerPage.emulateMedia({ forcedColors: 'active' });
+        await recurring.press('Space');
+        await cumulative.focus();
+        await expect(total).toBeHidden();
+        await expect(recurring).toHaveAttribute('aria-pressed', 'true');
+        await expect(recurring).toHaveCSS('text-decoration-line', 'underline');
+        await expect(cumulative).not.toHaveCSS('text-decoration-line', 'underline');
+        await cumulative.press('Enter');
+        await expect(total).toHaveValue('10');
+        await managerPage.emulateMedia({ forcedColors: 'none' });
+      }
       if (index === 0) {
         const credits = editor.getByLabel(copy.credits, { exact: true });
         await credits.fill('12.3456');
@@ -214,7 +424,9 @@ test('model quotas preserve another upstream and show the owner read-only amount
       await expect(editor.getByText(copy.saved, { exact: true })).toBeVisible();
       if (index === 0) {
         await visuals(page, editor, info, 'model-quota-admin');
-        await editor.getByText(copy.recurring, { exact: true }).click();
+        const recurringMode = editor.getByRole('button', { name: copy.recurring, exact: true });
+        await recurringMode.click();
+        await expect(recurringMode).toHaveAttribute('aria-pressed', 'true');
         const rules = editor.getByRole('region', { name: copy.recurringTitle });
         for (const [metric, mode, interval, limit] of [
           ['credits', 'reset', 'day', '3.500'],
@@ -306,7 +518,9 @@ test('model quotas preserve another upstream and show the owner read-only amount
     }
     await expect(details.getByRole('button', { name: copy.save, exact: true })).toHaveCount(0);
     await visuals(ownerPage, details, info, 'model-quota-owner');
-    await details.getByText(copy.recurring, { exact: true }).click();
+    const cycleView = details.getByRole('button', { name: copy.recurring, exact: true });
+    await cycleView.click();
+    await expect(cycleView).toHaveAttribute('aria-pressed', 'true');
     const rules = details.getByRole('region', { name: copy.recurringTitle });
     await expect(rules.locator('.recurring-limits__rule')).toHaveCount(2);
     await expect(rules.getByRole('button', { name: 'Add recurring rule' })).toHaveCount(0);

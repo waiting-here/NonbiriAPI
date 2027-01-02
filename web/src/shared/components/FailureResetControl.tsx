@@ -1,7 +1,11 @@
 import { ConfirmDialog } from './ConfirmDialog';
+import { useDonationActionAccess } from './charity/donationActionAccess';
+import { StewardPermissionText } from './StewardPermissionNotice';
+import { BatchCounts } from './BatchCounts';
+import { actionLabel } from './actionLabel';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,7 +15,12 @@ import {
   stationSessionMatches,
   StationSessionChangedError,
 } from '@shared/charityManagement';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isAccountChanged,
+  isStewardPermissionDenied,
+  isManagementForbidden,
+  isUnauthorized,
+} from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import {
   resetFailures,
@@ -19,11 +28,20 @@ import {
   type FailureResetTarget,
   type FailureSelection,
 } from '@shared/operations/failureReset';
+import { focusAndReveal, useBatchStepFocus } from '@shared/operations/useDetailNavigation';
 import { FailureResetRun } from '@shared/operations/failureResetRun';
 import { ErrorState } from './States';
 import './FailureResetControl.css';
 import { ChoiceRow, Fold } from './ui';
 import { FailureResetList } from './FailureResetList';
+
+const phaseLabel = {
+  selecting: 'common.failureReset.selecting',
+  confirming: 'common.failureReset.selecting',
+  resetting: 'common.failureReset.resetting',
+  paused: 'common.failureReset.paused',
+  done: 'common.failureReset.done',
+} as const;
 
 export interface FailureResetChoice {
   id: string;
@@ -39,15 +57,15 @@ interface Props {
   disabled?: boolean;
   onCapabilityLoss?: () => void;
 }
-export function FailureResetControl({
-  role,
-  selection,
-  choices,
-  disabled,
-  onCapabilityLoss,
-}: Props) {
+export function FailureResetControl(props: Props) {
+  const { manageKeys } = useDonationActionAccess();
+  return manageKeys ? <ResetAction {...props} /> : null;
+}
+
+function ResetAction({ role, selection, choices, disabled, onCapabilityLoss }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const trackStep = useBatchStepFocus();
   const [chosen, setChosen] = useState(new Map<string, FailureResetChoice>());
   const eligible = choices.filter((row) => row.eligible !== false);
   const unavailable = choices.filter((row) => row.eligible === false);
@@ -68,6 +86,14 @@ export function FailureResetControl({
     setChosen(next);
   };
   const [job, setJob] = useState<FailureResetRun | null>(null);
+  const step = useRef<HTMLParagraphElement>(null);
+  const reselecting = useRef(false);
+  // The previous action is removed as soon as the next step starts. Only move
+  // focus on user actions, never on later progress or a background response.
+  useLayoutEffect(() => {
+    if (reselecting.current || (job && job.phase !== 'confirming')) focusAndReveal(step.current);
+    reselecting.current = false;
+  }, [job]);
   const [, render] = useState(0);
   const [lost, setLost] = useState(false);
   const active = useRef<FailureResetRun | null>(null);
@@ -108,7 +134,9 @@ export function FailureResetControl({
         return result;
       } catch (error) {
         guard();
-        if (isUnauthorized(error) || isManagementForbidden(error)) {
+        if (role === 'steward' && isStewardPermissionDenied(error)) {
+          void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
+        } else if (isUnauthorized(error) || isManagementForbidden(error)) {
           if (isUnauthorized(error)) clearStationSession(client, role);
           setLost(true);
           onCapabilityLoss?.();
@@ -122,6 +150,15 @@ export function FailureResetControl({
         select: (query, cursor) => request(() => selectFailureResets(role, query, cursor)),
         reset: (items, key) => request(() => resetFailures(role, items, key)),
         guard,
+        deferConfirmation: () => {
+          // A portal can cover unrelated work even if the batch panel is hidden.
+          const panel = step.current?.closest('.failure-reset-control');
+          return (
+            !panel ||
+            Boolean(panel.closest('[hidden], details:not([open])')) ||
+            !panel.contains(panel.ownerDocument.activeElement)
+          );
+        },
         yield: () => new Promise((resolve) => setTimeout(resolve, 0)),
         progress: () => {
           if (!mounted.current) return;
@@ -135,6 +172,7 @@ export function FailureResetControl({
             return;
           }
           render((n) => n + 1);
+          if (isAccountChanged(run.error) || isStewardPermissionDenied(run.error)) return;
           if (run.phase === 'done' || run.phase === 'paused') void refresh();
         },
       },
@@ -146,11 +184,22 @@ export function FailureResetControl({
   };
   const working = job?.phase === 'selecting' || job?.phase === 'resetting';
   const counts = job?.counts;
+  const resumeHelp = (run: FailureResetRun) => {
+    if (run.readyForReview) return t('common.failureReset.resumeReview');
+    if (run.needsConfirmation) return t('common.failureReset.resumeSelection');
+    if (run.unconfirmed) return t('common.failureReset.resumePending', { count: run.unconfirmed });
+    return t('common.failureReset.resumeHelp');
+  };
+  if (isAccountChanged(job?.error))
+    return <p role="alert">{t('common.checkAccountBeforeRetry')}</p>;
+  const denied = role === 'steward' && isStewardPermissionDenied(job?.error);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
-    <Fold className="failure-reset-control" title={t('common.failureReset.title')}>
-      <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
-      <p>{t('common.failureReset.help')}</p>
+    <Fold className="failure-reset-control" title={actionLabel(t('common.failureReset.title'))}>
+      <DraftLeaveGuard dirty={!denied && (working || job?.phase === 'paused')} />
+      <p ref={job ? undefined : step} onFocus={trackStep} tabIndex={-1}>
+        {t('common.failureReset.help')}
+      </p>
       {!job ? (
         <>
           <div className="form-actions">
@@ -177,7 +226,7 @@ export function FailureResetControl({
               disabled={disabled || !eligible.some((row) => row.failed)}
               onClick={() => choosePage(true)}
             >
-              {t('common.governance.selectFailed')}
+              {actionLabel(t('common.governance.selectFailed'))}
             </Button>
           )}
           {offPage > 0 ? (
@@ -219,7 +268,7 @@ export function FailureResetControl({
               disabled={disabled}
               onClick={() => begin([selection])}
             >
-              {t('common.failureReset.all')}
+              {actionLabel(t('common.failureReset.all'))}
             </Button>
           </div>
         </>
@@ -227,6 +276,7 @@ export function FailureResetControl({
         <>
           <ConfirmDialog
             open={job.phase === 'confirming'}
+            returnFocusRef={step}
             title={t('common.failureReset.title')}
             description={t('common.governance.resetScope', {
               count: counts ? counts.selected - counts.skipped : 0,
@@ -240,53 +290,80 @@ export function FailureResetControl({
           >
             <FailureResetList run={job} preview />
           </ConfirmDialog>
-          <p role="status" aria-live="polite">
-            {t(
-              job.phase === 'selecting' || job.phase === 'confirming'
-                ? 'common.failureReset.selecting'
-                : job.phase === 'resetting'
-                  ? 'common.failureReset.resetting'
-                  : job.phase === 'paused'
-                    ? 'common.failureReset.paused'
-                    : 'common.failureReset.done',
-              counts!,
+          <p
+            ref={step}
+            onFocus={trackStep}
+            role={denied ? 'alert' : 'status'}
+            aria-live={denied ? 'assertive' : 'polite'}
+            className={denied ? 'field-error' : undefined}
+            tabIndex={-1}
+          >
+            {denied ? (
+              <StewardPermissionText permission="donations.manage_keys" />
+            ) : job.pausing ? (
+              t('common.failureReset.pausing')
+            ) : (
+              <BatchCounts text={t(phaseLabel[job.phase], counts!)} />
             )}
           </p>
-          {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
-            <p>{t('common.failureReset.recoveryCounts', counts)}</p>
+          {!denied ? (
+            <>
+              {counts && !working && counts.recovered + counts.alreadyClear > 0 ? (
+                <p>
+                  <BatchCounts text={t('common.failureReset.recoveryCounts', counts)} />
+                </p>
+              ) : null}
+              {job.error ? <ErrorState error={job.error} /> : null}
+              {job.phase === 'paused' ? <p>{resumeHelp(job)}</p> : null}
+              <div className="form-actions">
+                {working ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={job.pausing}
+                    onClick={() => {
+                      focusAndReveal(step.current);
+                      job.stop();
+                    }}
+                  >
+                    {t('common.failureReset.pause')}
+                  </Button>
+                ) : null}
+                {job.phase === 'paused' ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      focusAndReveal(step.current);
+                      void job.resume();
+                    }}
+                  >
+                    {t('common.failureReset.resume')}
+                  </Button>
+                ) : null}
+                {!working ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      active.current = null;
+                      reselecting.current = true;
+                      setJob(null);
+                      setChosen(new Map());
+                      void refresh();
+                    }}
+                  >
+                    {t('common.failureReset.newSelection')}
+                  </Button>
+                ) : null}
+              </div>
+              {counts && counts.skipped > 0 ? (
+                <p>{t('common.failureReset.skippedHelp', { count: counts.skipped })}</p>
+              ) : null}
+              {job.phase === 'paused' || job.phase === 'done' ? (
+                <FailureResetList run={job} />
+              ) : null}
+            </>
           ) : null}
-          {job.error ? <ErrorState error={job.error} /> : null}
-          {job.phase === 'paused' ? <p>{t('common.failureReset.resumeHelp')}</p> : null}
-          <div className="form-actions">
-            {working ? (
-              <Button type="button" variant="ghost" onClick={() => job.stop()}>
-                {t('common.cancel')}
-              </Button>
-            ) : null}
-            {job.phase === 'paused' ? (
-              <Button type="button" onClick={() => void job.resume()}>
-                {t('common.failureReset.resume')}
-              </Button>
-            ) : null}
-            {!working ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  active.current = null;
-                  setJob(null);
-                  setChosen(new Map());
-                  void refresh();
-                }}
-              >
-                {t('common.failureReset.newSelection')}
-              </Button>
-            ) : null}
-          </div>
-          {counts && counts.skipped > 0 ? (
-            <p>{t('common.failureReset.skippedHelp', { count: counts.skipped })}</p>
-          ) : null}
-          {job.phase === 'paused' || job.phase === 'done' ? <FailureResetList run={job} /> : null}
         </>
       )}
     </Fold>

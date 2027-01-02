@@ -29,6 +29,13 @@ func TestReaderPoolDonationBrowsePoliciesAndHandling(t *testing.T) {
 		if _, err := e.service.selectDiscoveries(ctx, reviewerAdmin, 0, 0, ""); err != nil {
 			t.Fatal(err)
 		}
+		if page, err := e.service.selectDiscoveries(ctx, reviewerAdmin, 0, id, ""); err != nil || page.NextCursor != nil {
+			t.Fatalf("scoped discovery selection: %+v, %v", page, err)
+		}
+		view := failureSelection{View: "donation_keys", DonationID: id}
+		if page, err := e.service.selectFailureReset(ctx, reviewerSteward, steward, view, ""); err != nil || len(page.Items) != 1 || page.Items[0].DonationID != donation.ID {
+			t.Fatalf("scoped reset selection: %+v, %v", page, err)
+		}
 		listed, err := e.service.AutomationDonations(ctx, steward, "", pagination.Default())
 		if err != nil || len(listed.Data) != 1 || listed.Data[0].ID != donation.ID {
 			t.Fatalf("automation donation list: %+v, %v", listed, err)
@@ -38,6 +45,10 @@ func TestReaderPoolDonationBrowsePoliciesAndHandling(t *testing.T) {
 		t.Fatal(err)
 	}
 	dbtest.WithoutWriter(t, e.store.DB(), e.store.ReadDB(), func(ctx context.Context) {
+		view := failureSelection{View: "donation_keys", DonationID: id}
+		if _, err := e.service.selectFailureReset(ctx, reviewerSteward, steward, view, ""); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("revoked reset selection: %v", err)
+		}
 		if _, err := e.service.AutomationDonations(ctx, steward, "", pagination.Default()); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("revoked automation authority: %v", err)
 		}

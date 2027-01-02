@@ -23,7 +23,7 @@ it('filters cards while typing, applies selects immediately, and preserves filte
   );
   const count = () => view.container.querySelectorAll('.gacha-catalog .gacha-card').length;
   expect(count()).toBe(visible.length);
-  const search = screen.getByRole('textbox', { name: 'Search' });
+  const search = screen.getByRole('textbox', { name: 'Search a theme or character' });
   await view.user.type(search, 'no matching card');
   expect(count()).toBe(0);
   await view.user.clear(search);
@@ -43,7 +43,9 @@ it('filters cards while typing, applies selects immediately, and preserves filte
   expect(count()).toBe(1);
   await view.user.click(screen.getByRole('tab', { name: 'Theme memories' }));
   await view.user.click(screen.getByRole('tab', { name: 'Cards' }));
-  expect(screen.getByRole('textbox', { name: 'Search' })).toHaveValue(first.name_en);
+  expect(screen.getByRole('textbox', { name: 'Search a theme or character' })).toHaveValue(
+    first.name_en,
+  );
   expect(count()).toBe(1);
 });
 
@@ -61,7 +63,7 @@ it('finds individual Christmas cards by either theme name or by character', asyn
     />,
     { station: 'user', role: 'user' },
   );
-  const search = screen.getByRole('textbox', { name: 'Search' });
+  const search = screen.getByRole('textbox', { name: 'Search a theme or character' });
   const count = () => view.container.querySelectorAll('.gacha-catalog .gacha-card').length;
   for (const [query, expected] of [
     ['雪夜赴约', 5],
@@ -92,11 +94,17 @@ it('clears the active search from the empty-state action', async () => {
     />,
     { station: 'user', role: 'user' },
   );
-  const search = screen.getByRole('textbox', { name: 'Search' });
+  const search = screen.getByRole('textbox', { name: 'Search a theme or character' });
   await view.user.type(search, 'No matching card');
   expect(screen.getByText('More filters · 1')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'No cards found' })).toBeVisible();
-  await view.user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  const clear = () => screen.getByRole('button', { name: 'Clear filters' });
+  await view.user.click(clear());
+  expect(search).not.toHaveFocus();
+  await view.user.type(search, 'No matching card');
+  clear().focus();
+  await view.user.keyboard('{Enter}');
+  expect(search).toHaveFocus();
   expect(search).toHaveValue('');
   expect(view.container.querySelectorAll('.gacha-catalog .gacha-card')).toHaveLength(
     visible.length,

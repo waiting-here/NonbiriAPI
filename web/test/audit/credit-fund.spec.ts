@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { assertReadableSelection } from '../e2e/support';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
 type Cookie = { Name: string; Value: string };
 type Fixture = {
@@ -85,6 +87,15 @@ test('platform credit changes, response loss and real award reservations agree a
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(origin + '/credit-fund');
   await expect(overview).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expect(button('调整公益留存比例')).toBeVisible();
+    await expectControlsInFrame(
+      page.locator('.credit-fund .nb-panel__head button'),
+      '.nb-panel__head',
+    );
+    await expectSingleLineActions(button('互转'));
+    await expectSingleLineActions(button('设置专款上限'));
+  });
   await phase('设置专款上限', '200.125');
   // A successful POST can be followed by a failed balance read. Retrying
   // the read must clear the warning without submitting the action again.
@@ -238,6 +249,10 @@ test('platform credit changes, response loss and real award reservations agree a
   await shot('holdings', true);
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('mobile', true);
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectControlsInFrame(page.locator('.fund-options button'), '.fund-options');
+    await expectControlsInFrame(page.getByRole('link', { name: /查看预留明细/ }), '.fund-details');
+  });
   await page.getByRole('link', { name: /查看预留明细/ }).click();
   await expect(page).toHaveURL(/rewards\?reserved=1/);
   const reserved = page.getByRole('switch', { name: '只看仍占用专款的奖励' });
@@ -301,6 +316,20 @@ test('platform credit changes, response loss and real award reservations agree a
   const game = pair.getByRole('button', { name: /平台积分与专款 · 游戏积分/ });
   await expect(general).toBeVisible();
   await expect(game).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    await assertReadableSelection(page.getByRole('combobox', { name: '资产', exact: true }));
+    await expectControlsInFrame(pair.locator('button'), '.credit-comparison');
+    const all = page.locator('.credit-comparison').getByRole('button', { name: /查看全部操作/ });
+    await expectSingleLineActions(all.getByText('查看全部操作', { exact: true }));
+    await expectControlsInFrame(
+      page.locator('.credit-comparison .nb-seg label'),
+      '.credit-comparison',
+    );
+    const sort = pair.getByRole('button', { name: '游戏积分', exact: true });
+    await sort.click();
+    await expect(sort.locator('..')).toHaveAttribute('aria-sort', 'descending');
+    await pair.getByRole('button', { name: '通用积分', exact: true }).click();
+  });
   await general.scrollIntoViewIfNeeded();
   await shot('comparison-mobile', true);
   await general.click();
@@ -327,6 +356,16 @@ test('platform credit changes, response loss and real award reservations agree a
   await expect(line).toContainText('流通0 游戏积分');
   await line.locator('summary').click();
   await expect(line).toContainText('收回未用游戏积分');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const receipt = line.locator(':scope > summary');
+    await expectSingleLineActions(receipt.locator('.credit-number'), 2);
+    await expectSingleLineActions(receipt.locator('.audit-entry-user'));
+    await expectControlsInFrame(line.locator('td .credit-number'), '.audit-operation');
+    await receipt.press('Space');
+    await expect(line.locator('table')).toHaveCount(0);
+    await receipt.press('Enter');
+    await expect(line.locator('table')).toBeVisible();
+  });
 
   // A replay can leave a request trace but only one successful credit change.
   const log = origin + '/admin/api/management-operations';

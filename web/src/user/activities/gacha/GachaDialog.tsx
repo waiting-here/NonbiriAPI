@@ -2,6 +2,7 @@ import { NativeDialog } from '@shared/components/NativeDialog';
 import { type ReactNode } from 'react';
 import { Button } from '@shared/components/ui/Button';
 import { Icon } from '@shared/components/Icon';
+import { CardName } from './CardName';
 
 export function GachaDialog({
   title,
@@ -40,7 +41,9 @@ export function GachaDialog({
     >
       <div className="gacha-dialog__inner">
         <header>
-          <h2>{title}</h2>
+          <h2>
+            <CardName name={title} />
+          </h2>
           <Button
             variant="ghost"
             onClick={onClose}

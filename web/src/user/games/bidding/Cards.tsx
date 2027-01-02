@@ -1,6 +1,6 @@
 import type { Reward, BiddingView, BiddingAction } from './normalize';
 import type { DuelState, Seat } from '../common/duel/types';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useDuelText } from '../common/duel/copy';
 import { cardLabel, handSuit, lastJokerRound } from './labels';
 export function RewardCard({ card }: { readonly card: Reward }) {
@@ -104,6 +104,29 @@ export function BiddingControls({
   const locked = state.locked[state.you];
   const selection = locked ? state.view.selected : draft;
   const lastChance = state.round === lastJokerRound(state.you);
+  const hand = useRef<HTMLDivElement>(null);
+  const selectedCard = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const frame = hand.current;
+    const card = selectedCard.current;
+    if (!frame || !card) return;
+
+    // The range keeps focus. Only pan this hand, leaving the page and other hand alone.
+    const reveal = () => {
+      const inset = 6; // space for the focus ring
+      const left = card.offsetLeft - frame.scrollLeft;
+      const right = left + card.offsetWidth - frame.clientWidth;
+      if (left < inset) frame.scrollLeft += left - inset;
+      else if (right > -inset) frame.scrollLeft += right + inset;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(frame);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [selection, state.phase]);
+
   if (state.phase === 'joker')
     return (
       <section className="bid-decision" aria-label={text('bidding.jokerDecision')}>
@@ -160,7 +183,7 @@ export function BiddingControls({
             : text('bidding.choosePrivatelyThenLockIn')}
         </span>
       </div>
-      <div className="bid-hand-scroll">
+      <div className="bid-hand-scroll" ref={hand}>
         <div className="bid-hand" role="group" aria-label={text('bidding.chooseABid')}>
           {Array.from({ length: 13 }, (_, index) => index + 1).map((card) => {
             const available = state.view.hands[state.you].includes(card);
@@ -168,6 +191,7 @@ export function BiddingControls({
             return (
               <button
                 key={card}
+                ref={selection === card ? selectedCard : undefined}
                 type="button"
                 className={`bid-card bid-suit--${state.you} ${selection === card ? 'is-selected' : ''} ${played ? 'is-played' : ''}`}
                 aria-label={`${text('bidding.bid')} ${suit.name} ${cardLabel(card)} (${card})`}

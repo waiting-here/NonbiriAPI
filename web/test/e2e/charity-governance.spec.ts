@@ -1,9 +1,11 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectControlsInFrame } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
   assertResponsiveOperationTables,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -482,6 +484,56 @@ test('admin pending badge opens the shared queue and processing survives refresh
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await saveScreenshot(page, 'admin-processed-320-light-en');
+  const review = page.locator('.card:has(> .charity-review-actions)');
+  const submit = review.locator('.charity-review-actions');
+  await expect(submit).toHaveCSS('position', 'sticky');
+  const enabled = review.locator('.nb-fields__grid > .nb-toggle').last();
+  const input = enabled.locator('input');
+  const initial = await input.isChecked();
+  const previous = await page.evaluate(() => {
+    const style = document.documentElement.style;
+    const saved = { fontSize: style.fontSize, zoom: style.zoom };
+    style.fontSize = '32px';
+    style.zoom = '2';
+    return saved;
+  });
+  for (const [width, height] of [
+    [320, 844],
+    [540, 440],
+    [632, 320],
+    [640, 320],
+    [648, 320],
+    [320, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(submit).toHaveCSS('position', 'static');
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(enabled.locator('.nb-toggle__indicator')).toBeInViewport({ ratio: 0.99 });
+    await expect(enabled.locator('.nb-toggle__text')).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() =>
+        enabled.evaluate((label) => {
+          const box = label.querySelector('.nb-toggle__indicator')!.getBoundingClientRect();
+          return label.contains(
+            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+          );
+        }),
+      )
+      .toBe(true);
+    expect(
+      await enabled.evaluate((label) => label.scrollWidth - label.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await input.press('Space');
+    await expect(input).toBeChecked({ checked: !initial });
+    await input.press('Space');
+    await expect(input).toBeChecked({ checked: initial });
+    await expect(submit.getByRole('button')).toBeDisabled();
+  }
+  await page.evaluate((values) => {
+    Object.assign(document.documentElement.style, values);
+  }, previous);
+  await page.setViewportSize({ width: 320, height: 900 });
   await page.reload();
   await expect(page).toHaveURL(`${ADMIN_ORIGIN}/charity?handling=pending&donation_id=7`);
   await page.locator('.charity-donations .nb-filter__more summary').click();
@@ -823,6 +875,24 @@ test('level-six stewardship shows the shared owner projection and caller identit
   expect(donationDetailReads).toContain('');
   expect(donationKeyReads).toContain('?page=1&page_size=20');
   await saveScreenshot(page, 'steward-other-donor-320-dark-en');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const scope = 'Search public description or donation ID';
+  const donationSearch = page.getByRole('searchbox', { name: scope, exact: true });
+  await expect(donationSearch).toBeVisible();
+  await expect(donationSearch).not.toHaveAttribute('placeholder', /.+/);
+  await expect(page.locator('.donation-search-label')).toHaveText(scope);
+  await expectControlsInFrame(page.locator('.donation-search-label'), '.nb-filter');
+  const limits = page.locator('.nb-key-limits select');
+  await expect(limits).toHaveCount(2);
+  for (const limit of await limits.all()) {
+    await expect(limit).toBeDisabled();
+    await assertReadableSelection(limit);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
 
   await page.getByRole('tab', { name: 'Request logs', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Request logs', exact: true })).toHaveAttribute(
@@ -849,6 +919,15 @@ test('level-six stewardship shows the shared owner projection and caller identit
   await expect(dialog.getByText(CALLER_NICKNAME, { exact: true })).toBeVisible();
   await expect(dialog.getByText(DISCORD_ID, { exact: true })).toBeVisible();
   expect(logDetailReads).toContain('?attempt_page=1&attempt_page_size=20');
+  await page.setViewportSize({ width: 320, height: 750 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await expectControlsInFrame(dialog.locator('.log-detail-content summary:visible'), '.nb-sheet');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+  await page.setViewportSize({ width: 320, height: 900 });
   await saveScreenshot(page, 'steward-caller-detail-320-dark-en');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await assertResponsiveOperationTables(page);

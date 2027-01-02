@@ -1,4 +1,10 @@
-import { setControlChecked } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -511,7 +517,7 @@ test('two level editors combine independent edits and preserve incompatible boar
     if (!(await overlap.isVisible())) await save(b).click();
     await expect(overlap).toBeVisible();
     await expect(merge).toHaveCount(0);
-    await b.getByText('View latest layout and description', { exact: true }).click();
+    await clickDisclosure(b.getByText('View latest layout and description', { exact: true }));
     await capture(b, '16-conflicting-level');
     await b.locator('.ff-level-review').getByRole('button', { name: 'Save as new level' }).click();
     const dialog = b.getByRole('alertdialog');
@@ -1142,6 +1148,35 @@ test('a local season publishes explicitly and the original user tab resumes, set
             .evaluate((circle) => circle.getBoundingClientRect().width),
         )
         .toBeGreaterThanOrEqual(44);
+      await withEnlargedView(adminPage, 305, 'page', async () => {
+        const tools = map.locator('.ff-map-nav');
+        const scale = tools.locator('div > span');
+        const initial = await scale.innerText();
+        const magnify = tools.getByRole('button', { name: 'Zoom in' });
+        const pan = tools.getByRole('button', { name: 'Pan left' });
+        await expectControlsInFrame(tools.locator('button, div > span'), '.ff-map-nav');
+        await expectControlsInFrame(
+          periodEditor.locator('.fatfish-schedule .nb-actions'),
+          '.fatfish-schedule',
+        );
+        await expect(tools.locator('div > button')).toHaveCount(6);
+        expect(
+          await tools
+            .locator('div > button')
+            .evaluateAll((buttons) =>
+              buttons.every((button) => button.getBoundingClientRect().width >= 44),
+            ),
+        ).toBe(true);
+        await magnify.focus();
+        await magnify.press('Enter');
+        await expect(scale).not.toHaveText(initial);
+        const scene = map.locator('.ff-node-grid > svg');
+        const view = await scene.getAttribute('viewBox');
+        await pan.click();
+        await expect(scene).not.toHaveAttribute('viewBox', view!);
+        await tools.getByRole('button', { name: 'Fit all' }).click();
+        await expect(scale).toHaveText(initial);
+      });
       await map.getByRole('button', { name: 'Link stages' }).click();
       await markers.first().click();
       await expect(map.getByText(/Choose a target.*Rice introduction/)).toBeVisible();
@@ -1178,6 +1213,18 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await expect(keep).toBeVisible();
       await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
       await capture(adminPage, '05-conflicting-node');
+      await withEnlargedView(adminPage, 305, 'page', async () => {
+        const labels = mine.locator('.nb-wrapping-select__label');
+        await expectWholeWords(mine.locator('.fatfish-condition .nb-wrapping-select__label'));
+        await expectControlsInFrame(labels, '.fatfish-node-editor');
+        await expect(labels).toHaveCount(4);
+        for (const select of await mine.getByRole('combobox').all()) {
+          const text = await select.locator('option:checked').innerText();
+          await expect(select.locator('..').locator('.nb-wrapping-select__label')).toHaveText(text);
+        }
+        await expectControlsInFrame(keep, '.fatfish-node-editor');
+        await expectWholeWords(keep);
+      });
       await keep.click();
       await expect(mine.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
       const confirmed = put(adminPage);
@@ -1293,6 +1340,28 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await expect(details).not.toContainText('ffn_');
       await expect(details.getByRole('button', { name: 'Unlock stage' })).toHaveCount(0);
       await capture(page, '08-stage-prerequisite');
+      await withEnlargedView(page, 305, 'page', async () => {
+        await expectControlsInFrame(page.locator('.fatfish-node-list button'), '.ff-route');
+        await expectWholeWords(page.locator('.fatfish-node-list .ff-name, .ff-requirement button'));
+        await expectControlsInFrame(details.locator('.fatfish-facts > *'), '.fatfish-node-detail');
+        // The map can pan inside its own frame. Both ends must remain reachable.
+        const visible = await map.evaluate((el) => {
+          const initial = el.scrollLeft;
+          const buttons = Array.from(el.querySelectorAll('button'));
+          const frame = el.getBoundingClientRect();
+          el.scrollLeft = el.scrollWidth;
+          const right = Math.max(...buttons.map((b) => b.getBoundingClientRect().right));
+          el.scrollLeft = 0;
+          const left = Math.min(...buttons.map((b) => b.getBoundingClientRect().left));
+          el.scrollLeft = initial;
+          return buttons.length > 0 && left >= frame.left - 1 && right <= frame.right + 1;
+        });
+        expect(visible).toBe(true);
+      });
+      await withEnlargedView(page, 1024, 'text', async () => {
+        await expectWholeWords(page.locator('.fatfish-node-list .ff-name'));
+        await expectControlsInFrame(page.locator('.fatfish-map-controls button'), '.ff-route');
+      });
       await details.getByRole('button', { name: 'Rice introduction', exact: true }).click();
       await expect(
         details.getByRole('heading', { name: 'Rice introduction', exact: true }),
@@ -1336,6 +1405,43 @@ test('a local season publishes explicitly and the original user tab resumes, set
       page.getByRole('button', { name: 'Confirm ticket and start', exact: true }),
     ).toBeVisible();
     await capture(page, '10-prepared-challenge');
+    const preview = page.locator('.ff-window .fatfish-player');
+    await withEnlargedView(page, 305, 'page', async () => {
+      const license = preview.getByRole('link', { name: 'CC BY 4.0' });
+      await license.focus();
+      await expect(license).toBeFocused();
+      await expect(license).toBeInViewport({ ratio: 0.95 });
+      expect(await license.evaluate((link) => link.getClientRects().length)).toBe(1);
+    });
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(preview.locator('.ff-caption'));
+      await expectControlsInFrame(preview.locator('.ff-actions button'), '.ff-head');
+      const message = preview.locator('.ff-message');
+      await expect(message).toContainText('Start within');
+      const fee = message.locator('strong').filter({ hasText: 'Ticket' });
+      await expect(fee).toContainText('1 credit');
+      await fee.scrollIntoViewIfNeeded();
+      await expect(fee).toBeInViewport({ ratio: 0.95 });
+      const tools = preview.locator('.fatfish-player__selection');
+      await tools.locator('select').selectOption({ index: 1 });
+      await expect(tools.locator('.nb-wrapping-select__label')).toHaveText(
+        await tools.locator('option:checked').innerText(),
+      );
+      await expectControlsInFrame(
+        preview.locator('.fatfish-player__equipment button, .nb-wrapping-select__label'),
+        '.fatfish-player__equipment',
+      );
+      await tools.locator('select').selectOption('');
+    });
+    await withEnlargedView(page, 1637, 'text', async () => {
+      const board = preview.locator('.fatfish-player__board');
+      for (const position of ['top', 'bottom'] as const) {
+        await preview.evaluate((el, to) => {
+          el.scrollTop = to === 'top' ? 0 : el.scrollHeight;
+        }, position);
+        await expect(board).toBeInViewport({ ratio: 0.99 });
+      }
+    });
     await page.getByRole('button', { name: 'Confirm ticket and start', exact: true }).click();
     const starting = page.waitForResponse(
       (response) => response.url().endsWith('/start') && response.request().method() === 'POST',
@@ -1412,6 +1518,28 @@ test('a local season publishes explicitly and the original user tab resumes, set
     ).toBeVisible();
     await capture(page, '13-results-ranking-and-history');
     await expect(page.locator('.fatfish-board')).toContainText('#1');
+    const scope = page.locator('.fatfish-scope-filter');
+    const ranking = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith('/leaderboard') && url.searchParams.get('node_id') === nodes[0].id
+      );
+    });
+    await scope.locator('select').selectOption(nodes[0].id);
+    expect((await ranking).status()).toBe(200);
+    await expect(page.locator('.fatfish-board')).toContainText('#1');
+    await withEnlargedView(page, 320, 'page', async () => {
+      const label = scope.locator('.nb-wrapping-select__label');
+      await expect(label).toHaveText('Rice introduction');
+      await expectControlsInFrame(label, '.nb-panel__head');
+      await expectWholeWords(label);
+      await expectControlsInFrame(
+        page.locator('.fatfish-node-detail button:visible'),
+        '.fatfish-node-detail',
+      );
+      await expectWholeWords(page.locator('.fatfish-board .public-game-identity__name'));
+    });
+    await scope.locator('select').selectOption('');
     expect(await page.locator('.fatfish-history').innerText()).toContain(
       'Ticket: 1 credit · Refund: 0 credits · Rewards:',
     );

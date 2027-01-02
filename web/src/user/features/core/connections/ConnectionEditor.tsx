@@ -1,9 +1,12 @@
 import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Field, Fields, FormActions, Note } from '@shared/components/ui';
+import { Field, Fields, FormActions } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ConnectionOperationNotice } from './OperationNotice';
+import { DraftReview } from './DraftReview';
+import { draftReview, type DraftReadback } from './draftState';
+import { actionLabel } from '@shared/components/actionLabel';
 import { connectionAPI, normalizeConnection, resourcePath } from './api';
 import { useMetadataOperation } from './useMetadataOperation';
 import type { Connection } from './types';
@@ -11,18 +14,20 @@ import type { Connection } from './types';
 export function ConnectionEditor({
   accountId,
   connection,
+  readback,
   onSaved,
   onDeleted,
 }: {
   accountId: string;
   connection: Connection;
+  readback: DraftReadback;
   onSaved: () => void;
   onDeleted: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(connection.name);
   const [note, setNote] = useState(connection.note);
-  const [expectedRevision, setExpectedRevision] = useState(connection.revision);
+  const [baseline, setBaseline] = useState(connection);
   const [deleting, setDeleting] = useState<string | null>(null);
   const path = '/api/connections/' + resourcePath(connection.id);
   const read = (signal: AbortSignal) => connectionAPI.get(connection.id, signal);
@@ -30,20 +35,30 @@ export function ConnectionEditor({
     key: [...connectionKeys.root(accountId), 'connection', connection.id],
     id: connection.id,
     decode: normalizeConnection,
+    refetchConflict: readback.refetch,
   });
   const remove = useMetadataOperation(accountId, path, 'DELETE', read, onDeleted);
-  const locked = save.isPending || save.outcome === 'unknown';
+  const review = draftReview(save, connection.revision, baseline.revision, readback);
+  const { locked } = review;
+  const cannotSave = review.blocked || !name.trim() || deleting !== null;
+  const cannotDelete =
+    review.blocked ||
+    remove.isPending ||
+    remove.outcome === 'unknown' ||
+    remove.outcome === 'conflict' ||
+    deleting !== connection.revision;
   return (
     <div className="nb-stack">
       <form
-        className="nb-form"
+        className="nb-form connection-draft-form"
         onSubmit={(event) => {
           event.preventDefault();
+          if (cannotSave) return;
           void save
             .mutateAsync({
               name: name.trim(),
               note: note.trim(),
-              expected_revision: expectedRevision,
+              expected_revision: baseline.revision,
             })
             .catch(() => undefined);
         }}
@@ -77,42 +92,35 @@ export function ConnectionEditor({
             )}
           </Field>
         </Fields>
-        <ConnectionOperationNotice operation={save} />
-        {save.outcome === 'conflict' ? (
-          <Note tone="warn">
-            <p>{t('common.connections.conflictDraft')}</p>
-            <p>{t('common.connections.currentName', { name: connection.name })}</p>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={save.isPending}
-              onClick={() => {
-                setExpectedRevision(connection.revision);
-                save.reset();
-              }}
-            >
-              {t('common.connections.useCurrentRevision')}
-            </button>
-          </Note>
-        ) : null}
+        <DraftReview
+          state={review}
+          onReview={() => {
+            if (name === baseline.name) setName(connection.name);
+            if (note === baseline.note) setNote(connection.note);
+            setBaseline(connection);
+          }}
+        >
+          <span>
+            {t('common.connections.name')} · <bdi>{connection.name || '—'}</bdi>
+          </span>
+          <span>
+            {t('common.connections.note')} · <bdi>{connection.note || '—'}</bdi>
+          </span>
+        </DraftReview>
         <FormActions>
-          <button
-            type="submit"
-            className="nb-btn nb-btn--primary"
-            disabled={locked || !name.trim()}
-          >
+          <button type="submit" className="nb-btn nb-btn--primary" disabled={cannotSave}>
             {t('common.connections.save')}
           </button>
           <button
             type="button"
             className="nb-btn nb-btn--danger-outline"
-            disabled={locked}
+            disabled={review.blocked || remove.isPending}
             onClick={() => {
               remove.reset();
               setDeleting(connection.revision);
             }}
           >
-            {t('common.connections.deleteConnection')}
+            {actionLabel(t('common.connections.deleteConnection'))}
           </button>
         </FormActions>
       </form>
@@ -123,13 +131,18 @@ export function ConnectionEditor({
         confirmLabel={t('common.connections.delete')}
         danger
         busy={remove.isPending}
-        confirmDisabled={remove.outcome === 'unknown' || remove.outcome === 'conflict'}
+        confirmDisabled={cannotDelete}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          if (deleting)
+          if (deleting && !cannotDelete)
             void remove.mutateAsync({ expected_revision: deleting }).catch(() => undefined);
         }}
       >
+        {deleting && deleting !== connection.revision ? (
+          <p role="alert" className="core-inline-warning">
+            {t('user.core.common.removeChanged')}
+          </p>
+        ) : null}
         <ConnectionOperationNotice operation={remove} />
       </ConfirmDialog>
     </div>

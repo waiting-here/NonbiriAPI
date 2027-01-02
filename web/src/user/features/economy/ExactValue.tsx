@@ -15,7 +15,7 @@ export function CreditAmount({ value, unit }: { value: string; unit?: string }) 
   const displayUnit = unit ?? t(value === '1' ? 'common.creditUnit' : 'common.creditsUnit');
   return (
     <span className="nb-amount">
-      <ExactCredits value={value} />
+      <ExactCredits value={value} wrapThousands />
       {displayUnit ? <span className="nb-amount__unit"> {displayUnit}</span> : null}
     </span>
   );

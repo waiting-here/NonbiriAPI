@@ -8,6 +8,7 @@ import { useAdminSession } from '../../admin/data';
 import { useUserSession } from '../../user/data';
 import { CharityManagement } from './CharityManagement';
 import { CharityRolePolicyForm } from './CharityRolePolicyForm';
+import { QUERY_DEFAULTS } from '@shared/query/client';
 import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
 
 function jsonResponse(value: unknown): Response {
@@ -498,6 +499,367 @@ describe('donation review result copy', () => {
   });
 });
 
+describe('donation review and follow-up grants', () => {
+  it.each([
+    ['uses', true, false],
+    ['uses', false, true],
+    ['uses', false, false],
+    ['legacy', true, true],
+    ['legacy', false, true],
+  ] as const)(
+    'keeps %s actions separate for review=%s and follow-up=%s',
+    async (kind, review, handle) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.review'] = review;
+      policy.permissions['donations.handle'] = handle;
+      const current = pendingDonation();
+      if (kind === 'uses') current.use_summary = { total: '1', pending: '1', approved: '0' };
+      const requests = installDonationFetch(current);
+      const view = await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        { station: 'user', role: 'level5', route: '/steward?charity_section=donations' },
+      );
+      const open = await screen.findByRole('button', { name: /^(Review|View)$/ });
+      await view.user.click(open);
+      const section = await screen.findByRole('region', { name: 'Donation follow-up' });
+      const process = within(section).queryByRole('button', { name: 'Mark as processed' });
+      if (handle) expect(process).toBeEnabled();
+      else {
+        expect(process).toBeNull();
+        expect(section).not.toHaveTextContent(/Mark it as processed/);
+      }
+      const approve = screen.queryByRole('button', {
+        name: kind === 'uses' ? 'Approve pending content' : 'Approve donation',
+      });
+      if (review) expect(approve).toBeVisible();
+      else {
+        expect(approve).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Return pending content' })).toBeNull();
+      }
+      expect(open).toHaveAccessibleName(review ? 'Review' : 'View');
+      expect(
+        screen.getByRole('heading', { name: review ? 'Donation review' : 'Donation details' }),
+      ).toBeVisible();
+      expect(requests.reviewBodies).toHaveLength(0);
+    },
+  );
+});
+
+describe('models linked from a donation key', () => {
+  it.each(['none', 'read', 'affinity', 'request_adaptation', 'manage'] as const)(
+    'uses the effective model permissions for an open key link (%s)',
+    async (grant) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['charity.read'] = grant === 'read' || grant === 'manage';
+      policy.permissions['charity.affinity'] = grant === 'affinity';
+      policy.permissions['charity.request_adaptation'] = grant === 'request_adaptation';
+      policy.permissions['charity.manage'] = grant === 'manage';
+      const { fetchMock } = installDonationFetch(approvedDonation());
+      const handler = fetchMock.getMockImplementation()!;
+      const reads: string[] = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (url.pathname !== '/api/steward/donations/1/keys/11/models') return handler(input, init);
+        reads.push(url.search);
+        const models = numberedPage(
+          [
+            {
+              model_id: '5',
+              full_name: 'linked-model',
+              enabled: true,
+              binding_count: '1',
+              available_binding_count: '1',
+            },
+          ],
+          url,
+        );
+        return jsonResponse({
+          ...models,
+          candidates: [
+            {
+              upstream_model_id: 'candidate',
+              display_name: 'candidate',
+              source: 'manual',
+              verified: false,
+              manual_entry_id: '17',
+              manual_entry_revision: '1',
+            },
+          ],
+          candidates_pagination: models.pagination,
+          manual_catalog_revision: '2',
+        });
+      });
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1&key_models_11=open',
+        },
+      );
+      expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      if (grant === 'none') {
+        expect(screen.queryByRole('button', { name: 'Related charity models' })).toBeNull();
+        expect(reads).toHaveLength(0);
+        return;
+      }
+      expect(await screen.findByText('candidate')).toBeVisible();
+      expect(await screen.findByText('linked-model')).toBeVisible();
+      expect(reads).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: grant === 'read' ? 'View model' : 'Manage model' }),
+      ).toBeVisible();
+      const names = screen.queryByLabelText('Add model names manually');
+      const remove = screen.queryByRole('button', { name: /Remove manual candidate/ });
+      if (grant === 'manage') {
+        expect(names).toBeEnabled();
+        expect(remove).toBeEnabled();
+      } else {
+        expect(names).toBeNull();
+        expect(remove).toBeNull();
+        expect(screen.queryByText(/no longer shared/)).toBeNull();
+      }
+    },
+  );
+});
+
+describe('binding actions on a donation key', () => {
+  it.each(['options', 'candidates', 'forbidden'] as const)(
+    'distinguishes a binding denial from losing the workspace (%s)',
+    async (step) => {
+      const { fetchMock } = installDonationFetch(
+        approvedDonation(managedKey({ can_manage: true })),
+      );
+      const handler = fetchMock.getMockImplementation()!;
+      const rejected = () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: step === 'forbidden' ? 'forbidden' : 'steward_permission_denied',
+              message: 'Denied.',
+            },
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } },
+        );
+      const calls: string[] = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (url.pathname.endsWith('/binding-options')) {
+          calls.push('options');
+          if (step !== 'candidates') return rejected();
+          return jsonResponse(
+            numberedPage(
+              [{ charity_model_id: '5', full_name: 'model', enabled: true, binding_revision: '1' }],
+              url,
+            ),
+          );
+        }
+        if (url.pathname.endsWith('/binding-candidates')) {
+          calls.push('candidates');
+          return rejected();
+        }
+        return handler(input, init);
+      });
+      const view = await renderWithProviders(<SessionBackedManagement frame="steward" />, {
+        station: 'user',
+        role: 'level6',
+        route: '/steward?charity_section=donations&donation_id=1&donation_key=11&binding_key=11',
+      });
+      if (step === 'forbidden') {
+        await waitFor(() => {
+          expect(document.querySelector('.charity-management')).toBeNull();
+          expect(
+            screen.getByText('Charity management access is no longer available.'),
+          ).toBeVisible();
+        });
+        expect(screen.queryByRole('button', { name: 'Return to donation settings' })).toBeNull();
+      } else {
+        if (step === 'candidates') {
+          await view.user.click(
+            await screen.findByRole('button', { name: 'Choose upstream models' }),
+          );
+        }
+        expect(await screen.findByText(/You do not have this permission yet/)).toBeVisible();
+        expect(
+          screen.queryByRole('button', { name: 'Create a model and continue binding' }),
+        ).toBeNull();
+        await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+        expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      }
+      expect(calls).toEqual(step === 'candidates' ? ['options', 'candidates'] : ['options']);
+    },
+  );
+
+  function bindingUse(canBind: boolean) {
+    const version = {
+      credential_id: '8',
+      credential_version: '1',
+      grant_revision: '1',
+      status: 'approved',
+      review_note: '',
+      reviewed_at: null,
+      expected_review_revision: null,
+      discovery_source_id: '51',
+      discovery_source_revision: '1',
+      display_head: 'head',
+      display_tail: 'tail',
+      review: { required: false, revision: null, material_available: true },
+      discovery: null,
+    } as const;
+    return {
+      id: '6',
+      donation_id: '1',
+      donation_key_id: '11',
+      endpoint_key_id: '21',
+      native_service: 'chat_completions',
+      enabled: true,
+      discovery_enabled: false,
+      revision: '9',
+      approved: version,
+      pending: null,
+      latest: version,
+      health: null,
+      capabilities: {
+        can_review: false,
+        can_manage: false,
+        can_reset_failures: false,
+        can_discover: false,
+        can_bind: canBind,
+        unavailable_reason: null,
+      },
+    };
+  }
+
+  it.each([
+    ['keys only', true, false, false, false, false, false],
+    ['no binding access', true, true, false, false, false, false],
+    ['no model access', true, false, true, false, true, false],
+    ['bindings only', false, true, true, false, true, true],
+    ['no usable service', false, true, true, true, false, false],
+    ['bindings without creation', true, true, true, false, true, true],
+    ['bindings and creation', true, true, true, true, true, true],
+  ] as const)(
+    'honors the effective permissions for %s',
+    async (_case, manageKeys, read, manage, create, usable, expected) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.manage_keys'] = manageKeys;
+      policy.permissions['charity.read'] = read;
+      policy.permissions['charity.request_adaptation'] = false;
+      policy.permissions['charity.affinity'] = false;
+      policy.permissions['charity.manage'] = manage;
+      policy.permissions['charity.create'] = create;
+      const { fetchMock } = installDonationFetch(
+        approvedDonation(managedKey({ can_manage: manageKeys })),
+      );
+      const handler = fetchMock.getMockImplementation()!;
+      let uses = 0;
+      let options = 0;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        if (
+          url.pathname === '/api/steward/donations/1/uses' &&
+          url.searchParams.has('donation_key_id')
+        ) {
+          uses += 1;
+          return jsonResponse(numberedPage([bindingUse(usable)], url));
+        }
+        if (url.pathname === '/api/steward/donations/1/keys/11/binding-options') {
+          options += 1;
+          return jsonResponse(numberedPage([], url));
+        }
+        return handler(input, init);
+      });
+      const view = await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      // The unit harness makes every mount stale. Match the stations when
+      // switching from a key's action to its binding panel.
+      view.queryClient.setQueryDefaults(['user', 'donation-uses'], {
+        staleTime: QUERY_DEFAULTS.staleTime,
+      });
+      await waitFor(() => expect(uses).toBe(1));
+      const launch = () => screen.queryByRole('button', { name: 'Models and bindings' });
+      if (!expected) {
+        expect(launch()).toBeNull();
+        expect(options).toBe(0);
+        return;
+      }
+      await view.user.click(await screen.findByRole('button', { name: 'Models and bindings' }));
+      const back = await screen.findByRole('button', { name: 'Return to donation settings' });
+      expect(
+        screen.queryByRole('button', { name: 'Create a model and continue binding' }) !== null,
+      ).toBe(create);
+      expect(options).toBe(1);
+      expect(uses).toBe(1);
+      await view.user.click(back);
+      await waitFor(() => expect(launch()).toBeVisible());
+      expect(Boolean(screen.queryByLabelText('Maximum concurrency'))).toBe(manageKeys);
+    },
+  );
+});
+
+describe('key limit availability', () => {
+  it.each([false, undefined])(
+    'names the missing key grant on approved donations even with a legacy key (can_manage %s)',
+    async (capability) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.manage_keys'] = false;
+      const key = managedKey(capability === undefined ? {} : { can_manage: capability });
+      const requests = installDonationFetch(approvedDonation(key));
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      await screen.findByText(
+        /Editing key limits requires.*Manage donated keys and failure policies/,
+      );
+      expect(screen.queryByRole('button', { name: 'Save key limits' })).toBeNull();
+      expect(screen.queryByLabelText('Maximum concurrency')).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: /Models and bindings|Bind this key/ }),
+      ).toBeNull();
+      expect(document.querySelector('.model-limits > summary')).not.toBeNull();
+      expect(document.querySelector('.recurring-limits-disclosure > summary')).not.toBeNull();
+      expect(requests.keyBodies).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['pending', 'pending', false, /At least one use of this key must be approved/],
+    ['pending', 'disabled', true, null],
+    ['approved', 'disabled', false, /The limits for this key are currently read-only/],
+    ['approved', 'expired', false, /This key is no longer shared/],
+  ] as const)(
+    'distinguishes a %s donation from its %s key',
+    async (status, state, canManage, reason) => {
+      const current = status === 'pending' ? pendingDonation() : approvedDonation();
+      current.keys = [managedKey({ charity_state: state, can_manage: canManage })];
+      installDonationFetch(current);
+      await renderWithProviders(<CharityManagement frame="admin" accountId="1" />, {
+        station: 'admin',
+        role: 'admin',
+        route: '/charity?charity_section=donations&donation_id=1',
+      });
+      if (reason) {
+        await screen.findByText(reason);
+        expect(screen.queryByRole('button', { name: 'Save key limits' })).toBeNull();
+      } else {
+        expect(await screen.findByRole('button', { name: 'Save key limits' })).toBeEnabled();
+        expect(screen.queryByText(/At least one use of this key must be approved/)).toBeNull();
+      }
+    },
+  );
+});
+
 describe('donation review source context', () => {
   it.each(['admin', 'level5', 'level6'] as const)(
     'shows classifications and current labels for %s',
@@ -574,6 +936,12 @@ describe('donation review source context', () => {
 async function modelSettingsEditor() {
   expect(await screen.findByRole('heading', { name: '[公益]provider/model' })).toBeVisible();
   return within(screen.getByRole('tabpanel', { name: /Model settings & pricing|模型设置与定价/ }));
+}
+
+function expandedSettings(title: HTMLElement) {
+  const section = title.closest('details');
+  expect(section).toHaveAttribute('open');
+  return within(section!);
 }
 
 function deferred<T>() {
@@ -940,8 +1308,35 @@ describe('CharityManagement corrective controls', () => {
       ).not.toBeInTheDocument();
       await view.user.click(screen.getByText('Request adaptation', { selector: 'strong' }));
       await screen.findByRole('button', { name: 'Save request adaptation' });
+      expect(screen.getAllByText('Request adaptation')).toHaveLength(1);
+      expect(
+        screen.getAllByText('Save these changes separately from model settings.'),
+      ).toHaveLength(1);
+      const editor = screen.getByRole('region', { name: 'Request adaptation' });
+      expect(within(editor).getByRole('button', { name: 'Refresh configuration' })).toBeEnabled();
       if (mixed) expect(screen.queryByLabelText('Automatic cache default')).not.toBeInTheDocument();
       else expect(await screen.findByLabelText('Automatic cache default')).toHaveValue('off');
+    },
+  );
+  it.each([true, false])(
+    'omits the key log link without request access (diagnostics=%s)',
+    async (diagnostics) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['donations.read_all'] = true;
+      policy.permissions['logs.read'] = false;
+      policy.permissions['diagnostics.read'] = diagnostics;
+      installDonationFetch(approvedDonation());
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        {
+          station: 'user',
+          role: 'level5',
+          route: '/steward?charity_section=donations&donation_id=1',
+        },
+      );
+      expect(await screen.findByLabelText('Maximum concurrency')).toBeVisible();
+      expect(screen.queryByRole('link', { name: "View this key's request logs" })).toBeNull();
+      expect(screen.queryByText(/physical key ID/)).toBeNull();
     },
   );
   it('explains unavailable historical key IDs instead of linking all logs', async () => {
@@ -953,7 +1348,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('button', { name: 'Review' }));
     expect(
       await screen.findByText(
-        'The physical key ID is no longer available, so its request logs cannot be linked.',
+        'This record does not include the physical key ID needed to find its request logs.',
       ),
     ).toBeVisible();
     expect(
@@ -1749,28 +2144,36 @@ describe('CharityManagement corrective controls', () => {
       target: { value: '86400' },
     });
 
-    await view.user.click(
-      editor.getByText('Long context and excess-context penalty', { exact: true }),
-    );
-    await view.user.click(editor.getByRole('switch', { name: 'Enable long-context prices' }));
-    fireEvent.change(editor.getByLabelText('Long-context threshold (input tokens)'), {
+    const contextTitle = editor.getByText('Long context and excess-context penalty', {
+      exact: true,
+    });
+    await view.user.click(contextTitle);
+    const context = expandedSettings(contextTitle);
+    await view.user.click(context.getByRole('switch', { name: 'Enable long-context prices' }));
+    fireEvent.change(context.getByLabelText('Long-context threshold (input tokens)'), {
       target: { value: '100000' },
     });
-    fireEvent.change(editor.getByLabelText('Long-context price per request (credits)'), {
+    fireEvent.change(context.getByLabelText('Long-context price per request (credits)'), {
       target: { value: '8' },
     });
-    await view.user.click(editor.getByRole('switch', { name: 'Enable excess-context penalty' }));
-    fireEvent.change(editor.getByLabelText('Penalty threshold (input tokens)'), {
+    await view.user.click(context.getByRole('switch', { name: 'Enable excess-context penalty' }));
+    fireEvent.change(context.getByLabelText('Penalty threshold (input tokens)'), {
       target: { value: '200000' },
     });
-    fireEvent.change(editor.getByLabelText('One-time fine (credits)'), { target: { value: '50' } });
+    fireEvent.change(context.getByLabelText('One-time fine (credits)'), {
+      target: { value: '50' },
+    });
     await view.user.click(editor.getByText('Advanced request settings', { exact: true }));
-    await view.user.click(editor.getByText('Managed session headers', { exact: true }));
-    await view.user.click(editor.getByRole('button', { name: 'Add managed header' }));
+    const headersTitle = editor.getByText('Managed session headers', { exact: true });
+    await view.user.click(headersTitle);
+    const headers = expandedSettings(headersTitle);
+    await view.user.click(headers.getByRole('button', { name: 'Add managed header' }));
     expect(patchBodies).toHaveLength(0);
-    fireEvent.change(editor.getByLabelText('Header 1 name'), { target: { value: 'X-Session-ID' } });
-    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
-    await view.user.selectOptions(editor.getByLabelText('Random value format'), 'hex_32');
+    fireEvent.change(headers.getByLabelText('Header 1 name'), {
+      target: { value: 'X-Session-ID' },
+    });
+    expect(headers.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
+    await view.user.selectOptions(headers.getByLabelText('Random value format'), 'hex_32');
 
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));
 
@@ -1917,17 +2320,21 @@ describe('CharityManagement corrective controls', () => {
       if (fixture.frame === 'steward') {
         expect(editor.getByLabelText('关联有效时长（秒）')).toBeInTheDocument();
       }
-      await view.user.click(
-        editor.getByText(fixture.locale === 'zh' ? '额度与预留' : 'Quota and reserve', {
+      const quotaTitle = editor.getByText(
+        fixture.locale === 'zh' ? '额度与预留' : 'Quota and reserve',
+        {
           selector: 'strong',
-        }),
+        },
       );
-      const reserve = editor.getByLabelText(fixture.reserveLabel);
+      await view.user.click(quotaTitle);
+      const quota = expandedSettings(quotaTitle);
+      const reserve = quota.getByLabelText(fixture.reserveLabel);
       expect(reserve).toHaveValue('1.234');
-      expect(editor.getByText(fixture.reserveHelp)).toBeVisible();
+      expect(quota.getByText(fixture.reserveHelp)).toBeVisible();
+      const save = editor.getByRole('button', { name: /Save model|保存模型/ });
 
       fireEvent.change(reserve, { target: { value: '0' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(save).toBeDisabled();
       await view.user.selectOptions(
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_request',
@@ -1941,11 +2348,11 @@ describe('CharityManagement corrective controls', () => {
         'per_request',
       );
       expect(patchBodies).toHaveLength(0);
-      expect(editor.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(quota.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
+      expect(save).toBeDisabled();
       fireEvent.change(reserve, { target: { value: '2.345' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeEnabled();
-      await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
+      expect(save).toBeEnabled();
+      await view.user.click(save);
       await waitFor(() => expect(patchBodies).toHaveLength(1));
       expect(patchBodies[0]).toHaveProperty('token_reserve_credits', '2.345');
       if (fixture.frame === 'steward') {
@@ -1957,15 +2364,17 @@ describe('CharityManagement corrective controls', () => {
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_token',
       );
-      const reserveAgain = editor.getByLabelText(fixture.reserveLabel);
+      const reserveAgain = expandedSettings(quotaTitle).getByLabelText(fixture.reserveLabel);
+      const saveAgain = editor.getByRole('button', { name: /Save model|保存模型/ });
       expect(reserveAgain).toHaveValue('2.345');
       fireEvent.change(reserveAgain, { target: { value: '0' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(saveAgain).toBeDisabled();
       expect(editor.getByText(fixture.validation)).toBeVisible();
       fireEvent.change(reserveAgain, { target: { value: '9000000000000.001' } });
-      expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
+      expect(saveAgain).toBeDisabled();
       fireEvent.change(reserveAgain, { target: { value: '0.001' } });
-      await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
+      expect(saveAgain).toBeEnabled();
+      await view.user.click(saveAgain);
       await waitFor(() => expect(patchBodies).toHaveLength(2));
       expect(patchBodies[1]).toHaveProperty('token_reserve_credits', '0.001');
       expect(patchBodies[1]).toMatchObject({

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { usePageResults } from '@shared/operations/usePageResults';
@@ -28,7 +29,6 @@ export function Access({
   const { t } = useTranslation();
   const results = usePageResults(c.access);
   const client = useQueryClient();
-  const [invalid, setInvalid] = useState(false);
   const stamp = useStamp();
   const [params, setParams] = useSearchState();
   const rawPage = params.get('audit_access_page');
@@ -45,12 +45,20 @@ export function Access({
     [params],
   );
   const selectedKey = JSON.stringify(selected);
-  const [draftState, setDraftState] = useState({ key: selectedKey, value: selected });
-  const draft = draftState.key === selectedKey ? draftState.value : selected;
-  const setDraft = (update: (value: typeof selected) => typeof selected) =>
-    setDraftState((previous) => ({
+  // A reset drops edits. Read untouched fields from the current query, even
+  // when Back interrupts a reset and the list then pins its result window.
+  const [edits, setEdits] = useState<{
+    key: string;
+    value: typeof selected;
+    invalid?: boolean;
+  } | null>(null);
+  const activeEdits = edits?.key === selectedKey ? edits : null;
+  if (edits && !activeEdits) setEdits(null);
+  const draft = activeEdits?.value ?? selected;
+  const updateDraft = (change: Partial<typeof selected>) =>
+    setEdits((previous) => ({
       key: selectedKey,
-      value: update(previous.key === selectedKey ? previous.value : selected),
+      value: { ...(previous?.key === selectedKey ? previous.value : selected), ...change },
     }));
   const fixedFrom = params.get('audit_access_from');
   const fixedTo = params.get('audit_access_to');
@@ -136,10 +144,9 @@ export function Access({
           !/^\d{1,32}$/.test(value.key_generation) ||
           BigInt(value.key_generation) > 9223372036854775807n))
     ) {
-      setInvalid(true);
+      setEdits({ key: selectedKey, value: draft, invalid: true });
       return;
     }
-    setInvalid(false);
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       setWindow(next, search);
@@ -179,7 +186,7 @@ export function Access({
           }
           onReset={() => {
             const empty = { user_id: '', key_generation: '', path_kind: '', status_class: '' };
-            setDraft(() => empty);
+            setEdits(null);
             applyAccess(empty, { kind: 'total' });
           }}
         >
@@ -190,9 +197,7 @@ export function Access({
                 inputMode="numeric"
                 placeholder={c.accessUserPlaceholder}
                 value={draft.user_id}
-                onChange={(e) =>
-                  setDraft((v) => ({ ...v, user_id: e.target.value, key_generation: '' }))
-                }
+                onChange={(e) => updateDraft({ user_id: e.target.value, key_generation: '' })}
               />
             )}
           </Field>
@@ -205,44 +210,52 @@ export function Access({
                 placeholder={c.accessKeyPlaceholder}
                 disabled={!draft.user_id}
                 value={draft.key_generation}
-                onChange={(e) => setDraft((v) => ({ ...v, key_generation: e.target.value }))}
+                onChange={(e) => updateDraft({ key_generation: e.target.value })}
               />
             )}
           </Field>
           <Field label={c.path} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={draft.path_kind}
-                onChange={(e) => setDraft((v) => ({ ...v, path_kind: e.target.value }))}
-              >
-                <option value="">{c.all}</option>
-                {accessPaths.map((v) => (
-                  <option key={v} value={v}>
-                    {pathLabel(v)}
-                  </option>
-                ))}
-              </select>
+                onChange={(e) => updateDraft({ path_kind: e.target.value })}
+                options={[
+                  { value: '', label: c.all },
+                  ...accessPaths.map((value) => ({ value, label: pathLabel(value) })),
+                ]}
+                renderLabel={(label) => (
+                  <span>
+                    {label.split('/').map((part, i) => (
+                      <span key={i}>
+                        {i > 0 && (
+                          <>
+                            /<wbr />
+                          </>
+                        )}
+                        {part}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              />
             )}
           </Field>
           <Field label={c.http} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={draft.status_class}
-                onChange={(e) => setDraft((v) => ({ ...v, status_class: e.target.value }))}
-              >
-                <option value="">{c.all}</option>
-                {[1, 2, 3, 4, 5].map((v) => (
-                  <option key={v} value={v}>
-                    {v}xx
-                  </option>
-                ))}
-              </select>
+                onChange={(e) => updateDraft({ status_class: e.target.value })}
+                options={[
+                  { value: '', label: c.all },
+                  ...[1, 2, 3, 4, 5].map((code) => ({ value: String(code), label: `${code}xx` })),
+                ]}
+              />
             )}
           </Field>
         </ReviewFilters>
-        {invalid && <p role="alert">{t('common.auditReview.accessInvalid')}</p>}
+        {activeEdits?.invalid && <p role="alert">{t('common.auditReview.accessInvalid')}</p>}
         <small>{c.accessHelp}</small>
       </Card>
       <QueryFeedback query={summary} />
@@ -313,8 +326,11 @@ export function Access({
                         type="button"
                         className="nb-btn nb-btn--secondary nb-btn--sm"
                         data-review-id={e.user_id}
-                        onClick={() =>
-                          inspect(e.user_id, { from: events.data.from, to: events.data.to })
+                        onClick={(event) =>
+                          inspect(e.user_id, event.currentTarget, {
+                            from: events.data.from,
+                            to: events.data.to,
+                          })
                         }
                       >
                         {c.inspect}

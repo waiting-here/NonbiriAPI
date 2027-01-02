@@ -6,7 +6,7 @@ import { useBlackjack } from '../../blackjack/api';
 import { blackjackWire } from '../../blackjack/testFixtures';
 import { biddingCodec } from '../../bidding/normalize';
 import { biddingHomeWire, biddingID } from '../../bidding/testFixtures';
-import { useDuel } from './api';
+import { duelKeys, useDuel } from './api';
 
 type State = 'idle' | 'terminal' | 'active' | 'queue';
 
@@ -179,3 +179,39 @@ for (const variant of variants) {
     });
   });
 }
+
+it('shares a manual read while the table or its wallets are still loading', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  clients.push(client);
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const wallets = vi.fn(() => held);
+  const read = vi.fn(async () => Response.json(biddingHome('idle')));
+  vi.stubGlobal('fetch', read);
+  const { result } = renderHook(() => useDuel(biddingCodec, wallets), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await advance(1);
+  expect(result.current.query.isSuccess).toBe(true);
+  act(() => {
+    result.current.retryRead();
+    result.current.retryRead();
+  });
+  await advance(1);
+  expect(result.current.retryingRead).toBe(true);
+  expect(client.getQueryState(duelKeys.state(biddingCodec.game))?.fetchStatus).toBe('idle');
+  act(() => result.current.retryRead());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(wallets).toHaveBeenCalledTimes(1);
+  finish();
+  await advance(1);
+  expect(result.current.retryingRead).toBe(false);
+  act(() => result.current.retryRead());
+  await advance(1);
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(wallets).toHaveBeenCalledTimes(2);
+});

@@ -133,6 +133,46 @@ function queryFromProbe(view: HTMLElement): URLSearchParams {
 }
 
 describe('numbered role log panel', () => {
+  it('distinguishes starts and service calls within one minute in the list and detail', async () => {
+    const latest = { ...adminRow(2), started_at: 1_800_000_053, completed_at: 1_800_000_056 };
+    const earlier = { ...adminRow(1), started_at: 1_800_000_035, completed_at: 1_800_000_038 };
+    installJsonFetchFixtures([
+      timeZoneFixture('/admin/api/time-zones'),
+      {
+        method: 'GET',
+        path: '/admin/api/logs?page=1&page_size=20',
+        body: listBody([latest, earlier], pagination('1', 20, 2)),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/logs/' + latest.id + '?attempt_page=1&attempt_page_size=20',
+        body: detailBody(latest, [
+          { ...attempt(1), started_at: latest.started_at + 1, completed_at: latest.completed_at },
+        ]),
+      },
+    ]);
+    const view = await renderWithProviders(<RoleLogPanel accountId="viewer" role="admin" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/logs',
+    });
+    const details = await screen.findAllByRole('button', { name: 'Details' });
+    const times = view.container.querySelectorAll('.log-table time');
+    expect(times).toHaveLength(2);
+    expect(times[0]).toHaveTextContent(/:\d\d:53/);
+    expect(times[0]).toHaveAttribute('title', times[0].textContent);
+    expect(times[1]).toHaveTextContent(/:\d\d:35/);
+    await view.user.click(details[0]);
+    const reader = await screen.findByRole('dialog', { name: /Log details/ });
+    await view.user.click(
+      await within(reader).findByText('Service call attempts', { selector: 'strong' }),
+    );
+    expect(reader.querySelector('.log-detail-facts')).toHaveTextContent(times[0].textContent!);
+    expect(reader.querySelector('.log-attempt-facts')).toHaveTextContent(/:\d\d:54.*2s/);
+    expect(reader.querySelector('.log-detail-diagnostics pre')).toHaveTextContent(
+      times[0].textContent!,
+    );
+  });
   it.each([
     ['synthetic', null, 'model discovery DNS lookup failed'],
     ['synthetic', 502, 'discovery outcome unavailable after restart'],
@@ -200,7 +240,7 @@ describe('numbered role log panel', () => {
         'physical key ID filter is invalid',
       );
       expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/logs?'))).toBe(true);
-      expect(screen.queryByRole('link', { name: 'Export CSV' })).not.toBeInTheDocument();
+      expect(document.querySelector('.log-export')).not.toBeInTheDocument();
     },
   );
   it('restores a physical key link and marks only matching attempts', async () => {
@@ -390,13 +430,17 @@ describe('numbered role log panel', () => {
     await view.user.click(
       await within(dialog).findByText('Service call attempts', { selector: 'strong' }),
     );
-    await waitFor(() =>
-      expect(within(dialog).getAllByText('upstream-model', { exact: true })).toHaveLength(2),
-    );
+    const summary = await within(dialog).findByRole('list', { name: 'Attempts on this page' });
+    const lines = within(summary).getAllByRole('listitem');
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toHaveTextContent('upstream-model');
     expect(within(dialog).getByText('Charge (credits)').parentElement).toHaveTextContent('123.45');
     expect(dialog).not.toHaveTextContent('999.99');
     const attemptItems = Array.from(dialog.querySelectorAll('.log-attempt')) as HTMLElement[];
     expect(attemptItems).toHaveLength(2);
+    for (const item of attemptItems) {
+      expect(within(item).getByText('upstream-model', { exact: true })).toBeVisible();
+    }
     expect(within(attemptItems[0]!).getByText('2', { exact: true })).toBeVisible();
     expect(
       within(attemptItems[1]!).getByText('Endpoint key ID', { exact: true }).parentElement,
@@ -947,6 +991,48 @@ it('waits for an explicit retry when the replacement search also disappears', as
   expect(await screen.findByText('No log records', { exact: true })).toBeVisible();
   expect(calls(path)).toEqual([path, path, path]);
 });
+
+it.each(['poll', 'cancel'])(
+  'does not retry a search after the account changes during %s',
+  async (step) => {
+    const job = '/api/log-searches/changed';
+    const changed = { error: { code: 'account_changed', message: 'Account changed.' } };
+    const fetchMock = installJsonFetchFixtures([
+      timeZoneFixture('/api/time-zones'),
+      {
+        method: 'GET',
+        path: '/api/logs?page=1&page_size=20',
+        status: 202,
+        body: runningSearch('changed'),
+      },
+      {
+        method: 'GET',
+        path: job + '?page=1&page_size=20',
+        status: step === 'poll' ? 409 : 202,
+        body: step === 'poll' ? changed : runningSearch('changed'),
+      },
+      { method: 'DELETE', path: job, status: 409, body: changed },
+    ]);
+    const view = await renderWithProviders(<RoleLogPanel accountId="1" role="user" />, {
+      station: 'user',
+      role: 'user',
+      route: '/logs',
+    });
+    if (step === 'cancel') {
+      await view.user.click(await screen.findByRole('button', { name: 'Cancel search' }));
+      await screen.findByText('Canceling the search failed.');
+    } else {
+      await waitFor(() =>
+        expect(view.container.querySelector('[data-log-search-state="error"]')).not.toBeNull(),
+      );
+    }
+    view.unmount();
+    const deletes = fetchMock.mock.calls.filter(
+      ([path, init]) => path === job && init.method === 'DELETE',
+    );
+    expect(deletes).toHaveLength(step === 'poll' ? 0 : 1);
+  },
+);
 
 it('confirms a known cancellation only after DELETE succeeds and can retry a failed attempt', async () => {
   const path = '/admin/api/log-searches/pending-cancel';

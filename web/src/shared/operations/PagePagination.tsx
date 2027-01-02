@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { NumberEntry } from '../components/ui/NumberEntry';
 import { revealPageResults } from './usePageResults';
 import {
   isPageNumber,
@@ -110,50 +111,58 @@ function PagePaginationControls({
       </span>
       {last > 1n ? (
         <span className="nb-pager__pages">
-          <button
-            type="button"
-            aria-label={t('common.previous')}
-            disabled={busy || current <= 1n}
-            onClick={() => turn((current - 1n).toString())}
-          >
-            ‹
-          </button>
-          {windowPages(current, last).map((page, index) =>
-            page === 'gap' ? (
-              <span key={`gap-${index}`} className="nb-pager__number" aria-hidden="true">
-                …
-              </span>
-            ) : (
-              <button
-                key={page.toString()}
-                type="button"
-                className="nb-pager__number"
-                aria-current={page === current ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => turn(page.toString())}
-              >
-                {page.toString()}
-              </button>
-            ),
-          )}
-          <span className="nb-pager__mobile" aria-live="polite">
-            {t('common.pageControls.pageOf', { page: metadata.page, pages: metadata.total_pages })}
+          <span className="nb-pager__stepper">
+            <button
+              type="button"
+              aria-label={t('common.previous')}
+              disabled={busy || current <= 1n}
+              onClick={() => turn((current - 1n).toString())}
+            >
+              ‹
+            </button>
+            <span className="nb-pager__indices">
+              {windowPages(current, last).map((page, index) =>
+                page === 'gap' ? (
+                  <span key={`gap-${index}`} className="nb-pager__number" aria-hidden="true">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={page.toString()}
+                    type="button"
+                    className="nb-pager__number"
+                    aria-current={page === current ? 'page' : undefined}
+                    disabled={busy}
+                    onClick={() => turn(page.toString())}
+                  >
+                    {page.toString()}
+                  </button>
+                ),
+              )}
+            </span>
+            <span className="nb-pager__mobile" aria-live="polite">
+              {t('common.pageControls.pageOf', {
+                page: metadata.page,
+                pages: metadata.total_pages,
+              })}
+            </span>
+            <button
+              type="button"
+              aria-label={t('common.next')}
+              disabled={busy || current >= last}
+              onClick={() => turn((current + 1n).toString())}
+            >
+              ›
+            </button>
           </span>
-          <button
-            type="button"
-            aria-label={t('common.next')}
-            disabled={busy || current >= last}
-            onClick={() => turn((current + 1n).toString())}
-          >
-            ›
-          </button>
           {last > 7n || alwaysShowJump ? (
             <span className="nb-pager__target">
-              <input
+              <NumberEntry
                 className="nb-pager__jump nb-pager__number"
                 inputMode="numeric"
                 enterKeyHint="go"
                 data-long={jump.length > 5 || undefined}
+                data-wide={jump.length > 10 || undefined}
                 aria-label={t('common.pageControls.jump')}
                 placeholder={t('common.pageControls.jumpShort')}
                 value={jump}

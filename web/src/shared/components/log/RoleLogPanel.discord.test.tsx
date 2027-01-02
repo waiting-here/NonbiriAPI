@@ -108,10 +108,9 @@ it.each(scenarios)(
       '&usage_total_mismatch=false';
     await waitFor(() => expect(list()).toEqual([root + '?' + applied + '&page=1&page_size=20']));
     await view.user.click(screen.getByText('Export ▾'));
-    expect(screen.getByRole('link', { name: 'Export CSV (spreadsheets)' })).toHaveAttribute(
-      'href',
-      root + '/export.csv?' + applied,
-    );
+    expect(
+      screen.getByRole(role === 'admin' ? 'link' : 'button', { name: 'Export CSV (spreadsheets)' }),
+    ).toHaveAttribute(role === 'admin' ? 'href' : 'value', root + '/export.csv?' + applied);
     expect(screen.getByTestId('query')).not.toHaveTextContent('upstream_model');
     await view.user.click(screen.getByRole('button', { name: 'Previous view' }));
     await waitFor(() => expect(model).toHaveValue(original));
@@ -121,6 +120,48 @@ it.each(scenarios)(
     await view.user.click(screen.getByRole('button', { name: 'Next view' }));
     await waitFor(() => expect(model).toHaveValue(replacement));
     expect(id).toHaveValue('8');
+  },
+);
+
+it.each([
+  ...scenarios,
+  { role: 'user', station: 'user', accountRole: 'user', root: '/api/logs' } as const,
+])(
+  'distinguishes numeric error codes from final statuses for $accountRole',
+  async ({ role, station, accountRole, root }) => {
+    const fetchMock = installEmptyLogs();
+    await renderWithProviders(<RoleLogPanel accountId="viewer" role={role} />, {
+      station,
+      role: accountRole,
+      route: '/logs?error_code=503',
+    });
+    const form = screen.getByTestId('log-filters');
+    const code = within(form).getByLabelText('Error code');
+    const status = within(form).getByLabelText('Final status code');
+    expect(code).toHaveValue('503');
+    expect(code).toHaveAccessibleDescription(/503.*Final status code/);
+    expect(code).not.toHaveAttribute('aria-invalid', 'true');
+    expect(code).toHaveAttribute('placeholder', 'e.g. upstream');
+    expect(status).toHaveValue('');
+    const queries = () =>
+      fetchMock.mock.calls
+        .map(([input]) => new URL(String(input), window.location.origin))
+        .filter((url) => url.pathname === root)
+        .map((url) => url.searchParams);
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(queries()[0].get('error_code')).toBe('503');
+    expect(queries()[0].has('status')).toBe(false);
+    fireEvent.change(code, { target: { value: '600' } });
+    expect(code).not.toHaveAccessibleDescription();
+    fireEvent.change(code, { target: { value: '429' } });
+    expect(code).toHaveAccessibleDescription(/429.*Final status code/);
+    fireEvent.change(status, { target: { value: '502' } });
+    expect(code).not.toHaveAccessibleDescription();
+    expect(queries()).toHaveLength(1);
+    fireEvent.submit(form);
+    await waitFor(() => expect(queries()).toHaveLength(2));
+    expect(queries()[1].get('error_code')).toBe('429');
+    expect(queries()[1].get('status')).toBe('502');
   },
 );
 
@@ -227,8 +268,10 @@ it.each(scenarios)(
       expect(fetchMock.mock.calls.map(([path]) => String(path))).toContain(expected),
     );
     await view.user.click(screen.getByText('Export ▾'));
-    expect(screen.getByRole('link', { name: 'Export CSV (spreadsheets)' })).toHaveAttribute(
-      'href',
+    expect(
+      screen.getByRole(role === 'admin' ? 'link' : 'button', { name: 'Export CSV (spreadsheets)' }),
+    ).toHaveAttribute(
+      role === 'admin' ? 'href' : 'value',
       `${root}/export.csv?user_id=7&discord_id=${discordID}&charity_model=Shared`,
     );
     await view.user.click(within(form).getByText('More filters · 1', { exact: true }));

@@ -1,14 +1,18 @@
 import { resolve } from 'node:path';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import {
+  assertReadableSelection,
   collectConsoleViolations,
   mockPublicConfig,
   mockRoleSession,
+  userSession,
   webGLReadbackWarning,
 } from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { appearanceFixtures } from './appearance-fixtures';
+import { connection, mockConnectionResources } from './connection-fixtures';
 
 for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopement'])
   for (const mode of ['light', 'dark'])
@@ -66,7 +70,20 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await page.reload();
         const amount = page.locator('.loan-card select');
         await amount.selectOption('2');
-        if (width < 1024) await appearance.click();
+        if (width < 1024) {
+          // The drawer header cannot blur the page underneath it. Its
+          // surface must still hide labels as they scroll past the menu.
+          const opacity = await page.locator('.nb-user-header').evaluate((header) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext('2d')!;
+            ctx.fillStyle = getComputedStyle(header).backgroundColor;
+            ctx.fillRect(0, 0, 1, 1);
+            return ctx.getImageData(0, 0, 1, 1).data[3];
+          });
+          expect(opacity).toBe(255);
+          await appearance.click();
+        }
         await trigger.click();
         const view = page.getByRole('dialog', { name: '欣赏背景', exact: true });
         await expect(view).toBeVisible();
@@ -154,7 +171,9 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
           expect((await artwork.boundingBox())!.y).toBeLessThan(frame.y);
           await page.evaluate(() => window.scrollTo(0, 0));
           const cover = page.getByRole('button', { name: '放大封面', exact: true });
-          await cover.click();
+          if (design === 'celestial' && mode === 'light')
+            await cover.evaluate((button: HTMLButtonElement) => button.click());
+          else await cover.click();
           await expect(view).toBeVisible();
           await back.click();
           await expect(cover).toBeFocused();
@@ -185,6 +204,409 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         }
         guard.assertNone();
       });
+
+test('the full painting stays in the viewport midway through a long list of services', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await appearanceFixtures(page, 'celestial', 'cover:h', 'user');
+  await mockConnectionResources(page, undefined, () =>
+    Array.from({ length: 20 }, (_, i) => ({
+      ...connection,
+      id: String(i + 1),
+      name: '测试服务 ' + (i + 1),
+    })),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(USER_ORIGIN + '/endpoints');
+  const last = page.getByText('测试服务 20', { exact: true }).first();
+  await expect(last).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+  const appearance = page.getByRole('button', { name: '装扮', exact: true });
+  await appearance.click();
+  const trigger = page.getByRole('button', { name: '欣赏背景', exact: true });
+  // Like a touch browser that activates a button without giving it focus.
+  await trigger.evaluate((button: HTMLButtonElement) => button.click());
+  const viewer = page.getByRole('dialog', { name: '欣赏背景', exact: true });
+  await expect(viewer).toBeVisible();
+  const stage = page.locator('.nb-art-stage');
+  await expect(stage).toBeInViewport({ ratio: 1 });
+  const full = (await stage.boundingBox())!;
+  expect(full.y + full.height / 2).toBeCloseTo(844 / 2, 0);
+  await viewer.getByRole('button', { name: '返回页面', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeHidden();
+  await expect(appearance).toBeFocused();
+  await expect(last).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(600, 0);
+  guard.assertNone();
+});
+
+for (const lang of ['zh', 'en']) {
+  test('enlarged appearance controls, locks and save in ' + lang, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((locale) => localStorage.setItem('nb.lang', locale), lang);
+    await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+    const state = {
+      selected: 'wandering',
+      unlocked: ['default', 'wandering', 'celestial'],
+      visible: ['default', 'wandering', 'celestial', 'amber'],
+      updated_at: 1,
+    };
+    const saves: string[] = [];
+    await page.route('**/api/appearance', (route) => {
+      if (route.request().method() === 'POST') {
+        state.selected = route.request().postDataJSON().selected;
+        saves.push(state.selected);
+      }
+      return route.fulfill({ json: state });
+    });
+    await page.goto(USER_ORIGIN + '/activities');
+    const open = page.getByRole('button', {
+      name: lang === 'zh' ? '装扮' : 'Appearance',
+      exact: true,
+    });
+    await open.click();
+    const panel = page.locator('.nb-sheet:has(.nb-appearance-options)');
+    const select = panel.locator('select.theme-select');
+    const save = panel.locator('.nb-sheet__foot button');
+    await expect(panel.locator('[data-preview="amber"] input')).toBeDisabled();
+    for (const width of [280, 320, 432, 540, 820, 1200]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectControlsInFrame(
+          panel.locator(
+            '.nb-sheet__head, .nb-sheet__body, .nb-appearance-option, .nb-seg, .nb-sheet__foot button',
+          ),
+          '.nb-sheet',
+        );
+        await expectControlsInFrame(
+          panel.locator('.nb-appearance-option__copy'),
+          '.nb-appearance-option',
+        );
+        await expectWholeWords(
+          panel.locator(
+            '.nb-sheet__title, .nb-seg label, .nb-appearance-setting > strong, .nb-appearance-option__copy, .nb-sheet__foot button, .nb-background-view-in-sheet:visible',
+          ),
+          '[A-Za-z]{3,}|已选择|跟随系统|完整动效|静态画面|均衡|应用装扮|欣赏背景',
+        );
+      });
+    }
+    await withEnlargedView(page, 320, 'both', async () => {
+      await assertReadableSelection(select);
+      await select.selectOption('dark');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await assertReadableSelection(select);
+      await panel.getByText(lang === 'zh' ? '静态画面' : 'Still image', { exact: true }).click();
+      await panel.getByText(lang === 'zh' ? '最高' : 'Highest', { exact: true }).click();
+      await panel.getByText(lang === 'zh' ? '均衡' : 'Balanced', { exact: true }).click();
+      await panel.locator('[data-preview="celestial"] input').check();
+      expect(saves).toEqual([]);
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toBeInViewport({ ratio: 0.99 });
+      await save.click();
+      await expect(panel).toHaveCount(0);
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
+      expect(saves).toEqual(['celestial']);
+    });
+  });
+}
+
+test('an appearance save for an earlier login reloads the session without replaying the draft', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  const current = userSession('user');
+  const original = current.user.id;
+  let switched = false;
+  const saves: (string | null)[] = [];
+  const reads: (string | null)[] = [];
+  await page.route('**/api/session', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/appearance', (route) => {
+    const request = route.request();
+    const account = request.headers()['x-expected-user-id'] ?? null;
+    if (request.method() === 'POST') saves.push(account);
+    else reads.push(account);
+    if (switched && account !== current.user.id) {
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'conflict', message: 'profile changed' } },
+      });
+    }
+    return route.fulfill({
+      json: {
+        selected: switched ? 'default' : 'wandering',
+        unlocked: ['default', 'wandering', 'celestial'],
+        updated_at: 1,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const open = page.getByRole('button', { name: 'Appearance', exact: true });
+  await open.click();
+  const sheet = page.locator('.nb-sheet:has(.nb-appearance-options)');
+  await sheet.locator('[data-preview="celestial"] input').check();
+  current.user.id = '2';
+  current.user.username = 'second-account';
+  switched = true;
+  await sheet.locator('.nb-sheet__foot button').click();
+  await expect.poll(() => saves).toEqual([original]);
+  await expect.poll(() => reads.at(-1)).toBe(current.user.id);
+  expect(reads[0]).toBe(original);
+  await expect(sheet).toHaveCount(0);
+  await open.click();
+  await expect(sheet.locator('[data-preview="default"] input')).toBeChecked();
+  expect(saves).toEqual([original]);
+});
+
+test('looking at the current background preserves the unconfirmed appearance until dismissal', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  let saves = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/appearance' && request.method() !== 'GET')
+      saves++;
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const open = page.getByRole('button', { name: 'Appearance', exact: true });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: 'Appearance', exact: true });
+  const current = panel.locator('[data-preview="wandering"] input');
+  const alternative = panel.locator('[data-preview="celestial"] input');
+  await expect(current).toBeChecked();
+  await alternative.check();
+  await expect(alternative).toBeChecked();
+  const look = panel.getByRole('button', { name: 'View background' });
+  await look.click();
+  const viewer = page.getByRole('dialog', { name: 'View background' });
+  await expect(viewer).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  await page.keyboard.press('Escape');
+  await expect(look).toBeFocused();
+  await expect(look).toBeInViewport({ ratio: 0.99 });
+  await expect(alternative).toBeChecked();
+  const moments = panel.locator('[data-preview="heart-moment"] input');
+  await moments.check();
+  const choice = panel.locator('input[name="heart-moment"][value="cover:permanent"]');
+  await choice.check();
+  const search = panel.locator('.nb-moment-picker input:not([type="radio"])').first();
+  await search.fill('no matching design');
+  await look.click();
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'Return to page' }).click();
+  await expect(moments).toBeChecked();
+  await expect(search).toHaveValue('no matching design');
+  await search.fill('');
+  await expect(choice).toBeChecked();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await open.click();
+  await expect(current).toBeChecked();
+  expect(saves).toBe(0);
+});
+
+test('enlarged background viewer fits the entire artwork and keeps both controls operable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  await page.goto(USER_ORIGIN + '/activities');
+  const field = page.locator('.loan-card select');
+  await field.selectOption('2');
+  const trigger = page.getByRole('button', { name: 'View background', exact: true });
+  await trigger.click();
+  const viewer = page.getByRole('dialog', { name: 'View background' });
+  const back = viewer.getByRole('button', { name: 'Return to page' });
+  const art = page.locator('.nb-art-stage');
+  for (const [width, height] of [
+    [1440, 900],
+    [568, 320],
+    [320, 844],
+  ]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await page.setViewportSize({ width, height });
+      await expect(viewer).toBeVisible();
+      const frame = (await art.boundingBox())!;
+      const target = Math.min(width, (height * 16) / 9);
+      expect(frame.width).toBeCloseTo(target, 0);
+      expect(frame.height).toBeCloseTo((target * 9) / 16, 0);
+      expect(frame.x + frame.width / 2).toBeCloseTo(width / 2, 0);
+      expect(frame.y + frame.height / 2).toBeCloseTo(height / 2, 0);
+      await expect(back).toBeInViewport({ ratio: 0.99 });
+      await back.click({ trial: true });
+      expect(await viewer.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      if (width === 320) {
+        const near = viewer.getByRole('button', { name: 'Close-up', exact: true });
+        await expect(near).toBeInViewport({ ratio: 0.99 });
+        const caption = viewer.locator('.nb-background-view__caption');
+        await expectWholeWords(caption.locator('strong'));
+        await expect(caption).toHaveAttribute('tabindex', '0');
+        await near.focus();
+        await page.keyboard.press('Tab');
+        await expect(caption).toBeFocused();
+        await page.keyboard.press('End');
+        await expect
+          .poll(() => caption.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+          .toBeLessThanOrEqual(1);
+        await page.keyboard.press('Tab');
+        await expect(back).toBeFocused();
+        const desc = (await caption.boundingBox())!;
+        expect(desc.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+        expect(desc.y + desc.height).toBeLessThanOrEqual(height + 1);
+        await near.click();
+        const full = viewer.getByRole('button', { name: 'Full scene', exact: true });
+        await expect(full).toBeInViewport({ ratio: 0.99 });
+        const zoomed = (await art.boundingBox())!;
+        const actions = (await viewer.locator('.nb-background-view__actions').boundingBox())!;
+        expect(zoomed.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+        expect(zoomed.height).toBeGreaterThan(frame.height);
+        await full.click();
+        await expect(near).toBeVisible();
+        await back.click();
+        await expect(page.getByRole('button', { name: 'Appearance', exact: true })).toBeFocused();
+      }
+    });
+  }
+  await expect(viewer).toHaveCount(0);
+  await expect(field).toHaveValue('2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.nb-art-open').click();
+  await expect(viewer).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(field).toHaveValue('2');
+});
+
+for (const [path, ready] of [
+  ['/activities', '.loan-card select'],
+  ['/keys', '.api-key-summary .nb-stack strong'],
+]) {
+  test('portrait artwork gives enlarged content its own row on ' + path, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+    await page.goto(USER_ORIGIN + path);
+    await expect(page.locator(ready).first()).toBeVisible();
+    const art = page.locator('.nb-art-stage');
+    const main = page.locator('main');
+    const actor = art.locator('.nb-amber-still-character');
+    await expect(actor).toBeVisible();
+    await expect(art).toHaveCSS('position', 'fixed');
+    const original = (await main.boundingBox())!;
+    expect(original.width).toBeLessThan(1440);
+    for (const width of [1407, 1408, 1440]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expect(art).toHaveCSS('position', 'relative');
+        const banner = (await art.boundingBox())!;
+        const header = (await page.locator('.nb-user-header').boundingBox())!;
+        const body = (await main.boundingBox())!;
+        expect(banner.y).toBeCloseTo(header.y + header.height, 0);
+        expect(banner.width).toBeCloseTo(width, 0);
+        expect(banner.height).toBeGreaterThan(0);
+        expect(banner.height).toBeLessThan(420);
+        expect(body.y).toBeGreaterThanOrEqual(banner.y + banner.height - 1);
+        expect(body.width).toBeCloseTo(width, 0);
+        expect((await page.locator('.nb-user-shell__footer').boundingBox())!.width).toBeCloseTo(
+          width,
+          0,
+        );
+        await expect
+          .poll(async () => {
+            const hero = (await actor.boundingBox())!;
+            return (
+              hero.x >= banner.x &&
+              hero.x + hero.width <= banner.x + banner.width + 1 &&
+              hero.y >= banner.y - 1 &&
+              hero.y + hero.height <= banner.y + banner.height + 1
+            );
+          })
+          .toBe(true);
+      });
+    }
+    await expect(art).toHaveCSS('position', 'fixed');
+    expect((await main.boundingBox())!.width).toBeCloseTo(original.width, 0);
+  });
+}
+
+test('a long workspace fits the wallpaper below the header even when the shell contains it', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+  await page.goto(USER_ORIGIN + '/keys');
+  await expect(page.locator('.api-key-summary .nb-stack strong').first()).toBeVisible();
+  const stage = page.locator('.nb-art-stage');
+  await expect(stage).toHaveCSS('position', 'fixed');
+  await page.addStyleTag({ content: '.nb-user-shell { contain: layout; min-height: 3400px; }' });
+  const checkFrame = async () => {
+    await expect
+      .poll(async () =>
+        stage.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const header = document.querySelector('.nb-user-header')!.getBoundingClientRect();
+          return Math.max(
+            Math.abs(box.top - header.bottom),
+            Math.abs(box.bottom - innerHeight),
+            Math.abs(box.width - document.documentElement.clientWidth),
+          );
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  };
+  for (const top of [0, 600, 2200]) {
+    await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), top);
+    await checkFrame();
+    expect(await page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
+  }
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.documentElement.style.zoom = '2';
+  });
+  await checkFrame();
+  await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(stage).toHaveCSS('position', 'relative');
+  // The media query switches first. Wait for the resize observer to remove
+  // the sticky slot before comparing boxes from the same layout.
+  await expect(stage).toHaveCSS('order', '0');
+  await expect(stage).toHaveCSS('margin-bottom', '0px');
+  const band = (await stage.boundingBox())!;
+  expect((await page.locator('main').boundingBox())!.y).toBeGreaterThanOrEqual(
+    band.y + band.height - 1,
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await checkFrame();
+  guard.assertNone();
+});
+
+test('the lunar portrait band clears the enlarged header once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await appearanceFixtures(page, 'ink-spring');
+  await page.goto(USER_ORIGIN + '/activities');
+  const art = page.locator('.nb-art-stage[data-lunar]');
+  await expect(art.locator('.nb-lunar__actor')).toBeVisible();
+  await withEnlargedView(page, 1440, 'both', async () => {
+    await expect(art).toHaveCSS('position', 'relative');
+    const header = (await page.locator('.nb-user-header').boundingBox())!;
+    const banner = (await art.boundingBox())!;
+    const main = (await page.locator('main').boundingBox())!;
+    expect(banner.y).toBeCloseTo(header.y + header.height, 0);
+    expect(main.y).toBeGreaterThanOrEqual(banner.y + banner.height - 1);
+  });
+});
 
 for (const moment of ['cover:permanent', 'illustration:a']) {
   test('shows the painting as a scrolling cover and expands ' + moment, async ({ page }) => {

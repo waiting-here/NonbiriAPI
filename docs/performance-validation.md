@@ -4,6 +4,34 @@ Run synthetic experiments against temporary databases and a local mock upstream.
 Never point these tests at a deployed instance. Default admission limits remain
 enabled; a rejected request is not counted as accepted throughput.
 
+## Retained request counts in v1.6.3
+
+Compare the count, ordered page IDs and row visibility within one read
+snapshot. Include unfinished requests, completions exactly at the cutoff,
+and requests that started earlier but finished later. Exercise sparse and
+common operations, final outcomes and account filters with and without
+SQLite planner statistics. Keep additional filters and cursor pagination
+in the comparison. No new index or stored total is required.
+
+```sh
+CGO_ENABLED=0 go test ./internal/logapi -run 'Test(ManagementLog|OriginLogCount|OperationResultCount)' -count=1
+```
+
+On a synthetic database with 640,000 completed and 83 unfinished requests,
+planner statistics and a warmed connection, the median of seven unfiltered
+counts fell from 39.897 to 7.000 ms when all rows were retained. With about
+one quarter expired, it fell from 47.454 to 17.188 ms. A smaller database
+with 12,000 completed and 83 unfinished requests showed the tradeoff. A
+sparse model-list filter with no expired rows took 75 µs instead of 50 µs.
+
+A separate fixture had 144,000 completed and 83 unfinished requests. For a
+site account with 129,675 matches, counting took 117.69 ms before and
+8.33 ms after the change when all rows were retained. With about 99%
+expired, the same filter took 118.50 and 119.62 ms. These medians use five
+paired runs after warm-up, asking SQLite to release cached pages between
+runs. The figures measure only the count query. Compare list rendering,
+writer waits and total latency separately on your own workload.
+
 ## Catalog, fishing and ledger retention
 
 Run the catalog experiments on the same machine, toolchain and fixture for each

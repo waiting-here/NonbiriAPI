@@ -50,6 +50,19 @@ form.nb-toolbar > label {
   margin-bottom: 0;
 }
 
+.credential-report {
+  container-type: inline-size;
+}
+
+.credential-report-another {
+  min-width: 0;
+  padding-inline: min(1rem, 4%);
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 .nb-page-stack .card > .nb-btn,
 .nb-subcard > .nb-btn {
   justify-self: start;
@@ -100,18 +113,27 @@ form.nb-toolbar > label {
 }
 
 .announcement-editor-head > .nb-fold {
+  --nb-fold-inset: 0px;
   margin-inline-start: auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
-.announcement-editor-head .nb-fold__title {
-  white-space: nowrap;
+
+@container (width < 14rem) {
+  .announcement-records.card {
+    padding-inline: 3%;
+  }
+  .announcement-records .empty-state.nb-state {
+    padding-inline: 0;
+  }
 }
 
 /* Keep each title with its body. Focusing the second language must not
    shrink the first and move the active line under the pointer. */
-@container nb-fields (width < 64rem) {
-  .announcement-body-editors.nb-fields--columns-2 > .nb-fields__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.announcement-body-editors {
+  --nb-fields-pair-width: 64rem;
 }
 
 .announcement-body-editors .announcement-body-textarea {
@@ -122,6 +144,43 @@ form.nb-toolbar > label {
   overflow-wrap: anywhere;
 }
 
+.announcement-settings {
+  container: announcement-settings / inline-size;
+}
+@container announcement-settings (width < 200px) {
+  .time-input-field > label {
+    font-size: min(var(--nb-font-size-sm), 17px);
+    text-wrap: balance;
+  }
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+    padding-inline: 2%;
+    flex-wrap: wrap;
+  }
+  .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
+}
+@container announcement-settings (width < 110px) {
+  .time-input-field > label,
+  .nb-wrapping-select__label {
+    font-size: min(1rem, 14px);
+  }
+  .nb-wrapping-select__label {
+    flex-direction: column;
+    justify-content: center;
+  }
+  .announcement-settings .nb-wrapping-select__label > svg {
+    margin-inline: auto;
+    width: 1em;
+    height: 1em;
+  }
+}
+
+.nb-subcard.announcement-conflict {
+  container: announcement-conflict / inline-size;
+  padding-inline: min(var(--nb-space-3), 3%);
+}
 .announcement-conflict__versions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -132,7 +191,7 @@ form.nb-toolbar > label {
   display: flex;
   flex-direction: column;
   gap: var(--nb-space-2);
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   background: var(--nb-color-surface-alt);
   border-radius: var(--nb-radius-control);
 }
@@ -143,11 +202,47 @@ form.nb-toolbar > label {
 .announcement-conflict__versions dd {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr auto;
   justify-items: start;
   gap: var(--nb-space-3);
   margin: 0;
 }
+.announcement-conflict__versions .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.announcement-conflict__versions :is(dt, .nb-btn) > span {
+  min-width: 0;
+  word-break: keep-all;
+}
+@container announcement-conflict (width < 18rem) {
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt {
+    text-wrap: balance;
+  }
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt,
+  .announcement-conflict__versions .nb-btn,
+  .announcement-conflict__value {
+    font-size: min(1rem, 18px);
+  }
+  .announcement-conflict__versions .nb-btn {
+    padding-inline: 3%;
+    width: 100%;
+  }
+}
+@container announcement-conflict (width < 135px) {
+  .announcement-conflict h3,
+  .announcement-conflict__versions dt,
+  .announcement-conflict__versions .nb-btn,
+  .announcement-conflict__value {
+    font-size: min(1rem, 14px);
+  }
+}
+
 .announcement-read-value {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -220,12 +315,13 @@ form.nb-toolbar > label {
 }
 
 .charity-model-name-preview {
+  container: model-name-preview / inline-size;
   display: grid;
   margin-block-end: var(--nb-space-4);
   gap: var(--nb-space-2);
   width: 100%;
   min-width: 0;
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 5%);
   background: var(--nb-color-surface-alt);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
@@ -255,6 +351,26 @@ form.nb-toolbar > label {
   overflow-wrap: anywhere;
 }
 
+.charity-model-name-preview__value .nb-btn {
+  width: min(6em, 100cqi);
+  max-width: 100%;
+}
+
+@container model-name-preview (width < 14rem) {
+  .charity-model-name-preview__label,
+  .charity-model-name-preview__value output,
+  .charity-model-name-preview__value .nb-copy-value,
+  .charity-model-name-preview__value .nb-btn {
+    font-size: min(0.875rem, 14px);
+    overflow-wrap: anywhere;
+  }
+
+  .charity-model-name-preview__value .nb-btn {
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em min(0.75rem, 5cqi);
+  }
+}
+
 .nb-unframed,
 .charity-management .nb-unframed {
   min-width: 0;
@@ -275,7 +391,7 @@ form.nb-toolbar > label {
 }
 
 .nb-detail-target {
-  scroll-margin-block-start: 6rem;
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 
 .nb-row-action {

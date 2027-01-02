@@ -99,7 +99,19 @@ for (const station of ['admin', 'user'] as const)
         }
         await page.keyboard.press('Enter');
         await expect(page.locator('.user-authority')).toHaveCount(0);
-        await expect(
-          page.getByRole('button', { name: 'Managed member', exact: true }),
-        ).toBeVisible();
+        const launch = page.getByRole('button', { name: 'Managed member', exact: true });
+        await expect(launch).toBeVisible();
+        if (width === 390) {
+          await page.setViewportSize({ width: 568, height: 320 });
+          await page.evaluate(() => {
+            document.documentElement.style.zoom = '2';
+          });
+          await expect(page.locator('.site-header[data-inline]')).toBeVisible();
+          await launch.press('Enter');
+          const name = page.getByRole('heading', { name: 'Managed member', exact: true });
+          await expect(name).toBeInViewport({ ratio: 0.95 });
+          await expect(back).toBeInViewport({ ratio: 0.95 });
+          await back.press('Enter');
+          await expect(launch).toBeFocused();
+        }
       });

@@ -16,7 +16,14 @@ export function CharacterPassive({
       <strong>
         {text('likes.alwaysActiveCharacterPassive')} ·{' '}
         {onInspect ? (
-          <button type="button" className="likes-term" onClick={() => onInspect(role.passive!.id)}>
+          <button
+            type="button"
+            className="likes-term"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onInspect(role.passive!.id);
+            }}
+          >
             {content.name}
           </button>
         ) : (

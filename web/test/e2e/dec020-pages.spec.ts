@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { endpointScope } from '../fixtures/resourceScopes';
 import { numberedPage, numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -490,7 +491,7 @@ test('administrator mainstream channel CRUD keeps channel details and archive co
   await page.getByLabel('Channel name').fill('Fixture channel');
   await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('api_platform');
   await page.getByRole('button', { name: connectionCopy.addEntry, exact: true }).click();
-  await page.getByText(connectionCopy.protocolSettings, { exact: true }).click();
+  await clickDisclosure(page.getByText(connectionCopy.protocolSettings, { exact: true }));
   await page
     .getByRole('combobox', { name: connectionCopy.protocol, exact: true })
     .selectOption('anthropic-compatible');
@@ -1045,9 +1046,13 @@ test.describe('donation expiry in UTC', () => {
     const first = donations
       .locator('.economy-donation-summary')
       .filter({ has: page.getByRole('heading', { name: 'Donation #9', exact: true }) });
-    await expect(first.getByText('Keys (2) · 1 available', { exact: true })).toBeVisible();
+    await expect(
+      first.getByText('Keys with available services (1 of 2)', { exact: true }),
+    ).toBeVisible();
     await first.locator('.nb-fold > summary').filter({ hasText: 'Sources and key status' }).click();
-    await expect(first.locator('.economy-status-stack')).toContainText('Available · 1');
+    await expect(first.locator('.economy-status-stack')).toContainText(
+      'Has available services · 1',
+    );
     await expect(first.locator('.economy-status-stack')).toContainText(
       'Charity services paused or not enabled · 1',
     );
@@ -1090,7 +1095,9 @@ test.describe('donation expiry in UTC', () => {
     await keyChoices.getByRole('checkbox', { name: /key-free…tail/ }).check();
     await picker.getByRole('button', { name: 'Done', exact: true }).click();
     const selectedKey = composer.getByRole('listitem').filter({ hasText: 'key-free…tail' });
-    await selectedKey.getByText(userCopy.user.workflows.donationOptions, { exact: true }).click();
+    await clickDisclosure(
+      selectedKey.getByText(userCopy.user.workflows.donationOptions, { exact: true }),
+    );
     await expect(
       selectedKey.getByText(connectionCopy.shareExactVersion.replace('{{version}}', '1')),
     ).toBeVisible();

@@ -10,4 +10,7 @@ it.each([
   const view = render(<CreditAmount value={value} unit="credits" />);
   expect(view.container.querySelector('.nb-amount')).toHaveTextContent(displayed);
   expect(screen.getByText('credits')).toBeVisible();
+  const number = view.container.querySelector('.credit-number')!;
+  expect(number.textContent).toBe(displayed);
+  expect(number.querySelectorAll('wbr')).toHaveLength(displayed.split(',').length - 1);
 });

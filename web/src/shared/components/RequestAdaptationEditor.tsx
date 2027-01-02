@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import {
   assessCache,
   cacheChanges,
@@ -11,6 +12,8 @@ import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from '@shared/components/ui/Button';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
+import './requestAdaptation.css';
 import { Field, Fields, FormActions, Fold, Note, OutcomeNote } from '@shared/components/ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -116,7 +119,7 @@ function parseMap(value: unknown): MapProjection {
   const safe: MapProjection['values'] = Object.create(null) as MapProjection['values'];
   for (const [name, raw] of Object.entries(values)) {
     const entry = record(raw);
-    const readable = Object.hasOwn(entry, 'value');
+    const readable = hasOwn(entry, 'value');
     if (entry.has_value !== true || (!readable && typeof entry.mask !== 'string'))
       throw new Error('Invalid adaptation projection');
     safe[name] = {
@@ -169,7 +172,7 @@ function mapDraft(section: MapProjection, kind: MapKind): MapDraft {
   return {
     mode: section.mode,
     rows: Object.entries(section.values).map(([name, entry]) => {
-      const savedValue = Object.hasOwn(entry, 'value')
+      const savedValue = hasOwn(entry, 'value')
         ? kind === 'fixed_headers'
           ? String(entry.value)
           : JSON.stringify(entry.value, null, 2)
@@ -565,26 +568,34 @@ function MapEditor({
       {gatewayCacheDefaults ? (
         <Field label={t('requestAdaptation.cache.label')} help={t('requestAdaptation.cache.help')}>
           {(field) => (
-            <select
+            <WrappingSelect
               {...field}
               value={cacheValue}
               disabled={!editable}
               onChange={(event) => changeCache(event.target.value)}
-            >
-              {!structuredCacheRow ? (
-                <option value="custom" disabled>
-                  {t('requestAdaptation.cache.custom')}
-                </option>
-              ) : null}
-              {savedCache ? (
-                <option value="keep">{t('requestAdaptation.cache.keep')}</option>
-              ) : null}
-              <option value="off">
-                {t(savedCache ? 'requestAdaptation.cache.remove' : 'requestAdaptation.cache.off')}
-              </option>
-              <option value="5m">{t('requestAdaptation.cache.fiveMinutes')}</option>
-              <option value="1h">{t('requestAdaptation.cache.oneHour')}</option>
-            </select>
+              options={[
+                ...(!structuredCacheRow
+                  ? [
+                      {
+                        value: 'custom',
+                        label: t('requestAdaptation.cache.custom'),
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...(savedCache
+                  ? [{ value: 'keep', label: t('requestAdaptation.cache.keep') }]
+                  : []),
+                {
+                  value: 'off',
+                  label: t(
+                    savedCache ? 'requestAdaptation.cache.remove' : 'requestAdaptation.cache.off',
+                  ),
+                },
+                { value: '5m', label: t('requestAdaptation.cache.fiveMinutes') },
+                { value: '1h', label: t('requestAdaptation.cache.oneHour') },
+              ]}
+            />
           )}
         </Field>
       ) : null}
@@ -617,7 +628,7 @@ function MapEditor({
                 <input
                   {...field}
                   value={row.name}
-                  placeholder={kind === 'fixed_headers' ? 'User-Agent' : '/temperature'}
+                  placeholder={kind === 'fixed_headers' ? 'User-Agent' : '/top_p'}
                   maxLength={512}
                   readOnly={row.existing || !editable}
                   onChange={(event) => changeRow(index, { ...row, name: event.target.value })}
@@ -626,7 +637,7 @@ function MapEditor({
             </Field>
             <Field size="short" label={copy('action')}>
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={row.action}
                   disabled={!editable}
@@ -637,11 +648,12 @@ function MapEditor({
                       value: row.savedValue ?? '',
                     })
                   }
-                >
-                  {row.existing ? <option value="keep">{copy('keep')}</option> : null}
-                  <option value="replace">{copy('change')}</option>
-                  <option value="clear">{copy('clear')}</option>
-                </select>
+                  options={[
+                    ...(row.existing ? [{ value: 'keep', label: copy('keep') }] : []),
+                    { value: 'replace', label: copy('change') },
+                    { value: 'clear', label: copy('clear') },
+                  ]}
+                />
               )}
             </Field>
             {row.action === 'replace' || (row.action === 'keep' && row.savedValue !== undefined) ? (
@@ -717,7 +729,7 @@ function MapEditor({
             <div>
               <Field label={copy('protection')} help={copy('protectionHelp')}>
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     aria-label={`${copy('protection')}: ${row.name}`}
                     value={
@@ -741,13 +753,14 @@ function MapEditor({
                         sensitivityChanged: true,
                       })
                     }
-                  >
-                    <option value="off">{copy('protectionOff')}</option>
-                    <option value="whole">{copy('protectionWhole')}</option>
-                    {kind !== 'fixed_headers' ? (
-                      <option value="leaves">{copy('protectionLeaves')}</option>
-                    ) : null}
-                  </select>
+                    options={[
+                      { value: 'off', label: copy('protectionOff') },
+                      { value: 'whole', label: copy('protectionWhole') },
+                      ...(kind !== 'fixed_headers'
+                        ? [{ value: 'leaves', label: copy('protectionLeaves') }]
+                        : []),
+                    ]}
+                  />
                 )}
               </Field>
               {kind !== 'fixed_headers' &&
@@ -828,6 +841,7 @@ export function RequestAdaptationEditor({
   scope,
   connectorType,
   editable,
+  inFold = false,
   gatewayCacheDefaults = false,
   onConfiguredCount,
 }: {
@@ -835,6 +849,8 @@ export function RequestAdaptationEditor({
   scope: CacheScope;
   connectorType?: string;
   editable: boolean;
+  /** The surrounding disclosure provides the title and model save hint. */
+  inFold?: boolean;
   gatewayCacheDefaults?: boolean;
   onConfiguredCount?: (count: number) => void;
 }) {
@@ -1129,19 +1145,22 @@ export function RequestAdaptationEditor({
         {inherited ? (
           <Field label={copy('mode')} size="short">
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={section.mode}
                 disabled={!canEdit}
                 onChange={(event) => setMode(event.target.value as Mode)}
-              >
-                <option value="inherit">
-                  {scope === 'personal-model'
-                    ? t('requestAdaptation.personal.inheritEndpoint')
-                    : copy('inherit')}
-                </option>
-                <option value="replace">{copy('replace')}</option>
-              </select>
+                options={[
+                  {
+                    value: 'inherit',
+                    label:
+                      scope === 'personal-model'
+                        ? t('requestAdaptation.personal.inheritEndpoint')
+                        : copy('inherit'),
+                  },
+                  { value: 'replace', label: copy('replace') },
+                ]}
+              />
             )}
           </Field>
         ) : null}
@@ -1258,8 +1277,9 @@ export function RequestAdaptationEditor({
       ) : null}
     </>
   );
+  const title = modelScope ? t('requestAdaptation.model.title') : copy('title');
   return (
-    <section className="core-card">
+    <section className="core-card request-adaptation" aria-label={inFold ? title : undefined}>
       <DraftLeaveGuard
         dirty={dirty}
         allowNavigation={({ currentLocation, nextLocation }) => {
@@ -1304,7 +1324,7 @@ export function RequestAdaptationEditor({
         }}
       />
       <div className="core-card__header">
-        <h3>{modelScope ? t('requestAdaptation.model.title') : copy('title')}</h3>
+        {!inFold && <h3>{title}</h3>}
         <Button
           type="button"
 
@@ -1319,7 +1339,9 @@ export function RequestAdaptationEditor({
           ? t('requestAdaptation.personal.personalDescription')
           : copy('description')}
       </p>
-      {modelScope ? <p className="nb-sub">{t('requestAdaptation.model.saveHelp')}</p> : null}
+      {modelScope && !inFold ? (
+        <p className="nb-sub">{t('requestAdaptation.model.saveHelp')}</p>
+      ) : null}
       {scope === 'endpoint' ? (
         <Fold title={t('common.operations.management.details')} plain>
           {technicalDetails}
@@ -1351,10 +1373,8 @@ export function RequestAdaptationEditor({
         >
           {canEdit ? (
             <div className="nb-stack nb-stack--xs">
-              <div className="nb-row">
-                <strong className="nb-small">{t('adaptationPresets.title')}</strong>
-                <span className="nb-small nb-muted">{t('adaptationPresets.help')}</span>
-              </div>
+              <strong className="nb-small">{t('adaptationPresets.title')}</strong>
+              <span className="nb-small nb-muted">{t('adaptationPresets.help')}</span>
               <div className="nb-actions">
                 <Button
                   type="button"

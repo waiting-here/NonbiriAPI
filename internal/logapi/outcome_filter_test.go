@@ -6,8 +6,91 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/waiting-here/NonbiriAPI/internal/diagnostic"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
+
+func TestCancelledOutcomeUsesFinalResultAcrossPagingAndExport(t *testing.T) {
+	f := newNumberedLogFixture(t)
+	ctx := t.Context()
+	f.mustExec(`UPDATE request_logs SET caller_result_class='cancelled',caller_status=NULL WHERE id BETWEEN 100 AND 111`)
+	f.mustExec(`UPDATE request_logs SET user_id=?,origin_user_id=? WHERE id=111`, logUserTwo, logUserTwo)
+	f.mustExec(`UPDATE request_logs SET caller_result_class='failed',caller_status=499,caller_error_code='internal_error' WHERE id=112`)
+	f.mustExec(`UPDATE request_logs SET completed_at=NULL,caller_result_class=NULL,caller_status=NULL WHERE id=113`)
+	facts := &diagnostic.Failure{Category: "network", Phase: "wait_headers", Code: "context_canceled"}
+	for _, id := range []int64{100, 111, 112, 114} {
+		insertFailureFacts(t, f, id, 1, facts)
+	}
+	for _, role := range []string{"user", "steward", "admin"} {
+		for _, export := range []bool{false, true} {
+			if parsed, err := parseListFilter("outcome=cancelled", role, export); err != nil || parsed.Outcome != "cancelled" {
+				t.Fatalf("parse %s export=%t: %+v %v", role, export, parsed, err)
+			}
+		}
+	}
+	from := int64(1000)
+	filter := ListFilter{From: &from, Outcome: "cancelled", Page: &pagination.Request{Page: 2, Size: 10}}
+	admin, err := f.repo.ListAdmin(ctx, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLogPagination(t, admin.Pagination, 2, 10, 12)
+	owner, err := f.repo.ListUser(ctx, logUserOne, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLogPagination(t, owner.Pagination, 2, 10, 11)
+	if len(owner.Data) != 1 || owner.Data[0].(UserSelfLogRow).ID != logOpaqueID("req_", 100) {
+		t.Fatalf("unexpected own page: %+v", owner.Data)
+	}
+	filter.ErrorPhase = "wait_headers"
+	steward, err := f.repo.ListSteward(ctx, 6, filter, mismatchStewardAuthorizer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLogPagination(t, steward.Pagination, 1, 10, 2)
+	filter.Page = nil
+	rows, err := f.repo.ExportSteward(ctx, 6, filter, mismatchStewardAuthorizer{})
+	if err != nil || len(rows) != 2 || rows[0].ID != logOpaqueID("req_", 100) || rows[1].ID != logOpaqueID("req_", 111) {
+		t.Fatalf("steward export: %+v %v", rows, err)
+	}
+	if _, err := f.repo.ExportSteward(ctx, 6, filter, refuseDiagnosticRead{}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unauthorized export: %v", err)
+	}
+	if _, err := f.repo.ExportUser(ctx, logUserOne, filter); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("owner used diagnostic filter: %v", err)
+	}
+	filter.ErrorPhase = ""
+	own, err := f.repo.ExportUser(ctx, logUserOne, filter)
+	if err != nil || len(own) != 11 {
+		t.Fatalf("own export: %d %v", len(own), err)
+	}
+	for _, item := range own {
+		row := item.(UserSelfLogRow)
+		if row.ID == logOpaqueID("req_", 111) || row.CallerStatus != nil || row.CallerResultClass == nil || *row.CallerResultClass != ResultCancelled {
+			t.Fatalf("unexpected own result: %+v", row)
+		}
+	}
+	filter.Limit = 10
+	first, err := f.repo.ListAdmin(ctx, filter)
+	if err != nil || first.NextCursor == nil {
+		t.Fatal("expected first page with cursor", err)
+	}
+	filter.Cursor = *first.NextCursor
+	last, err := f.repo.ListAdmin(ctx, filter)
+	if err != nil || len(last.Data) != 2 || last.NextCursor != nil || last.Data[0].ID != admin.Data[0].ID {
+		t.Fatalf("last page: %+v %v", last, err)
+	}
+	filter.Outcome = "failed"
+	if _, err := f.repo.ListAdmin(ctx, filter); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reused cancellation cursor: %v", err)
+	}
+	status := 499
+	empty, err := f.repo.ListAdmin(ctx, ListFilter{Outcome: "cancelled", Status: &status})
+	if err != nil || len(empty.Data) != 0 {
+		t.Fatal("HTTP 499 matched a cancellation", err)
+	}
+}
 
 func TestActualBackoffOutcomeUsesRecordedGatesBeforePaging(t *testing.T) {
 	f := newNumberedLogFixture(t)

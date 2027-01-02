@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { clickDisclosure, setControlChecked } from '../controls';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
@@ -403,14 +403,14 @@ for (const width of [1440, 390]) {
         await editor.getByLabel('Brushes per image').fill('1');
         await setControlChecked(editor.getByLabel('Make this model available'), true);
         if (index === 0) {
-          await editor.getByText('Optional size prices', { exact: true }).click();
+          await clickDisclosure(editor.getByText('Optional size prices', { exact: true }));
           await editor.getByRole('button', { name: 'Add tier price' }).click();
           await editor.getByLabel('Tier sketch paper 1').fill('3');
           await editor.getByRole('button', { name: 'Add size price' }).click();
           const widthOne = editor.getByLabel('Price width 1');
           await widthOne.fill('767.9999999999999999');
           await editor.getByLabel('Price height 1').fill('432');
-          await editor.getByText('Optional size prices', { exact: true }).click();
+          await clickDisclosure(editor.getByText('Optional size prices', { exact: true }));
           await editor.getByRole('button', { name: 'Save model settings' }).click();
           await expect(widthOne).toBeFocused();
           await expect(widthOne).toHaveAccessibleDescription(/65,536/);
@@ -423,7 +423,7 @@ for (const width of [1440, 390]) {
           const preview = editor.getByText('Try parameters and prices (no charge)', {
             exact: true,
           });
-          await preview.click();
+          await clickDisclosure(preview);
           const previewPrompt = editor.getByLabel(/^Prompt/);
           await previewPrompt.fill('🐟'.repeat(65));
           await editor.getByRole('button', { name: 'Check draft' }).click();
@@ -437,7 +437,7 @@ for (const width of [1440, 390]) {
           await expect(editor.getByText(/Local estimated total/)).toContainText('6 / 2');
           await editor.getByLabel('Aspect ratio').selectOption('16:9');
           await expect(editor.getByText(/Local estimated total/)).toContainText('14 / 0');
-          await preview.click();
+          await clickDisclosure(preview);
           await expect
             .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
             .toBe(true);
@@ -645,11 +645,11 @@ for (const width of [1440, 390]) {
         user.getByRole('button', { name: 'Reserve currency and join queue' }),
       ).toBeDisabled();
       await user.getByLabel('Image count').fill('2');
-      await user.getByText('Advanced parameters', { exact: true }).click();
+      await clickDisclosure(user.getByText('Advanced parameters', { exact: true }));
       await expect(user.getByLabel('Seed')).toHaveValue('');
       const seed = user.getByLabel('Seed');
       await seed.fill('1.00000000000000001');
-      await user.getByText('Advanced parameters', { exact: true }).click();
+      await clickDisclosure(user.getByText('Advanced parameters', { exact: true }));
       await user.getByRole('button', { name: 'Reserve currency and join queue' }).click();
       await expect(seed).toBeVisible();
       await expect(seed).toBeFocused();

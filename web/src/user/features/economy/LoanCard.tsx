@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Field, FormActions, StatusBadge } from '@shared/components/ui';
+import { Field, FormActions, StatusBadge, WrappingSelect } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LoanFacts, LoanHistory } from '@shared/components/LoanDetails';
 import { loanReasons, useLoanText } from '@shared/components/loanCopy';
+import { withWordBreaks } from '@shared/components/messageText';
 import { Card, ErrorState } from '@shared/components/States';
 import {
   acceptLoan,
@@ -15,11 +16,34 @@ import {
 } from '@shared/operations/loans';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { ApiError } from '@shared/query/http';
+import { ApiError, isAccountChanged } from '@shared/query/http';
 import { economyKeys, economySessionRequest } from './queries';
 import { creditHistoryKeys } from '../credits/queries';
 import './loanPromo.css';
 import { formatCredits } from '@shared/utils/formatNumber';
+
+// Let long amounts break between thousands, preserving the native option text.
+function renderTierLabel(label: string) {
+  const split = label.indexOf(' ');
+  const groups = label.slice(0, split).split(',');
+  return (
+    <span>
+      <span className="loan-promo__amount">
+        {groups.map((group, index) => (
+          <Fragment key={index}>
+            {index > 0 && (
+              <>
+                ,<wbr />
+              </>
+            )}
+            {group}
+          </Fragment>
+        ))}
+      </span>
+      {label.slice(split)}
+    </span>
+  );
+}
 
 export function LoanCard({
   loan,
@@ -33,6 +57,25 @@ export function LoanCard({
   const { t } = useTranslation();
   const text = useLoanText(),
     client = useQueryClient();
+  function promo(zh: string, en: string) {
+    return withWordBreaks(text(zh, en), [
+      '游戏',
+      '积分',
+      '快乐',
+      '先行',
+      '升舱',
+      '通行证',
+      '门票',
+      '甩竿',
+      '到账',
+      '出牌',
+      '第一步',
+      '第二步',
+      '还欠',
+      '余额',
+      '借款',
+    ]);
+  }
   const [tier, setTier] = useState<'1' | '2' | '3'>('1');
   const [quote, setQuote] = useState<{ value: LoanQuote; deadline: number } | null>(null);
   const [receipt, setReceipt] = useState<LoanReceipt | null>(null);
@@ -41,6 +84,8 @@ export function LoanCard({
   const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Requesting a quote disables the opener before the dialog can remember it.
+  const returnFocus = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!quote) return;
     const timer = window.setTimeout(
@@ -50,7 +95,7 @@ export function LoanCard({
     return () => window.clearTimeout(timer);
   }, [quote]);
   const request = useMutation({
-    mutationFn: () => economySessionRequest(client, () => quoteLoan(tier), account),
+    mutationFn: () => economySessionRequest(client, () => quoteLoan(account, tier), account),
     retry: false,
     onSuccess: (value) => {
       setQuote({ value, deadline: Date.now() + (value.expires_at - value.as_of) * 1000 });
@@ -61,7 +106,8 @@ export function LoanCard({
     },
   });
   const borrow = useRetainedOperation(
-    (token: string, key) => economySessionRequest(client, () => acceptLoan(token, key), account),
+    (token: string, key) =>
+      economySessionRequest(client, () => acceptLoan(account, token, key), account),
     async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: economyKeys.activities }),
@@ -99,7 +145,13 @@ export function LoanCard({
       onError: (error) => {
         const unknown = responseOutcomeUnknown(error);
         setUncertain(unknown);
-        if (!unknown && error instanceof ApiError && error.status === 409) renew();
+        if (
+          !unknown &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          !isAccountChanged(error)
+        )
+          renew();
       },
     });
   };
@@ -109,7 +161,7 @@ export function LoanCard({
       <div className="loan-promo">
         <div className="loan-promo__copy">
           <p className="loan-promo__eyebrow">
-            {text('游戏积分 · 快乐先行', 'GAME CREDITS · PLAY FIRST')}
+            {promo('游戏积分 · 快乐先行', 'GAME CREDITS · PLAY FIRST')}
           </p>
           <div className="card-title-row">
             <h2>{text('赛博网贷', 'Cyber loan')}</h2>
@@ -120,58 +172,58 @@ export function LoanCard({
             </StatusBadge>
           </div>
           <p className="loan-promo__slogan">
-            {text('升！升舱的钱我来出！', 'Upgrade! I’ll cover your ticket!')}
+            {promo('升！升舱的钱我来出！', 'Upgrade! I’ll cover your ticket!')}
           </p>
           <div className="loan-promo__rules">
             <p className="loan-promo__pitch">
-              {text(
+              {promo(
                 'AI 算了整整一夜，终于找到了暴富的第一步。它说，先得有张门票。',
                 'Our AI spent all night on a plan to get rich. Step one? Get a ticket.',
               )}
             </p>
             <ul className="loan-promo__perks">
-              <li>{text('游戏积分即刻到账', 'Game credits in an instant')}</li>
-              <li>{text('上桌出牌，去池塘甩竿', 'Play a hand or cast a line')}</li>
-              <li>{text('第二步还在思考中……', 'Still thinking about step two…')}</li>
+              <li>{promo('游戏积分即刻到账', 'Game credits in an instant')}</li>
+              <li>{promo('上桌出牌，去池塘甩竿', 'Play a hand or cast a line')}</li>
+              <li>{promo('第二步还在思考中……', 'Still thinking about step two…')}</li>
             </ul>
           </div>
         </div>
         <div className="loan-promo__offer">
           <div className="loan-promo__ticket-heading">
-            <p>{text('你的游戏升舱通行证', 'Your ticket to more play')}</p>
+            <p>{promo('你的游戏升舱通行证', 'Your ticket to more play')}</p>
             <span aria-hidden="true">↗</span>
           </div>
           {!available ? (
             <p>
               {loan.reason === 'negative_balance'
-                ? text(
+                ? promo(
                     '通用积分还欠着。等余额回到 0 或以上，就能再借。',
                     'You can borrow again once your general balance reaches zero.',
                   )
-                : text('当前无法借款。', 'Borrowing is currently unavailable.')}
+                : promo('当前无法借款。', 'Borrowing is currently unavailable.')}
             </p>
           ) : null}
           {available ? (
             <Field label={text('借款额度', 'Loan amount')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={tier}
+                  renderLabel={renderTierLabel}
                   disabled={!available || busy || quote !== null}
                   onChange={(event) => setTier(event.target.value as '1' | '2' | '3')}
-                >
-                  {loan.tiers.map((value, index) => (
-                    <option value={String(index + 1)} key={value}>
-                      {formatCredits(value)} {text('悠哉积分', 'Nonbiri credits')}
-                    </option>
-                  ))}
-                </select>
+                  options={loan.tiers.map((value, index) => ({
+                    value: String(index + 1),
+                    label: formatCredits(value) + ' ' + text('悠哉积分', 'Nonbiri credits'),
+                  }))}
+                />
               )}
             </Field>
           ) : null}
           <FormActions>
             {available ? (
               <button
+                ref={uncertain ? undefined : returnFocus}
                 className="nb-btn nb-btn--primary"
                 disabled={!available || busy || quote !== null}
                 onClick={() => {
@@ -185,7 +237,11 @@ export function LoanCard({
               </button>
             ) : null}
             {uncertain && !dialogOpen ? (
-              <button className="nb-btn nb-btn--primary" onClick={() => setDialogOpen(true)}>
+              <button
+                ref={returnFocus}
+                className="nb-btn nb-btn--primary"
+                onClick={() => setDialogOpen(true)}
+              >
                 {text('核对这笔借款', 'Check this loan')}
               </button>
             ) : null}
@@ -202,6 +258,7 @@ export function LoanCard({
       ) : null}
       <ConfirmDialog
         open={dialogOpen && quote !== null}
+        returnFocusRef={returnFocus}
         title={text('确认借款', 'Confirm loan')}
         description={
           <>

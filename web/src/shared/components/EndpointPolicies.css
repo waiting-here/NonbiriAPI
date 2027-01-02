@@ -18,6 +18,19 @@
 .endpoint-policy-rule .nb-form-actions {
   margin-top: var(--nb-space-4);
 }
+@container (width < 16rem) {
+  .endpoint-policy-rule {
+    padding-inline: 3%;
+  }
+  .endpoint-policies .nb-wrapping-select__label {
+    flex-wrap: wrap;
+    padding-inline: 3%;
+    font-size: min(1rem, 15px);
+  }
+  .endpoint-policies .nb-wrapping-select__label > svg {
+    margin-inline-start: auto;
+  }
+}
 @media (width < 40rem) {
   .endpoint-policies .nb-pager .nb-pager__jump,
   .endpoint-policies .nb-pager__size {

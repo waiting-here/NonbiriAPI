@@ -46,6 +46,76 @@ function deferred() {
   });
   return { promise, release };
 }
+test('keeps a focused log retry and the reason visible across a header resize', async ({
+  page,
+}) => {
+  await prepare(page, 'admin', 280, 'dark');
+  const pending = deferred();
+  let reads = 0;
+  await page.route(ADMIN_ORIGIN + '/admin/api/logs?**', async (route) => {
+    reads++;
+    if (reads === 3) await pending.promise;
+    await route.fulfill({ status: reads === 2 ? 405 : 409, body: '' });
+  });
+  const size = async (width: number, pixels: number, zoom: number) => {
+    await page.setViewportSize({ width, height: 741 });
+    // Let the window resize settle before the user changes the text size and zoom.
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    });
+    await page.evaluate(
+      ([pixels, zoom]) => {
+        document.documentElement.style.fontSize = pixels + 'px';
+        document.documentElement.style.zoom = String(zoom);
+      },
+      [pixels, zoom],
+    );
+  };
+  const feedback = page.locator('.log-panel [data-log-search-state]');
+  const retry = feedback.getByRole('button', { name: 'Retry', exact: true });
+  const visible = () =>
+    feedback.evaluate((panel) =>
+      ['p', 'button'].every((selector) => {
+        const item = panel.querySelector(selector);
+        if (!item) return false;
+        const rect = item.getBoundingClientRect();
+        const center = rect.left + rect.width / 2;
+        return [rect.top + 3, rect.bottom - 3].every((y) =>
+          item.contains(document.elementFromPoint(center, y)),
+        );
+      }),
+    );
+  try {
+    await page.goto(ADMIN_ORIGIN + '/logs?page_size=10');
+    await expect(retry).toBeEnabled();
+    await size(280, 32, 2);
+    await page
+      .locator('.log-results-actions')
+      .getByRole('button', { name: 'Refresh', exact: true })
+      .focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(retry).toBeFocused();
+    await expect.poll(visible).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(feedback).toContainText('HTTP 405');
+    await expect(retry).toBeFocused();
+    await size(320, 24, 1.5);
+    await expect(page.locator('.site-header')).not.toHaveAttribute('data-inline');
+    await expect.poll(visible).toBe(true);
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(feedback).toHaveAttribute('data-log-search-state', 'loading');
+    const theme = page.locator('.site-header select').first();
+    await theme.focus();
+    pending.release();
+    await expect(feedback).toContainText('HTTP 409');
+    await expect(theme).toBeFocused();
+    expect(reads).toBe(3);
+  } finally {
+    pending.release();
+  }
+});
+
 const usage = {
   uncached_input_tokens: '0',
   cache_write_input_tokens: '0',

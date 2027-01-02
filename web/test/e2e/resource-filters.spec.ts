@@ -1,8 +1,14 @@
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { credentialGrant, endpointScope } from '../fixtures/resourceScopes';
 import { numberedPage } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
-import { expect, test } from './test';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
+import { expect, test, type Locator, type Page } from './test';
 
 const endpoints = Array.from({ length: 23 }, (_, index) => ({
   ...endpointScope,
@@ -142,8 +148,49 @@ for (const locale of ['en', 'zh'] as const) {
     ).toBe(true);
     await disclosure.press('Space');
     await expect(note.locator('p')).toBeHidden();
-    await connectionList.getByRole('searchbox').fill(' Needle ');
+    const serviceScope =
+      locale === 'en'
+        ? 'Search service names, endpoint URLs or notes'
+        : '搜索服务名称、端点地址或备注';
+    const checkShortSearch = async (field: Locator) => {
+      await withEnlargedView(page, 320, 'both', async () => {
+        await field.fill(locale === 'en' ? 'Sky' : '天空');
+        await expect(field).toBeFocused();
+        await expect
+          .poll(() => field.evaluate((el) => el.scrollWidth - el.clientWidth))
+          .toBeLessThanOrEqual(1);
+      });
+    };
+    const serviceInput = connectionList.getByRole('searchbox', { name: serviceScope, exact: true });
+    await checkShortSearch(serviceInput);
+    await serviceInput.fill(' Needle ');
+    const serviceLabel = connectionList.locator('label').filter({ hasText: serviceScope });
+    await expect(serviceLabel).toBeVisible();
+    await expectWholeWords(serviceLabel, '[A-Za-z]{3,}|搜索|服务|名称|端点|地址|备注');
+    const oldNext = connectionList.getByRole('button', {
+      name: locale === 'en' ? 'Next' : '下一页',
+      exact: true,
+    });
+    await expect(oldNext).toBeDisabled();
+    const stale = await oldNext.evaluateHandle((next: HTMLButtonElement) => {
+      const row = document.querySelector('main a[href*="connection_id=11"]');
+      if (!row) throw new Error('Missing the second page before search');
+      let enabled = false;
+      const observer = new MutationObserver(() => {
+        if (row.isConnected && next.isConnected && !next.disabled) enabled = true;
+      });
+      observer.observe(next, { attributes: true, attributeFilter: ['disabled'] });
+      return () => {
+        observer.disconnect();
+        return enabled;
+      };
+    });
     await connectionList.getByRole('button', { name: searchLabel, exact: true }).click();
+    await expect(
+      connectionList.getByRole('link', { name: 'Needle connection 1', exact: true }),
+    ).toBeVisible();
+    expect(await stale.evaluate((read) => read())).toBe(false);
+    await stale.dispose();
     await expect.poll(() => new URL(page.url()).searchParams.get('connections_page')).toBe('1');
     await expect.poll(() => new URL(page.url()).searchParams.get('connections_q')).toBe('Needle');
     await expect(connectionList.getByRole('button', { name: '2', exact: true })).toBeHidden();
@@ -192,10 +239,72 @@ for (const locale of ['en', 'zh'] as const) {
       page.getByRole('heading', { name: 'Needle resource 19', exact: true }),
     ).toBeVisible();
     expect(new URL(page.url()).searchParams.get('endpoint_id')).toBe('19');
+
+    // The address must still be selectable when copying is denied.
+    await page.evaluate(() => {
+      const writes: string[] = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            writes.push(value);
+            if (writes.length === 1) throw new Error('Clipboard access denied');
+          },
+          readText: async () => writes.at(-1),
+        },
+      });
+      document.execCommand = () => false;
+    });
+    const address = page.locator('.services-summary-facts .core-copy-value');
+    const copy = address.getByRole('button');
+    const feedback = address.getByRole('status');
+    await copy.click();
+    await expect(feedback).toContainText(locale === 'en' ? 'Copy failed' : '复制失败');
+    const checkAddress = async () => {
+      const value = address.locator('code');
+      await expect(value).toHaveText(endpoints[18]!.base_url);
+      const bounds = (await address.boundingBox())!;
+      const box = (await value.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(bounds.width * 0.6);
+      expect((await copy.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x - 1);
+      expect(await address.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+      await expectWholeWords(copy);
+    };
+    await checkAddress();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await checkAddress();
+      await copy.click();
+      await expect(copy).toHaveText(locale === 'en' ? 'Copied' : '已复制');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        endpoints[18]!.base_url,
+      );
+      await checkAddress();
+    });
+
     const keyFilters = page.getByRole('form', {
       name: locale === 'en' ? 'Resource filters' : '资源筛选',
     });
-    await keyFilters.getByRole('searchbox').fill('masked-tail');
+    const keyScope =
+      locale === 'en'
+        ? 'Search by key name, note, visible prefix or suffix'
+        : '搜索密钥名称、备注或可见的首尾字符';
+    const keyInput = keyFilters.getByRole('searchbox', { name: keyScope, exact: true });
+    await checkShortSearch(keyInput);
+    await keyInput.fill('masked-tail');
+    const keyLabel = keyFilters.locator('label').filter({ hasText: keyScope });
+    await expect(keyLabel).toBeVisible();
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(keyLabel, '[A-Za-z]{3,}|搜索|密钥|名称|备注|可见|首尾|字符');
+      await expectWholeWords(
+        keyFilters.getByRole('button', { name: searchLabel, exact: true }),
+        '[A-Za-z]{3,}|搜索',
+      );
+      expect(await keyLabel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+    });
     await keyFilters.locator('summary').click();
     await keyFilters.getByRole('button', { name: searchLabel, exact: true }).click();
     await keyFilters
@@ -393,9 +502,7 @@ test('an explicit return to model page one starts at the first model on a phone'
   guard.assertNone();
 });
 
-test('personal models send all filters before pagination and preserve them through details', async ({
-  page,
-}) => {
+async function openPersonalModels(page: Page) {
   const guard = collectConsoleViolations(page);
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');
@@ -425,12 +532,45 @@ test('personal models send all filters before pagination and preserve them throu
     await route.fulfill({ json: body });
   });
   await page.goto(`${USER_ORIGIN}/models`);
+  return { guard, requests };
+}
+
+test('enlarged personal model search keeps Chinese names together', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  const { guard, requests } = await openPersonalModels(page);
+  const form = page.getByRole('form', { name: '资源筛选' });
+  const field = form.getByRole('searchbox', { name: '搜索调用名或上游模型名' });
+  await field.fill('天空');
+  for (const mode of ['page', 'text', 'both'] as const) {
+    await withEnlargedView(page, 320, mode, async () => {
+      await expectWholeWords(
+        form.locator('label').filter({ hasText: '搜索调用名' }),
+        '搜索|调用名|上游|模型名',
+      );
+      await expectWholeWords(
+        form.locator('.nb-field__help').filter({ hasText: '搜索' }),
+        '搜索|生效',
+      );
+      await expect(field).toHaveValue('天空');
+    });
+  }
+  await form.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect.poll(() => requests.some((params) => params.get('q') === '天空')).toBe(true);
+  guard.assertNone();
+});
+
+test('personal models send all filters before pagination and preserve them through details', async ({
+  page,
+}) => {
+  const { guard, requests } = await openPersonalModels(page);
   const form = page.getByRole('form', { name: 'Resource filters' });
   await form.getByRole('searchbox').fill('upstream-identifier');
   await form.getByRole('textbox', { name: 'Prefix', exact: true }).fill('Vendor');
   await form.getByRole('button', { name: 'Search', exact: true }).click();
   await form.getByRole('combobox', { name: 'Order' }).selectOption('ordered');
-  await form.getByRole('combobox', { name: 'Sources', exact: true }).selectOption('unconfigured');
+  const sources = form.getByRole('combobox', { name: 'Sources', exact: true });
+  await sources.selectOption('unconfigured');
+  await assertReadableSelection(sources);
   await expect
     .poll(() =>
       requests.some(

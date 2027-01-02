@@ -1,9 +1,14 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectSingleLineActions } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
 
 for (const width of [1440, 390])
@@ -99,6 +104,36 @@ for (const width of [1440, 390])
       await page.goto(ADMIN_ORIGIN + '/charity?charity_section=models&model_workspace=new');
       const provider = page.getByLabel('Provider', { exact: true });
       await provider.fill('draft-provider');
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        const routing = page.getByRole('combobox', { name: 'Routing strategy', exact: true });
+        await expect(routing).toHaveValue('cache_balanced');
+        await assertReadableSelection(routing);
+        await routing.focus();
+        await routing.press('Home');
+        await expect(routing).toHaveValue('ordered');
+        await assertReadableSelection(routing);
+        await routing.press('End');
+        await expect(routing).toHaveValue('cache_balanced');
+        await expectControlsInFrame(
+          page.locator('.charity-model-access-routing .nb-toggle'),
+          '.charity-model-access-routing',
+        );
+        const levels = page.locator('.charity-model-levels');
+        await expectControlsInFrame(
+          levels.locator('button, .nb-choice-row'),
+          '.charity-model-levels',
+        );
+        await levels.getByRole('button', { name: 'Select all levels' }).click();
+        await expect(levels.locator('input:checked')).toHaveCount(6);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+      }
       await page.getByLabel('Model', { exact: true }).fill('draft-model');
       await page.getByRole('button', { name: 'Choose a template or reference' }).click();
       await page.locator('summary').filter({ hasText: 'Price templates' }).click();
@@ -120,13 +155,54 @@ for (const width of [1440, 390])
         .getByRole('row')
         .filter({ hasText: prefix + 'edit' })
         .getByRole('button', { name: 'View full prices', exact: true });
+      if (width === 390) {
+        const actions = page
+          .locator('.nb-workflow-price-reference')
+          .getByRole('button', { name: 'View full prices', exact: true });
+        for (const intermediate of [768, 959]) {
+          await page.setViewportSize({ width: intermediate, height: 900 });
+          await expectSingleLineActions(actions, 20);
+          await checkNames('.nb-workflow-price-reference');
+        }
+        await page.setViewportSize({ width, height: 900 });
+      }
       await expectSingleLineActions(view);
       await view.click();
       await expect(
         page.getByRole('button', { name: 'Fill all prices', exact: true }),
       ).toBeVisible();
       await expect(page.getByRole('heading').filter({ hasText: prefix + 'edit' })).toBeVisible();
-      await page.getByRole('button', { name: 'Maintain price templates', exact: true }).click();
+      if (width === 390) {
+        await page.setViewportSize({ width: 1140, height: 800 });
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = '2';
+        });
+        const editor = page.locator('.nb-workflow-price-editor');
+        await expectControlsInFrame(
+          page.getByRole('button', { name: 'Return to current price draft' }),
+          '.nb-workflow-price-workspace',
+        );
+        await expect(editor).toBeHidden();
+        await page.getByRole('button', { name: 'Fill all prices', exact: true }).click();
+        const choose = page.getByRole('button', { name: 'Choose a template or reference' });
+        await expect(choose).toBeFocused();
+        await expect(choose).toHaveAttribute('aria-expanded', 'false');
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+        await choose.click();
+      } else {
+        await expect(page.locator('.nb-workflow-price-editor')).toBeVisible();
+      }
+      const maintain = page.getByRole('button', { name: 'Maintain price templates', exact: true });
+      if (width === 390) {
+        await withEnlargedView(page, 320, 'text', async () => {
+          await expectWholeWords(maintain);
+          await expectControlsInFrame(maintain, '.nb-workflow-price-reference');
+        });
+      }
+      await maintain.click();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(
         page.getByRole('heading', { name: 'Price templates', exact: true }),
@@ -147,13 +223,41 @@ for (const width of [1440, 390])
       await selectedTabVisible('Price templates');
       const templateList = page.locator('.nb-template-list');
       await checkNames('.nb-template-list');
-      await templateList.getByPlaceholder('Search template name or description').fill('Template');
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        await expectControlsInFrame(
+          templateList.locator('.nb-page-header__back button, .nb-section-head__actions button'),
+          '.nb-page-header__back, .nb-section-head',
+        );
+        await selectedTabVisible('Price templates');
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+      }
+      const search = templateList.getByRole('searchbox', {
+        name: 'Search price templates',
+        exact: true,
+      });
+      if (width === 1440) {
+        const submit = templateList.getByRole('button', { name: 'Search', exact: true });
+        const top = async (control: typeof search) =>
+          control.evaluate((element) => element.getBoundingClientRect().top);
+        expect(Math.abs((await top(search)) - (await top(submit)))).toBeLessThanOrEqual(1);
+      }
+      await search.fill('Template');
+      const scope = 'Template name or description';
+      await expect(search).toHaveAccessibleDescription(scope);
+      await expect(templateList.getByText(scope, { exact: true })).toBeVisible();
       const searched = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === '/admin/api/charity-price-templates' &&
           new URL(response.url()).searchParams.get('q') === 'Template',
       );
-      await templateList.getByPlaceholder('Search template name or description').press('Enter');
+      await search.press('Enter');
       expect((await searched).ok()).toBe(true);
       const pager = page.getByRole('navigation', { name: 'Pagination' });
       await expect(pager.getByRole('textbox')).toBeEnabled();

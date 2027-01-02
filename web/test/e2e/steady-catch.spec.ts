@@ -1,5 +1,6 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { expect, test } from './test';
+import { withEnlargedView, expectWholeWords } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -8,6 +9,62 @@ import type { Session, Controls } from '../../src/user/games/steady-catch/sessio
 const phrases = JSON.parse(
   readFileSync('../internal/game/steadycatch/engine/phrases.json', 'utf8'),
 ) as Phrase[];
+for (const lang of ['zh', 'en']) {
+  test(
+    'catch keeps the price and start button legible at high zoom in ' + lang,
+    async ({ page }) => {
+      await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), lang);
+      await mockRoleSession(page, 'user', 'user');
+      await mockPublicConfig(page, 'user');
+      const snapshot = gamesSnapshotWire();
+      snapshot.steadycatch.enabled = true;
+      snapshot.steadycatch.price = '9876.125';
+      await page.route('**/api/games**', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/api/games') return route.fulfill({ json: snapshot });
+        if (path.endsWith('/catalog')) return route.fulfill({ json: phrases });
+        if (path.endsWith('/session')) return route.fulfill({ json: null });
+        if (path.endsWith('/leaderboard'))
+          return route.fulfill({ json: { rows: [], me: null, as_of: 1800000000 } });
+        return route.fallback();
+      });
+      await page.goto(USER_ORIGIN + '/games/steady-catch');
+      const start = page.locator('.start-panel .primary');
+      await expect(start).toBeEnabled();
+      await expect(start).toContainText('9,876.125');
+      for (const [width, height] of [
+        [320, 844],
+        [568, 320],
+        [981, 640],
+      ]) {
+        await withEnlargedView(page, width, 'both', async () => {
+          await page.setViewportSize({ width, height });
+          await start.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await expect(start).toBeInViewport({ ratio: 1 });
+          await expectWholeWords(start, '[A-Za-z]{3,}|开始接住|积分');
+          const errors = await page.locator('.game-column').evaluate((el) => {
+            const outside: string[] = [];
+            for (const item of el.querySelectorAll(
+              '.hud,.overlay,.start-panel h1,.start-rules b,.primary,.ability,.move-button',
+            )) {
+              const r = item.getBoundingClientRect();
+              if (
+                r.left < -1 ||
+                r.right > innerWidth + 1 ||
+                item.scrollWidth > item.clientWidth + 1 ||
+                (item.matches('button') && (r.width < 40 || r.height > innerHeight))
+              )
+                outside.push(item.className);
+            }
+            return outside;
+          });
+          expect(errors).toEqual([]);
+        });
+      }
+    },
+  );
+}
+
 for (const theme of ['light', 'dark']) {
   test('catch layout, keyboard and pause in ' + theme, async ({ page }) => {
     const errors = collectConsoleViolations(page);
@@ -104,6 +161,31 @@ for (const theme of ['light', 'dark']) {
     await page.keyboard.down('ArrowRight');
     await expect.poll(() => writes.some((w) => w.action === 'advance')).toBe(true);
     await page.keyboard.up('ArrowRight');
+    for (const [width, height] of [
+      [390, 844],
+      [568, 320],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const top =
+              document.querySelector('.nb-user-header')?.getBoundingClientRect().bottom ?? 0;
+            return Array.from(
+              document.querySelectorAll('.stage canvas,.pause-button,.move-button,.ability'),
+            ).every((item) => {
+              const r = item.getBoundingClientRect();
+              return (
+                r.width > 0 &&
+                r.top >= top - 1 &&
+                r.bottom <= innerHeight + 1 &&
+                item.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+              );
+            });
+          }),
+        )
+        .toBe(true);
+    }
     await page.getByRole('button', { name: 'Pause game', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Keep catching', exact: true })).toBeVisible();
     await expect.poll(() => state.status).toBe('paused');

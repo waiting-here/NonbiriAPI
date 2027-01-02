@@ -51,6 +51,7 @@
 .charity-source-browser__source-list,
 .charity-source-browser__key-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--nb-space-3);
   min-width: 0;
@@ -142,6 +143,7 @@
 
 .charity-source-browser__key {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   padding: var(--nb-space-4);
 }
@@ -158,6 +160,13 @@
 .charity-source-browser__handling {
   align-items: center;
   flex-wrap: wrap;
+}
+
+.charity-source-browser__handling > *,
+.charity-source-browser__key-heading > .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .charity-source-browser__limits {
@@ -198,6 +207,20 @@
   align-items: stretch;
 }
 
+.charity-source-browser__actions > .nb-btn:lang(zh) {
+  word-break: keep-all;
+}
+
+.charity-source-browser__header > .nb-btn,
+.charity-source-browser__keys-header > .nb-btn,
+.charity-source-browser__missing > .nb-btn,
+.charity-source-browser__actions > .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .charity-source-browser__missing {
   display: grid;
   align-content: start;
@@ -212,8 +235,9 @@
   margin: 0;
 }
 
-@media (width <= 48rem) {
-  .charity-source-browser__header {
+@container charity-source (width <= 48rem) {
+  .charity-source-browser__header,
+  .charity-source-browser__keys-header {
     align-items: stretch;
     flex-direction: column;
   }
@@ -224,12 +248,11 @@
   }
 }
 
-@media (width <= 32rem) {
+@container charity-source (width <= 32rem) {
   .charity-source-browser__source-counts {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .charity-source-browser__keys-header,
   .charity-source-browser__key-heading,
   .charity-source-browser__handling {
     flex-direction: column;
@@ -241,5 +264,37 @@
 
   .charity-source-browser__actions :is(.btn, .nb-btn) {
     width: 100%;
+  }
+}
+
+@container (width < 14rem) {
+  .card.charity-source-browser {
+    padding-inline: 3%;
+  }
+}
+@container charity-source (width < 14rem) {
+  .charity-source-browser__key {
+    padding-inline: 4%;
+  }
+  .charity-source-browser__key-heading > div {
+    max-width: 100%;
+  }
+  .charity-source-browser__actions > .nb-btn,
+  .charity-source-browser__key-heading :is(h4, p) {
+    font-size: min(1em, 14px);
+  }
+  .charity-source-browser__key-heading > .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 12px);
+  }
+  .charity-source-browser__source-button {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4%;
+    font-size: min(1rem, 16px);
+  }
+  .charity-source-browser__source-heading {
+    overflow-wrap: anywhere;
+  }
+  .charity-source-browser__source-counts dt {
+    font-size: min(0.8rem, 16px);
   }
 }

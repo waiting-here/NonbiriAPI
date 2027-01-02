@@ -78,11 +78,15 @@ func (repository *Repository) exportManagement(ctx context.Context, reader logRe
 	if err != nil {
 		return nil, err
 	}
-	query, args, err := listPredicates(ctx, reader, scope, now, normalized, listCursor{})
+	where, args, err := listPredicates(ctx, reader, scope, now, normalized, listCursor{})
 	if err != nil {
 		return nil, err
 	}
-	query = logExportQuery(commonListColumns+`,`+callerIdentityColumns+`,l.user_id`, callerIdentityJoin, query)
+	source, err := selectLogIDs(ctx, reader, where, args)
+	if err != nil {
+		return nil, err
+	}
+	query := logExportQuery(commonListColumns+`,`+callerIdentityColumns+`,l.user_id`, callerIdentityJoin, source)
 	args = append(args, maxExportRows+1)
 	finishRows := observeLogRead(ctx, "rows")
 	defer func() { finishRows(resultErr) }()

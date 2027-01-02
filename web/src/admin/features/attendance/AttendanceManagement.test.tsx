@@ -52,6 +52,43 @@ it('can extend a sign-in event to cover the last reward before submitting', asyn
   await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
   expect(api.save.mock.calls[0][0].tiers[0].days).toBe(14);
 });
+it('keeps sign-in edits on the added milestone and a safe neighbor after removal', async () => {
+  const { view, dialog } = await openNew();
+  const form = within(dialog);
+  const days = () => form.getAllByLabelText('Required days');
+  const quantities = () => form.getAllByLabelText('Quantity');
+  const add = form.getByRole('button', { name: 'Add milestone' });
+  add.focus();
+  await view.user.keyboard('{Enter}');
+  expect(days()[1]).toHaveFocus();
+  fireEvent.change(days()[1], { target: { value: '5' } });
+  fireEvent.change(quantities()[1], { target: { value: '17.125' } });
+  await view.user.click(add);
+  expect(days()[2]).toHaveFocus();
+  await view.user.click(form.getAllByRole('button', { name: 'Remove milestone' })[2]);
+  expect(days()[1].closest('.attendance-editor__tier')).toHaveFocus();
+  await view.user.keyboard('{Enter}');
+  expect(api.save).not.toHaveBeenCalled();
+  expect(days()).toHaveLength(2);
+  await view.user.click(form.getAllByRole('button', { name: 'Remove milestone' })[0]);
+  expect(days()[0].closest('.attendance-editor__tier')).toHaveFocus();
+  expect(days()[0]).toHaveValue(5);
+  expect(quantities()[0]).toHaveValue('17.125');
+  await view.user.click(form.getByRole('button', { name: 'Add reward' }));
+  expect(quantities()[1]).toHaveFocus();
+  await view.user.click(form.getByRole('button', { name: 'Save activity' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+  expect(api.save.mock.calls[0][0].tiers).toMatchObject([
+    {
+      days: 5,
+      rewards: [
+        { asset: 'general', quantity: '17.125' },
+        { asset: 'game', quantity: '1' },
+      ],
+    },
+  ]);
+});
+
 it('preserves configuration after a server refusal and sends the corrected draft', async () => {
   api.save.mockRejectedValueOnce(
     new ApiError('invalid_request', 'The date range must cover the largest milestone.', 400),
@@ -286,6 +323,7 @@ it('requests active periods on the main view with a history link, and supports e
         ),
         page: Number(pageNum),
         total: 25,
+        timezone_offset_minutes: -210,
       };
     }
     return attendancePage([active]);
@@ -300,7 +338,7 @@ it('requests active periods on the main view with a history link, and supports e
   );
   activeView.queryClient.setQueryData(['admin', 'session'], attendanceAdmin);
   expect(await screen.findByRole('region', { name: 'Current period' })).toBeVisible();
-  expect(api.list).toHaveBeenCalledWith(true, '1', 20, expect.anything(), 'active');
+  expect(api.list).toHaveBeenCalledWith('admin', '1', 20, expect.anything(), 'active');
   expect(screen.getByRole('link', { name: 'Ended periods' })).toHaveAttribute(
     'href',
     '/activities/attendance/history',
@@ -323,7 +361,10 @@ it('requests active periods on the main view with a history link, and supports e
     '/activities#attendance',
   );
   expect(await screen.findByText('Summer archive')).toBeVisible();
-  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+  expect(api.list).toHaveBeenLastCalledWith('admin', '2', 20, expect.anything(), 'ended');
+  const date = screen.getByText('2026-11-03', { selector: 'time' });
+  expect(date).toHaveAttribute('datetime', '2026-11-03');
+  expect(date.parentElement).toHaveTextContent('Site date: 2026-11-03 (UTC-03:30)');
 
   await historyView.user.click(screen.getByRole('button', { name: 'View details' }));
   const detail = await screen.findByRole('dialog', { name: 'Summer archive' });
@@ -332,10 +373,11 @@ it('requests active periods on the main view with a history link, and supports e
   await historyView.user.click(within(detail).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('Summer archive')).toBeVisible();
-  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+  expect(api.list).toHaveBeenLastCalledWith('admin', '2', 20, expect.anything(), 'ended');
 
   await historyView.user.click(screen.getByRole('button', { name: 'Copy as new period' }));
   const copyDialog = await screen.findByRole('dialog', { name: 'Create activity' });
+  expect(copyDialog).toHaveAccessibleDescription('Site date: 2026-11-03 (UTC-03:30)');
   expect(within(copyDialog).getByRole('textbox', { name: 'Activity title' })).toHaveValue(
     'Summer archive',
   );

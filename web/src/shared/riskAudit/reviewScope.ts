@@ -31,7 +31,14 @@ export const queryOptions = {
   staleTime: 0,
   refetchOnWindowFocus: false,
 } as const;
-export function useStamp() {
+
+export function useReviewTime() {
   const format = useDateTimeFormatter();
+  // When a range wraps, AM or PM belongs with the preceding time.
+  return (seconds: number) => format(seconds).replace(/ (?=[AP]M$)/, '\u00a0');
+}
+
+export function useStamp() {
+  const format = useReviewTime();
   return (n: number | null) => (n !== null && n > 0 ? format(n) : '—');
 }

@@ -11,7 +11,7 @@ for (const width of [1440, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.emulateMedia({ reducedMotion: width === 1440 ? 'no-preference' : 'reduce' });
     await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
     await mockPublicConfig(page, 'user');
     await mockRoleSession(page, 'user', 'user');
@@ -24,8 +24,23 @@ for (const width of [1440, 390]) {
     const workflow = serviceCopy();
     await page.goto(USER_ORIGIN + '/endpoints?connection_id=1');
     const add = page.getByRole('button', { name: c.addEntry, exact: true });
+    // Compare the first and last frames without relying on browser timing.
+    const hold = await page.addStyleTag({ content: '.nb-sheet { animation-play-state: paused; }' });
     await add.click();
     const sheet = servicePanel(page, 'en', true);
+    const staysClickable = await sheet.locator('.nb-sheet__close').evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const points = [0.16, 0.5, 0.84].map((fraction) => rect.left + rect.width * fraction);
+      const y = rect.top + rect.height / 2;
+      const hit = () => points.every((x) => button.contains(document.elementFromPoint(x, y)));
+      const initial = hit();
+      for (const animation of button.closest('.nb-sheet')!.getAnimations()) animation.finish();
+      return initial && hit();
+    });
+    await hold.evaluate((node) => {
+      node.parentNode?.removeChild(node);
+    });
+    expect(staysClickable).toBe(true);
     await sheet
       .getByLabel(services.serviceAddress, { exact: true })
       .fill('https://draft.example/v1');

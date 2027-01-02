@@ -1,4 +1,4 @@
-import { ApiError } from '@shared/query/http';
+import { ApiError, isAccountChanged, isStewardPermissionDenied } from '@shared/query/http';
 import { operationKey } from './api';
 import type {
   DiscoveryEvidence,
@@ -7,11 +7,13 @@ import type {
   DiscoveryTarget,
 } from './donationDiscovery';
 
-export type DiscoveryStatus = 'succeeded' | 'failed' | 'ineligible' | 'conflict' | 'superseded';
+export type DiscoveryStatus =
+  'succeeded' | 'failed' | 'ineligible' | 'conflict' | 'superseded' | 'unconfirmed';
 export interface DiscoveryResult extends DiscoveryRef {
   status: DiscoveryStatus;
   count?: string;
   reason?: DiscoveryEvidence['safe_class'];
+  observedAt?: number;
 }
 interface Transport {
   select: (donationID: string | null, cursor: string | null) => Promise<DiscoverySelection>;
@@ -48,7 +50,24 @@ export class DonationDiscoveryRun {
     }
   }
   stop() {
+    if (this.phase !== 'running' || this.stopped) return;
     this.stopped = true;
+    this.io.progress();
+  }
+  get stopping() {
+    return this.phase === 'running' && this.stopped;
+  }
+  get needsRequestKey() {
+    return this.current !== null && this.pending === null;
+  }
+  get awaitingResult() {
+    return this.pending?.revision !== undefined;
+  }
+  async skipResult() {
+    if (this.phase !== 'paused' || !this.error || !this.awaitingResult) return;
+    if (isAccountChanged(this.error) || isStewardPermissionDenied(this.error)) return;
+    this.finish('unconfirmed');
+    await this.resume();
   }
   private finish(status: DiscoveryStatus, evidence?: DiscoveryEvidence) {
     if (!this.pending) return;
@@ -57,6 +76,7 @@ export class DonationDiscoveryRun {
       status,
       count: evidence?.count ?? undefined,
       reason: evidence?.safe_class,
+      observedAt: evidence?.observed_at ?? undefined,
     };
     if (this.results.length === 100) this.results.shift();
     this.results.push(result);
@@ -69,7 +89,13 @@ export class DonationDiscoveryRun {
     this.io.progress();
   }
   async resume() {
-    if (this.running || this.phase === 'done') return;
+    if (
+      this.running ||
+      this.phase === 'done' ||
+      isAccountChanged(this.error) ||
+      isStewardPermissionDenied(this.error)
+    )
+      return;
     this.running = true;
     this.stopped = false;
     this.error = null;
@@ -81,10 +107,7 @@ export class DonationDiscoveryRun {
         this.io.guard();
         if (!this.pending) {
           if (this.queue.length === 0) {
-            if (this.selectionDone) {
-              this.phase = 'done';
-              break;
-            }
+            if (this.selectionDone) break;
             const page = await this.io.select(this.target.donation_id, this.cursor);
             this.io.guard();
             if (page.next_cursor !== null && page.next_cursor === this.cursor)
@@ -96,10 +119,12 @@ export class DonationDiscoveryRun {
             this.io.progress();
             continue;
           }
-          this.pending = { item: this.queue.shift()!, key: operationKey() };
+          // Keep the selection intact if the browser cannot create a request ID.
+          this.current = this.queue[0]!;
+          this.pending = { item: this.current, key: operationKey() };
+          this.queue.shift();
           polls = 0;
         }
-        this.current = this.pending.item;
         this.io.progress();
         try {
           if (!this.pending.revision) {
@@ -113,7 +138,7 @@ export class DonationDiscoveryRun {
           if (evidence.revision !== this.pending.revision) this.finish('superseded');
           else if (evidence.state === 'succeeded') this.finish('succeeded', evidence);
           else if (evidence.state === 'failed') this.finish('failed', evidence);
-          else {
+          else if (!this.stopped) {
             if (++polls >= 60)
               throw new ApiError(
                 'discovery_pending',
@@ -123,6 +148,11 @@ export class DonationDiscoveryRun {
             await this.io.wait();
           }
         } catch (error) {
+          // The read rechecks eligibility. Its rejection cannot tell us whether
+          // the accepted operation reached the provider. Preserve the revision.
+          // A stale account rejects the whole selection. The session notice
+          // may not have unmounted this control before the next iteration.
+          if (this.awaitingResult || isAccountChanged(error)) throw error;
           if (error instanceof ApiError && error.code === 'resource_locked')
             this.finish('ineligible');
           else if (error instanceof ApiError && error.status === 409) this.finish('conflict');
@@ -130,6 +160,9 @@ export class DonationDiscoveryRun {
           else throw error;
         }
       }
+      // A stop prevents further work, but the in-flight read may have settled
+      // the last key. An unread selection page still needs a resume.
+      if (this.selectionDone && !this.pending && this.queue.length === 0) this.phase = 'done';
     } catch (error) {
       this.error = error;
     } finally {

@@ -1,15 +1,24 @@
-import { setControlChecked } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
+  assertReadablePlaceholder,
   installURLPersistenceObserver,
   mockPublicConfig,
   mockRoleSession,
 } from './support';
-import { MFA_FIXTURE_SECRET, mockAccountMfa } from '../fixtures/mfa';
+import { MFA_FIXTURE_SECRET, MFA_FIXTURE_SESSION, mockAccountMfa } from '../fixtures/mfa';
 import { managedUserFixture } from '../fixtures/managedUsers';
 import en from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import zh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
@@ -48,7 +57,14 @@ for (const width of [1440, 390])
       await expect(
         page.getByRole('button', { name: copy.confirmSetup, exact: true }),
       ).toBeInViewport({ ratio: 1 });
-      await page.getByText(copy.manualKey, { exact: true }).click();
+      if (language === 'zh' && width === 390) {
+        await withEnlargedView(page, 320, 'text', async () => {
+          const summary = page.locator('.mfa-setup summary');
+          await expectControlsInFrame(summary, '.mfa-setup');
+          await expectSingleLineActions(summary.locator('strong'));
+        });
+      }
+      await clickDisclosure(page.getByText(copy.manualKey, { exact: true }));
       await expect(page.getByLabel(copy.setupKey, { exact: true })).toHaveValue(MFA_FIXTURE_SECRET);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -76,10 +92,35 @@ for (const width of [1440, 390])
           .filter((write) => write.path.endsWith('/confirm'))
           .map((write) => write.code),
       ).toEqual(['000000', '123456']);
+      expect(fixture.sessionChecks).not.toContain(false);
       await assertNoSensitiveBrowserPersistence(page, [MFA_FIXTURE_SECRET]);
       expect(errors).toEqual([]);
     });
   }
+
+test('a missing login check stops enrollment until the user reloads', async ({ page }) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const fixture = await mockAccountMfa(page, { required: true });
+  await page.route(
+    USER_ORIGIN + '/api/session',
+    (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: { code: 'mfa_required', message: 'Authenticator required.' } },
+      }),
+    { times: 1 },
+  );
+  await page.goto(USER_ORIGIN + '/account');
+  await expect(page.getByRole('alert')).toContainText(en.common.checkAccountBeforeRetry);
+  await expect(page.getByRole('img', { name: en.mfa.qrLabel })).toHaveCount(0);
+  expect(fixture.sessionChecks).toEqual([]);
+  await page.getByRole('button', { name: en.common.reload, exact: true }).click();
+  await expect(page.getByRole('img', { name: en.mfa.qrLabel })).toBeVisible();
+  expect(fixture.sessionChecks).toContain(true);
+  expect(fixture.sessionChecks).not.toContain(false);
+  expect(fixture.writes.map((write) => write.path)).toEqual(['/api/auth/mfa/setup']);
+});
 
 for (const required of [false, true]) {
   test(`large text keeps authenticator setup square and readable (required=${required})`, async ({
@@ -108,6 +149,9 @@ for (const required of [false, true]) {
             .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
         );
       expect.soft(overflow).toEqual([]);
+      await withEnlargedView(page, 390, 'page', async () => {
+        await expectWholeWords(enable);
+      });
       await enable.click();
     }
     const qr = page.getByRole('img', { name: en.mfa.qrLabel });
@@ -115,8 +159,29 @@ for (const required of [false, true]) {
     await expect.poll(() => qr.evaluate((el) => (el as HTMLCanvasElement).width)).toBe(224);
     const confirm = page.getByRole('button', { name: en.mfa.confirmSetup, exact: true });
     await expect(confirm).toBeVisible();
-    for (const width of [320, 305, 390, 568]) {
+    for (const width of [320, 305, 390, 568, 641]) {
       await page.setViewportSize({ width, height: 740 });
+      if (required) {
+        const languages = page.locator('.nb-public-shell__actions .lang-switcher');
+        const labels = await languages.evaluate((group) => {
+          const frame = group.getBoundingClientRect();
+          return Array.from(group.querySelectorAll('button'), (button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const box = button.getBoundingClientRect();
+            return {
+              text: button.textContent,
+              lines: new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)))
+                .size,
+              inside: box.left >= frame.left && box.right <= frame.right && box.right <= innerWidth,
+            };
+          });
+        });
+        expect.soft(labels, String(width)).toEqual([
+          { text: '中文', lines: 1, inside: true },
+          { text: 'EN', lines: 1, inside: true },
+        ]);
+      }
       const metrics = await qr.evaluate((el) => {
         const rect = el.getBoundingClientRect();
         const frame = el.closest('[role="alertdialog"], .mfa-challenge')!;
@@ -148,6 +213,71 @@ for (const required of [false, true]) {
   });
 }
 
+for (const outcome of ['recover', 'leave', 'denied'] as const) {
+  test(`retry authenticator status without repeating account actions (${outcome})`, async ({
+    page,
+  }) => {
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    const fixture = await mockAccountMfa(page);
+    const requests: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(USER_ORIGIN + '/api/auth/mfa', async (route) => {
+      const req = route.request();
+      requests.push(req.method());
+      expect(req.headers()['x-mfa-session']).toBe(MFA_FIXTURE_SESSION);
+      if (requests.length === 2) await gate;
+      if (requests.length > 2) {
+        if (outcome !== 'denied') return route.fallback();
+        return route.fulfill({
+          status: 403,
+          json: { error: { code: 'forbidden', message: 'Access denied.' } },
+        });
+      }
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: 'rate_limited', message: 'Try again soon.' } },
+      });
+    });
+    await page.goto(USER_ORIGIN + '/account');
+    const panel = page.locator('.mfa-stack');
+    const retry = panel.getByRole('button', { name: en.common.retry });
+    const other = page.locator('.account-profile .core-copy-value button');
+    await expect(other).toBeVisible();
+    await expect(panel.getByRole('alert')).toBeVisible();
+    try {
+      await retry.press('Enter');
+      await expect(retry).toHaveAttribute('aria-busy', 'true');
+      await expect(retry).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await expect.poll(() => requests.length).toBe(2);
+    } finally {
+      release();
+    }
+    await expect(retry).toBeEnabled();
+    await expect(retry).toBeFocused();
+    if (outcome === 'leave') {
+      await other.focus();
+      await retry.dispatchEvent('click');
+    } else {
+      await retry.press('Enter');
+    }
+    await expect(retry).toHaveCount(0);
+    if (outcome === 'denied') {
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(panel.getByRole('button')).toHaveCount(0);
+    } else {
+      await expect(panel.getByRole('button', { name: en.mfa.enable })).toBeVisible();
+    }
+    const title = page.getByRole('heading', { name: en.mfa.accountTitle, exact: true });
+    await expect(outcome === 'leave' ? other : title).toBeFocused();
+    expect(requests).toEqual(['GET', 'GET', 'GET']);
+    expect(fixture.writes).toEqual([]);
+  });
+}
+
 test('optional account enables and disables an authenticator with a new code', async ({ page }) => {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
@@ -165,6 +295,7 @@ test('optional account enables and disables an authenticator with a new code', a
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: en.mfa.enable, exact: true })).toBeVisible();
   expect(fixture.state.enrolled).toBe(false);
+  expect(fixture.sessionChecks).not.toContain(false);
 });
 
 test('expiry preserves the announcement editor and never replays a write', async ({ page }) => {
@@ -225,6 +356,7 @@ test('expiry preserves the announcement editor and never replays a write', async
   await expect(input).toHaveValue('Keep this edited title');
   await expect(input).toHaveAttribute('data-kept-input', 'same');
   expect(writes).toBe(1);
+  expect(fixture.sessionChecks).not.toContain(false);
 });
 
 test('administrator reset requires confirmation and fresh elevation', async ({ page }) => {
@@ -270,6 +402,11 @@ test('administrator reset requires confirmation and fresh elevation', async ({ p
   await dialog
     .getByLabel(en.management.users.elevatedPassword, { exact: true })
     .fill('synthetic-password');
+  await page.keyboard.press('Control+k');
+  await expect(
+    dialog.getByLabel(en.management.users.elevatedPassword, { exact: true }),
+  ).toBeFocused();
+  await expect(page.locator('#admin-navigation.is-open')).toHaveCount(0);
   const directory = process.env.NONBIRI_VISUAL_DIR;
   if (directory) {
     await mkdir(directory, { recursive: true });
@@ -341,6 +478,24 @@ test('administrator level requirements default off and save independently', asyn
     page.getByRole('switch', { name: 'Require authenticator for L6', exact: true }),
     true,
   );
+  for (const [width, mode] of [
+    [320, 'text'],
+    [1152, 'text'],
+    [1140, 'page'],
+  ] as const) {
+    await withEnlargedView(page, width, mode, async () => {
+      const item = page.locator('.nb-setting.is-dirty');
+      await expectControlsInFrame(
+        item.locator('.nb-toggle, .nb-setting__metadata, .nb-badge, summary, button'),
+        '.nb-setting',
+      );
+      await expectWholeWords(item.locator('.nb-toggle, .nb-setting__metadata'));
+      const group = page.getByRole('combobox', { name: 'Setting groups', exact: true });
+      await expect(group).toHaveValue('access');
+      await assertReadableSelection(group);
+      await assertReadablePlaceholder(page.locator('input.settings-search'));
+    });
+  }
   await page.getByRole('button', { name: 'Save all changes', exact: true }).click();
   expect(saved).toBeUndefined();
   await page

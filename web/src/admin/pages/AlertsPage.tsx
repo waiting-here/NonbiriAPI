@@ -16,6 +16,7 @@ import {
   Fold,
   StatusBadge,
   Note,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { HeaderCapacitySummary } from '@shared/observability/HeaderCapacitySummary';
 import { resumeRetention } from '../features/operations/maintenance';
@@ -32,6 +33,7 @@ import {
 import { ATTEMPT_SEQ_PARAM } from '@shared/components/log/managementFailures';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { TimeZoneLabel } from '@shared/components/TimeZoneLabel';
 import { useDisplayTimeContext } from '@shared/components/timeContextValue';
 import { fixedOffsetZone } from '@shared/time';
 import { useAdminSession } from '../data';
@@ -742,7 +744,7 @@ export function AlertsPage() {
       )}
       <InspectionWorkspace
         selected={focusedID}
-        title={copy.details + ' #' + focusedID}
+        title={<span className="nb-sheet__record-title">{copy.details + ' #' + focusedID}</span>}
         closeLabel={copy.close}
         onClose={() => focusAlert(null)}
         navigation={
@@ -1054,39 +1056,40 @@ export function AlertsPage() {
                 <>
                   <Field size="short" label={t('admin.alerts.filterResolved')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={resolved}
                         onChange={(event) =>
                           selectResolved(event.target.value as AdminAlertResolvedFilter)
                         }
-                      >
-                        <option value="false">{t('admin.alerts.open')}</option>
-                        <option value="true">{t('admin.alerts.resolvedValue')}</option>
-                        <option value="all">{t('common.all')}</option>
-                      </select>
+                        options={[
+                          { value: 'false', label: t('admin.alerts.open') },
+                          { value: 'true', label: t('admin.alerts.resolvedValue') },
+                          { value: 'all', label: t('common.all') },
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('admin.alerts.filterKind')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={kind}
                         onChange={(event) => selectKind(event.target.value)}
-                      >
-                        <option value="all">{t('common.all')}</option>
-                        {kindGroups.map((group) => (
-                          <optgroup key={group.label} label={group.label}>
-                            {group.kinds.map((value) => (
-                              <option key={value} value={value}>
-                                {value === 'forward_error'
+                        options={[
+                          { value: 'all', label: t('common.all') },
+                          ...kindGroups.map((group) => ({
+                            label: group.label,
+                            options: group.kinds.map((value) => ({
+                              value,
+                              label:
+                                value === 'forward_error'
                                   ? t('admin.alerts.filterForwardErrorsAndReturns')
-                                  : kindLabels[value]}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
+                                  : kindLabels[value],
+                            })),
+                          })),
+                        ]}
+                      />
                     )}
                   </Field>
                 </>
@@ -1102,9 +1105,11 @@ export function AlertsPage() {
               </Button>
             ) : null}
             <p className="field-help time-context-notice" role="status">
-              {timeContext.mode === 'site' && timeContext.offset_minutes !== null
-                ? t('common.time.zone', { zone: fixedOffsetZone(timeContext.offset_minutes) })
-                : t('common.time.siteUnavailable')}
+              {timeContext.mode === 'site' && timeContext.offset_minutes !== null ? (
+                <TimeZoneLabel zone={fixedOffsetZone(timeContext.offset_minutes)} />
+              ) : (
+                t('common.time.siteUnavailable')
+              )}
             </p>
           </div>
           {bulk.error && !isAuthorityError(bulk.error) ? <ErrorState error={bulk.error} /> : null}

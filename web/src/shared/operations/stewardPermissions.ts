@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { decoded, idempotentOptions } from './api';
 import { boolean, decimal, decimalID, invalidResponse, oneOf, record } from './wire';
 import type { ManagementRole } from './managedUsers';
@@ -125,8 +126,7 @@ export function hasStewardPermission(
   user: { effective_level: number; steward_permissions?: StewardPermissions } | null | undefined,
   key: StewardPermission,
 ): boolean {
-  if (!user || user.effective_level < 5 || !Object.hasOwn(STEWARD_PERMISSION_DEFAULTS, key))
-    return false;
+  if (!user || user.effective_level < 5 || !hasOwn(STEWARD_PERMISSION_DEFAULTS, key)) return false;
   if (user.effective_level === 6) return true;
   return (user.steward_permissions ?? defaultStewardPermissions(5)).permissions[key];
 }

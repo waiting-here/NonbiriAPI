@@ -67,6 +67,7 @@ export function DashboardPage() {
   const { t } = useTranslation();
   const session = useAdminSession();
   const account = session.data?.admin.username ?? '';
+  const scope = account ? 'admin:' + account : '';
   const usage = useQuery({ queryKey: adminCoreKeys.usage, queryFn: getAdminUsage, retry: false });
   const activity = useQuery({
     queryKey: adminCoreKeys.activity(null),
@@ -93,7 +94,7 @@ export function DashboardPage() {
   });
   // Shares the sidebar badge's cache entry, so the count needs no extra request.
   const donations = useQuery({
-    queryKey: charityKeys.badge('admin', account),
+    queryKey: charityKeys.badge('admin', scope),
     queryFn: ({ signal }) => getDonationBadge('admin', signal),
     enabled: Boolean(account) && !session.error,
     retry: false,
@@ -110,7 +111,7 @@ export function DashboardPage() {
     },
   ];
   const alerts = useAdminAlertPage(
-    account ? 'admin:' + account : undefined,
+    scope || undefined,
     'false',
     '1',
     20,

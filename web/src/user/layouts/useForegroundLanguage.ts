@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
-import { apiFetch } from '@shared/query/http';
+import { apiFetch, isApiError } from '@shared/query/http';
 import {
   bestForegroundClock,
   foregroundClockLifetime,
@@ -14,8 +14,13 @@ export function useForegroundLanguage(
   language: string | undefined,
   clock: ForegroundClockSample | undefined,
   pathname: string,
+  login?: string,
 ) {
   const ready = Boolean(clock);
+  const lastCheck = useRef(-Infinity);
+  useEffect(() => {
+    lastCheck.current = -Infinity;
+  }, [account, login]);
   const lastProbe = useRef<ForegroundClockSample | undefined>(undefined);
   const displayTime = useEffectEvent(async (displayedMS: number, signal: AbortSignal) => {
     if (!clock) return;
@@ -64,8 +69,24 @@ export function useForegroundLanguage(
           signal: request.signal,
         });
         if (controller === request) pending = false;
-      } catch {
-        // A reconnect can calibrate the original display or resend its frozen timestamp.
+      } catch (error) {
+        // A bare clock denial or profile conflict can also come from an intermediary.
+        // Confirm against the displayed account without adopting another tab's login.
+        if (
+          !request.signal.aborted &&
+          isApiError(error) &&
+          (error.status === 401 || (error.status === 409 && error.code === 'conflict')) &&
+          performance.now() - lastCheck.current >= 15_000
+        ) {
+          lastCheck.current = performance.now();
+          await apiFetch('/api/me', {
+            headers: { 'X-Expected-User-ID': account },
+            signal: request.signal,
+          }).catch(() => {
+            // Session challenges handle confirmed denials. A reconnect can still
+            // retry a transient failure using the original display time.
+          });
+        }
       } finally {
         if (controller === request) controller = undefined;
       }
@@ -105,5 +126,5 @@ export function useForegroundLanguage(
       window.removeEventListener('blur', leave);
       window.removeEventListener('online', send);
     };
-  }, [account, language, ready, pathname]);
+  }, [account, language, ready, pathname, login]);
 }

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Fold } from '@shared/components/ui';
+import { Fold, WrappingSelect } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useId } from 'react';
 import { parameterLabel, usePictureBookText } from './copy';
@@ -92,21 +92,22 @@ function ParameterField({
         </span>
       </label>
       {rule.enum ? (
-        <select
+        <WrappingSelect
           {...info}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           required={rule.required}
-        >
-          {!rule.required || value === '' ? (
-            <option value="">{t('使用默认值', 'Use default')}</option>
-          ) : null}
-          {rule.enum.map((option, index) => (
-            <option key={index} value={String(option)}>
-              {String(option)}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(!rule.required || value === ''
+              ? [{ value: '', label: t('使用默认值', 'Use default') }]
+              : []),
+            ...rule.enum.map((option, index) => ({
+              key: String(index),
+              value: String(option),
+              label: String(option),
+            })),
+          ]}
+        />
       ) : rule.key === 'prompt' || rule.key === 'negative_prompt' ? (
         <textarea
           {...info}

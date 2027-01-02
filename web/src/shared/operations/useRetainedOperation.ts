@@ -11,6 +11,7 @@ import {
 } from '@shared/charityManagement';
 import {
   ApiError,
+  isAccountChanged,
   isForbidden,
   isStewardPermissionDenied,
   isUnauthorized,
@@ -313,6 +314,11 @@ export function useRetainedOperation<TVariables, TResult>(
       if (isStationSessionChanged(error) || !current(input)) return;
       const unknown = input.dispatched && responseOutcomeUnknown(error);
       if (!unknown) identities.current.delete(signature(input));
+      if (isAccountChanged(error)) {
+        // No request for the previous account can be reconciled under this session.
+        setOutcome('failed');
+        return;
+      }
       setOutcome(
         unknown ? 'unknown' : input.dispatched && conflictOrUnknown(error) ? 'conflict' : 'failed',
       );

@@ -1,22 +1,25 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/overlayBehavior';
+import { useStationDrawer } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { gameAccount } from '@shared/query/gameAccount';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
 import { Brand, useBrandFavicon } from '@shared/components/Brand';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
-import { ErrorState, LoadingState, NoticePage, PageFooter } from '@shared/components/States';
+import { SignOutWarning } from '@shared/components/SignOutWarning';
+import { AuthRequired, LoadingState, NoticePage, PageFooter } from '@shared/components/States';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import {
-  apiFetch,
+  apiSignOut,
   isApiError,
   isMfaRequired,
   isNotFoundError,
@@ -25,9 +28,11 @@ import {
 import { ThemeToggle } from '@shared/theme/ThemeToggle';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { routePath } from '@shared/routing/routeRegistry';
+import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 
 import { useUserSession } from '../data';
+import { useVisibilitySettings, VisibilitySettings } from '../games/common/useProfileVisibility';
 import {
   captureStationSession,
   clearManagementSession,
@@ -49,10 +54,21 @@ import '../components/shell-banners.css';
 import type { SupportedLanguage } from '@shared/i18n';
 import { getMe, patchLanguage } from '../features/core/api';
 import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
+import { isPublicReadingPage, USER_PRIVACY_PATH, USER_TERMS_PATH } from '../publicReading';
 import { useForegroundLanguage } from './useForegroundLanguage';
+import { DirectoryVisit, useDirectoryVisit } from '../components/directoryNavigation';
+import {
+  AttendanceArrival,
+  useActivityNavigation,
+  GachaVisit,
+  useGachaNavigation,
+} from '../components/activityNavigation';
 import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
 
 const DiscordAccessNotice = lazy(() => import('./DiscordAccessNotice'));
+const SignedOutHome = lazy(async () => ({
+  default: (await import('../pages/HomePage')).SignedOutHome,
+}));
 
 function SignedInLanguageControl({
   accountId,
@@ -101,20 +117,10 @@ function SignedInLanguageControl({
   return <LanguageSwitcher save={save} savedLanguage={savedLanguage} />;
 }
 
+const USER_HOME_PATH = routePath('user', 'home');
 const USER_ACCOUNT_PATH = routePath('user', 'account');
-const USER_PRIVACY_PATH = routePath('user', 'privacy');
-const USER_TERMS_PATH = routePath('user', 'terms');
 const USER_REPORT_PATH = routePath('user', 'credential-report');
 const USER_ANNOUNCEMENTS_PATH = routePath('user', 'announcements');
-const USER_MAINTENANCE_PATH = routePath('user', 'maintenance');
-const USER_REGISTRATION_CLOSED_PATH = routePath('user', 'registration-closed');
-const USER_PUBLIC_SHELL_PATHS = new Set([
-  USER_PRIVACY_PATH,
-  USER_TERMS_PATH,
-  USER_MAINTENANCE_PATH,
-  USER_REGISTRATION_CLOSED_PATH,
-  USER_REPORT_PATH,
-]);
 
 // The public report can be edited while the first session request is still pending.
 function CredentialReportOutlet({ account }: { account: string | null | undefined }) {
@@ -122,7 +128,20 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
   if (account !== undefined && account !== draft.account) {
     setDraft({ account, revision: draft.account === undefined ? 0 : draft.revision + 1 });
   }
-  return <Outlet key={draft.revision} />;
+  return <Outlet key={draft.revision} context={draft.account} />;
+}
+
+function AccountOutlet({ inGacha }: { inGacha: boolean }) {
+  const activity = useDirectoryVisit('activities');
+  const game = useDirectoryVisit('games');
+  const visit = useGachaNavigation(inGacha);
+  return (
+    <GachaVisit.Provider value={visit}>
+      <DirectoryVisit.Provider value={activity ?? game}>
+        <Outlet />
+      </DirectoryVisit.Provider>
+    </GachaVisit.Provider>
+  );
 }
 
 export function UserLayout() {
@@ -133,17 +152,17 @@ export function UserLayout() {
   const navigate = useNavigate();
   const [logoutRequested, setLogoutRequested] = useState(false);
   const session = useUserSession(!logoutRequested);
+  const visibility = useVisibilitySettings();
   const config = usePublicConfig();
   const siteName = config.data?.siteName || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const navRef = useRef<HTMLElement>(null);
+  const { menuOpen, setMenuOpen, menuButtonRef, followNavigation, navRef, closeMenu, drawerProps } =
+    useStationDrawer();
   // Logout is a local station boundary. Keep the shell closed even if the
   // server response is delayed or the request fails, so stale session data
   // cannot briefly re-open the old account.
   const logout = useMutation({
-    mutationFn: () => apiFetch<void>('/api/auth/logout', { method: 'POST' }),
+    mutationFn: () => apiSignOut('user'),
     onMutate: () => {
       setLogoutRequested(true);
       clearManagementSession(queryClient, 'steward');
@@ -159,20 +178,8 @@ export function UserLayout() {
 
   useBrandFavicon(siteLogoURL);
 
-  const restoreMenuFocus = useCallback(() => {
-    // The menu button is intentionally hidden on desktop. Only restore focus
-    // when the drawer can actually be opened, otherwise a desktop navigation
-    // click would move focus to an invisible control.
-    const trigger = menuButtonRef.current;
-    if (trigger && getComputedStyle(trigger).display !== 'none')
-      trigger.focus({ preventScroll: true });
-  }, []);
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    requestAnimationFrame(restoreMenuFocus);
-  }, [restoreMenuFocus]);
-
   const location = useLocation();
+  const attendance = useActivityNavigation();
   const currentGroup = activeUserNavGroup(location.pathname);
   const showCover = ['/', '/activities', '/games'].includes(location.pathname);
   // The OAuth re-authorization callback always returns to the configured
@@ -203,31 +210,25 @@ export function UserLayout() {
     if (hasElevated) navigate(USER_ACCOUNT_PATH, { replace: true });
   }, [location.pathname, navigate]);
 
-  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef);
-
-  useEffect(() => {
-    const trigger = menuButtonRef.current;
-    if (!menuOpen || !trigger) return;
-    const closeForDesktop = () => {
-      if (getComputedStyle(trigger).display === 'none') setMenuOpen(false);
-    };
-    closeForDesktop();
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(closeForDesktop);
-      observer.observe(trigger);
-      return () => observer.disconnect();
-    }
-    window.addEventListener('resize', closeForDesktop);
-    return () => window.removeEventListener('resize', closeForDesktop);
-  }, [menuOpen]);
-
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
+  const inGames = !!useMatch(routePath('user', 'games') + '/*');
+  const inHaven = !!useMatch(routePath('user', 'whale-haven'));
+  const reloadGames = useSyncExternalStore(gameAccount.subscribe, () =>
+    gameAccount.needsReload(profile?.id),
+  );
+  // The outlet remounts on login changes. Keep the original visit above it
+  // so a new player cannot receive welcome tickets just by replacing a cookie.
+  const inGacha = !!useMatch(routePath('user', 'gacha'));
+  const [gachaPlayer, setGachaPlayer] = useState(inGacha ? profile?.id : undefined);
+  if (!inGacha && gachaPlayer) setGachaPlayer(undefined);
+  if (inGacha && !gachaPlayer && profile) setGachaPlayer(profile.id);
   useForegroundLanguage(
     profile?.discord_access ? undefined : profile?.id,
     i18n.resolvedLanguage,
     session.data?.foregroundClock,
     location.pathname,
+    session.data?.mfaSession,
   );
   const accountLanguage =
     profile && !profile.discord_access ? (
@@ -264,7 +265,8 @@ export function UserLayout() {
   // unaffected and can toggle this off. The public-config query is already in
   // flight above, so this only takes effect once it resolves.
   const inMaintenance = config.data?.maintenanceMode === true;
-  const isStandalonePublicRoute = USER_PUBLIC_SHELL_PATHS.has(location.pathname);
+  const isStandalonePublicRoute =
+    isPublicReadingPage(location.pathname) || location.pathname === USER_REPORT_PATH;
   if (isStandalonePublicRoute) {
     // Public routes stay usable while the site shell loads. Legal pages
     // independently confirm whether the instance has published its own text.
@@ -279,39 +281,26 @@ export function UserLayout() {
       </PublicShell>
     );
   }
-  if (config.isPending && !config.data) {
+  if ((config.isPending || config.error) && !config.data) {
     return (
       <PublicShell languageControl={accountLanguage} siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <LoadingState />
-        </div>
-      </PublicShell>
-    );
-  }
-  if (config.error && !config.data) {
-    return (
-      <PublicShell languageControl={accountLanguage} siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <ErrorState error={config.error} onRetry={() => void config.refetch()} />
-        </div>
+        <StationReadState query={config} />
       </PublicShell>
     );
   }
   if (inMaintenance) {
     return (
       <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
-        <div className="nb-page nb-page--readable">
-          <NoticePage
-            titleKey="common.maintenanceTitle"
-            bodyKey="common.maintenanceBody"
-            icon="maintenance"
-          />
-        </div>
+        <NoticePage
+          titleKey="common.maintenanceTitle"
+          bodyKey="common.maintenanceBody"
+          icon="maintenance"
+        />
       </PublicShell>
     );
   }
 
-  if (!profile && isMfaRequired(session.error)) {
+  if (!logoutRequested && !profile && isApiError(session.error) && isMfaRequired(session.error)) {
     return (
       <PublicShell
         languageControl={accountLanguage}
@@ -321,6 +310,8 @@ export function UserLayout() {
       >
         <div className="mfa-challenge-page">
           <MfaChallenge
+            key={session.error.mfaSession}
+            sessionCheck={session.error.mfaSession}
             onSuccess={async () => {
               await session.refetch();
             }}
@@ -351,7 +342,7 @@ export function UserLayout() {
             state={profile.discord_access}
             refreshing={session.isFetching}
             error={session.error}
-            onRefresh={() => void session.refetch()}
+            onRefresh={() => void session.refetch({ cancelRefetch: false })}
             onSignOut={() => logout.mutate()}
           />
         </Suspense>
@@ -369,9 +360,9 @@ export function UserLayout() {
         <a className="skip-link" href="#main">
           {t('shell.skipToContent')}
         </a>
-        <header className="site-header user-header nb-user-header">
+        <header className="site-header user-header nb-user-header" ref={observeStationHeader}>
           <Brand
-            href={routePath('user', 'home')}
+            href={USER_HOME_PATH}
             siteName={siteName}
             siteLogoURL={siteLogoURL}
             className="brand"
@@ -379,6 +370,7 @@ export function UserLayout() {
           {signedIn ? (
             <button
               ref={menuButtonRef}
+              onBlur={followNavigation}
               type="button"
               className="nb-btn nb-btn--secondary mobile-menu-btn nb-menu-button"
               style={menuOpen ? { visibility: 'hidden' } : undefined}
@@ -392,6 +384,7 @@ export function UserLayout() {
           ) : null}
           <FocusScope contain={menuOpen}>
             <nav
+              onBlur={followNavigation}
               {...drawerProps}
               role={menuOpen ? 'dialog' : undefined}
               aria-modal={menuOpen || undefined}
@@ -492,17 +485,7 @@ export function UserLayout() {
         </header>
         <ActiveAppearanceBackdrop />
         {signedIn && showCover && <BackgroundViewButton key={'cover-' + location.key} cover />}
-        {logout.error ? (
-          <div className="shell-error nb-shell-status">
-            {isApiError(logout.error) ? (
-              <p className="field-error" role="alert">
-                {logout.error.message}
-              </p>
-            ) : (
-              <ErrorState error={logout.error} />
-            )}
-          </div>
-        ) : null}
+        {logout.error ? <SignOutWarning error={logout.error} /> : null}
         {signedIn && profile && !profile.is_banned ? (
           <ActiveDebugBanner key={profile.id} accountId={profile.id} />
         ) : null}
@@ -513,7 +496,60 @@ export function UserLayout() {
           {/* A same-tab account switch must remount every route-local form,
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>
-            <Outlet key={profile?.id ?? 'signed-out'} />
+            <VisibilitySettings.Provider value={visibility}>
+              {/* Route components subscribe to the session independently. After
+                  sign-out even a reconnect or Back must not reopen an account. */}
+              {logoutRequested ? (
+                logout.isPending ? (
+                  <LoadingState />
+                ) : location.pathname === USER_HOME_PATH ? (
+                  <Suspense fallback={<LoadingState />}>
+                    <SignedOutHome />
+                  </Suspense>
+                ) : (
+                  <AuthRequired station="user" />
+                )
+              ) : (inGames || inHaven) && profile && reloadGames ? (
+                <NoticePage
+                  titleKey="common.gachaAccountChanged"
+                  bodyKey="common.gameCheckAccount"
+                  icon="account"
+                  actions={
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--primary"
+                      onClick={() => window.location.reload()}
+                    >
+                      {t('common.reload')}
+                    </button>
+                  }
+                />
+              ) : inGacha && profile && gachaPlayer && gachaPlayer !== profile.id ? (
+                <NoticePage
+                  titleKey="common.gachaAccountChanged"
+                  bodyKey="common.gachaCheckAccount"
+                  icon="account"
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="nb-btn nb-btn--primary"
+                        onClick={() => setGachaPlayer(profile.id)}
+                      >
+                        {t('common.gachaOpenCollection')}
+                      </button>
+                      <Link className="nb-btn nb-btn--ghost" to={routePath('user', 'activities')}>
+                        {t('common.gachaBackToActivities')}
+                      </Link>
+                    </>
+                  }
+                />
+              ) : (
+                <AttendanceArrival.Provider value={attendance}>
+                  <AccountOutlet key={profile?.id ?? 'signed-out'} inGacha={inGacha} />
+                </AttendanceArrival.Provider>
+              )}
+            </VisibilitySettings.Provider>
           </DraftLeaveScope>
         </main>
         <div className="site-footer nb-user-shell__footer">
@@ -522,7 +558,10 @@ export function UserLayout() {
             links={
               <>
                 {signedIn ? (
-                  <Link to={USER_ANNOUNCEMENTS_PATH}>{t('user.announcements.nav')}</Link>
+                  <Link to={USER_ANNOUNCEMENTS_PATH}>
+                    <span className="footer-news-long">{t('user.announcements.nav')}</span>
+                    <span className="footer-news-short">{t('user.announcements.eyebrow')}</span>
+                  </Link>
                 ) : null}
                 <Link to={USER_REPORT_PATH}>{t('user.report.nav')}</Link>
                 <Link to={USER_PRIVACY_PATH}>{t('user.legal.privacy.nav')}</Link>

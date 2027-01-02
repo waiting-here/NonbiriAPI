@@ -1,4 +1,4 @@
-import { apiFetch } from '@shared/query/http';
+import { apiFetch, mfaSessionHeader } from '@shared/query/http';
 import { boolean, nullableUnixSecond, record, string, unixSecond } from './wire';
 
 export interface MfaStatus {
@@ -27,13 +27,20 @@ export function decodeMfaStatus(value: unknown): MfaStatus {
   };
 }
 
-export async function getMfa(signal?: AbortSignal): Promise<MfaStatus> {
-  return decodeMfaStatus(await apiFetch('/api/auth/mfa', { signal }));
+export async function getMfa(sessionCheck: string, signal?: AbortSignal): Promise<MfaStatus> {
+  return decodeMfaStatus(
+    await apiFetch('/api/auth/mfa', { headers: { [mfaSessionHeader]: sessionCheck }, signal }),
+  );
 }
 
 // Enrollment material goes directly to component memory, never to a query cache.
-export async function setupMfa(signal?: AbortSignal): Promise<MfaSetup> {
-  const value = await apiFetch('/api/auth/mfa/setup', { method: 'POST', json: {}, signal });
+export async function setupMfa(sessionCheck: string, signal?: AbortSignal): Promise<MfaSetup> {
+  const value = await apiFetch('/api/auth/mfa/setup', {
+    method: 'POST',
+    headers: { [mfaSessionHeader]: sessionCheck },
+    json: {},
+    signal,
+  });
   const root = record(value, ['secret', 'otpauth_uri', 'expires_at'], 'authenticator setup');
   return {
     secret: string(root.secret, 'authenticator secret', { min: 1 }),
@@ -43,6 +50,7 @@ export async function setupMfa(signal?: AbortSignal): Promise<MfaSetup> {
 }
 
 export async function submitMfa(
+  sessionCheck: string,
   action: 'confirm' | 'verify' | 'disable',
   code: string,
   signal?: AbortSignal,
@@ -50,6 +58,7 @@ export async function submitMfa(
   return decodeMfaStatus(
     await apiFetch(`/api/auth/mfa/${action}`, {
       method: 'POST',
+      headers: { [mfaSessionHeader]: sessionCheck },
       json: { code },
       signal,
     }),

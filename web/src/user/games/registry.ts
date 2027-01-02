@@ -4,7 +4,7 @@ import { LoadingState } from '@shared/components/States';
 import { BiddingPage, LikesPage, GwentPage } from './common/duel/DuelPage';
 function GameLoading() {
   return createElement(
-    'main',
+    'div',
     { className: 'game-page' },
     createElement(GameBackLink),
     createElement(LoadingState),

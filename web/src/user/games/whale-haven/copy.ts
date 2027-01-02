@@ -2,7 +2,7 @@ import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { useTranslation } from 'react-i18next';
 import { costWithCoupon, type Profile } from './api';
 import { CONCH_GACHA_POOL, FEED_CATALOG } from './game/catalog';
-import type { FeedItemId } from './game/types';
+import type { FeedItemId, GameSnapshot } from './game/types';
 
 export function useWhaleText() {
   const { i18n } = useTranslation();
@@ -31,16 +31,42 @@ export function formatBowlGrams(grams: number, spaced = false): string {
   return Math.round(grams) + unit;
 }
 
+function bowlSpace(grams: number, capacity: number) {
+  if (grams >= capacity) return 'full';
+  // Even a very small bowl may take its first serving, subject to spill confirmation.
+  if (grams > 0 && capacity - grams <= 10) return 'nearly-full';
+  return 'available';
+}
+
 export function bowlRefillStatusLabel(
   troughGrams: number,
   troughCapacity: number,
   t: ReturnType<typeof useWhaleText>,
 ): string {
-  if (troughGrams >= troughCapacity) return t('已满碗', 'Bowl full');
-  if (troughGrams > 0 && troughCapacity - troughGrams <= 10) {
-    return t('接近满碗', 'Nearly full');
-  }
+  const space = bowlSpace(troughGrams, troughCapacity);
+  if (space === 'full') return t('已满碗', 'Bowl full');
+  if (space === 'nearly-full') return t('接近满碗', 'Nearly full');
   return t('+ 添饭', '+ Refill');
+}
+
+export function bowlRefillProblem(
+  home: GameSnapshot['home'],
+  capacity: number,
+  feed: FeedItemId,
+  t: ReturnType<typeof useWhaleText>,
+) {
+  if (feed === 'berry_teacake') return '';
+  if (home.troughGrams > 0 && home.troughFeedType !== feed)
+    return t('等碗里的主粮吃完，再换这一种。', 'Wait until the bowl is empty to switch foods.');
+  const space = bowlSpace(home.troughGrams, capacity);
+  if (space === 'full')
+    return t('饭碗已满，等吃掉一些再添。', 'The bowl is full. Wait until there’s room.');
+  if (space === 'nearly-full')
+    return t(
+      '碗里要空出超过 10 克才能再添。',
+      'Wait until there’s more than 10 g of room in the bowl.',
+    );
+  return '';
 }
 
 export function feedDisplayName(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {

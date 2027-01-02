@@ -193,6 +193,18 @@ for (const game of ['blackjack', 'bidding', 'likes', 'rps', 'linklink', 'fishing
         fullPage: true,
       });
     }
+    await page.setViewportSize({ width: 320, height: 810 });
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    const details = page.locator('.random-proof');
+    expect(await details.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const bounds = await details.boundingBox();
+    for (const action of await details.getByRole('button').all()) {
+      const button = await action.boundingBox();
+      expect(button!.x).toBeGreaterThanOrEqual(bounds!.x - 1);
+      expect(button!.x + button!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1);
+    }
     errors.assertNone();
   });
 }

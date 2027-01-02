@@ -12,6 +12,7 @@ import {
   stationSessionMatches,
 } from '@shared/charityManagement';
 import { ApiError, isUnauthorized } from '@shared/query/http';
+import { supportsAccountStream } from '@shared/query/accountStream';
 import { creditHistoryKeys } from '../credits/queries';
 import {
   claimWelfare,
@@ -20,6 +21,7 @@ import {
   editDonation,
   getActivities,
   getDonationIntake,
+  hasUsableCharityModel,
   getDonation,
   checkWelfareClaim,
   checkThursdayContribution,
@@ -28,15 +30,20 @@ import {
   type CreateDonationInput,
 } from './api';
 import { connectActivityAccountEvents } from './accountEvents';
+import { isInvalidActivityResponse } from './normalize';
 import type { ActivitiesSnapshot, Donation } from './types';
 
 import { economyKeys } from './queryKeys';
 
 export { economyKeys } from './queryKeys';
 
+function stationAccount(station: ReturnType<typeof captureStationSession>): string {
+  return JSON.parse(station.subject)[1] as string;
+}
+
 function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
   const station = captureStationSession(queryClient, 'steward');
-  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
+  if (accountID !== undefined && stationAccount(station) !== accountID) {
     throw new StationSessionChangedError();
   }
   return station;
@@ -44,12 +51,12 @@ function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
 
 export async function economySessionRequest<T>(
   queryClient: QueryClient,
-  request: () => Promise<T>,
+  request: (account: string) => Promise<T>,
   accountID?: string,
 ): Promise<T> {
   const station = requireEconomyAccount(queryClient, accountID);
   try {
-    const value = await request();
+    const value = await request(stationAccount(station));
     if (!stationSessionMatches(queryClient, 'steward', station)) {
       throw new StationSessionChangedError();
     }
@@ -63,6 +70,18 @@ export async function economySessionRequest<T>(
     }
     throw error;
   }
+}
+
+export function useHasUsableCharityModel(accountID: string, enabled: boolean) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: [...economyKeys.catalog(accountID), 'has-usable-model'],
+    queryFn: ({ signal }) =>
+      economySessionRequest(queryClient, () => hasUsableCharityModel(signal), accountID),
+    enabled: enabled && Boolean(accountID),
+    retry: false,
+    staleTime: 15_000,
+  });
 }
 
 export function useDonationIntake(enabled = true) {
@@ -102,7 +121,7 @@ async function reconcileDonations(
 ) {
   return economySessionRequest(queryClient, async () => {
     const station = captureStationSession(queryClient, 'steward');
-    const accountID = JSON.parse(station.subject)[1] as string;
+    const accountID = stationAccount(station);
     const detailKey = donationId ? economyKeys.donation(accountID, donationId) : undefined;
     const roots = [
       economyKeys.owner(accountID),
@@ -239,7 +258,9 @@ export function useActivities(enabled = true) {
       const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
       const beforeUpdatedAt =
         queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
-      const snapshot = await economySessionRequest(queryClient, () => getActivities(signal));
+      const snapshot = await economySessionRequest(queryClient, (owner) =>
+        getActivities(owner, signal),
+      );
       const currentData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
       const currentUpdatedAt =
         queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
@@ -250,6 +271,8 @@ export function useActivities(enabled = true) {
     },
     enabled,
     staleTime: 0,
+    // A working stream owns reconnects only after the first snapshot.
+    refetchOnReconnect: (query) => query.state.data === undefined || !supportsAccountStream(),
   });
 }
 
@@ -265,7 +288,9 @@ async function reconcileActivities(
   const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const beforeUpdatedAt =
     queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
-  const snapshot = await economySessionRequest(queryClient, () => getActivities(signal));
+  const snapshot = await economySessionRequest(queryClient, (owner) =>
+    getActivities(owner, signal),
+  );
   if (signal?.aborted) return snapshot;
   const currentData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const currentUpdatedAt =
@@ -398,8 +423,8 @@ function useActivityAction<Input, Result, Receipt extends object>(
 export function useClaimWelfare(account: string) {
   return useActivityAction(
     account,
-    (siteDay: string, key, signal) => claimWelfare(siteDay, key, signal),
-    checkWelfareClaim,
+    (siteDay: string, key, signal) => claimWelfare(account, siteDay, key, signal),
+    (siteDay, key, signal) => checkWelfareClaim(account, siteDay, key, signal),
     (siteDay, snapshot) =>
       snapshot.master.available &&
       snapshot.welfare.siteDay === siteDay &&
@@ -411,9 +436,9 @@ export function useContributeThursday(account: string) {
   return useActivityAction(
     account,
     ({ periodId, expectedRevision }: EntryInput, key, signal) =>
-      contributeThursday(periodId, expectedRevision, key, signal),
+      contributeThursday(account, periodId, expectedRevision, key, signal),
     ({ periodId, expectedRevision }, key, signal) =>
-      checkThursdayContribution(periodId, expectedRevision, key, signal),
+      checkThursdayContribution(account, periodId, expectedRevision, key, signal),
     ({ periodId, expectedRevision }, snapshot) => {
       const { current, state } = snapshot.thursday;
       return (
@@ -434,6 +459,7 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
   const [connection, setConnection] = useState<ActivityConnectionState>('connecting');
   const [recoveryError, setRecoveryError] = useState<unknown>(null);
   const [reconciledAt, setReconciledAt] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const retryRef = useRef<() => Promise<void>>(async () => undefined);
   const retry = useCallback(() => retryRef.current(), []);
 
@@ -450,7 +476,14 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
     let resyncRequest: Promise<void> | null = null;
     let failureTimer: number | undefined;
     let recoveryTimer: number | undefined;
-    let lastSnapshotAt = queryClient.getQueryState(economyKeys.activities)?.dataUpdatedAt ?? 0;
+    const initial = queryClient.getQueryState(economyKeys.activities);
+    let lastSnapshotAt = initial?.dataUpdatedAt ?? 0;
+    // A fresh subscription starts with the same authoritative projection
+    // as GET. Give it one chance if the original response was unreadable.
+    const initialError = initial?.data ? null : initial?.error;
+    let waitingForFirst = isInvalidActivityResponse(initialError);
+    let firstTimer: number | undefined;
+    let unwatch: (() => void) | undefined;
     let needsSnapshot = !lastSnapshotAt;
     let unavailableSince: number | undefined;
     const recovered = () => {
@@ -492,8 +525,19 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
     };
     retryRef.current = resync;
     const disconnect = connectActivityAccountEvents({
+      account: stationAccount(station),
+      requireInitialSnapshot: waitingForFirst,
       onReplace: (snapshot) => {
         if (!stationCurrent()) return;
+        if (waitingForFirst) {
+          const current = queryClient.getQueryState(economyKeys.activities);
+          // A manual retry or a newer result takes precedence.
+          if (current?.fetchStatus !== 'idle' || current.data || current.error !== initialError)
+            return stop();
+          waitingForFirst = false;
+          window.clearTimeout(firstTimer);
+          unwatch?.();
+        }
         void queryClient.cancelQueries({ queryKey: economyKeys.activities, exact: true });
         queryClient.setQueryData(economyKeys.activities, snapshot);
         lastSnapshotAt = Date.now();
@@ -501,15 +545,18 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
         recovered();
       },
       onResync: (reason) => {
+        if (!stationCurrent()) return;
+        if (waitingForFirst) return stop();
         if (reason === 'gap' || reason === 'malformed') needsSnapshot = true;
         const freshness = lastSnapshotAt ? 15_000 - (Date.now() - lastSnapshotAt) : 0;
-        if ((reason === 'disconnect' || reason === 'reconnect') && freshness > 0) {
+        if (reason === 'disconnect' && freshness > 0) {
           window.clearTimeout(recoveryTimer);
           recoveryTimer = window.setTimeout(() => void resync(), freshness);
         } else void resync();
       },
       onConnectionChange: (state) => {
         if (stationCurrent()) {
+          if (waitingForFirst && state === 'disconnected') return stop();
           if (state === 'disconnected') unavailable();
           if (state === 'connected' && !needsSnapshot && unavailableSince !== undefined)
             recovered();
@@ -518,19 +565,45 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
       },
     });
     const online = () => {
+      if (waitingForFirst) return stop();
       void resync();
     };
     window.addEventListener('online', online);
+    if (waitingForFirst) {
+      firstTimer = window.setTimeout(stop, 5_000);
+      // React can batch a fast retry and its result into a single render.
+      // In that case enabled never toggles, even if the first stream ended.
+      const cache = queryClient.getQueryCache();
+      const read = cache.find({ queryKey: economyKeys.activities, exact: true });
+      unwatch = cache.subscribe((event) => {
+        if (event.type !== 'updated' || event.query !== read) return;
+        if (event.action.type === 'fetch') stop();
+        if (
+          event.action.type === 'success' ||
+          (event.action.type === 'error' && isInvalidActivityResponse(event.action.error))
+        ) {
+          unwatch?.();
+          setAttempt((previous) => previous + 1);
+        }
+      });
+    }
     return () => {
+      unwatch?.();
+      stop();
+    };
+
+    function stop() {
+      if (!alive) return;
       alive = false;
+      window.clearTimeout(firstTimer);
       window.clearTimeout(failureTimer);
       window.clearTimeout(recoveryTimer);
       retryRef.current = async () => undefined;
       controller.abort();
       window.removeEventListener('online', online);
       disconnect();
-    };
-  }, [enabled, identity, queryClient]);
+    }
+  }, [attempt, enabled, identity, queryClient]);
 
   return { connection, recoveryError, reconciledAt, retry };
 }

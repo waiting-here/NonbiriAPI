@@ -6,7 +6,7 @@ export function CreditChange({ value }: { value: string }) {
   return (
     <span className={'credit-change' + (zero ? '' : negative ? ' is-expense' : ' is-income')}>
       {zero ? '' : negative ? '−' : '+'}
-      <ExactCredits value={negative ? value.slice(1) : value} />
+      <ExactCredits value={negative ? value.slice(1) : value} wrapThousands />
     </span>
   );
 }

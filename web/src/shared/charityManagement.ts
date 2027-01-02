@@ -348,18 +348,16 @@ function sessionUserIdentity(
   const effectiveLevel = user?.effective_level;
   if (
     !id ||
-    !/^[1-9]\d*$/.test(id) ||
+    // Session IDs are decimal strings, not JSON numbers. opaqueID already
+    // rejects numeric inputs that have lost precision.
+    !/^[1-9]\d{0,18}$/.test(id) ||
+    BigInt(id) > 9_223_372_036_854_775_807n ||
     !sessionUsername(user?.username) ||
     typeof effectiveLevel !== 'number' ||
     !Number.isSafeInteger(effectiveLevel) ||
     effectiveLevel < 1 ||
     effectiveLevel > 6
   ) {
-    return undefined;
-  }
-  try {
-    if (BigInt(id) > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
-  } catch {
     return undefined;
   }
   return { user, effective_level: effectiveLevel };

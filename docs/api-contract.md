@@ -1,6 +1,6 @@
 # NonbiriAPI HTTP API Contract
 
-This document describes the **v1.6.2 source tree**. Confirm which build the
+This document describes the **v1.6.3 source tree**. Confirm which build the
 site runs before using new routes or settings. For a first connection,
 [configure a client](../README.md#connect-a-client). For a version change,
 start with the [changelog](../CHANGELOG.md).
@@ -61,6 +61,20 @@ earlier than the last request plus the idle lifetime. For idle lifetimes under
 a minute, the renewal interval is half the lifetime with one-second resolution.
 The absolute deadline and revocation apply on every request.
 
+Only a new login issues a user or administrator session cookie. The cookie
+expires at that session's absolute deadline. The server renews the idle
+window in storage without rewriting the cookie, including during elevation.
+A delayed read therefore cannot restore the login from a different tab.
+Logout clears the login cookie and revokes the session. Previously issued
+cookies keep their original browser expiry and may require signing in again
+earlier after an upgrade.
+
+By default the idle limit is seven days and the absolute limit is 30 days.
+The browser may retain an unusable cookie until the absolute deadline.
+A session past either deadline or revoked by the server cannot authenticate or
+refresh a browser association. The separate browser audit identifier
+keeps its own fixed lifetime and survives logout.
+
 | Station | Host | Authentication |
 | --- | --- | --- |
 | User | configured public host | user session for `/api/*`, except the finite personal/steward automation routes in §3.4/§6.3 and the temporary denial read below; CallerKey Bearer for `/v1/*` and those automation routes |
@@ -98,6 +112,19 @@ they cannot manage MFA.
 | POST `/api/auth/mfa/confirm` | `{code}` | MFA status |
 | POST `/api/auth/mfa/verify` | `{code}` | MFA status |
 | POST `/api/auth/mfa/disable` | `{code}` | MFA status |
+
+On success or a `403 mfa_required` challenge, `GET /api/session` returns an
+opaque `X-MFA-Session` response header. The user site keeps the value in
+memory and sends it on all five requests above, including status rechecks.
+If the value is missing from the session response, the page asks for a reload
+before starting verification. A new login changes the value even for the same
+account. Idle renewal preserves it.
+
+This optional precondition can only reject a request. The server still requires
+the current session cookie and applies the existing MFA rules. A mismatch
+returns `409 account_changed` before reading enrollment, issuing setup material
+or counting a verification attempt. Clients omitting the header retain their
+existing behavior.
 
 These routes accept the current user cookie, no query parameters, and return
 `Cache-Control: no-store`. Times are UTC Unix seconds; `verified_until` is null
@@ -186,7 +213,7 @@ The hostname and its non-generic DNS labels are matched without case distinction
 | 403 | `forbidden`, `elevated_required`, `mfa_required`, `mfa_invalid_code`, `feature_disabled`, `insufficient_credits`, `charity_suspended`, `checkin_cap_reached` |
 | 404 | `not_found` |
 | 405 | `method_not_allowed` |
-| 409 | `conflict`, `mfa_setup_expired`, `refresh_required`, `already_checked_in`, `debug_live_cancelled` |
+| 409 | `conflict`, `mfa_setup_expired`, `refresh_required`, `account_changed`, `already_checked_in`, `debug_live_cancelled` |
 | 413 | `payload_too_large` |
 | 422 | `resource_limit_exceeded`, `debug_dry_run_intercepted`, `debug_live_result_captured` |
 | 423 | `resource_locked` |
@@ -202,7 +229,7 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 66. The release marker is `v1.6.2`.
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 66. The v1.6.3 service retains the `v1.6.2` database marker. An exact v1.6.2 database needs no conversion.
 Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.2 offline tool converts the released database layouts from v1.3.10 through v1.6.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
 `maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.2"`, `schema_version=66`, `minimum_schema_version=66`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.2/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
@@ -419,6 +446,34 @@ Decisions uses the existing CallerKey, ownership, admission, original-input clie
 
 All routes in this section require a user session unless marked anonymous.
 
+**Account checks on the user's records.** The user site sends
+`X-Expected-User-ID` when reading `/api/me`, `/api/credits/history`,
+`/api/issues`, `/api/home/game-summary`, `/api/inactivity-policy/status`,
+`/api/charity/models` and `/api/charity/leaderboard`. These reads and
+`GET /api/me/usage` reject a different signed-in account with 409
+`account_changed` before returning any records. This keeps independently
+refreshed data, such as credit history and activity balances, associated
+with the same account. The header is optional. `GET /api/session` still
+identifies the actual signed-in user. A rejected profile read retains
+the browser audit observation for the authenticated account. The page's
+claim cannot create an association. The existing profile update and
+foreground language checks are unchanged.
+
+**Account checks on request logs.** The user site includes the displayed
+account in `X-Expected-User-ID` for personal and steward log reads, search
+polling and cancellation, and steward diagnostics. The check applies to
+`/api/logs`, `/api/log-searches`, `/api/steward/logs`,
+`/api/steward/log-searches` and `/api/steward/diagnostics`, including
+their subpaths. A mismatch returns 409 `account_changed` before serving
+data or acting on a job. Omitting this precondition keeps existing clients
+compatible. Access, permissions and redaction still follow the live session.
+
+Personal and steward CSV and JSON downloads send the same header. The
+user site saves a file only after receiving the complete attachment with
+the matching media type. A changed session requires a new action after
+reload. File names, filter parameters and the administrator site's direct
+download links remain unchanged.
+
 **Long-running request log searches.** The numbered lists at `/api/logs`,
 `/api/steward/logs` and `/admin/api/logs` accept the optional
 `Prefer: respond-async` request header. A completed list returns the usual
@@ -567,8 +622,8 @@ Personal requests reserve no general credits and remain available with a negativ
 | `POST /api/auth/logout` | Clears the user session; 204. Available during maintenance. |
 | `POST /api/auth/elevate` | Starts the bound two-step elevation flow. |
 | `GET /api/me/usage` | Four-bucket and request usage summary. |
-| `GET /api/caller-key` | Returns null or `{display,created_at,updated_at,generation}`, plus `X-Nonbiri-CallerKey-Generation`; the body generation must match the header. `display` is masked and cannot be used for calls, and GET never returns the full secret. |
-| `POST /api/caller-key/regenerate` | Accepts `{expected_generation}`; on success returns `{secret,metadata}` once, with `metadata.generation = expected_generation + 1`. The full secret is present only in this successful response; generate a replacement again if it was not saved. |
+| `GET /api/caller-key` | The user site sends `X-Expected-User-ID` on both CallerKey routes. A different account returns `409 account_changed` before reading or rotating the key. GET returns null or `{display,created_at,updated_at,generation}`, plus `X-Nonbiri-CallerKey-Generation`. The body generation must match the header. The masked `display` cannot be used for calls. GET never returns the full secret. |
+| `POST /api/caller-key/regenerate` | Accepts `{expected_generation}`. Within the same account a stale generation still conflicts. On success it returns `{secret,metadata}` once, with `metadata.generation = expected_generation + 1`. The full secret is present only in this successful response. Generate a replacement if it was not saved. |
 | `GET /api/model-preflight` | Required `model` and optional `model_type` (one registered operation name); read-only readiness check returning CallerKey presence (`has_caller_key`, masked `caller_key_display`), scope (`charity` or `personal`), level and feature gates, minimum reserve (`required_milli`, `balance_sufficient`), declared `model_types`, declaration match (`requested_type_supported` for a found model), the model setting (`auto_ignore_unsupported_parameters` for a found model), and caller-scoped supply (`usable_types`, `currently_available`, `availability`). A selected type requires supply for that operation. Without a type, supply for any declared operation suffices. A missing model returns `found=false` and empty type lists. For charity models declaring Chat Completions, `chat_minimum_chars` gives the same input-length threshold as the dry-run warning when known. Zero disables that check. An omitted value is unknown. Other operations do not use this threshold. A usage-priced model without a reserve reports `reserve_unconfigured`. Disabled or restricted models return `currently_available=false`. Never reserves credits, writes logs, or calls upstream endpoints. |
 | `GET /api/home/game-summary` | Safe resumable-game and pending-result route identities. No arbitrary URL is returned. |
 | `GET /api/logs` | Filters `operation,model,error_code,status,from,to`; `cursor,limit` or numbered `page,page_size`; returns owner rows and numbered `pagination`. |
@@ -691,7 +746,13 @@ The administrator-only `GET /admin/api/discord-access` returns bot configuration
 
 After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GET /api/auth/access-denied-reasons` uses a separate HttpOnly read-only cookie valid for five minutes. It creates no session or CallerKey authority. With no body and only an optional opaque `cursor`, it returns `{restricted,items,next_cursor?}` containing current reasons and applicable times, at most 20 items and 128 KiB per page. A lifted or expired restriction no longer appears. It omits operator identity and internal audit IDs; automatic reasons are localized from typed metadata, while manual and historical original text remains unchanged. Another Discord identity cannot use this grant.
 
+Reading the reasons never sets or clears the verification cookie. When all restrictions end, the server revokes the presented grant before returning `restricted: false`. A late response cannot clear a newer verification in another tab. An expired or revoked value may remain in the browser until its original five-minute deadline. No read extends that deadline.
+
+A continuation checks the same ban and blacklist decisions in the current read snapshot. Additional notes can be paged normally. If a decision changes while some restriction remains, the service returns `409 refresh_required` without reasons. Discard the old list and retry from the first page without a cursor. This also applies to an unexpired cursor that predates decision checks. An invalid cursor or one from another verification returns 400.
+
 ### 3.1 Endpoints and keys
+
+The user site sends `X-Expected-User-ID` for personal resources under `/api/endpoints`, `/api/models`, `/api/connections`, `/api/credentials` and `/api/discovery-sources`. The same check covers `/api/endpoint-create-options`, `/api/model-preflight` and `/api/resource-operation-status`. If the signed-in user differs from the one shown on the page, the server returns `409 account_changed` before reading data, looking up a receipt, making an upstream request or saving a change. Reload and check the active account before starting a new operation. This optional header does not replace session authentication or ownership checks.
 
 | Method and path | Request / response |
 | --- | --- |
@@ -1048,6 +1109,8 @@ Receipts use the original fixed 24-hour replay window. Missing or expired receip
 
 ### 4.1 Donations and charity models
 
+For the owner's routes under `/api/donations`, the user site includes the displayed account in `X-Expected-User-ID`. This covers reads, edits, status checks, individual history changes and every step of a bulk hide or restore. A different signed-in account returns `409 account_changed` before selecting any records or processing the operation. Reload the page and review the current account and filters before starting again. Clients that omit the header retain their existing session and ownership checks.
+
 | Method and path | Request / response |
 | --- | --- |
 | `GET /api/donations` | `cursor,limit` or numbered `page,page_size`; numbered mode also accepts `status,review_status,q,view=current|history|hidden|all` and returns donation summaries with `pagination`. |
@@ -1139,6 +1202,8 @@ state. Background maintenance and business paths continue that work. All model
 directory responses remain `no-store` and have no complete-list cache or TTL.
 
 The donation form reads `GET /api/charity/models?view=donation_intake` and receives only `{"donation_intake":"open"}` or `{"donation_intake":"closed"}`. This view requires the same user session and accepts no other query parameters.
+
+The setup guide uses `GET /api/charity/models?view=has_usable_model` with the same user session and no additional parameters. It returns only `{"has_usable_model":true}` or `{"has_usable_model":false}`. This is equivalent to checking whether the catalog with `allowed_for_me=true&available_for_me=true` has any matches. The check uses the caller's current access, suspension, and eligible sources in one snapshot. It does not reserve capacity or guarantee that a subsequent request will succeed.
 
 The web directory uses `GET /api/charity/models?view=catalog`. Optional single-value parameters are `q` (at most 128 Unicode code points and 512 UTF-8 bytes, no NUL), `allowed_for_me=true|false`, `allowed_level=1|2|3|4|5|6`, `currently_available=true|false`, `available_for_me=true|false`, `model_type` (one registered operation name), `page`, and `page_size`. Omit a filter to apply no restriction; the filters are combined as an intersection. The web UI initially sends `allowed_for_me=true` and `currently_available=true`, while omitting `allowed_level` and `model_type`. Model-type filtering matches any model that includes the selected operation and applies before counting and pagination. Chat Completions and Responses are independent operation filters. It rejects cursor/limit and unknown or repeated parameters. Page numbers are canonical decimal strings from 1 to 2147483647; sizes are 10, 20, 50, or 100, with defaults 1 and 20. The response is `{models,pagination,donation_intake,server_now}`. Pagination contains decimal-string `page,total_items,total_pages` and integer `page_size`; empty results use page 1 of 1, and an excessive requested page is clamped to the last page.
 
@@ -1531,11 +1596,22 @@ Manual entries belong to the donation member, not its owner's personal catalog. 
 
 `POST /api/reports/credential-theft` is anonymous or user-authenticated, requires an idempotency key, and accepts strict `{connector_type,base_url,secret,note}`. A structurally valid request always returns the same 202 body and `X-Nonbiri-Report-Accepted: 1`, whether or not a match exists. Matching and non-matching responses share the configured timing window. Validation and rate-limit errors remain real errors.
 
+When reporting a credential, the user station sends `X-Expected-User-ID` with
+the account ID from the form or `anonymous` for a guest. A mismatch returns
+409 `account_changed` before accepting any material. An invalid session
+cookie still fails authentication, even with an anonymous expectation.
+Omitting this precondition retains the original behavior. The header never
+identifies the reporter or grants access.
+
 Indexing searches live endpoint keys first, then donation tombstones whose irreversible fingerprint is still inside its 90-day post-end match window. Live matches win and case-local targets deduplicate. Approval after the physical key disappeared is a safe no-op for deletion while the case decision and safe lineage still complete. Report material, source IP material, fingerprints, and target lineage are administrator-only and are excluded from account exports.
 
 ## 5. Announcements, activities, check-in, and games
 
 ### 5.1 Announcements and activities
+
+The user station sends `X-Expected-User-ID` for both daily check-ins, attendance and reward requests (`/api/checkin`, `/api/checkin/game`, `/api/attendance` and its subpaths, and `/api/rewards/*`). The optional header identifies the account shown on the page. If it differs from the authenticated account, the server returns `409 account_changed` before reading personal data, recording a daily choice, processing an attendance award or attempting a redemption. Check the current account before submitting again. Clients that omit the header continue to use the authenticated account.
+
+The activity page also sends this precondition on `/api/activities`, its subpaths and its `GET /api/events` connection. Both activities and RPS send the precondition on the first stream request and each reconnect. An account change stops the old stream from reconnecting. A different account cannot request a loan quote, accept a quote, view loan history, read a receipt or contribute or claim on behalf of the account on the page. The client must not replace a quote automatically after `409 account_changed`.
 
 | Method and path | Request / response |
 | --- | --- |
@@ -1572,6 +1648,8 @@ The home page shows at most three visible announcement summaries, with pinned it
 Announcement bodies use a fixed Markdown subset: paragraphs, headings h2–h4, emphasis, lists, blockquotes, inline/fenced code, and HTTP(S) links. Raw HTML, images, embedded media, forms, frames, scripts, styles, and unsafe schemes are rejected by the same parser used for preview, publish, and read.
 
 ### 5.2 Shared game payments and newcomer awards
+
+The user station sends `X-Expected-User-ID` on reads and actions under `/api/games`, including the collection itself. This optional precondition identifies the account shown on the page. Only the session grants access. A mismatch returns `409 account_changed` before reading game data or applying an action. Reload the page and check the account before trying again. This is distinct from changes to game rules or prices.
 
 New game entries spend positive game credits first, then positive general credits. A negative wallet does not reduce the other wallet's available funds. `payment:{general,game}` contains canonical credit strings. Releases of an unused entry return each part to its original wallet. The 22 newcomer tasks pay general credits once each. Check the reward currency for each game. Pond Fishing and Blackjack pay general credits. Steady Catch first clears and Lake Notes collections pay game credits. LinkLink has no ordinary monetary payout.
 
@@ -1887,18 +1965,31 @@ Startup, conversion from schema 65 and retries of completed conversions preserve
 
 | Method and path | Request / response |
 | --- | --- |
-| `GET /api/debug/session` | Current metadata or `null`. |
+| `GET /api/debug/session` | Current metadata or `{active:false}`. |
 | `POST /api/debug/session` | Starts dry mode or returns the current session; 201/200. |
-| `PUT /api/debug/session/mode` | `{mode,expected_revision,live_confirmation}`. |
-| `POST /api/debug/session/stop` | `{expected_revision,confirm_inflight}`. |
-| `POST /api/debug/session/replace` | `{expected_revision,confirm_inflight}`; creates a new dry session. |
+| `PUT /api/debug/session/mode` | `{mode,expected_revision,expected_session_id?,live_confirmation}`. |
+| `POST /api/debug/session/stop` | `{expected_revision,expected_session_id?,confirm_inflight}`. |
+| `POST /api/debug/session/replace` | `{expected_revision,expected_session_id?,confirm_inflight}`. Creates a new dry session. |
 | `GET /api/debug/events` | Debug SSE v2. |
+
+The user site includes `X-Expected-User-ID` on all these requests, including the active-session banner and every event stream reconnect. A different signed-in account returns `409 account_changed` before session access or receipt replay. The client stops reconnecting, clears its captured traces and waits for a page reload. A session revision conflict still permits a status refresh for the same account. Clients that omit the header retain the existing session checks.
+
+A new Debug session starts at revision 1. For mode changes, stop and replacement, the user site sends the displayed session's `dbs_` ID as `expected_session_id` along with the displayed revision. Both must match the active session at the instant of the action, or the service returns a conflict. A missing active session returns 404. A provided ID must be canonical and non-null. It is part of the idempotency fingerprint, so repeating the original request can return its previous receipt without acting on a replacement session. Legacy clients may omit the field and retain revision-only matching within a login.
 
 Dry mode intercepts before upstream dispatch. Live mode captures bounded safe protocol and timing observations while omitting credentials and disallowed request/response/header material. Stop or replace can cancel the one live in-flight request at a single linearization point. Sessions are memory-only, bound to the user session, expire after one hour, and end on restart, logout, ban, deletion, or loss of authorization.
 
 A dry trace's `request.possible_ignored_parameters` is an optional, nonempty array of recognized sampling names. It can appear when the model enables automatic omission and the caller supplied eligible fields after manual exclusions. The preview does not select a target or prove an omission. Check the actual request log for confirmed names. Live traces do not include this prediction. Opening a setup example or a link to the debug page starts no session and sends no inference request.
 
 ### 6.2 Steward
+
+User-site browser requests under `/api/steward/` carry the acting
+steward's account ID in `X-Expected-User-ID`, even when the selected
+donation or user belongs to someone else. A different login returns
+`409 account_changed` before reading the requested data, starting work
+or replaying a receipt. The browser asks the user to reload and does
+not resubmit a pending change. Omission keeps existing client behavior.
+This precondition grants no access and leaves the separate CallerKey
+automation routes in §6.3 unchanged.
 
 The browser routes below require a currently effective level-5 or level-6 user session on the user host and the corresponding live action grant. Level 6 has all steward actions; level 5 uses per-account defaults or configuration. Reads and final mutations recheck current authority in their transaction. See the [51-action permission catalog, limits and composite checks](steward-permissions.md). Source scope and private donor projection are independent. The dedicated charity CallerKey routes are in §6.3; personal routes are in §3.4.
 
@@ -2102,7 +2193,7 @@ routes reject this parameter. Do not convert it to a JavaScript number.
 
 The `charity_model` filter on administrator and authorized level-5/6 steward log lists/exports matches a nonempty literal substring of at most 512 UTF-8 bytes against the platform model name saved at call time, ignoring ASCII case only. `%` and `_` are literal, and later model renames do not rewrite that name. All registered charity model operations can match. The predicate is identical for rows, counts, cursor identity and CSV/JSON exports and combines with existing filters and role scope; ordinary-user routes reject it.
 
-Request lists and exports accept `outcome=failed|success` for the final caller result. Administrator and authorized steward routes also accept `outcome=before_dispatch` for a recorded pre-handler rejection or a platform failure with zero attempts, and `outcome=actual_backoff` for a request with at least one persisted backoff start or extension. Historical wait suggestions do not match. These filters apply before numbered counts, cursor windows and export limits. Other filters continue to intersect the selected outcome.
+Request lists and exports accept `outcome=failed|success|cancelled` for the final caller result. Cancelled requests have no caller HTTP status. This result does not identify who cancelled, whether the request reached the provider or how it was charged. Administrator and authorized steward routes also accept `outcome=before_dispatch` for a recorded pre-handler rejection or a platform failure with zero attempts, and `outcome=actual_backoff` for a request with at least one persisted backoff start or extension. Historical wait suggestions do not match. These filters apply before numbered counts, cursor windows and export limits. Other filters continue to intersect the selected outcome.
 
 Administrator and authorized level-5/6 steward request rows and attempt rows carry the top-level boolean `usage_total_mismatch`. The optional management filter accepts exactly `true` or `false`; omission includes both. It applies to lists, numbered counts, cursor identity and exports under the existing role scope. Ordinary-user routes reject this filter and do not expose the marker. Existing logs lack the original upstream total and migrate with no recorded mismatch; the new field does not retrospectively validate old totals. The displayed `usage.total_tokens` remains the exact sum of the normalized buckets, not the contradictory upstream total.
 
@@ -2842,6 +2933,14 @@ Conversation originals, their model/tool results and execution receipts, shared 
 
 ### 7.9 Management operation history
 
+For a browser management write rejected because the displayed account
+does not match the signed-in account, the operation and target show
+`rejected` with code `account_changed` and zero successes. The actor is
+the authenticated account. The history does not store the account ID
+claimed by the page. An ordinary version conflict still reports
+`http_409`. Older records keep their original codes. This distinction
+does not trigger enforcement or change browser association tracking.
+
 Management-operation history records management writes and their actual
 outcomes from schema 41 onward; older events are not reconstructed. It is
 separate from ordinary model-call logs, the assistant's request bodies and
@@ -3500,6 +3599,15 @@ Only administrators may `GET / PUT /admin/api/inactivity-policy`, `POST /admin/a
 Decay and protective ban have independent inactive-day thresholds. Positive available general/game balances can have separate percentage or fixed-amount decay, periods and retained floors. Frozen funds, negative balances and activity currencies are excluded. First enabling, re-enabling or tightening a policy grants at least seven days; existing accounts start observation at upgrade. A missed series of decay periods catches up at most once, and a simultaneously due protective ban wins without decay. Protective bans retain the account and balances and stop later decay; an administrator can unban and restart observation. Only this protective reason allows existing donated keys to remain usable with normal rewards while the donor's login and API remain blocked. Ordinary bans keep their existing donation restrictions.
 
 ## 13. Limited activities and image generation
+
+The user site sends `X-Expected-User-ID` on `/api/limited-activities`
+and its subpaths. This includes the directory, wallet, exchanges,
+quotes, tasks, image downloads and Fat Fish actions. A different signed-in
+account receives 409 `account_changed` before any data, charge, receipt
+or image is returned. The page requires a reload and does not repeat the
+action under the new login. This optional precondition does not replace
+session or ownership checks. It does not affect administrative requests
+or work already accepted by the server.
 
 Existing activities remain permanent activities. Limited activities have
 separate pages, administrator-only opening, visibility, and pause settings,

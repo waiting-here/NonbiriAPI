@@ -73,6 +73,31 @@
   }
 }
 
+@container user-shell (width < 10rem) {
+  .records-tabs a {
+    flex-wrap: wrap;
+    gap: 3%;
+    font-size: min(var(--nb-font-size-sm), 17px);
+    padding-inline: 2%;
+  }
+  .records-tabs a > .nb-icon {
+    width: 1em;
+    height: 1em;
+  }
+}
+
+.steward-tab-short {
+  display: none;
+}
+@container user-shell (width < 9.75rem) {
+  .steward-tab-full {
+    display: none;
+  }
+  .steward-tab-short {
+    display: inline;
+  }
+}
+
 .steward-context {
   container: steward-bar / inline-size;
   display: grid;
@@ -101,6 +126,14 @@
 }
 #steward-permissions :is(p, dl) {
   margin: 0;
+}
+#steward-permissions > button {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: min(3%, var(--nb-space-3));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .steward-context .nb-section-tabs a[aria-current='page'] {
   display: none;
@@ -203,5 +236,34 @@
   }
   :lang(zh).nb-section-tabs:has(> a:nth-child(4):last-child) .nb-icon {
     display: none;
+  }
+}
+@container user-shell (width < 8rem) {
+  .steward-context {
+    margin-inline: -0.35rem;
+  }
+}
+@container steward-bar (width < 9rem) {
+  .steward-context .nb-section-tabs,
+  .steward-context .nb-section-tabs a,
+  .steward-context > button {
+    padding-inline: 1%;
+  }
+  .steward-context > .steward-tools-toggle {
+    gap: 1%;
+  }
+}
+@container steward-bar (width < 18rem) {
+  #steward-permissions:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 3%;
+  }
+  #steward-permissions dd {
+    margin-inline-start: 0;
+    font-weight: var(--nb-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  #steward-permissions dl > div + div {
+    margin-block-start: var(--nb-space-3);
   }
 }

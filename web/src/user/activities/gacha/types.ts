@@ -128,7 +128,7 @@ export interface GachaPort {
   scope: string;
   load(): Promise<Snapshot>;
   act(input: Action, key: string): Promise<Outcome>;
-  history(cursor?: string): Promise<HistoryPage>;
+  history(cursor?: string, signal?: AbortSignal): Promise<HistoryPage>;
 }
 export interface Preferences {
   music: boolean;

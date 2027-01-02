@@ -1,4 +1,11 @@
-import { expectStableDisclosure, setControlChecked } from '../controls';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectStableDisclosure,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -364,7 +371,9 @@ async function clientRule(page: Page, name: string, editing = false) {
   } else await page.getByRole('button', { name: 'New rule', exact: true }).click();
   await page.getByLabel('Rule name', { exact: true }).fill(name);
   await page.getByLabel('Match value', { exact: true }).fill(fixture().source_client);
-  await page.getByText('Risk classification and supporting evidence', { exact: true }).click();
+  await clickDisclosure(
+    page.getByText('Risk classification and supporting evidence', { exact: true }),
+  );
   await page
     .getByLabel('Evidence note')
     .fill('Synthetic review evidence; a self-reported clue only.');
@@ -419,6 +428,10 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect
     .poll(() => reviewTable.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectWholeWords(card.locator('.review-account-usage'));
+    await expectWholeWords(card.locator('td[data-column="coverage"] .review-account-value'));
+  });
   const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
   const observations = page.locator('summary').filter({ hasText: 'Minute observations' });
@@ -436,6 +449,14 @@ async function riskEvidence(page: Page, sustained = true) {
     .toBeLessThanOrEqual(1);
   await expect(minutes.getByText('Limit 10', { exact: true })).toHaveCount(5);
   await expect(minutes.getByText('Limit 2', { exact: true })).toHaveCount(5);
+  await withEnlargedView(page, 320, 'both', async () => {
+    const dates = minutes.locator('td[data-column="minute"]');
+    await expectWholeWords(dates, '\\d+/\\d+/\\d+|\\d+:\\d+\\s+[AP]M');
+    await expectWholeWords(minutes.locator('.review-minute-reading'), '[A-Za-z]{3,}|\\d+\\.\\d+');
+    expect(
+      await dates.evaluateAll((cells) => cells.every((td) => td.scrollWidth <= td.clientWidth + 1)),
+    ).toBe(true);
+  });
   await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
   await expect(minutes.getByText('Both high', { exact: true })).toHaveCount(sustained ? 5 : 0);
   await expect(
@@ -489,6 +510,14 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: f.source_ip, exact: true })).toBeVisible();
   await expect(page.getByText('Distinct Discord identities: 4', { exact: false })).toBeVisible();
+  await withEnlargedView(page, 320, 'both', async () => {
+    const evidence = page.locator('.review-ip');
+    await expectControlsInFrame(evidence.locator('td, [data-review-id]'), '.nb-table-wrap');
+    await expectWholeWords(
+      evidence.locator('td[data-column="window"]'),
+      '\\d+/\\d+/\\d+|\\d+:\\d+\\s+[AP]M',
+    );
+  });
   await group.getByRole('tab', { name: 'Client matches', exact: true }).click();
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
@@ -788,6 +817,24 @@ for (const level of [5, 1] as const) {
           0,
         );
         await expect(page.getByRole('button', { name: 'New rule', exact: true })).toHaveCount(0);
+        if (level === 5) {
+          const notice = page.getByText(common.management.permissions.denied, { exact: true });
+          const back = page.getByRole('button', { name: 'Return to list', exact: true });
+          await withEnlargedView(page, 280, 'both', async () => {
+            await expectControlsInFrame(back, '.nb-tab-content');
+            await expectWholeWords(notice);
+            await expectWholeWords(page.locator('.steward-permission-required'));
+            await back.click();
+            await expect(page).toHaveURL(/tab=logs/);
+            await expect(notice).toHaveCount(0);
+            await page.goBack();
+            await expect(page).toHaveURL(/tab=risk/);
+            await expect(notice).toBeVisible();
+            await page.goForward();
+            await expect(page).toHaveURL(/tab=logs/);
+            await expect(notice).toHaveCount(0);
+          });
+        }
         for (const path of [
           '/api/steward/abuse-audit/users',
           '/api/steward/abuse-audit/client-rules',

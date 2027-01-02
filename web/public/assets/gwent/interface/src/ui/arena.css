@@ -129,7 +129,8 @@ p {
 .shell {
   max-width: 1680px;
   margin: 0 auto;
-  padding: 0 32px;
+  padding-inline: clamp(4px, calc(var(--frame-viewport-width, 100vw) / 26), 32px);
+  container: arena / inline-size;
 }
 .topbar {
   height: 68px;
@@ -257,7 +258,13 @@ p {
   font-size: 12px;
   padding: 9px 12px;
 }
-.ghost-button:hover:not(:disabled) {
+.ghost-button[aria-busy='true'] {
+  cursor: progress;
+  border-style: dotted;
+  color: var(--text);
+  opacity: 0.75;
+}
+.ghost-button:hover:not(:disabled, [aria-disabled='true']) {
   color: var(--text);
   border-color: var(--selected-color);
 }
@@ -285,6 +292,20 @@ select option {
 }
 
 /* ───────── Lobby ───────── */
+.lobby,
+.footer {
+  overflow-wrap: anywhere;
+}
+.spotlight-info h2,
+.spotlight-info p,
+.lobby-intro h1,
+.lobby-lede,
+.setup-note,
+.setup button,
+.section-caption strong,
+.rule-strip .rule-offline {
+  text-wrap: balance;
+}
 .lobby {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
@@ -344,7 +365,7 @@ select option {
   isolation: isolate;
   overflow: hidden;
   min-height: 188px;
-  padding: 18px;
+  padding: 50px 18px 18px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -427,15 +448,15 @@ select option {
 .tile-trait {
   margin-top: 6px;
   font-size: 12px;
+  text-wrap: balance;
   color: var(--c);
 }
 .tile-hero {
   margin-top: 4px;
   font: 10px var(--font-mono);
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .setup {
@@ -494,7 +515,16 @@ select option {
   letter-spacing: 1px;
   color: var(--muted);
 }
+.setup button,
+.match-panel button {
+  min-width: 0;
+  max-width: 100%;
+}
+.setup .deck-help {
+  padding-block: 6px;
+}
 .setup-actions {
+  min-width: 0;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -546,7 +576,7 @@ select option {
   position: sticky;
   top: 20px;
   isolation: isolate;
-  overflow: hidden;
+  overflow: clip;
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--selected-color) 30%, var(--line));
   background: #0b0f18;
@@ -1331,6 +1361,7 @@ button.arena-card:hover:not(:disabled) {
 
 /* Hand */
 .hand-section {
+  container: hand / inline-size;
   grid-area: hand;
   padding: 12px 16px 6px;
   border: 1px solid var(--line);
@@ -1361,9 +1392,7 @@ button.arena-card:hover:not(:disabled) {
   min-width: 0;
   font-size: 12.5px;
   color: var(--soft);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .battle.my-turn .battle-status {
   color: var(--me-color);
@@ -1389,6 +1418,10 @@ button.arena-card:hover:not(:disabled) {
   min-height: calc(var(--card-w) * 1.5 + 34px);
   scrollbar-width: thin;
 }
+.hand > .arena-card {
+  max-width: 100%;
+  align-self: center;
+}
 .hand > .arena-card:first-child {
   margin-left: auto;
 }
@@ -1402,7 +1435,7 @@ button.arena-card:hover:not(:disabled) {
   inset: auto;
   z-index: 100;
   margin: 0;
-  width: min(360px, calc(100vw - 24px));
+  width: min(360px, calc(var(--frame-viewport-width, 100vw) - 24px));
   max-height: calc(100dvh - 24px);
   overflow: hidden;
   padding: 15px 18px;
@@ -1574,7 +1607,10 @@ dialog > p {
 .deck-editor {
   width: min(1120px, 94vw);
   max-height: 90vh;
+  container-type: inline-size;
   padding: 24px;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 10px 98px;
 }
 .deck-editor-heading,
 .deck-editor-actions {
@@ -1585,6 +1621,21 @@ dialog > p {
 }
 .deck-editor-heading {
   margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.deck-editor-heading h2 {
+  text-wrap: balance;
+}
+.deck-editor-heading button,
+.deck-editor-actions button {
+  flex: none;
+}
+.deck-editor button {
+  max-width: 100%;
+  text-wrap: balance;
+}
+.deck-editor .deck-help {
+  min-height: 28px;
 }
 .deck-editor-note {
   color: var(--muted);
@@ -1607,7 +1658,8 @@ dialog > p {
   display: grid;
   gap: 6px;
   flex: 1;
-  min-width: 160px;
+  min-width: min(100%, 160px);
+  grid-template-columns: minmax(0, 1fr);
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -1624,6 +1676,73 @@ dialog > p {
 }
 .card-filters select {
   padding-right: 32px;
+}
+.deck-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.deck-select > select,
+.deck-select-value {
+  grid-area: 1 / 1;
+  min-width: 0;
+  width: 100%;
+}
+.deck-select > select {
+  height: 100%;
+  min-height: 38px;
+}
+.deck-select-value:not(:empty) {
+  position: relative;
+  display: flex;
+  width: auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: min(6px, 4%);
+  margin: 1px;
+  padding: 8px min(10px, 6%);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: start;
+  color: var(--text);
+  background: var(--bg-2);
+  border-radius: calc(var(--radius-sm) - 1px);
+  pointer-events: none;
+}
+.deck-select-value:not(:empty)::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.deck-select > :disabled + .deck-select-value {
+  opacity: 1;
+  color: var(--muted);
+}
+@media (forced-colors: active) {
+  .deck-select-value:not(:empty) {
+    color: FieldText;
+    background: Field;
+  }
+  .deck-select > :disabled + .deck-select-value {
+    color: GrayText;
+  }
+}
+.setup-side {
+  container-type: inline-size;
+  min-width: 0;
+}
+@container (max-width: 260px) {
+  .setup-side label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
 }
 .deck-profile-tools button {
   padding: 10px 12px;
@@ -1658,13 +1777,18 @@ dialog > p {
   padding: 10px 0;
 }
 .deck-grid {
+  isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
   gap: 18px 14px;
   margin: 18px 0;
 }
 .deck-choice {
   min-width: 0;
+}
+.deck-choice .card-label,
+.dialog-card .card-label {
+  -webkit-line-clamp: 3;
 }
 .deck-choice .arena-card {
   --card-w: 100%;
@@ -1710,6 +1834,11 @@ dialog > p {
   gap: 8px;
   margin-top: 8px;
 }
+.deck-count:focus-visible {
+  outline: 2px solid var(--selected-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .deck-count span {
   min-width: 44px;
   text-align: center;
@@ -1729,6 +1858,7 @@ dialog > p {
   color: var(--selected-color);
 }
 .deck-editor-actions {
+  z-index: 1;
   position: sticky;
   bottom: -24px;
   margin: 0 -24px -24px;
@@ -1737,6 +1867,7 @@ dialog > p {
   background: var(--panel-solid);
 }
 .deck-editor-actions p {
+  min-width: 0;
   flex: 1;
   font-size: 12.5px;
   color: var(--soft);
@@ -1793,6 +1924,8 @@ dialog > p {
   .total-power {
     font-size: 34px;
   }
+}
+@container arena (max-width: 1220px) {
   .lobby {
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 24px;
@@ -1811,10 +1944,7 @@ dialog > p {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 1080px) {
-  .shell {
-    padding: 0 20px;
-  }
+@container arena (max-width: 1032px) {
   .lobby {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1836,6 +1966,8 @@ dialog > p {
   .spotlight-info {
     padding: 22px 22px 22px 0;
   }
+}
+@media (max-width: 1080px) {
   .battle {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
@@ -1894,9 +2026,8 @@ dialog > p {
     --card-board: 46px;
     --card-w: 92px;
   }
-  .shell {
-    padding: 0 12px;
-  }
+}
+@container arena (max-width: 740px) {
   .topbar {
     height: 58px;
   }
@@ -1921,7 +2052,8 @@ dialog > p {
     gap: 18px;
   }
   .lobby-intro h1 {
-    font-size: 32px;
+    font-size: clamp(18px, 9.5cqi, 32px);
+    line-height: 1.2;
   }
   .lobby-lede {
     font-size: 13px;
@@ -1931,7 +2063,7 @@ dialog > p {
     border-radius: 14px;
   }
   .spotlight-stage {
-    padding: 14px;
+    padding: 12px;
   }
   .hero-preview .arena-card {
     --card-w: 104px;
@@ -1958,8 +2090,8 @@ dialog > p {
     gap: 10px;
   }
   .faction-tile {
-    min-height: 140px;
-    padding: 14px;
+    min-height: 144px;
+    padding: 46px 12px 14px;
   }
   .tile-name {
     font-size: 17px;
@@ -1981,12 +2113,12 @@ dialog > p {
   .setup-vs span {
     padding: 0 10px;
   }
-  .setup-side {
-    padding: 16px;
+  .setup-side,
+  .setup-actions {
+    padding: clamp(4px, 4cqi, 16px);
   }
   .setup-actions {
     grid-template-columns: minmax(0, 1fr);
-    padding: 16px;
   }
   .rule-strip {
     gap: 8px 16px;
@@ -1994,7 +2126,8 @@ dialog > p {
   .rule-strip .rule-offline {
     margin-left: 0;
   }
-
+}
+@media (max-width: 760px) {
   .battle {
     gap: 10px;
     padding-top: 10px;
@@ -2102,28 +2235,7 @@ dialog > p {
     right: 6px;
   }
   .hand-section {
-    padding: 10px 10px 4px;
-  }
-  .hand-header {
-    flex-wrap: wrap;
-    gap: 6px 12px;
-  }
-  .battle-status {
-    order: 3;
-    flex-basis: 100%;
-    white-space: normal;
-    font-size: 12px;
-  }
-  .hand-actions {
-    order: 4;
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .hand-actions button {
-    padding: 9px 4px;
-    font-size: 11px;
+    padding: 10px min(10px, 5%) 4px;
   }
   .card-label {
     font-size: 10px;
@@ -2162,16 +2274,16 @@ dialog > p {
     padding: 12px 16px 16px;
   }
   .deck-editor {
-    padding: 16px;
+    --deck-padding: clamp(6px, calc(var(--frame-viewport-width, 100vw) / 26), 16px);
+    padding: var(--deck-padding);
+    scroll-padding-bottom: 128px;
   }
-  .deck-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+
   .deck-editor-actions {
     flex-wrap: wrap;
-    bottom: -16px;
-    margin: 0 -16px -16px;
-    padding: 12px 16px;
+    bottom: calc(0px - var(--deck-padding));
+    margin: 0 calc(0px - var(--deck-padding)) calc(0px - var(--deck-padding));
+    padding: 12px var(--deck-padding);
     gap: 10px;
   }
   .deck-editor-actions p {
@@ -2179,6 +2291,91 @@ dialog > p {
   }
   .deck-editor-heading h2 {
     font-size: 18px;
+  }
+}
+
+/* A short screen needs room to reach the cards above the actions. */
+:root[data-compact-viewport] .deck-editor {
+  scroll-padding-bottom: 10px;
+}
+:root[data-compact-viewport] .deck-editor-actions {
+  position: static;
+}
+@media (max-width: 330px) {
+  .deck-editor {
+    scroll-padding-bottom: 10px;
+  }
+  .deck-editor-actions {
+    position: static;
+  }
+}
+@container (max-width: 272px) {
+  .deck-editor-actions {
+    position: static;
+  }
+  .deck-editor-heading {
+    gap: 8px;
+  }
+  .deck-editor-heading .eyebrow {
+    letter-spacing: 1px;
+  }
+  .deck-editor-heading button,
+  .deck-profile-tools button,
+  .deck-editor-actions button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+    min-height: 36px;
+  }
+  .deck-editor-heading button {
+    flex-grow: 0;
+    min-width: min(68px, 100%);
+  }
+  .deck-editor .leader-picker {
+    gap: 4px;
+  }
+  .deck-stats {
+    padding: 8px;
+  }
+  .deck-profile-tools input,
+  .card-filters input:not([type='checkbox']),
+  .card-filters select {
+    padding-inline: 4px;
+    min-height: 36px;
+  }
+  .card-filters select {
+    padding-right: 23px;
+  }
+}
+@container (max-width: 140px) {
+  .deck-stats {
+    border-inline: 0;
+    padding: 8px 0;
+  }
+  .deck-editor-heading .eyebrow {
+    letter-spacing: 0;
+  }
+  .deck-editor-heading h2 {
+    font-size: 16px;
+  }
+  .deck-profile-tools button {
+    padding-inline: 2px;
+  }
+  .deck-count {
+    gap: 4px;
+  }
+  .deck-count span {
+    min-width: 36px;
+  }
+}
+@container (max-width: 110px) {
+  .deck-count {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+  }
+  .deck-count span {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
 }
 
@@ -2230,6 +2427,103 @@ html[data-motion='reduced'] *::after {
   right: 12px;
   font-size: 11px;
   padding: 3px 9px;
+}
+
+@container arena (max-width:740px) {
+  .hero-preview .card-label {
+    left: 6px;
+    right: 6px;
+    bottom: 26px;
+    font-size: 12px;
+    -webkit-line-clamp: 4;
+  }
+  .hero-preview .card-skill {
+    left: 6px;
+    right: 6px;
+    bottom: 9px;
+    font-size: 10px;
+  }
+  .hero-preview .card-power {
+    top: 5px;
+    left: 5px;
+    min-width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+  .hero-preview .card-tier {
+    top: 6px;
+    right: 5px;
+  }
+}
+@container arena (max-width: 302px) {
+  .spotlight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spotlight-stage {
+    padding: 8px 0 0;
+  }
+  .hero-preview .arena-card {
+    --card-w: min(148px, calc(100cqi - 12px));
+  }
+  .spotlight-info {
+    text-align: center;
+    padding: 10px clamp(5px, 4cqi, 14px) 14px;
+  }
+  .spotlight-info :is(.eyebrow, small),
+  .lobby-intro .eyebrow {
+    letter-spacing: 1px;
+    text-wrap: balance;
+  }
+  .setup button,
+  .match-panel button {
+    padding-inline: 4px;
+  }
+  .section-caption strong {
+    gap: 5px;
+  }
+  .tile-name {
+    font-size: 16px;
+  }
+  .faction-tile {
+    padding-inline: 8px;
+  }
+  .deck-select-value:not(:empty) {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .tile-symbol {
+    left: 9px;
+    top: 10px;
+  }
+  .faction-tile.chosen::after {
+    right: 6px;
+    top: 10px;
+  }
+}
+@container arena (max-width: 243px) {
+  .faction-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spotlight-info h2 {
+    font-size: 15px;
+  }
+  .setup button,
+  .match-panel button {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .setup .launch {
+    font-size: 14px;
+  }
+  .section-caption strong {
+    flex-wrap: wrap;
+  }
+  .rule-strip {
+    gap: 6px;
+  }
+  .rule-strip .rule-offline {
+    margin-left: 0;
+  }
 }
 
 /* Desktop: the whole match fits one screen; board cards scale with viewport height. */

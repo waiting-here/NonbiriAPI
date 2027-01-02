@@ -105,8 +105,8 @@ async function picture(page: Page, name: string, fullPage = true) {
   await mkdir(dir, { recursive: true });
   await page.screenshot({ path: resolve(dir, `${name}.png`), fullPage });
 }
-async function fixture(page: Page, empty: boolean, standalone = false) {
-  let model = { ...original, binding_count: empty ? '0' : '25' };
+async function fixture(page: Page, empty: boolean, standalone = false, selected = original) {
+  let model = { ...selected, binding_count: empty ? '0' : '25' };
   let models: Model[] = empty
     ? []
     : [
@@ -408,6 +408,23 @@ test('the compact model editor reopens at its heading without dropping a draft',
   const fields = sheet.locator('.model-editor input.core-mono');
   await fields.first().fill('team');
   await fields.nth(1).fill('draft');
+  await page.setViewportSize({ width: 390, height: 850 });
+  const save = sheet.locator('.model-editor').getByRole('button', { name: 'Save', exact: true });
+  for (const zoom of ['1.25', '2']) {
+    await page.evaluate((factor) => {
+      document.documentElement.style.fontSize = '';
+      document.documentElement.style.zoom = factor;
+    }, zoom);
+    await save.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+    await expect(save).toBeInViewport({ ratio: 0.99 });
+    await expect(save).toBeEnabled();
+    await save.focus();
+    await expect(save).toBeFocused();
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '';
+    document.documentElement.style.fontSize = '200%';
+  });
   await page.setViewportSize({ width: 667, height: 320 });
   await sheet
     .locator('.model-editor')
@@ -424,56 +441,64 @@ test('the compact model editor reopens at its heading without dropping a draft',
   expect(state.creates).toHaveLength(0);
 });
 
-test('a call name wraps at its provider boundary without changing the copied value', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
-  await mockPublicConfig(page, 'user');
-  await mockRoleSession(page, 'user', 'user');
-  await fixture(page, true);
-  await page.goto(USER_ORIGIN + '/models?model_id=101');
-  const title = page.getByRole('heading', { name: original.full_name, exact: true });
-  await expect(title).toBeVisible();
-  await page.evaluate(async () => {
-    document.documentElement.style.fontSize = '32px';
-    await document.fonts.ready;
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: async (text: string) => {
-          document.body.dataset.copied = text;
-        },
-      },
-    });
-  });
-  const lines = await title.evaluate((el) => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const rows = new Map<number, string>();
-    const range = document.createRange();
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent ?? '';
-      for (let index = 0; index < text.length; index++) {
-        range.setStart(node, index);
-        range.setEnd(node, index + 1);
-        const y = Math.round(range.getBoundingClientRect().top);
-        rows.set(y, (rows.get(y) ?? '') + text[index]);
-      }
+// Read the painted lines across text nodes, including any inserted word breaks.
+function paintedLines(el: Element) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const rows = new Map<number, string>();
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const y = Math.round(range.getBoundingClientRect().top);
+      rows.set(y, (rows.get(y) ?? '') + text[index]);
     }
-    return [...rows.values()];
+  }
+  return [...rows.values()];
+}
+
+for (const { provider, rows } of [
+  { provider: 'team', rows: ['team/assistant'] },
+  { provider: 'playground', rows: ['playground/', 'assistant'] },
+]) {
+  test(`call name for ${provider} wraps only as needed and copies intact`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    const fullName = provider + '/' + original.model;
+    await fixture(page, true, false, { ...original, provider, full_name: fullName });
+    await page.goto(USER_ORIGIN + '/models?model_id=101');
+    const title = page.getByRole('heading', { name: fullName, exact: true });
+    await expect(title).toBeVisible();
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '32px';
+      await document.fonts.ready;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    const lines = await title.evaluate(paintedLines);
+    expect(lines).toEqual(rows);
+    expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const actions = page.locator('.model-detail-actions');
+    const clipped = await actions
+      .locator('button')
+      .evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+      );
+    expect(clipped).toEqual([]);
+    await actions.locator('.nb-copy-value button').click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', fullName);
+    await expect(title).toHaveText(fullName);
   });
-  expect(lines).toEqual(['team/', 'assistant']);
-  const actions = page.locator('.model-detail-actions');
-  const clipped = await actions
-    .locator('button')
-    .evaluateAll((els) =>
-      els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
-    );
-  expect(clipped).toEqual([]);
-  await actions.locator('.nb-copy-value button').click();
-  await expect(page.locator('body')).toHaveAttribute('data-copied', original.full_name);
-  await expect(title).toHaveText(original.full_name);
-});
+}
 
 test('manages an embedded endpoint while a key is focused on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -533,6 +558,287 @@ test('manages an embedded endpoint while a key is focused on a narrow screen', a
   await expect(section.getByText('Secondary key', { exact: true })).toBeVisible();
   await expect(section.getByText('Primary key', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('model source controls fit their panel when text is enlarged', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const picker = page.locator('.personal-binding-picker');
+  const browse = picker.locator('.personal-binding-picker__browse');
+  const results = picker.locator('.personal-binding-picker__models');
+  await expect(browse.getByRole('searchbox')).toHaveAccessibleDescription(
+    'Endpoint name or address',
+  );
+  await browse.getByRole('button', { name: /Service A/ }).click();
+  await expect(browse.getByRole('searchbox')).toHaveAccessibleDescription(
+    'Key name or visible prefix/suffix',
+  );
+  await browse.getByRole('button', { name: /Primary key/ }).click();
+  const selected = results.getByRole('checkbox', { name: /gpt-source-1\b/ }).first();
+  await expect(selected).toBeEnabled();
+  await selected.check();
+  for (const width of [768, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(
+      (size) => {
+        document.documentElement.style.fontSize = size + 'px';
+      },
+      width === 1440 ? 16 : 32,
+    );
+    const left = (await browse.boundingBox())!;
+    const right = (await results.boundingBox())!;
+    if (width === 1440) expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+    else expect(right.y).toBeGreaterThanOrEqual(left.y + left.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const controls = results.locator(
+      '.nb-seg label, .nb-seg label > span, summary strong, a.nb-btn',
+    );
+    expect(
+      await controls.evaluateAll((nodes) =>
+        nodes
+          .filter((el) => el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.textContent),
+      ),
+    ).toEqual([]);
+    await expect(selected).toBeChecked();
+    if (width === 320) {
+      const arrows = results.locator('.nb-pager__stepper > button');
+      await expect(arrows).toHaveCount(2);
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      const prev = (await arrows.first().boundingBox())!;
+      const next = (await arrows.last().boundingBox())!;
+      expect(prev.x + prev.width).toBeLessThanOrEqual(next.x);
+      expect(prev.width).toBeGreaterThanOrEqual(40);
+      expect(next.width).toBeGreaterThanOrEqual(40);
+      expect(next.x + next.width).toBeLessThanOrEqual(width);
+      await arrows.last().click();
+      await expect(results.getByRole('checkbox', { name: /gpt-source-21\b/ })).toBeVisible();
+      await arrows.first().click();
+      await expect(selected).toBeChecked();
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '';
+      });
+      const selection = page.locator('.core-selection-list > li');
+      const details = selection.locator('summary');
+      await details.click();
+      const choices = selection.locator('.nb-choice-row strong');
+      await expect(choices).toHaveText(['Chat completions', 'Responses']);
+      for (const label of await choices.all()) {
+        const lines = await label.evaluate(paintedLines);
+        for (const word of (await label.innerText()).split(/\s+/))
+          expect(lines.some((line) => line.includes(word))).toBe(true);
+      }
+      const responses = selection.getByRole('checkbox', { name: 'Responses' });
+      await expect(responses).not.toBeChecked();
+      await choices.last().click();
+      await expect(responses).toBeChecked();
+      await details.click();
+      await details.click();
+      await expect(responses).toBeChecked();
+      await responses.press('Space');
+      await expect(responses).not.toBeChecked();
+    }
+  }
+  await results
+    .getByRole('radio', { name: 'Manually added', exact: true })
+    .locator('xpath=ancestor::label[1]')
+    .click();
+  await expect.poll(() => state.reads.at(-1)?.searchParams.get('source')).toBe('manual');
+  await results
+    .getByRole('radio', { name: 'All models', exact: true })
+    .locator('xpath=ancestor::label[1]')
+    .click();
+  await expect(selected).toBeChecked();
+  await selected.uncheck();
+  await expect(selected).not.toBeChecked();
+  expect(state.adds).toEqual([]);
+});
+
+test('call combination controls fit an expanded source list and preserve API choices', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const combinations = page.locator('.model-call-combinations');
+  await combinations
+    .locator('summary')
+    .filter({ hasText: 'Configure sources by call type' })
+    .click();
+  await combinations.locator('summary').filter({ hasText: 'Add call combination' }).click();
+  await combinations.locator('summary').filter({ hasText: 'Add model sources' }).click();
+  const picker = combinations.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  await picker.getByRole('checkbox', { name: /gpt-source-1\b/ }).check();
+  await picker.getByRole('checkbox', { name: /gpt-source-2\b/ }).check();
+  await combinations.locator('summary').filter({ hasText: 'Choose APIs in bulk' }).click();
+  const apply = combinations.getByRole('button', {
+    name: 'Apply to targets without selected APIs',
+  });
+  const save = combinations.getByRole('button', { name: 'Add call combination', exact: true });
+  const first = combinations.getByRole('group', {
+    name: '1. Service A · Primary key · sk-test…tail #111',
+    exact: true,
+  });
+  const second = combinations.getByRole('group', {
+    name: '2. Service A · Primary key · sk-test…tail #111',
+    exact: true,
+  });
+  const down = first.getByRole('button', { name: 'Move down' });
+  const remove = first.getByRole('button', { name: 'Remove target' });
+  const keyPath = picker.getByRole('button', { name: /^Keys · Primary key · sk-test…tail #111$/ });
+  for (const [width, size] of [
+    [320, 16],
+    [390, 16],
+    [320, 32],
+  ] as const) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.evaluate((px) => {
+      document.documentElement.style.fontSize = px + 'px';
+    }, size);
+    const pathLines = await keyPath.evaluate(paintedLines);
+    for (const word of ['Keys', 'Primary', 'key', '#111'])
+      expect(pathLines.some((line) => line.includes(word))).toBe(true);
+    for (const button of [apply, save, down, remove]) {
+      await expect(button).toBeVisible();
+      expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const lines = await button.evaluate(paintedLines);
+      for (const word of (await button.innerText()).split(/\s+/))
+        expect(lines.some((line) => line.includes(word))).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+  await first.getByRole('checkbox', { name: 'Chat completions' }).uncheck();
+  await expect(save).toBeDisabled();
+  await apply
+    .locator('xpath=ancestor::details[1]')
+    .getByRole('checkbox', { name: 'Responses' })
+    .check();
+  await apply.click();
+  await expect(first.getByRole('checkbox', { name: 'Responses' })).toBeChecked();
+  await expect(second.getByRole('checkbox', { name: 'Responses' })).not.toBeChecked();
+  await down.click();
+  await expect(first).toContainText('gpt-source-2');
+  await remove.click();
+  await expect(first).toContainText('gpt-source-1');
+  await expect(first.getByRole('checkbox', { name: 'Responses' })).toBeChecked();
+  await first.getByRole('checkbox', { name: 'Chat completions' }).check();
+  await save.click();
+  await expect(first).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  expect(state.adds).toHaveLength(1);
+});
+
+test('manual model entry keeps the original retry readable and bound to its operation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  const attempted: string[] = [];
+  const checked: string[] = [];
+  await page.route('**/api/resource-operation-status', (route) => {
+    checked.push(route.request().postDataJSON().operation_key);
+    return route.fulfill({ json: { status: 'not_recorded' } });
+  });
+  await page.route('**/models/manual', (route) => {
+    attempted.push(route.request().headers()['idempotency-key']!);
+    if (attempted.length > 1) return route.fallback();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{' });
+  });
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const picker = page.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  const panel = picker.locator('details').filter({ hasText: 'Add a model manually' });
+  await panel.locator('summary').click();
+  await panel.getByRole('textbox', { name: 'Service model name' }).fill('typed-model');
+  await panel.getByRole('button', { name: 'Add by name' }).click();
+  const retry = panel.getByRole('button', { name: 'Retry the original action' });
+  await expect(retry).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Check again' })).toBeVisible();
+  expect(attempted).toHaveLength(1);
+  expect(attempted[0]).toBeTruthy();
+  expect(checked).toEqual(attempted);
+  expect(await retry.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const lines = await retry.evaluate(paintedLines);
+  for (const word of ['Retry', 'original', 'action'])
+    expect(lines.some((line) => line.includes(word))).toBe(true);
+  await retry.click();
+  await expect(picker.getByRole('checkbox', { name: /typed-model/ })).toBeChecked();
+  expect(attempted).toEqual([attempted[0], attempted[0]]);
+  expect(checked).toEqual(attempted);
+  expect(state.manual).toHaveLength(1);
+  expect(state.adds).toHaveLength(0);
+});
+
+test('model sources keep key names, order controls and manual actions readable at twice the font size', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, false);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const rows = page.locator('.core-binding-list .core-binding-row');
+  const second = rows.nth(1);
+  await expect(second).toContainText('gpt-source-2');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  for (const width of [768, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    const path = second.locator('.model-source-main');
+    expect(
+      await path.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    const buttons = second.locator('.nb-actions > button');
+    await expect(buttons).toHaveCount(2);
+    expect(
+      await buttons.evaluateAll((els) =>
+        els.every((e) => e.clientWidth >= 40 && e.scrollWidth <= e.clientWidth + 1),
+      ),
+    ).toBe(true);
+  }
+  await second.locator('.nb-actions > button').first().click();
+  await expect(rows.first()).toContainText('gpt-source-2');
+  await rows.first().locator('.nb-actions > button').nth(1).click();
+  await expect(second).toContainText('gpt-source-2');
+  expect(state.orders).toHaveLength(0);
+
+  const picker = page.locator('.personal-binding-picker');
+  await picker.getByRole('button', { name: /Service A/ }).click();
+  await picker.getByRole('button', { name: /Primary key/ }).click();
+  const manage = picker.getByRole('link', { name: '管理此密钥的模型' });
+  await expect(manage).toBeVisible();
+  const lines = await manage.evaluate(paintedLines);
+  expect(lines.join('')).toBe('管理此密钥的模型');
+  for (const term of ['管理', '密钥', '模型'])
+    expect(lines.some((line) => line.includes(term))).toBe(true);
+  expect(await manage.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });
 
 test('keeps a full source query and selected models through invalid searches and a return visit', async ({

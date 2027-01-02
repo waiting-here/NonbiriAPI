@@ -1,15 +1,17 @@
 import { ModalSurface } from './OverlaySurface';
 import { Button } from '@shared/components/ui/Button';
-import { useId, useRef, type ReactNode, type RefObject } from 'react';
+import { actionLabel } from './actionLabel';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface ConfirmDialogProps {
   open: boolean;
-  title: string;
+  title: ReactNode;
   description: ReactNode;
-  confirmLabel: string;
+  confirmLabel: ReactNode;
   cancelLabel?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  triggerRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
   confirmDisabled?: boolean;
   danger?: boolean;
@@ -26,6 +28,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   returnFocusRef,
+  triggerRef,
   busy = false,
   confirmDisabled = false,
   danger = false,
@@ -38,6 +41,21 @@ export function ConfirmDialog({
   const titleId = useId();
   const descriptionId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const initialFocusRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    // When actions follow a long, scrolling warning, start on the dialog
+    // itself. Tabbing must not skip an offscreen Cancel and land on Confirm.
+    const cancel = cancelRef.current;
+    const dialog = cancel?.closest('[role="alertdialog"]');
+    initialFocusRef.current =
+      open &&
+      cancel &&
+      dialog &&
+      cancel.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom + 1
+        ? cancel
+        : null;
+  }, [open]);
 
   if (!open) return null;
 
@@ -46,8 +64,9 @@ export function ConfirmDialog({
       open={open}
       onClose={onCancel}
       busy={busy}
-      initialFocusRef={cancelRef}
+      initialFocusRef={initialFocusRef}
       returnFocusRef={returnFocusRef}
+      triggerRef={triggerRef}
       className="dialog nb-dialog"
       backdropClassName="dialog-backdrop nb-dialog-backdrop nb-confirm-backdrop"
       role="alertdialog"
@@ -77,7 +96,7 @@ export function ConfirmDialog({
       </div>
       <div className="dialog-actions nb-dialog-actions">
         <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
-          {cancelLabel ?? t('common.cancel')}
+          {actionLabel(cancelLabel ?? t('common.cancel'))}
         </Button>
         <Button
           type="button"
@@ -85,7 +104,7 @@ export function ConfirmDialog({
           onClick={onConfirm}
           disabled={busy || confirmDisabled}
         >
-          {busy ? t('common.working') : confirmLabel}
+          {busy ? t('common.working') : actionLabel(confirmLabel)}
         </Button>
       </div>
     </ModalSurface>

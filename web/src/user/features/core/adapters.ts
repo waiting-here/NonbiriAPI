@@ -26,8 +26,10 @@ export const productionHomeAdapters: HomeAdapters = Object.freeze({
   }),
   gameCheckin: Object.freeze({
     state: 'available' as const,
-    load: (signal?: AbortSignal) => getHomeCheckinStatus(signal, 'game'),
-    submit: (signal?: AbortSignal) => submitHomeCheckin(signal, 'game'),
+    load: (accountId: string, signal?: AbortSignal) =>
+      getHomeCheckinStatus(accountId, signal, 'game'),
+    submit: (accountId: string, signal?: AbortSignal) =>
+      submitHomeCheckin(accountId, signal, 'game'),
   }),
   games: Object.freeze({ state: 'available' as const, load: getHomeGameSummary }),
   announcements: Object.freeze({ state: 'available' as const, load: getHomeAnnouncements }),

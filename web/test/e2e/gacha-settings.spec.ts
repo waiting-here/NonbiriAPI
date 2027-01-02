@@ -1,6 +1,18 @@
 import { resolve } from 'node:path';
-import { expect, test, type Page } from './test';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import { expect, test, type Locator, type Page } from './test';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import { ADMIN_ORIGIN } from './ports';
 import { artworkCatalog } from '../../src/shared/artwork/catalog';
 import type { AdminInput, Configuration, Pool } from '../../src/user/activities/gacha/types';
@@ -124,6 +136,93 @@ async function setup(
     .getByRole('tab', { name: language === 'zh' ? '配置模板' : 'Templates', exact: true })
     .click();
   return writes;
+}
+
+async function checkChangeList(changes: Locator) {
+  const page = changes.page();
+  await expect(changes).toBeVisible();
+  const values = await changes.textContent();
+  for (const width of [640, 320]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await expectControlsInFrame(changes.locator('dt,dd,dd > *'), '.gacha-admin-changes');
+      await expectWholeWords(
+        changes,
+        'Activity|entry|Visible|Hidden|活动|入口|显示|隐藏|Paused|Ends|Yes',
+      );
+      await expect(changes).toHaveText(values!);
+    });
+  }
+}
+
+for (const language of ['zh', 'en'] as const) {
+  test(`pool controls and the activity entry fit the panel in ${language}`, async ({ page }) => {
+    const zh = language === 'zh';
+    const writes = await setup(
+      page,
+      'light',
+      false,
+      (config) => {
+        config.entry_enabled = zh;
+      },
+      language,
+    );
+    const pools = page.getByRole('tab', { name: zh ? '限定奖池' : 'Limited pools', exact: true });
+    await pools.click();
+    const entry = page.getByRole('button', {
+      name: zh ? '活动入口已显示 · 调整' : 'Entry hidden · Change',
+    });
+    const actions = page.locator('.gacha-admin-page .nb-panel__head .gacha-admin-actions > button');
+    await expect(actions).toHaveCount(2);
+    for (const mode of ['page', 'text', 'both'] as const) {
+      await withEnlargedView(page, mode === 'page' ? 390 : 320, mode, async () => {
+        await expectControlsInFrame(entry, '.nb-panel__body');
+        await expectControlsInFrame(actions, '.nb-panel__head');
+        await expectWholeWords(entry, '[A-Za-z]{3,}|活动|入口|调整');
+        await expectWholeWords(actions, '[A-Za-z]{3,}|配置|模板|新建|奖池');
+      });
+    }
+    await entry.click();
+    await expect(
+      page.getByRole('tab', { name: zh ? '规则与商店' : 'Rules and shop', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    const toggle = page.getByLabel(
+      zh ? '在用户站活动页显示入口' : 'Show the entry on the user activity page',
+    );
+    await setControlChecked(toggle, !zh);
+    const changes = page.locator('.gacha-admin-settings .gacha-admin-changes');
+    await expect(changes.locator('dd > span').first()).toContainText(zh ? '显示' : 'Hidden');
+    await expect(changes.locator('strong')).toContainText(zh ? '隐藏' : 'Visible');
+    await checkChangeList(changes);
+    await setControlChecked(toggle, zh);
+    await expect(changes).toHaveCount(0);
+    await pools.click();
+    await expect(entry).toBeVisible();
+    await actions.first().click();
+    await expect(
+      page.getByRole('tab', { name: zh ? '配置模板' : 'Templates', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await page
+      .getByRole('button', { name: zh ? '编辑模板' : 'Edit template', exact: true })
+      .click();
+    const template = page.getByRole('dialog', {
+      name: zh ? '编辑模板' : 'Edit template',
+      exact: true,
+    });
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectWholeWords(
+        template.locator('h2, h3[data-anchor="basics"], .gacha-admin-rates'),
+        '[A-Za-z]{3,}|编辑|模板|奖池|[0-9]+[.][0-9]+%',
+      );
+      const names = template.locator('section').first().locator('input[required]');
+      await expect(names).toHaveCount(2);
+      for (const name of await names.all()) {
+        await expect
+          .poll(() => name.evaluate((n) => n.scrollWidth - n.clientWidth))
+          .toBeLessThanOrEqual(1);
+      }
+    });
+    expect(writes).toHaveLength(0);
+  });
 }
 
 async function expectNoSubmit(page: Page) {
@@ -275,7 +374,7 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.locator('html')).toHaveAttribute('data-gacha-submits', '1');
 
       await page.getByRole('button', { name: '编辑模板', exact: true }).click();
-      const template = page.getByRole('dialog', { name: '编辑配置模板', exact: true });
+      const template = page.getByRole('dialog', { name: '编辑模板', exact: true });
       await template
         .locator('.gacha-admin-roster')
         .filter({ has: page.getByRole('heading', { name: '万象化身 · SR', exact: true }) })
@@ -303,6 +402,18 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   const settings = page.getByRole('tab', { name: '规则与商店', exact: true });
   await settings.click();
   const price = page.getByLabel('常驻券单价', { exact: true });
+  await withEnlargedView(page, 320, 'text', async () => {
+    const reading = price.locator('../..').locator('.nb-number-groups');
+    await price.fill('8999999999999.999');
+    await expect(reading).toHaveText('8,999,999,999,999.999');
+    await price.blur();
+    await expect(price).toHaveValue('8,999,999,999,999.999');
+    await expect(reading).toHaveText('8,999,999,999,999.999');
+    await price.focus();
+    await expect(price).toHaveValue('8999999999999.999');
+    await price.fill('10000');
+    await expect(reading).toHaveCount(0);
+  });
   await price.fill('10000.00');
   await expect(price).toHaveValue('10000.00');
   await expect(page.getByRole('button', { name: '保存规则与商店设置', exact: true })).toHaveCount(
@@ -334,6 +445,32 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   await cap.fill('9007199254740992');
   await expect(page.getByText('最多 9,007,199,254,740,991。')).toBeVisible();
   await cap.fill('0');
+  await withEnlargedView(page, 390, 'text', async () => {
+    const bar = page.locator('.nb-savebar');
+    for (const action of [bar.getByRole('button').first(), save]) {
+      await page.setViewportSize({ width: 390, height: 800 });
+      await expect(bar).toHaveAttribute('data-inline', '');
+      await action.focus();
+      await expect(action).toBeInViewport({ ratio: 1 });
+      // The bar is already in document flow. A shorter viewport must still
+      // reveal the focused action without a click or another press of Tab.
+      await page.setViewportSize({ width: 390, height: 360 });
+      await expect(bar).toHaveAttribute('data-inline', '');
+      await expect(action).toBeFocused();
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() =>
+          action.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            return [box.top + 2, box.bottom - 2].every((y) =>
+              button.contains(document.elementFromPoint(box.left + box.width / 2, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    expect(writes).toHaveLength(0);
+  });
   await save.click();
   await expect.poll(() => writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
@@ -491,8 +628,10 @@ test('an opened pool locks the roster and allows a pause with an extension, but 
   await dialog.getByRole('button', { name: '7 days', exact: true }).click();
   await dialog.getByText('Pause drawing and limited exchanges', { exact: true }).click();
   await capture(page, 'gacha-locked-dark');
+  await checkChangeList(dialog.locator('.gacha-admin-changes'));
   await dialog.getByRole('button', { name: 'Review and save' }).click();
   const confirmation = page.getByRole('alertdialog');
+  await checkChangeList(confirmation.locator('.gacha-admin-changes'));
   await confirmation.getByRole('button', { name: 'Save and pause' }).click();
   await expect(dialog).toBeHidden();
   expect(writes).toHaveLength(1);
@@ -560,11 +699,82 @@ test('server revision changes retain only edited shop values and a confirmed sav
   ]);
 });
 
+test('narrow pool schedule previews keep dates and clocks whole without changing the draft', async ({
+  page,
+}) => {
+  const writes = await setup(page, 'light', false, undefined, 'en');
+  await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+  await dialog.getByRole('button', { name: 'Start tomorrow at midnight' }).click();
+  const dates = dialog.locator('.nb-date-control');
+  const values = ['2027-01-16 00:00:00', '2027-02-15 00:00:00'];
+  await withEnlargedView(page, 320, 'both', async () => {
+    const previews = dates.locator('time');
+    await expect(previews).toHaveText(values);
+    await expectControlsInFrame(previews, '.nb-date-control');
+    await expectWholeWords(previews, '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}');
+    const end = dates.last().locator('input');
+    await end.focus();
+    await expect(end).toBeFocused();
+    await end.blur();
+    await expect(previews).toHaveText(values);
+  });
+  expect(writes).toHaveLength(0);
+});
+
+test('enlarged pool navigation reaches the visible section and leaves the draft unsaved', async ({
+  page,
+}) => {
+  const writes = await setup(page, 'light', false, undefined, 'en');
+  await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+  const nav = dialog.getByRole('navigation', { name: 'Jump to a section' });
+  const jump = nav.getByRole('combobox', { name: 'Jump to a section' });
+  for (const width of [1024, 640, 320]) {
+    const compact = width < 1024;
+    await withEnlargedView(page, width, compact ? 'both' : 'page', async () => {
+      await expectControlsInFrame(
+        dialog.locator(
+          '.gacha-admin-nav, .gacha-admin-editor, .gacha-admin-scroll, .gacha-admin-footer',
+        ),
+        '.gacha-admin-dialog',
+      );
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+      if (compact) await assertReadableSelection(jump);
+      for (const [key, label] of [
+        ['cover', 'Cover'],
+        ['cards', 'Cards 10'],
+        ['rules', 'Rates'],
+        ['review', 'Review'],
+      ]) {
+        if (compact) await jump.selectOption(key);
+        else await nav.getByRole('button', { name: label, exact: true }).click();
+        const heading = dialog.locator(`h3[data-anchor="${key}"]`);
+        await expect(heading).toBeFocused();
+        await expect(heading).toBeInViewport({ ratio: 0.9 });
+        await expect(nav).toBeInViewport({ ratio: 1 });
+      }
+      if (compact) {
+        await jump.selectOption('actions');
+        await expect(dialog.locator('.gacha-admin-footer')).toBeFocused();
+      }
+      await expect(
+        dialog.getByRole('button', { name: 'Save draft', exact: true }),
+      ).toBeInViewport();
+      await expectWholeWords(
+        dialog.locator('.gacha-admin-roster .gacha-admin-choice, h3, .gacha-admin-footer button'),
+      );
+    });
+  }
+  expect(writes).toHaveLength(0);
+});
+
 test('narrow English editor keeps filtered selections and corrects a rate total before saving', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   const writes = await setup(page, 'light', false, undefined, 'en');
+  await assertReadableSelection(page.getByRole('combobox', { name: 'Artwork rating' }).first());
   await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
   const navigation = dialog.getByRole('navigation', { name: 'Jump to a section' });
@@ -585,6 +795,12 @@ test('narrow English editor keeps filtered selections and corrects a rate total 
   await navigation.getByRole('button', { name: 'Rates', exact: true }).click();
   const n = dialog.getByLabel('N base rate (%)', { exact: true });
   await n.fill('54.99');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const rates = dialog.locator('.gacha-rate-fields input');
+    await expect(rates).toHaveCount(4);
+    await expectReadableNumbers(rates, '.gacha-rate-fields');
+    await expect(n).toHaveValue('54.99');
+  });
   await expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   await capture(page, 'gacha-rates-en-mobile');
   await dialog.getByRole('button', { name: 'Set N to 55%' }).click();

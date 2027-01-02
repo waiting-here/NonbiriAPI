@@ -14,6 +14,7 @@ type LakeCheckpointPerformance struct {
 	Completed       int64            `json:"completed"`
 	Conflicts       int64            `json:"conflicts"`
 	Reasons         map[string]int64 `json:"reasons,omitempty"`
+	ClockLeadTicks  map[string]int64 `json:"clock_lead_ticks,omitempty"`
 	Stopped         int64            `json:"stopped,omitempty"`
 	ReadOnlyReplays int64            `json:"readonly_replays,omitempty"`
 }
@@ -26,7 +27,9 @@ const (
 	LakeEnded
 	LakePaused
 	LakeDiscontinuous
-	LakeAheadOfClock
+	lakeAheadUpToSix
+	lakeAheadUpToSixty
+	lakeAheadOverSixty
 	LakeReplayChanged
 	LakeStopped
 	LakeReadOnlyReplay
@@ -54,6 +57,22 @@ func MarkLakeDecision(ctx context.Context, decision LakeDecision) {
 	}
 }
 
+// MarkLakeClockLead buckets only the excess beyond the allowed progress.
+// At 60 ticks per second the boundaries are 100 ms and one second.
+// Keep the bucket and the decision together until the final HTTP status is known.
+func MarkLakeClockLead(ctx context.Context, ticks uint64) {
+	switch {
+	case ticks == 0:
+		return
+	case ticks <= 6:
+		MarkLakeDecision(ctx, lakeAheadUpToSix)
+	case ticks <= 60:
+		MarkLakeDecision(ctx, lakeAheadUpToSixty)
+	default:
+		MarkLakeDecision(ctx, lakeAheadOverSixty)
+	}
+}
+
 func (s *performanceSeries) addCheckpoint(status int, sample *checkpointSample) {
 	if s.lake == nil {
 		s.lake = &LakeCheckpointPerformance{}
@@ -68,6 +87,7 @@ func (s *performanceSeries) addCheckpoint(status int, sample *checkpointSample) 
 			window.Reasons = make(map[string]int64)
 		}
 		reason := "other"
+		var lead string
 		switch decision {
 		case LakeReceiptConflict:
 			reason = "receipt"
@@ -79,10 +99,21 @@ func (s *performanceSeries) addCheckpoint(status int, sample *checkpointSample) 
 			reason = "paused"
 		case LakeDiscontinuous:
 			reason = "input"
-		case LakeAheadOfClock:
-			reason = "clock"
+		case lakeAheadUpToSix:
+			lead = "one_to_six"
+		case lakeAheadUpToSixty:
+			lead = "seven_to_sixty"
+		case lakeAheadOverSixty:
+			lead = "over_sixty"
 		case LakeReplayChanged:
 			reason = "replay_changed"
+		}
+		if lead != "" {
+			reason = "clock"
+			if window.ClockLeadTicks == nil {
+				window.ClockLeadTicks = make(map[string]int64)
+			}
+			window.ClockLeadTicks[lead]++
 		}
 		window.Reasons[reason]++
 	case http.StatusOK:

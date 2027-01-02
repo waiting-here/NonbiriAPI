@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
 import { CredentialEndpointPicker } from './CredentialEndpointPicker';
@@ -157,7 +158,9 @@ export function CredentialCreateForm({
             (hasEndpoints && attachEndpoints && selectedEndpointIds.length === 0)
           }
         >
-          {replace ? t('common.connections.rotate') : t('common.connections.saveCredential')}
+          {actionLabel(
+            replace ? t('common.connections.rotate') : t('common.connections.saveCredential'),
+          )}
         </button>
       </FormActions>
     </form>

@@ -33,7 +33,7 @@ button { font: inherit; }
     backdrop-filter: none;
   }
 }
-.browser-brand { max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: var(--nb-space-3); min-height: var(--nb-space-10); color: var(--nb-color-text); font-weight: var(--nb-font-weight-bold); text-decoration: none; }
+.browser-brand { max-width: 100%; overflow-wrap: anywhere; display: inline-flex; flex-wrap: wrap; align-items: center; gap: min(var(--nb-space-3), 3vw); min-height: var(--nb-space-10); color: var(--nb-color-text); font-weight: var(--nb-font-weight-bold); text-decoration: none; }
 .browser-brand svg { width: var(--nb-space-8); height: var(--nb-space-8); flex: none; }
 .browser-brand rect { fill: var(--nb-color-accent); }
 .browser-brand path { fill: none; stroke: var(--nb-color-accent-contrast); }
@@ -72,15 +72,24 @@ button { font: inherit; }
 .browser-panel .page-description { margin: var(--nb-space-4) 0 0; color: var(--nb-color-text-muted); overflow-wrap: anywhere; }
 .browser-actions { display: flex; flex-wrap: wrap; gap: var(--nb-space-3); margin-top: var(--nb-space-8); }
 .browser-help { margin: var(--nb-space-4) 0 0; overflow-wrap: anywhere; }
+.browser-panel h1, .browser-actions .nb-btn > span, .browser-help { text-wrap: balance; }
+.browser-title-phrases, .browser-actions .nb-btn > span[lang='zh'] { word-break: keep-all; }
 .browser-help a { color: var(--nb-color-accent); text-underline-offset: 0.18em; }
 .browser-brand:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: var(--nb-radius-sm); }
 @media (width < 40rem), (height <= 28rem) {
   .browser-topbar { padding: 0.5rem 4vw; gap: 0.25rem; }
   .browser-controls { margin-left: auto; gap: 0.25rem; }
-  .browser-main { padding: 1rem 4vw; }
-  .browser-panel .nb-panel__body { padding: min(1.5rem, 5vw); }
+  .browser-main { padding: 1rem 4%; }
+  .browser-panel .nb-panel__body {
+    container-type: inline-size;
+    padding: min(1.5rem, 5vw) min(1.5rem, 5%);
+  }
   .browser-status { margin-bottom: 0.75rem; }
   .browser-panel h1 { font-size: var(--nb-font-size-xl); }
+  /* Keep long English words intact even when the page is zoomed. */
+  @container (inline-size < 9rem) {
+    html[lang='en'] .browser-panel h1 { font-size: var(--nb-font-size-md); }
+  }
   .browser-panel .page-description { margin-top: 0.5rem; }
   .browser-actions { margin-top: 1.25rem; gap: 0.5rem; }
 }

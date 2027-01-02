@@ -1,4 +1,4 @@
-import { setControlChecked, submitPendingReview } from '../controls';
+import { clickDisclosure, setControlChecked, submitPendingReview } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -375,7 +375,8 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
         !url.searchParams.has('binding_use') &&
         !url.searchParams.has('binding_service'),
     );
-    const search = page.getByPlaceholder(workflow.modelSearch);
+    const search = page.getByRole('searchbox', { name: operations.searchModels, exact: true });
+    await expect(search).toHaveAccessibleDescription(workflow.modelSearch);
     await search.fill('workflow');
     await search.press('Enter');
     const pager = page.getByRole('navigation', { name: common.common.pagination }).last();
@@ -439,7 +440,9 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     await expect(page.getByLabel(batch.searchSelected, { exact: true })).toBeFocused();
     await choices.getByRole('checkbox').check();
     const selected = page.getByRole('region', { name: batch.selected, exact: true });
-    await selected.getByText(common.common.bindingGuide.editServices, { exact: true }).click();
+    await clickDisclosure(
+      selected.getByText(common.common.bindingGuide.editServices, { exact: true }),
+    );
     const services = selected.getByRole('group', {
       name: common.common.nativeServices.title,
       exact: true,
@@ -467,7 +470,9 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     const editedPreview = preview
       .getByRole('listitem')
       .filter({ hasText: 'provider/model-144-2026-10' });
-    for (const service of bindingServices) await expect(editedPreview).toContainText(service);
+    for (const service of bindingServices)
+      await expect(editedPreview).toContainText(modelTypes[service]);
+    await expect(editedPreview).not.toContainText('chat_completions');
     const receipt = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -668,8 +673,13 @@ test('edit keeps its identity through complete template and model-reference fill
       .filter({ has: page.getByText(workflow.reference, { exact: true }) })
       .click();
     const reference = page.getByRole('region', { name: workflow.priceReferencePanel, exact: true });
-    await reference.getByPlaceholder(workflow.modelSearch).fill('workflow/model-240');
-    await reference.getByPlaceholder(workflow.modelSearch).press('Enter');
+    const modelSearch = reference.getByRole('searchbox', {
+      name: operations.searchModels,
+      exact: true,
+    });
+    await expect(modelSearch).toHaveAccessibleDescription(workflow.modelSearch);
+    await modelSearch.fill('workflow/model-240');
+    await modelSearch.press('Enter');
     await reference
       .getByRole('table', { name: workflow.reference })
       .getByRole('button', { name: workflow.viewPrice, exact: true })

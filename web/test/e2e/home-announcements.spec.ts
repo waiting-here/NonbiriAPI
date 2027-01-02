@@ -7,6 +7,7 @@ import {
   announcementDismissalKey,
   type AnnouncementDetail,
 } from '../../src/user/features/operations/data';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -500,6 +501,13 @@ test('Home keeps long English previews usable at 320px in light mode', async ({
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await saveEvidence(page, 'home-en-light-320.png');
+  await withEnlargedView(page, 305, 'page', async () => {
+    await expectWholeWords(section.locator('.nb-panel__head > h2'));
+    const link = section.getByRole('link', { name: 'View all announcements' });
+    await expectWholeWords(link);
+    await expect(link).toHaveAttribute('href', '/announcements');
+    await expectWholeWords(section.locator('.home-announcement-card__actions :is(a,button)'));
+  });
   await assertHomeLayout(page, consoleGuard);
 });
 
@@ -550,6 +558,12 @@ test('Home preserves Chinese copy and dark theme at 390px', async ({ context, pa
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await saveEvidence(page, 'home-zh-dark-390.png');
+  await withEnlargedView(page, 320, 'page', async () => {
+    await expectWholeWords(
+      section.locator('.nb-panel__head > a, .home-announcement-card__actions > :is(a,button)'),
+      '查看全部公告|查看公告全文|在首页隐藏',
+    );
+  });
   await assertHomeLayout(page, consoleGuard);
 });
 

@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChoiceRow, Field, FilterBar, Fold, Note, Segmented } from '@shared/components/ui';
+import {
+  ChoiceRow,
+  Field,
+  FilterBar,
+  Fold,
+  Note,
+  Segmented,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { ConnectionUnavailable } from '@shared/components/ConnectionUnavailable';
+import { actionLabel } from '@shared/components/actionLabel';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useSearchError } from '@shared/operations/useSearchError';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -15,6 +24,7 @@ import { useNumberedEndpointKeys } from '../numberedQueries';
 import { listEndpointsPage } from '../pageApi';
 import { coreKeys } from '../queries';
 import type { BindingCandidate, CatalogSourceType, Endpoint, EndpointKey } from '../types';
+import { BindingKeyLabel } from './BindingKeyLabel';
 import { candidateIdentity } from './bindingIdentity';
 import { useBindingCopy } from './bindingCopy';
 import { isAccessLoss } from './feedback';
@@ -315,8 +325,14 @@ export function PersonalBindingPicker({
     };
   }, [entryKey, keysFilter.ready, keysFilter.query, keys.data, keys.isPlaceholderData, chooseKey]);
 
-  const keyLabel = (key: EndpointKey) =>
-    `${key.credential_note || key.note ? (key.credential_note || key.note) + ' · ' : ''}${key.display_head}…${key.display_tail}`;
+  const keyLabel = (key: EndpointKey) => (
+    <BindingKeyLabel
+      id={key.id}
+      note={key.credential_note || key.note}
+      head={key.display_head}
+      tail={key.display_tail}
+    />
+  );
   const renderError = (result: { error: Error | null; refetch: () => unknown }) =>
     result.error ? (
       <CoreErrorPanel compact error={result.error} onRetry={() => void result.refetch()} />
@@ -345,7 +361,6 @@ export function PersonalBindingPicker({
                 {...props}
                 ref={searchInput}
                 type="search"
-                placeholder={copy.searchServices}
                 value={servicesFilter.draft}
                 disabled={locked}
                 onChange={(event) => servicesFilter.setDraft(event.target.value)}
@@ -354,10 +369,13 @@ export function PersonalBindingPicker({
           </Field>
         }
         secondary={
-          <div {...servicePager.results(copy.filterService)}>
+          <div
+            {...servicePager.results(copy.filterService)}
+            className="personal-binding-picker__service"
+          >
             <Field label={copy.filterService}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={service?.id ?? ''}
                   disabled={locked || !servicesFilter.ready || services.isFetching}
@@ -366,17 +384,17 @@ export function PersonalBindingPicker({
                       services.data?.data.find((row) => row.id === event.target.value) ?? null;
                     chooseService(next);
                   }}
-                >
-                  <option value="">{copy.allServices}</option>
-                  {service && !services.data?.data.some((row) => row.id === service.id) ? (
-                    <option value={service.id}>{service.display_name}</option>
-                  ) : null}
-                  {services.data?.data.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: copy.allServices },
+                    ...(service && !services.data?.data.some((row) => row.id === service.id)
+                      ? [{ value: service.id, label: service.display_name }]
+                      : []),
+                    ...(services.data?.data.map((row) => ({
+                      value: row.id,
+                      label: row.display_name,
+                    })) ?? []),
+                  ]}
+                />
               )}
             </Field>
           </div>
@@ -412,8 +430,10 @@ export function PersonalBindingPicker({
             disabled={locked}
             onClick={() => setStep('keys')}
           >
-            {copy.keys}
-            {entryKey ? ` · ${keyLabel(entryKey)}` : ''}
+            <span>
+              {copy.keys}
+              {entryKey ? <> · {keyLabel(entryKey)}</> : null}
+            </span>
           </button>
         ) : null}
         {entryKey ? (
@@ -434,12 +454,15 @@ export function PersonalBindingPicker({
         >
           {step === 'endpoints' || !endpoint ? (
             <>
-              <Field label={copy.endpoints} error={endpointsFilter.error}>
+              <Field
+                label={copy.endpoints}
+                help={copy.searchEndpoints}
+                error={endpointsFilter.error}
+              >
                 {(props) => (
                   <input
                     {...props}
                     type="search"
-                    placeholder={copy.searchEndpoints}
                     value={endpointsFilter.draft}
                     disabled={locked}
                     onChange={(event) => endpointsFilter.setDraft(event.target.value)}
@@ -502,12 +525,11 @@ export function PersonalBindingPicker({
                   {copy.changeEndpoint}
                 </button>
               </div>
-              <Field label={copy.keys} error={keysFilter.error}>
+              <Field label={copy.keys} help={copy.searchKeys} error={keysFilter.error}>
                 {(props) => (
                   <input
                     {...props}
                     type="search"
-                    placeholder={copy.searchKeys}
                     value={keysFilter.draft}
                     disabled={locked}
                     onChange={(event) => setKeyQuery(event.target.value)}
@@ -601,7 +623,6 @@ export function PersonalBindingPicker({
                         type="search"
                         ref={modelSearch}
                         data-testid="model-source-search"
-                        placeholder={copy.searchModels}
                         disabled={locked}
                         value={modelsFilter.draft}
                         onChange={(event) => setQueryDraft(event.target.value)}
@@ -671,7 +692,7 @@ export function PersonalBindingPicker({
                   busy={candidates.isFetching || locked}
                 />
               ) : null}
-              <Fold title={copy.addManual} lazy>
+              <Fold title={actionLabel(copy.addManual)} lazy>
                 <ManualSource
                   key={`${accountId}:${endpoint.id}:${entryKey.id}`}
                   accountId={accountId}
@@ -731,7 +752,7 @@ export function PersonalBindingPicker({
                     : `/endpoints/${encodeURIComponent(endpoint.id)}?${new URLSearchParams({ focus_key_id: entryKey.id })}`
                 }
               >
-                {copy.managePair}
+                {actionLabel(copy.managePair)}
               </Link>
             </>
           )}

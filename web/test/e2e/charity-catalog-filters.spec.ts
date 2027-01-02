@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectSingleLineActions } from '../controls';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
+import { numberedResponse } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -243,8 +244,8 @@ async function installCatalogFixture(
   await mockJson(page, {
     origin: USER_ORIGIN,
     method: 'GET',
-    path: '/api/donations?limit=100',
-    body: { data: [], next_cursor: null },
+    path: '/api/donations?view=current&page=1&page_size=20',
+    body: numberedResponse([], '1', 20),
   });
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -349,6 +350,169 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   }));
   expect(layout.documentWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
+}
+
+test('catalog preflight follows the current tab even while a check is pending', async ({
+  context,
+  page,
+}) => {
+  const fixture = createCatalogFixture();
+  const { consoleGuard } = await installCatalogFixture(
+    context,
+    page,
+    fixture,
+    'zh',
+    'light',
+    390,
+    'catalog-preflight',
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let checks = 0;
+  await page.route('**/api/model-preflight?*', async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('model');
+    const model = fixture.models.find((row) => row.full_name === name);
+    expect(model).toBeDefined();
+    checks++;
+    await pending;
+    await route.fulfill({
+      json: {
+        model: name,
+        scope: 'charity',
+        found: true,
+        has_caller_key: true,
+        feature_enabled: true,
+        charity_suspended: false,
+        model_enabled: true,
+        user_level: 1,
+        allowed_levels: model?.allowed_levels,
+        level_allowed: true,
+        required_milli: 0,
+        balance_sufficient: true,
+        currently_available: true,
+        availability: 'available',
+        model_types: model?.model_types,
+        usable_types: model?.model_types,
+        requested_type_supported: true,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/charity?tab=donations');
+  const models = page.locator('#charity-tab-models');
+  await models.click();
+  const open = page.getByRole('button', { name: '接入与预检', exact: true }).nth(1);
+  const sheet = page.getByRole('dialog');
+  const position = () => open.evaluate((button) => button.getBoundingClientRect().top);
+  try {
+    await open.click();
+    await expect(sheet).toBeVisible();
+    await expect.poll(() => checks).toBe(1);
+    await page.goBack();
+    await expect(page.locator('#charity-tab-donations')).toHaveAttribute('aria-selected', 'true');
+    await expect(sheet).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await page.goForward();
+  await expect(models).toHaveAttribute('aria-selected', 'true');
+  await expect(open).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  expect(checks).toBe(1);
+  await open.evaluate((button) => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const before = await position();
+  await open.click();
+  await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await expect.poll(async () => Math.abs((await position()) - before)).toBeLessThanOrEqual(1);
+  expect(checks).toBe(2);
+  consoleGuard.assertNone();
+});
+
+for (const [locale, width, fontSize] of [
+  ['en', 390, 16],
+  ['zh', 320, 32],
+] as const) {
+  test(`catalog offers a readable manual copy after clipboard denial (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const fixture = createCatalogFixture();
+    const { consoleGuard } = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      locale,
+      'light',
+      width,
+      'catalog-manual-copy',
+    );
+    await page.addInitScript(() => {
+      let denied = true;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          async writeText() {
+            if (denied) {
+              denied = false;
+              throw new Error('synthetic clipboard denial');
+            }
+          },
+        },
+      });
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
+    });
+    await page.goto(USER_ORIGIN + '/charity?allowed_for_me=all&currently_available=all');
+    const actions = page.locator('.economy-catalog-results td[data-cell="action"]').first();
+    const copy = actions.getByRole('button').first();
+    await expect(copy).toBeVisible();
+    await page.evaluate((px) => {
+      document.documentElement.style.fontSize = px + 'px';
+    }, fontSize);
+    await copy.click();
+    const status = actions.getByRole('status');
+    await expect(status).toContainText(locale === 'zh' ? '复制失败' : 'Copy failed');
+    const manual = actions.getByRole('textbox');
+    await expect(manual).toHaveValue(fixture.models[0]!.full_name);
+    await expect(manual).toHaveAttribute('readonly', '');
+    await assertNoHorizontalOverflow(page);
+    const laidOut = await actions.evaluate((cell) => {
+      const bounds = cell.getBoundingClientRect();
+      const notice = cell.querySelector('[role="status"]')!.getBoundingClientRect();
+      const field = cell.querySelector('textarea')!.getBoundingClientRect();
+      return (
+        [...cell.querySelectorAll('button')].every(
+          (button) => button.getBoundingClientRect().bottom <= notice.top,
+        ) &&
+        notice.height > 0 &&
+        notice.bottom <= field.top &&
+        [notice, field].every(
+          (box) =>
+            box.left >= bounds.left - 1 &&
+            box.right <= bounds.right + 1 &&
+            box.bottom <= bounds.bottom + 1,
+        )
+      );
+    });
+    expect(laidOut).toBe(true);
+    const selection = () =>
+      manual.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      );
+    await manual.click();
+    await expect.poll(selection).toBe(fixture.models[0]!.full_name);
+    await copy.focus();
+    await page.keyboard.press('Tab');
+    await expect(manual).toBeFocused();
+    await expect.poll(selection).toBe(fixture.models[0]!.full_name);
+    await copy.click();
+    await expect(status).toContainText(locale === 'zh' ? '已复制' : 'Copied');
+    await expect(manual).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+    consoleGuard.assertNone();
+  });
 }
 
 test('showing the full description action cannot repeatedly resize its own column', async ({
@@ -606,21 +770,6 @@ for (const width of [390, 1440]) {
         width,
         'charity-tabs-ephemeral',
       );
-      await page.route('**/api/donations?**', async (route) => {
-        const url = new URL(route.request().url());
-        await route.fulfill({
-          json: {
-            data: [],
-            next_cursor: null,
-            pagination: {
-              page: '1',
-              page_size: Number(url.searchParams.get('page_size') ?? 20),
-              total_items: '0',
-              total_pages: '1',
-            },
-          },
-        });
-      });
       await page.route('**/api/charity/models?view=donation_intake', async (route) => {
         await route.fulfill({ json: { donation_intake: 'closed' } });
       });
@@ -649,6 +798,55 @@ for (const width of [390, 1440]) {
 }
 
 for (const locale of ['zh', 'en'] as const) {
+  test(`catalog clears duplicate words and a missing result from the keyboard (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const zh = locale === 'zh';
+    const fixture: CatalogFixture = {
+      models: [catalogModel('1', [1, 3], true, false, 'request')],
+      requests: [],
+    };
+    const setup = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      locale,
+      zh ? 'dark' : 'light',
+      393,
+      `clear-catalog-${locale}`,
+    );
+    const card = page.locator('.economy-catalog-card');
+    const search = card.getByRole('searchbox');
+    const terms = '[A-Za-z]{3,}|清除|搜索词|全部|筛选|显示|模型';
+    const clear = card.getByRole('button', { name: zh ? '清除搜索词' : 'Clear search term' });
+    const reset = card.getByRole('button', { name: zh ? '清除全部筛选' : 'Clear all filters' });
+    const results = card.locator('.charity-model-name');
+    for (const query of ['q=one&q=two', 'q=no-match']) {
+      await page.goto(
+        USER_ORIGIN + '/charity?' + query + '&allowed_for_me=all&currently_available=all',
+      );
+      await expect(clear).toBeVisible();
+      await withEnlargedView(page, 280, 'both', async () => {
+        await expectWholeWords(clear, terms);
+        await expectWholeWords(reset, terms);
+        const count = fixture.requests.length;
+        await clear.press('Enter');
+        await expect(results).toHaveCount(1);
+        await expect(search).toBeFocused();
+        await expect(search).toBeInViewport({ ratio: 1 });
+        await expect(search).toHaveValue('');
+        await expect(reset).toBeDisabled();
+        await page.keyboard.type('another');
+        await expect(search).toHaveValue('another');
+        await reset.press('Space');
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue('');
+        expect(fixture.requests.length).toBe(count + 1);
+      });
+    }
+    setup.consoleGuard.assertNone();
+  });
   test(`catalog choices and prices stay legible with large text (${locale})`, async ({
     context,
     page,
@@ -692,7 +890,7 @@ for (const locale of ['zh', 'en'] as const) {
     const modelType = choices.first();
     const assertChoices = async () => {
       await assertNoHorizontalOverflow(page);
-      const mirrors = filters.locator('.economy-catalog-choice');
+      const mirrors = filters.locator('.nb-wrapping-select__label');
       await expect(mirrors).toHaveCount(5);
       for (let i = 0; i < 5; i++) {
         const label = await choices
@@ -703,7 +901,7 @@ for (const locale of ['zh', 'en'] as const) {
       }
       const clipped = await page
         .locator(
-          '.economy-catalog-choice, .economy-catalog-results button, .charity-price-wrap, .charity-price-pair, .model-types-summary, .progression-ranking button, .nb-toggle__text, .nb-filter__row, .nb-tabs [role=tab]',
+          '.nb-wrapping-select__label, .economy-catalog-results button, .charity-price-wrap, .charity-price-pair, .model-types-summary, .progression-ranking button, .nb-toggle__text, .nb-filter__row, .nb-tabs [role=tab]',
         )
         .evaluateAll((elements) =>
           elements
@@ -723,12 +921,12 @@ for (const locale of ['zh', 'en'] as const) {
     await expect.poll(() => fixture.requests.at(-1)).toContain('model_type=responses_compact');
     expect(new URL(page.url()).searchParams.get('model_type')).toBe('responses_compact');
     await assertChoices();
-    await page
-      .getByRole('button', {
-        name: locale === 'en' ? 'Show all models' : '显示全部模型',
-        exact: true,
-      })
-      .click();
+    const showAll = page.getByRole('button', {
+      name: locale === 'en' ? 'Show all models' : '显示全部模型',
+      exact: true,
+    });
+    if (locale === 'zh') await expectSingleLineActions(showAll);
+    await showAll.click();
     await expect(names).toHaveCount(20);
     await expect(modelType).toHaveValue('all');
     expect(new URL(page.url()).searchParams.get('model_type')).toBe('all');

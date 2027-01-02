@@ -29,14 +29,23 @@ func (s logSearchScope) valid() bool {
 	}
 }
 
+// A single predicate keeps paged IDs on their ordered index, even for a
+// short time range. Requests without a completion time are always visible.
+const retainedLog = "COALESCE(l.completed_at>?,1)"
+const personalLogs = "WHERE l.user_id=? AND " + retainedLog
+const managementLogs = "WHERE " + retainedLog
+const logOriginUserSQL = "l.origin_user_id"
+const logOriginDiscordSQL = "l.origin_discord_id"
+const logOriginUserClause = " AND " + logOriginUserSQL + "=?"
+const logOriginDiscordClause = " AND " + logOriginDiscordSQL + "=?"
+
+var logOperationClause = " AND " + logOperationSQL + "=?"
+
 func (s logSearchScope) visibleLogs(now int64) (string, []any) {
-	// Incomplete requests stay visible. A single expression avoids a
-	// multi-index OR scan of the retention index for every short time range.
-	const retained = "COALESCE(l.completed_at>?,1)"
 	if s.role == "user" {
-		return "WHERE l.user_id=? AND " + retained, []any{s.actorID, now - requestLogRetentionSeconds}
+		return personalLogs, []any{s.actorID, now - requestLogRetentionSeconds}
 	}
-	return "WHERE " + retained, []any{now - requestLogRetentionSeconds}
+	return managementLogs, []any{now - requestLogRetentionSeconds}
 }
 
 // Count, ID discovery and synchronous cursor reads use the same normalized
@@ -44,7 +53,7 @@ func (s logSearchScope) visibleLogs(now int64) (string, []any) {
 func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchScope, now int64, filter ListFilter, cursor listCursor) (string, []any, error) {
 	query, args := scope.visibleLogs(now)
 	if useOperationRange(filter) {
-		query += " AND " + logOperationSQL + "=?"
+		query += logOperationClause
 		args = append(args, filter.Operation)
 	}
 	query += phaseFilter(filter.Phase) + outcomeFilter(filter.Outcome)
@@ -54,11 +63,11 @@ func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchS
 		args = append(args, *filter.Model)
 	}
 	if filter.UserID != nil {
-		query += ` AND l.origin_user_id=?`
+		query += logOriginUserClause
 		args = append(args, *filter.UserID)
 	}
 	if filter.DiscordID != nil {
-		query += ` AND l.origin_discord_id=?`
+		query += logOriginDiscordClause
 		args = append(args, *filter.DiscordID)
 	}
 	attempts, values, err := attemptMatches(ctx, reader, filter)
@@ -151,7 +160,11 @@ func (r *Repository) collectSearchIDs(ctx context.Context, scope logSearchScope,
 	}
 	finish := observeLogRead(ctx, "ids")
 	defer func() { finish(err) }()
-	rows, err := tx.QueryContext(ctx, "SELECT l.id,l.completed_at FROM request_logs l "+where+logListOrder, args...)
+	source, err := selectLogIDs(ctx, tx, where, args)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT l.id,l.completed_at"+source.from+source.newest, args...)
 	if err != nil {
 		return translateReadError(ctx, err)
 	}

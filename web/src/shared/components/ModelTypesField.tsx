@@ -10,6 +10,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './ModelTypesField.css';
+import { ModelTypePath } from './ModelTypePath';
 import { ChoiceRow } from './ui';
 
 // Most services only need these; the rest stay one click away under “More APIs”.
@@ -46,7 +47,7 @@ export function ModelTypesField({
     <ChoiceRow
       key={type}
       label={t(MODEL_TYPE_GROUP_LABEL_KEYS[modelTypeGroup(type)])}
-      description={<code>{modelTypeGroupPath(type)}</code>}
+      description={<ModelTypePath type={type} />}
       checked={value.some((item) => modelTypeGroup(item) === type)}
       disabled={disabled}
       onChange={(checked) => onChange(setModelTypeGroup(value, type, checked))}

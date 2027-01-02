@@ -125,15 +125,21 @@ it.each(['admin', 'steward'] as const)(
     );
     await view.user.click(screen.getByText('Export ▾'));
     expect(
-      screen.getByRole('link', {
+      screen.getByRole(role === 'admin' ? 'link' : 'button', {
         name: view.i18n.t('common.operations.logs.presentation.exportCsv'),
       }),
-    ).toHaveAttribute('href', `${root}/export.csv?charity_model=Model%25_Case`);
+    ).toHaveAttribute(
+      role === 'admin' ? 'href' : 'value',
+      `${root}/export.csv?charity_model=Model%25_Case`,
+    );
     expect(
-      screen.getByRole('link', {
+      screen.getByRole(role === 'admin' ? 'link' : 'button', {
         name: view.i18n.t('common.operations.logs.presentation.exportJson'),
       }),
-    ).toHaveAttribute('href', `${root}/export.json?charity_model=Model%25_Case`);
+    ).toHaveAttribute(
+      role === 'admin' ? 'href' : 'value',
+      `${root}/export.json?charity_model=Model%25_Case`,
+    );
   },
 );
 
@@ -708,6 +714,11 @@ it.each(['en', 'zh'] as const)(
       role: 'user',
       locale,
     });
+    const result =
+      locale === 'en' ? 'No model resources available (429)' : '暂无可用模型资源（429）';
+    const badge = await screen.findByText(result);
+    expect(badge.closest('.log-result')).toHaveTextContent(result);
+    expect(badge.closest('.log-result')?.querySelector('.log-result__field')).toBeNull();
     await view.user.click(
       await screen.findByRole('button', { name: locale === 'en' ? 'Details' : '详情' }),
     );
@@ -722,6 +733,7 @@ it.each(['en', 'zh'] as const)(
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(view.i18n.t('logs.rejectionStage'))).not.toBeInTheDocument();
+    expect(screen.getAllByText(result).some((node) => !node.closest('.log-result'))).toBe(true);
     view.unmount();
   },
 );
@@ -787,11 +799,11 @@ it.each(['admin', 'steward'] as const)(
     );
     await view.user.click(screen.getByText('Export ▾'));
     expect(
-      screen.getByRole('link', {
+      screen.getByRole(role === 'admin' ? 'link' : 'button', {
         name: view.i18n.t('common.operations.logs.presentation.exportJson'),
       }),
     ).toHaveAttribute(
-      'href',
+      role === 'admin' ? 'href' : 'value',
       root + '/export.json?error_category=network&error_phase=read_response',
     );
   },

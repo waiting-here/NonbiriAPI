@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   historyRead: vi.fn(),
   retry: vi.fn(),
+  retryRead: vi.fn(),
+  pending: false,
+  reading: false,
+  uncertain: false,
   current: null as null | { id: string; phaseSeq: string; decisionID?: string; deadline: number },
 }));
 vi.mock('../../data', () => ({
@@ -18,12 +22,17 @@ vi.mock('../common/duel/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../common/duel/api')>()),
   readHistory: mocks.historyRead,
   useDuel: () => ({
-    query: { data: { serverNow: 0, current: mocks.current, queue: null, latestResult: null } },
+    query: {
+      data: { serverNow: 0, current: mocks.current, queue: null, latestResult: null },
+    },
     run: mocks.run,
     refresh: mocks.refresh,
     retry: mocks.retry,
+    retryRead: mocks.retryRead,
+    retryingRead: mocks.reading,
     blocked: false,
-    uncertain: false,
+    pending: mocks.pending,
+    uncertain: mocks.uncertain,
   }),
 }));
 const deck = {
@@ -73,6 +82,49 @@ async function mount() {
   return { result, frame, send };
 }
 describe('original arena platform bridge', () => {
+  it('keeps a refresh separate from confirming the original move', async () => {
+    mocks.current = null;
+    const { frame, result, send } = await mount();
+    const redraw = () => result.rerender(<GwentGame {...context} />);
+    try {
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+      mocks.reading = true;
+      redraw();
+      expect(send.mock.calls.at(-1)?.[0].snapshot.retryPending).toBe(true);
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+      mocks.uncertain = true;
+      redraw();
+      expect(send.mock.calls.at(-1)?.[0].snapshot.retryPending).toBe(false);
+      dispatch(frame, { type: 'retry', uncertain: false });
+      dispatch(frame, { type: 'retry' });
+      expect(mocks.retry).not.toHaveBeenCalled();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retry).toHaveBeenCalledTimes(1);
+      mocks.pending = true;
+      redraw();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retry).toHaveBeenCalledTimes(1);
+      mocks.uncertain = mocks.pending = mocks.reading = false;
+      redraw();
+      dispatch(frame, { type: 'retry', uncertain: true });
+      expect(mocks.retryRead).toHaveBeenCalledTimes(1);
+    } finally {
+      mocks.uncertain = mocks.pending = mocks.reading = false;
+    }
+  });
+  it('only forwards a companion refresh to the companion when available', async () => {
+    const onRefresh = vi.fn();
+    const { frame, result } = await mount();
+    for (const busy of [false, true]) {
+      result.rerender(
+        <GwentGame {...context} companion={{ busy, onRefresh, opponent: 'Guest' }} />,
+      );
+      dispatch(frame, { type: 'retry', uncertain: false });
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    }
+  });
   it('uses the displayed player match terms and retains the queued deck on rematch', async () => {
     mocks.current = null;
     const { frame } = await mount();
@@ -115,18 +167,52 @@ describe('original arena platform bridge', () => {
             closed = resolve;
           }),
       );
-    dispatch(frame, { type: 'history', cursor: 'old' });
-    dispatch(frame, { type: 'history', cursor: 'new' });
+    dispatch(frame, { type: 'history', cursor: 'old', requestID: 1 });
+    const oldSignal = mocks.historyRead.mock.calls.at(-1)![2] as AbortSignal;
+    dispatch(frame, { type: 'history', cursor: 'new', requestID: 2 });
+    expect(oldSignal.aborted).toBe(true);
     await act(async () => newer({ items: [], nextCursor: 'new-page' }));
     await act(async () => older({ items: [], nextCursor: 'old-page' }));
     let histories = send.mock.calls.filter(([message]) => message.type === 'history');
     expect(histories).toHaveLength(1);
     expect(histories[0]![0].page.nextCursor).toBe('new-page');
-    dispatch(frame, { type: 'history' });
+    expect(histories[0]![0].requestID).toBe(2);
+    dispatch(frame, { type: 'history', requestID: 3 });
+    const closeSignal = mocks.historyRead.mock.calls.at(-1)![2] as AbortSignal;
     dispatch(frame, { type: 'cancel-read' });
+    expect(closeSignal.aborted).toBe(true);
     await act(async () => closed({ items: [], nextCursor: 'closed-page' }));
     histories = send.mock.calls.filter(([message]) => message.type === 'history');
     expect(histories).toHaveLength(1);
+  });
+  it('positions the card dialog below the site header in the scaled frame', async () => {
+    mocks.current = null;
+    const { frame, send } = await mount();
+    const header = document.createElement('header');
+    header.className = 'nb-user-header';
+    document.body.prepend(header);
+    try {
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 60));
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, -200, 360, 4000));
+      Object.defineProperties(frame, {
+        offsetHeight: { value: 2000 },
+        clientWidth: { value: 180 },
+      });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(send.mock.calls.at(-1)?.[0]).toMatchObject({
+        type: 'viewport',
+        viewport: {
+          top: 130,
+          width: 180,
+          height: (innerHeight - 60) / 2,
+          screenHeight: innerHeight / 2,
+        },
+      });
+    } finally {
+      header.remove();
+    }
   });
   it('keeps a loading return and reload control until the original frame mounts', async () => {
     mocks.current = null;
@@ -134,10 +220,31 @@ describe('original arena platform bridge', () => {
     expect(result.container.querySelector('.gwent-frame-fallback a')!.getAttribute('href')).toBe(
       '/games',
     );
+    expect(frame.hasAttribute('inert')).toBe(true);
     dispatch(frame, { type: 'failed' });
-    expect(result.container.querySelector('.gwent-frame-fallback button')).not.toBeNull();
+    expect(frame.hasAttribute('inert')).toBe(true);
+    const retry = result.container.querySelector<HTMLButtonElement>(
+      '.gwent-frame-fallback button',
+    )!;
+    retry.focus();
     dispatch(frame, { type: 'mounted' });
+    expect(document.activeElement).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
     expect(result.container.querySelector('.gwent-frame-fallback')).toBeNull();
+  });
+  it('does not redirect focus if the user left the loading controls', async () => {
+    mocks.current = null;
+    const { result, frame } = await mount();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      result.container.querySelector<HTMLButtonElement>('.gwent-frame-fallback button')!.focus();
+      outside.focus();
+      dispatch(frame, { type: 'mounted' });
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
   });
   it('requires the terms displayed in the iframe instead of rebinding a stale ticket', async () => {
     mocks.current = null;

@@ -224,6 +224,62 @@ async function catchTools(page: Page, label: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
+for (const [game, selector] of [
+  ['fishing', '.nb-page-header'],
+  ['steady-catch', '.catch-game .topbar'],
+] as const) {
+  test(`${game} wallet labels and exact balances stay inside their row at high zoom`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await creditDisplayFixtures(page, 'default', '9007199254740993.125');
+    if (game === 'steady-catch') {
+      await page.route('**/api/games/steady-catch/catalog', (route) =>
+        route.fulfill({ json: phrases }),
+      );
+      await page.route('**/api/games/steady-catch/session', (route) =>
+        route.fulfill({ json: null }),
+      );
+      await page.route('**/api/games/steady-catch/leaderboard**', (route) =>
+        route.fulfill({ json: { rows: [], me: null, window: '7d', as_of: 1800000000 } }),
+      );
+    }
+    await page.goto(USER_ORIGIN + '/games/' + game);
+    const wallet = page.locator(selector).locator('.game-wallets');
+    await expect(wallet.locator('dt')).toHaveText(['General credits', 'Game credits']);
+    await expect(wallet.locator('.credit-number')).toHaveText([
+      '9,007,199,254,740,993.125',
+      '0.001',
+    ]);
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '32px';
+      document.documentElement.style.zoom = '2';
+      await document.fonts.ready;
+    });
+    await expect(wallet).toBeVisible();
+    await expect
+      .poll(() =>
+        wallet.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            box.left >= -1 &&
+            box.right <= innerWidth + 1 &&
+            [...el.querySelectorAll('dt,dd')].every((item) => {
+              const range = document.createRange();
+              range.selectNodeContents(item);
+              return [...range.getClientRects()].every(
+                (r) => r.left >= box.left - 1 && r.right <= box.right + 1,
+              );
+            })
+          );
+        }),
+      )
+      .toBe(true);
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   for (const width of [1440, 390]) {
     test(`credit fixed game surfaces ${theme} ${width}`, async ({ page }) => {

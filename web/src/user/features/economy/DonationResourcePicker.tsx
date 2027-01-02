@@ -1,3 +1,4 @@
+import { actionLabel } from '@shared/components/actionLabel';
 import { ChoiceRow } from '@shared/components/ui/ChoiceRow';
 import { keyQueueDefaults } from '@shared/operations/keyQueue';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
@@ -699,7 +700,7 @@ export function DonationResourcePicker({
       query={endpointQuery}
       activeCount={endpointSearch ? 1 : 0}
       label={t('user.charity.resourcePicker.endpointSearch')}
-      placeholder={t('user.charity.resourcePicker.endpointSearchPlaceholder')}
+      searchHelp={actionLabel(t('user.charity.resourcePicker.endpointSearchHelp'))}
       inputRef={endpointSearchInput}
       value={endpointSearchDraft}
       disabled={!enabled || disabled}
@@ -718,7 +719,7 @@ export function DonationResourcePicker({
       query={keyQuery}
       activeCount={keySearch ? 1 : 0}
       label={t('user.charity.resourcePicker.keySearch')}
-      placeholder={t('user.charity.resourcePicker.keySearchPlaceholder')}
+      searchHelp={actionLabel(t('user.charity.resourcePicker.keySearchHelp'))}
 
       value={keySearchDraft}
       disabled={!enabled || disabled}

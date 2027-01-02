@@ -1,7 +1,14 @@
 import { watchGameMedia } from '../common/media';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useGameNavigation } from '../common/rankingNavigation';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from './copy';
+import {
+  bowlRefillProblem,
+  conchRewardCopy,
+  feedDisplayName,
+  unlockPriceText,
+  useWhaleText,
+} from './copy';
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { ApiError } from '@shared/query/http';
@@ -84,7 +91,7 @@ function useSmallViewport() {
   }, []);
   return small;
 }
-function WhaleGame() {
+function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNavigation> }) {
   const t = useWhaleText();
   const client = useQueryClient();
   const sessionAccountId = useUserSession().data?.user.id;
@@ -94,6 +101,7 @@ function WhaleGame() {
   const [adoptionFailure, setAdoptionFailure] = useState('');
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<DeckTabId | null>(null);
   const [socialFocus, setSocialFocus] = useState<string>();
   const roomTrigger = useRef<Element | null>(null);
@@ -116,6 +124,7 @@ function WhaleGame() {
   const [confirmation, setConfirmation] = useState<PendingChoice | null>(null);
   const [impulse, setImpulse] = useState<RigImpulseEvent | null>(null);
   const nextImpulse = useRef(0);
+  const [lastBankCount, setLastBankCount] = useState(0);
   const small = useSmallViewport();
   const data = useQuery({
     queryKey: profileKey,
@@ -150,14 +159,14 @@ function WhaleGame() {
     target?.scrollIntoView?.({ block: door ? 'start' : 'nearest', inline: 'nearest' });
   }, [door, viewing, visit.isError, tab]);
 
-  function deck(id: DeckTabId, target?: string) {
+  const deck = useCallback((id: DeckTabId, target?: string) => {
     setPure(false);
     lastTab.current = id;
     searchTrigger.current = null;
     setSocialFocus(target);
     setTab(id);
     setSettings(false);
-  }
+  }, []);
   function closeDeck() {
     setTab(null);
     const trigger = searchTrigger.current?.isConnected
@@ -184,9 +193,47 @@ function WhaleGame() {
     return () => window.removeEventListener('keydown', close);
   }, [tab, settings, pure]);
   useEffect(() => {
-    if (!feedback || feedback.error) return;
-    const timer = window.setTimeout(() => setFeedback(null), 4500);
-    return () => window.clearTimeout(timer);
+    const notice = feedbackRef.current;
+    if (!notice || !feedback || feedback.error) return;
+    // A receipt can start below the fold. Keep it until the reader has seen
+    // the entire message, without moving their next target or stealing focus.
+    const header = document.querySelector('.nb-user-header');
+    const viewport = window.visualViewport;
+    let timer = 0;
+    const readable = () => {
+      if (document.hidden || notice.contains(document.activeElement)) return false;
+      const rect = notice.getBoundingClientRect();
+      const top = viewport?.offsetTop ?? 0;
+      const left = viewport?.offsetLeft ?? 0;
+      return (
+        rect.height > 0 &&
+        rect.top >= Math.max(top, header?.getBoundingClientRect().bottom ?? 0) &&
+        rect.bottom <= top + (viewport?.height ?? window.innerHeight) &&
+        rect.left >= left &&
+        rect.right <= left + (viewport?.width ?? window.innerWidth)
+      );
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (readable())
+        timer = window.setTimeout(() => {
+          if (readable()) setFeedback(null);
+        }, 4500);
+    };
+    const events: [EventTarget, string][] = [
+      [window, 'scroll'],
+      [window, 'resize'],
+      [document, 'visibilitychange'],
+      [notice, 'focusin'],
+      [notice, 'focusout'],
+    ];
+    if (viewport) events.push([viewport, 'scroll'], [viewport, 'resize']);
+    for (const [target, type] of events) target.addEventListener(type, schedule, { passive: true });
+    schedule();
+    return () => {
+      for (const [target, type] of events) target.removeEventListener(type, schedule);
+      window.clearTimeout(timer);
+    };
   }, [feedback]);
   async function commit(
     perform: (recover: Recover) => Promise<Profile | null>,
@@ -326,6 +373,9 @@ function WhaleGame() {
       ),
     );
     if (updated) {
+      if (command.type === 'harvest_pearls' && prev.snapshot.home.unclaimedPearls > 0) {
+        setLastBankCount(prev.snapshot.home.unclaimedPearls);
+      }
       let message = receipt(command, prev, updated);
       if (
         prev.snapshot.interactionAffectionRemaining > 0 &&
@@ -380,13 +430,11 @@ function WhaleGame() {
         profileRevision: snapshot.revision,
       });
     if (command.type === 'use_feed' && command.feedId !== 'berry_teacake') {
-      const { troughGrams, troughFeedType } = snapshot.home;
-      const room = values.trough_grams - troughGrams;
+      if (bowlRefillProblem(snapshot.home, values.trough_grams, command.feedId, t)) return;
+      const room = values.trough_grams - snapshot.home.troughGrams;
       const serving = values['feed_' + command.feedId + '_grams'] ?? 180;
       const spill = Math.ceil(serving - room);
-      // An occupied bowl rejects mixed staples and leaves its last 10 g of space alone.
-      const canFill = troughGrams === 0 || (troughFeedType === command.feedId && room > 10);
-      if (canFill && spill > 0 && (snapshot.inventory[command.feedId] ?? 0) > 0) {
+      if (spill > 0 && (snapshot.inventory[command.feedId] ?? 0) > 0) {
         ask(
           { ...command, maxSpillGrams: spill },
           t('饭碗装不下整份口粮', 'The whole serving won’t fit'),
@@ -427,6 +475,31 @@ function WhaleGame() {
   const stageHost = useRef<HTMLDivElement>(null);
   const adopted = profile?.snapshot.whale.hasCompletedNaming;
   const showingAdoption = !adopted || editingAdoption;
+  const { refetch: refreshProfile } = data;
+  useLayoutEffect(() => {
+    if (navigation.finished() || navigation.returning() !== '/games#game-privacy') return;
+    if (!data.isFetchedAfterMount) {
+      // A fresh cached profile would otherwise defer the return until the next poll.
+      if (data.fetchStatus === 'idle') void refreshProfile({ cancelRefetch: false });
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (navigation.finished()) return;
+      navigation.finish();
+      if (!data.isError && profile?.settings.enabled && !showingAdoption)
+        deck('social', 'whale-game-privacy');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    navigation,
+    data.isFetchedAfterMount,
+    data.fetchStatus,
+    refreshProfile,
+    data.isError,
+    profile?.settings.enabled,
+    showingAdoption,
+    deck,
+  ]);
   function reviewAdoption(open: boolean) {
     setEditingAdoption(false);
     setAdoptionFailure('');
@@ -439,20 +512,27 @@ function WhaleGame() {
   useLayoutEffect(() => {
     const host = stageHost.current;
     if (!host || showingAdoption) return;
+    const viewport = window.visualViewport;
     const resize = () => {
+      const zoom =
+        host.currentCSSZoom || parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const height = Math.min(window.innerHeight, viewport?.height || Infinity);
+      host.style.setProperty('--whale-viewport', Math.floor(height / zoom) + 'px');
       const top = host.getBoundingClientRect().top + window.scrollY;
       host.style.setProperty(
         '--whale-stage-height',
-        Math.min(860, Math.max(440, window.innerHeight - top - 12)) + 'px',
+        Math.min(860, Math.max(440, (window.innerHeight - top) / zoom - 12)) + 'px',
       );
     };
     resize();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     if (observer && host.previousElementSibling) observer.observe(host.previousElementSibling);
     window.addEventListener('resize', resize);
+    viewport?.addEventListener('resize', resize);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', resize);
+      viewport?.removeEventListener('resize', resize);
     };
   }, [showingAdoption]);
   const snap = profile?.snapshot;
@@ -470,13 +550,13 @@ function WhaleGame() {
             <div>
               <dt>{t('游戏积分', 'Game credits')}</dt>
               <dd>
-                <Amount value={String(snap.wallet.gameMilli)} unit="" />
+                <Amount value={String(snap.wallet.gameMilli)} unit="" wrapThousands />
               </dd>
             </div>
             <div>
               <dt>{t('通用积分', 'General credits')}</dt>
               <dd>
-                <Amount value={String(snap.wallet.generalMilli)} unit="" />
+                <Amount value={String(snap.wallet.generalMilli)} unit="" wrapThousands />
               </dd>
             </div>
           </dl>
@@ -486,23 +566,29 @@ function WhaleGame() {
   );
   if (!profile || !snap)
     return (
-      <main className="game-page">
+      <div className="game-page">
         {header}
         {data.error ? (
           <ErrorState error={data.error} onRetry={() => void data.refetch()} />
         ) : (
           <LoadingState />
         )}
-      </main>
+      </div>
     );
   if (!profile.settings.enabled)
     return (
-      <main className="game-page">
+      <div className="game-page">
         {header}
         <p>{t('鲸鱼湾暂未开放。', 'Whale Haven is closed.')}</p>
-      </main>
+      </div>
     );
   const values = profile.settings.values;
+  const quickFeed =
+    snap.home.troughGrams > 0
+      ? snap.home.troughFeedType
+      : (['silver_fish', 'chazuke', 'sweet_shrimp'] as const).find(
+          (id) => (snap.inventory[id] ?? 0) > 0,
+        );
   function toggleMenu() {
     const next = menu === 'drawer' ? 'sheet' : 'drawer';
     setMenu(next);
@@ -525,7 +611,19 @@ function WhaleGame() {
     setTab(null);
   }
   return (
-    <main className="game-page whale-page">
+    <div
+      className="game-page whale-page"
+      onKeyDownCapture={(event) => {
+        // An action can move focus into a confirmation or back to its trigger before keyup.
+        if (event.key !== 'Enter' || !event.repeat || event.nativeEvent.isComposing) return;
+        const target = event.target;
+        if (
+          target instanceof HTMLButtonElement ||
+          (target instanceof HTMLInputElement && target.form)
+        )
+          event.preventDefault();
+      }}
+    >
       {header}
       <div ref={stageHost} className="whale-haven" data-whale-theme={dark ? 'dark' : 'light'}>
         {showingAdoption ? (
@@ -609,16 +707,12 @@ function WhaleGame() {
             }}
             onChatWithWhale={() => void dispatch({ type: 'chat' })}
             onHarvestPearls={() => void dispatch({ type: 'harvest_pearls' })}
-            onQuickRefill={() => {
-              const id =
-                snap.home.troughGrams > 0
-                  ? snap.home.troughFeedType
-                  : ((['silver_fish', 'chazuke', 'sweet_shrimp'] as const).find(
-                      (k) => (snap.inventory[k] ?? 0) > 0,
-                    ) ?? 'silver_fish');
-              if ((snap.inventory[id] ?? 0) > 0) choose({ type: 'use_feed', feedId: id });
-              else deck('feed');
-            }}
+            lastBankCount={lastBankCount}
+            onQuickRefill={
+              quickFeed && (snap.inventory[quickFeed] ?? 0) > 0
+                ? () => choose({ type: 'use_feed', feedId: quickFeed })
+                : undefined
+            }
             onToggleSleep={(forceSleep) => void dispatch({ type: 'toggle_sleep', forceSleep })}
             onOpenGuestCatch={(id) => deck('social', id ? 'whale-guest-' + id : undefined)}
             onSendWhaleHere={(id) => {
@@ -734,6 +828,7 @@ function WhaleGame() {
         </span>
         {feedback && (
           <div
+            ref={feedbackRef}
             className={'wh-feedback' + (feedback.error ? ' is-error' : '')}
             role={feedback.error ? 'alert' : 'status'}
           >
@@ -778,13 +873,14 @@ function WhaleGame() {
         />
       )}
       {recovery.dialog}
-    </main>
+    </div>
   );
 }
 export function WhaleHavenPage() {
+  const navigation = useGameNavigation();
   return (
     <UserPageGate>
-      <WhaleGame />
+      <WhaleGame navigation={navigation} />
     </UserPageGate>
   );
 }

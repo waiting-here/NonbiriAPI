@@ -7,15 +7,25 @@ import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
-import { useState } from 'react';
+import { useRef, useState, type MouseEventHandler, type RefObject } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
+import { focusAfterClear } from '@shared/components/ui/focusAfterClear';
 import { useTranslation } from 'react-i18next';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
-import { Button, DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
+import {
+  Button,
+  DataTable,
+  Field,
+  FilterBar,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
+import { usePreflightAction } from '../core/setupReturn';
 import { Icon } from '@shared/components/Icon';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -77,7 +87,16 @@ function discountProps(model: CatalogModel) {
   };
 }
 
+function recoveryLabel(label: string) {
+  return (
+    <span className="charity-recovery-label">
+      {withWordBreaks(label, ['清除', '搜索词', '全部', '筛选', '显示', '模型'])}
+    </span>
+  );
+}
+
 function CatalogFilters({
+  searchInput,
   filter,
   issues,
   onQuerySubmit,
@@ -88,6 +107,7 @@ function CatalogFilters({
   onModelTypeChange,
   onClear,
 }: {
+  searchInput: RefObject<HTMLInputElement | null>;
   filter: CatalogFilter;
   issues: CatalogFilterIssues;
   onQuerySubmit: (query: string) => void;
@@ -96,7 +116,7 @@ function CatalogFilters({
   onAvailabilityChange: (value: CatalogAvailabilityFilter) => void;
   onCallerAvailabilityChange: (value: CatalogAvailabilityFilter) => void;
   onModelTypeChange: (value: CatalogModelTypeFilter) => void;
-  onClear: () => void;
+  onClear: MouseEventHandler<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   const repeated = issues.query === 'repeated';
@@ -119,9 +139,6 @@ function CatalogFilters({
     options: readonly { value: T; label: string }[],
   ) {
     const issue = issues[key];
-    const selected = issue
-      ? t('common.chooseFilter')
-      : options.find((item) => item.value === value)?.label;
     return (
       <Field
         label={label}
@@ -133,35 +150,23 @@ function CatalogFilters({
         }
       >
         {(field) => (
-          <span className="economy-catalog-select">
-            <select
-              {...field}
-              value={issue ? '' : value}
-              onChange={(e) => change(e.target.value as T)}
-            >
-              {issue && (
-                <option value="" disabled>
-                  {t('common.chooseFilter')}
-                </option>
-              )}
-              {options.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <span className="economy-catalog-choice" aria-hidden="true">
-              {selected}
-              <Icon name="chevron-down" />
-            </span>
-          </span>
+          <WrappingSelect
+            {...field}
+            value={issue ? '' : value}
+            onChange={(e) => change(e.target.value as T)}
+            options={
+              issue
+                ? [{ value: '', label: t('common.chooseFilter'), disabled: true }, ...options]
+                : options
+            }
+          />
         )}
       </Field>
     );
   }
-  const clear = () => {
+  const clear: MouseEventHandler<HTMLButtonElement> = (event) => {
     setQueryDraft('');
-    onClear();
+    onClear(event);
   };
   const hasSearch = Boolean(filter.query) && validCatalogQuery(filter.query);
   const chips = [
@@ -252,6 +257,7 @@ function CatalogFilters({
               {(props) => (
                 <input
                   {...props}
+                  ref={searchInput}
                   type="search"
                   value={queryDraft}
                   onChange={(event) => setQueryDraft(event.target.value)}
@@ -263,18 +269,19 @@ function CatalogFilters({
                 variant="secondary"
                 size="sm"
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
+                  focusAfterClear(event, searchInput.current);
                   setQueryDraft('');
                   onQuerySubmit('');
                 }}
               >
-                {t('user.charity.presentation.clearSearch')}
+                {recoveryLabel(t('user.charity.presentation.clearSearch'))}
               </Button>
             )}
           </>
         }
         onReset={clear}
-        resetLabel={t('user.charity.presentation.clearFilters')}
+        resetLabel={recoveryLabel(t('user.charity.presentation.clearFilters'))}
         resetDisabled={
           !queryDraft && !filter.query && chips.length === 0 && !repeated && !invalidChoice
         }
@@ -359,8 +366,9 @@ export function CharityCatalogPanel({
   enabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchParams, setSearchParams] = useSearchState();
-  const [preflightModel, setPreflightModel] = useState<CatalogModel | null>(null);
+  const preflight = usePreflightAction(accountID, enabled);
   const urlState = readCharityCatalogUrlState(searchParams);
   const pager = useUrlPagePager({
     station: 'user',
@@ -422,7 +430,8 @@ export function CharityCatalogPanel({
   const changeAvailability = (currentlyAvailable: CatalogAvailabilityFilter) =>
     updateFilter({ currentlyAvailable });
   const changeModelType = (modelType: CatalogModelTypeFilter) => updateFilter({ modelType });
-  const clearFilters = () =>
+  const clearFilters: MouseEventHandler<HTMLButtonElement> = (event) => {
+    focusAfterClear(event, searchInput.current);
     updateFilter({
       query: '',
       allowedForMe: 'all',
@@ -431,6 +440,7 @@ export function CharityCatalogPanel({
       allowedLevel: 'all',
       modelType: 'all',
     });
+  };
   const changePageSize = (pageSize: PageSize) => {
     setExpanded(new Set());
     pager.setPageSize(pageSize);
@@ -454,6 +464,7 @@ export function CharityCatalogPanel({
       <p className="nb-sub">{t('user.charity.catalog.pricingHelp')}</p>
       <p className="nb-small nb-muted">{t('user.charity.catalog.supplyHelp')}</p>
       <CatalogFilters
+        searchInput={searchInput}
         filter={filter}
         issues={urlState.issues}
         onQuerySubmit={submitQuery}
@@ -499,9 +510,12 @@ export function CharityCatalogPanel({
                     <button
                       type="button"
                       className="nb-btn nb-btn--secondary"
-                      onClick={() => submitQuery('')}
+                      onClick={(event) => {
+                        focusAfterClear(event, searchInput.current);
+                        submitQuery('');
+                      }}
                     >
-                      {t('user.charity.presentation.clearSearch')}
+                      {recoveryLabel(t('user.charity.presentation.clearSearch'))}
                     </button>
                   ) : filter.availableForMe === 'true' ? (
                     <div className="nb-actions">
@@ -509,7 +523,7 @@ export function CharityCatalogPanel({
                         {t('common.retry')}
                       </Button>
                       <Button type="button" variant="secondary" onClick={clearFilters}>
-                        {t('user.charity.presentation.showAll')}
+                        {recoveryLabel(t('user.charity.presentation.showAll'))}
                       </Button>
                     </div>
                   ) : hasCatalogFilters ? (
@@ -518,7 +532,7 @@ export function CharityCatalogPanel({
                       className="nb-btn nb-btn--secondary"
                       onClick={clearFilters}
                     >
-                      {t('user.charity.presentation.showAll')}
+                      {recoveryLabel(t('user.charity.presentation.showAll'))}
                     </button>
                   ) : undefined
                 }
@@ -637,7 +651,7 @@ export function CharityCatalogPanel({
                     render: (model) => (
                       <div className="nb-actions">
                         <CopyValue
-                          showValue={false}
+                          showValue="on-failure"
                           variant="secondary"
                           value={model.fullName}
                           label={t('user.charity.modelName')}
@@ -646,7 +660,11 @@ export function CharityCatalogPanel({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          onClick={() => setPreflightModel(model)}
+                          {...preflight.trigger(
+                            model.fullName,
+                            model.modelTypes,
+                            filter.modelType === 'all' ? undefined : filter.modelType,
+                          )}
                         >
                           {t('user.core.preflight.openAction')}
                         </Button>
@@ -732,14 +750,7 @@ export function CharityCatalogPanel({
           <LoadingState />
         )}
       </div>
-      <ModelPreflightSheet
-        open={Boolean(preflightModel)}
-        onClose={() => setPreflightModel(null)}
-        accountId={accountID}
-        modelName={preflightModel?.fullName ?? null}
-        modelTypes={preflightModel?.modelTypes}
-        initialType={filter.modelType === 'all' ? undefined : filter.modelType}
-      />
+      <ModelPreflightSheet {...preflight.sheet} />
     </Card>
   );
 }

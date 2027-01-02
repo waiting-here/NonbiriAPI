@@ -149,9 +149,14 @@ describe('connection identification', () => {
     expect(screen.getByText(connection.note)).toBeVisible();
     expect(screen.queryByText(connection.name)).not.toBeInTheDocument();
     expect(requests.map((request) => request.pathname)).toEqual(['/api/connections']);
-    fireEvent.change(screen.getByPlaceholderText('Search service names, endpoint URLs or notes'), {
-      target: { value: 'api.example' },
-    });
+    fireEvent.change(
+      screen.getByRole('searchbox', {
+        name: 'Search service names, endpoint URLs or notes',
+      }),
+      {
+        target: { value: 'api.example' },
+      },
+    );
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() =>
       expect(requests.some((request) => request.searchParams.get('q') === 'api.example')).toBe(
@@ -256,6 +261,7 @@ describe('connection identification', () => {
           });
           if (calls.length < 3) throw new TypeError('offline');
           done = true;
+          if (mode === 'disable') return json({ ...credential, revision: '2', enabled: false });
           return new Response(null, { status: 204 });
         }
         if (done && url.pathname === '/api/credentials/7') {
@@ -427,6 +433,85 @@ describe('connection identification', () => {
     await within(rotation).findByLabelText(secretLabel);
     expect(assessments).toBeGreaterThanOrEqual(3);
   });
+
+  it.each([false, true])(
+    'finishes loading keys and preserves a rejected settings draft across tabs (read failed: %s)',
+    async (failRead) => {
+      const { fetch } = connectionReads();
+      const read = fetch.getMockImplementation()!;
+      let rejectSave!: () => void;
+      let releaseKeys!: () => void;
+      let writes = 0;
+      let updated = false;
+      let unavailable = failRead;
+      const keys: (AbortSignal | null | undefined)[] = [];
+      const rejected = (status: number) =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: status === 409 ? 'conflict' : 'unavailable',
+              message: 'Reload the service',
+            },
+          }),
+          { status, headers: { 'content-type': 'application/json' } },
+        );
+      fetch.mockImplementation(async (input, init) => {
+        const path = new URL(String(input), 'https://fixture.example').pathname;
+        if (path === '/api/connections/2/credentials') {
+          keys.push(init?.signal);
+          await new Promise<void>((resolve) => {
+            releaseKeys = resolve;
+          });
+        }
+        if (path === '/api/connections/2') {
+          if (init?.method === 'PATCH') {
+            writes++;
+            await new Promise<void>((resolve) => {
+              rejectSave = resolve;
+            });
+            updated = true;
+            return rejected(409);
+          }
+          if (updated)
+            return unavailable
+              ? rejected(503)
+              : json({ ...connection, name: 'Other tab', revision: '2' });
+        }
+        return read(input, init);
+      });
+      const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints?connection_id=2&connection_view=settings',
+      });
+      view.queryClient.setQueryData(['user', 'session'], { user: account });
+      const draft = await screen.findByRole('textbox', { name: 'Name' });
+      await view.user.clear(draft);
+      await view.user.type(draft, 'Local draft');
+      await view.user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(writes).toBe(1));
+      await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
+      await waitFor(() => expect(keys).toHaveLength(1));
+      await act(async () => rejectSave());
+      if (failRead) await screen.findByRole('button', { name: 'Retry' });
+      else await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
+      await act(async () => releaseKeys());
+      expect(keys[0]?.aborted).toBe(false);
+      if (failRead) {
+        expect(screen.queryByRole('button', { name: 'Add new key' })).toBeNull();
+        unavailable = false;
+        await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+      }
+      await screen.findAllByText(credential.note);
+      await view.user.click(screen.getByRole('tab', { name: 'Service settings' }));
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Local draft');
+      expect(screen.getByText('Other tab')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Continue with current revision' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(writes).toBe(1);
+      expect(keys).toHaveLength(1);
+    },
+  );
 
   it('finishes an in-flight settings save after switching tabs without losing the request', async () => {
     const reads = connectionReads();
@@ -619,7 +704,11 @@ describe('connection identification', () => {
     await view.user.click(await screen.findByRole('button', { name: 'Manage grants by endpoint' }));
     expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true');
     await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
-    expect(screen.getByPlaceholderText('Search key names')).toHaveValue('Project');
+    expect(
+      screen.getByRole('searchbox', {
+        name: 'Search by key name, visible prefix or suffix',
+      }),
+    ).toHaveValue('Project');
   });
 
   it('resumes the committed matrix grant and removes only the selected existing grant', async () => {

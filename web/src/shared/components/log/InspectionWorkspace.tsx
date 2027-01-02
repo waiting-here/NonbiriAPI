@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Sheet } from '@shared/components/ui';
+import { useInspectionFocus } from './useInspectionFocus';
 import './inspection.css';
 
 interface Props {
@@ -22,44 +23,7 @@ export function InspectionWorkspace({
   detail,
   children,
 }: Props) {
-  const list = useRef<HTMLDivElement>(null);
-  const record = useRef<HTMLDivElement>(null);
-  const origin = useRef<HTMLElement | null>(null);
-  const previous = useRef<string | null>(null);
-
-  useEffect(() => {
-    const old = previous.current;
-    previous.current = selected;
-    if (selected) {
-      // Keep the sheet mounted across records. A deep link may focus a specific attempt.
-      const node = record.current;
-      const viewport = node?.closest('.nb-sheet__body');
-      if (viewport) viewport.scrollTop = 0;
-      const sheet = node?.closest('[role="dialog"]');
-      if (sheet) sheet.scrollTop = 0;
-      if (old && !node?.contains(document.activeElement)) {
-        sheet?.querySelector('h2')?.focus({ preventScroll: true });
-      }
-    } else if (old) {
-      const opener = origin.current;
-      origin.current = null;
-      // Wait until the modal releases inertness. Adjacent navigation should
-      // return to the last inspected row, not always the first row opened.
-      const frame = requestAnimationFrame(() => {
-        const triggers = list.current?.querySelectorAll<HTMLElement>('[data-inspect-id]');
-        const row = triggers && Array.from(triggers).find((item) => item.dataset.inspectId === old);
-        const target =
-          opener?.isConnected && !opener.dataset.inspectId
-            ? opener
-            : (row ?? (opener?.isConnected ? opener : list.current));
-        if (!target) return;
-        target.focus({ preventScroll: true });
-        if (row === target && opener !== target)
-          target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [selected]);
+  const { list, record, originRef } = useInspectionFocus(selected);
 
   return (
     <div className="inspection-workspace">
@@ -69,7 +33,7 @@ export function InspectionWorkspace({
         className="inspection-list"
         onFocusCapture={(event) => {
           const trigger = event.target.closest<HTMLElement>('[data-inspect-trigger]');
-          if (trigger) origin.current = trigger;
+          if (trigger) originRef.current = trigger;
         }}
       >
         {children}

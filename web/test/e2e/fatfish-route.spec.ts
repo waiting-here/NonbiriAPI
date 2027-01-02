@@ -1,3 +1,4 @@
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
@@ -40,7 +41,7 @@ test('player routes keep every stage reachable and the ranking selector inside a
     map_y: 0,
     hidden: false,
     eligible: i < 2,
-    title: i === 127 ? 'W'.repeat(128) : 'Pool ' + (i + 1),
+    title: i === 127 ? 'W'.repeat(128) : i === 0 ? 'Rice introduction' : 'Pool ' + (i + 1),
     progress: {
       unlocked: false,
       passed: false,
@@ -57,14 +58,16 @@ test('player routes keep every stage reachable and the ranking selector inside a
   await get('/periods/ffp_pond/nodes/ffn_127', nodes[127]);
   await get('/challenges/current', null);
   await get('/history?page=1&limit=20', empty);
-  await get('/periods/ffp_pond/leaderboard?page=1&page_size=20', {
+  const ranking = {
     period_id: period.id,
     page: 1,
     page_size: 20,
     total: 0,
     final: false,
     rows: [],
-  });
+  };
+  await get('/periods/ffp_pond/leaderboard?page=1&page_size=20', ranking);
+  await get('/periods/ffp_pond/leaderboard?page=1&page_size=20&node_id=ffn_0', ranking);
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(USER_ORIGIN + '/activities/fat-fish?period=ffp_pond');
   const stages = page.locator('.fatfish-node-list button');
@@ -105,5 +108,20 @@ test('player routes keep every stage reachable and the ranking selector inside a
     expect(bounds).not.toBeNull();
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
   }
+  const scope = page.locator('.fatfish-scope-filter');
+  await scope.locator('select').selectOption('ffn_0');
+  for (const [width, zoom] of [
+    [305, 'page'],
+    [320, 'both'],
+  ] as const) {
+    await withEnlargedView(page, width, zoom, async () => {
+      const label = scope.locator('.nb-wrapping-select__label');
+      await expect(label).toHaveText('Rice introduction');
+      await expectControlsInFrame(label, '.nb-panel__head');
+      await expectWholeWords(label);
+    });
+  }
+  await scope.locator('select').selectOption('');
+  await expect(scope.locator('.nb-wrapping-select__label')).toHaveText('Period total');
   guard.assertNone();
 });

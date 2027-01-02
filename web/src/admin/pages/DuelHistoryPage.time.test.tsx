@@ -32,6 +32,20 @@ it('parses match-history filters in the fixed site offset', async () => {
   expect(screen.getByText(/UTC\+05:30/)).toBeVisible();
   const version = screen.getByLabelText('Rules version (blank for all)');
   const initial = requested.length;
+  for (const label of ['Ended from', 'Ended through']) {
+    const bound = screen.getByLabelText(label) as HTMLInputElement;
+    const partial = vi.spyOn(bound.validity, 'badInput', 'get').mockReturnValue(true);
+    fireEvent.keyUp(bound);
+    expect(bound).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('link', { name: 'Download ZIP' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(requested).toHaveLength(initial);
+    partial.mockReturnValue(false);
+    fireEvent.keyUp(bound);
+    expect(bound).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('link', { name: 'Download ZIP' })).toBeVisible();
+    partial.mockRestore();
+  }
   await view.user.click(version);
   await view.user.paste('10000000001');
   expect(version).toHaveValue('10000000001');

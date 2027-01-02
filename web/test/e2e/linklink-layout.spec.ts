@@ -795,25 +795,28 @@ test('LinkLink follows the server clock when the player adjusts the system time'
   expect(reads.slice(initial)).toEqual(['GET']);
 });
 
+async function openLayoutBoard(page: Page, spec: LinkLinkSpec) {
+  const errors: Array<{ readonly type: string; readonly text: string }> = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning')
+      errors.push({ type: message.type(), text: message.text() });
+  });
+  page.on('pageerror', (error) => errors.push({ type: 'pageerror', text: error.message }));
+  const [rows, cols] = dimensions(spec);
+  const fixture = await installStandardFixture(page, spec);
+  const initialTileKeys = fixture.current.board.tiles.map((tile) => tile.tile_key);
+  await signedIn(page, VIEWPORTS[0]!);
+  await page.goto(`${USER_ORIGIN}/games/linklink`);
+  await expect(page.locator('.linklink-tile')).toHaveCount(rows * cols);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'LinkLink', exact: true }),
+  ).toBeVisible();
+  return { rows, cols, fixture, initialTileKeys, errors };
+}
+
 for (const spec of ['6x8', '8x8', '10x10'] as const) {
-  test(`LinkLink ${spec} fits the frozen formula and keeps edge paths aligned`, async ({
-    page,
-  }) => {
-    const errors: Array<{ readonly type: string; readonly text: string }> = [];
-    page.on('console', (message) => {
-      if (message.type() === 'error' || message.type() === 'warning')
-        errors.push({ type: message.type(), text: message.text() });
-    });
-    page.on('pageerror', (error) => errors.push({ type: 'pageerror', text: error.message }));
-    const [rows, cols] = dimensions(spec);
-    const fixture = await installStandardFixture(page, spec);
-    const initialTileKeys = fixture.current.board.tiles.map((tile) => tile.tile_key);
-    await signedIn(page, VIEWPORTS[0]!);
-    await page.goto(`${USER_ORIGIN}/games/linklink`);
-    await expect(page.locator('.linklink-tile')).toHaveCount(rows * cols);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'LinkLink', exact: true }),
-    ).toBeVisible();
+  test(`LinkLink ${spec} fits the frozen formula across viewports`, async ({ page }) => {
+    const { rows, cols, fixture, errors } = await openLayoutBoard(page, spec);
 
     for (const viewport of VIEWPORTS) {
       await applyViewport(page, viewport);
@@ -830,7 +833,12 @@ for (const spec of ['6x8', '8x8', '10x10'] as const) {
       writeGeometryEvidence(`${spec}:${viewport.name}`, metrics);
       if (viewport.width === 390) await screenshot(page, spec, viewport.name);
     }
+    expect(fixture.matches).toHaveLength(0);
+    assertExpectedNetworkErrors(errors, []);
+  });
 
+  test(`LinkLink ${spec} keeps edge paths aligned through a resize`, async ({ page }) => {
+    const { rows, cols, fixture, initialTileKeys, errors } = await openLayoutBoard(page, spec);
     const desktop = VIEWPORTS.at(-1)!;
     await applyViewport(page, desktop);
     const bottomRight = tileLocator(page, { row: rows - 1, col: cols - 1 });

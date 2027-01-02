@@ -116,7 +116,11 @@ test('real rejection details show safe top-level positions and explain historica
           } else {
             await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toBeVisible();
             await expect(routing).toHaveCount(0);
-            const alternatives = page.getByRole('link', { name: '查看当前可用的同类公益模型' });
+            // Word-break opportunities may surface as spaces in the accessible name.
+            const alternatives = page.getByRole('link', {
+              name: /^查看\s*当前\s*可用\s*的\s*同类\s*公益\s*模型$/,
+            });
+            await expect(alternatives).toHaveText('查看当前可用的同类公益模型');
             await expect(alternatives).toHaveAttribute(
               'href',
               '/charity?tab=models&allowed_for_me=true&currently_available=all&available_for_me=true&model_type=chat_completions',

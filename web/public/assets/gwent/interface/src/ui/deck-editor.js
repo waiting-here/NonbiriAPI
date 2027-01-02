@@ -3,8 +3,8 @@ import { DEFAULT_PRESET, exportDeck, importDeck, MAX_PROFILES } from '../cards/d
 import { validateDeck, validateStoredDeck, heroCount, MAX_HEROES } from '../game/rules.js';
 import { models } from '../ai/models.js';
 import { cardElement, cardDescription } from './card.js';
-import { sortCards, matchesCard } from './catalog.js';
-import { setTooltip, showTooltip } from './tooltip.js';
+import { sortCards, matchesCard, showSelection } from './catalog.js';
+import { installHelp, setTooltip } from './tooltip.js';
 import { isBuiltInSelection, isRandomSelection } from '../cards/presets.js';
 import { leaderDefinitions } from '../cards/leaders.js';
 
@@ -20,16 +20,18 @@ export class DeckEditor {
     this.leaderPicker = document.createElement('select');
     this.leaderPicker.id = 'deck-leader-select';
     this.leaderPicker.setAttribute('aria-label', '选择领袖方案');
-    const leaderLabel = document.createElement('label');
-    leaderLabel.className = 'leader-picker';
-    leaderLabel.append('领袖方案', this.leaderPicker);
+    const group = document.createElement('span');
+    group.className = 'leader-picker';
+    const label = document.createElement('label');
+    label.htmlFor = this.leaderPicker.id;
+    label.textContent = '领袖方案';
     this.leaderHelp = document.createElement('button');
     this.leaderHelp.type = 'button';
     this.leaderHelp.className = 'deck-help';
     this.leaderHelp.textContent = 'ⓘ 技能说明';
-    this.leaderHelp.onclick = () => showTooltip(this.leaderHelp);
-    leaderLabel.append(this.leaderHelp);
-    document.getElementById('deck-leader').replaceChildren(leaderLabel);
+    installHelp(this.leaderHelp, '领袖技能');
+    group.append(label, this.leaderPicker, this.leaderHelp);
+    document.getElementById('deck-leader').replaceChildren(group);
     this.leaderPicker.onchange = () => {
       this.draft.leader = this.leaderPicker.value;
       this.drawLeader();
@@ -59,7 +61,7 @@ export class DeckEditor {
       help.type = 'button';
       help.className = 'deck-help';
       help.textContent = 'ⓘ 卡组说明';
-      help.onclick = () => showTooltip(help);
+      installHelp(help, '卡组说明');
       info.append(help, reroll);
       picker.closest('label').after(info);
     }
@@ -184,6 +186,8 @@ export class DeckEditor {
         : side === 'opponent'
           ? 'random-preset'
           : DEFAULT_PRESET;
+      showSelection(document.getElementById(`${side}-faction`));
+      showSelection(picker);
       const profile = this.arena.decks.profile(chosenFaction, picker.value, side);
       const map = new Map(this.arena.catalog.map((card) => [card.id, card]));
       const heroes = profile.deck.cards.reduce(
@@ -210,7 +214,7 @@ export class DeckEditor {
       setTooltip(help, lines.filter(Boolean).join('\n'));
       document.getElementById(`${side}-deck-reroll`).hidden = !isRandomSelection(picker.value);
     }
-    document.dispatchEvent(new CustomEvent('arena-deck-change'));
+    this.onDeckChange?.();
   }
   open() {
     if (!document.getElementById('lobby').hidden && !this.arena.view.modalOpen) {
@@ -242,12 +246,25 @@ export class DeckEditor {
   count(id) {
     return this.draft.cards.find((entry) => entry.id === id)?.count || 0;
   }
-  change(card, delta) {
+  change(card, delta, button) {
+    const focused = button === document.activeElement;
     const count = this.count(card.id) + delta;
     if (count < 0 || count > card.maxCopies) return;
     this.draft.cards = this.draft.cards.filter((entry) => entry.id !== card.id);
     if (count) this.draft.cards.push({ id: card.id, count });
     this.refresh();
+    if (!focused || !button.disabled) return;
+
+    // If a quantity reaches its limit, keep the result in focus without
+    // offering a different action to an Enter key that is still held down.
+    const index = this.controls.findIndex((entry) => entry.card === card);
+    const target =
+      this.controls.slice(index).find(({ item }) => !item.hidden) ??
+      this.controls
+        .slice(0, index)
+        .reverse()
+        .find(({ item }) => !item.hidden);
+    (target?.controls ?? document.getElementById('deck-query')).focus();
   }
   draw() {
     this.drawLeader();
@@ -264,6 +281,8 @@ export class DeckEditor {
           item.dataset.deckCard = card.id;
           const controls = document.createElement('div');
           controls.className = 'deck-count';
+          controls.tabIndex = -1;
+          controls.setAttribute('role', 'group');
           const minus = document.createElement('button');
           const plus = document.createElement('button');
           const label = document.createElement('span');
@@ -274,9 +293,11 @@ export class DeckEditor {
             button.type = 'button';
             button.textContent = text;
             button.setAttribute('aria-label', `${delta > 0 ? '增加' : '减少'} ${card.name}`);
-            button.onclick = () => this.change(card, delta);
+            button.onkeydown = (event) => {
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            };
+            button.onclick = () => this.change(card, delta, button);
           }
-          label.setAttribute('aria-label', `${card.name} 数量`);
           controls.append(minus, label, plus);
           const details = document.createElement('details'),
             summary = document.createElement('summary'),
@@ -285,7 +306,7 @@ export class DeckEditor {
           description.textContent = cardDescription(card);
           details.append(summary, description);
           item.append(cardElement(card), controls, details);
-          this.controls.push({ card, item, minus, plus, label });
+          this.controls.push({ card, item, minus, plus, label, controls });
           return item;
         }),
     );
@@ -297,6 +318,7 @@ export class DeckEditor {
     );
     this.leaderPicker.replaceChildren(...leaders.map((card) => new Option(card.name, card.id)));
     this.leaderPicker.value = this.draft.leader;
+    showSelection(this.leaderPicker);
     const leader = leaders.find((card) => card.id === this.draft.leader);
     const explanation = leader
       ? `${leader.name}\n${cardDescription(leader)}\n本阵营三种领袖方案，每套卡组选一种，整场不能切换。主动技能占用一次行动，换小局不会重置次数。`
@@ -309,9 +331,10 @@ export class DeckEditor {
     let units = 0,
       specials = 0,
       power = 0;
-    for (const { card, item, minus, plus, label } of this.controls) {
+    for (const { card, item, minus, plus, label, controls } of this.controls) {
       const count = this.count(card.id);
       label.textContent = `${count} / ${card.maxCopies}`;
+      controls.setAttribute('aria-label', `${card.name} 数量 ${label.textContent}`);
       minus.disabled = count === 0;
       plus.disabled = count === card.maxCopies || (card.type === 'hero' && heroes >= MAX_HEROES);
       item.classList.toggle('excluded', count === 0);
@@ -364,6 +387,7 @@ export class DeckEditor {
     this.filter();
   }
   filter() {
+    showSelection(document.getElementById('deck-kind'));
     let visible = 0;
     for (const { card, item } of this.controls) {
       item.hidden =

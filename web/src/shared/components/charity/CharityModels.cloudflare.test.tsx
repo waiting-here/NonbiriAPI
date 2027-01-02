@@ -445,8 +445,14 @@ describe('managed model Cloudflare setting', () => {
   it('shows level 5 the shared model editor without starting a write', async () => {
     const f = fixture('steward');
     await editor('steward', false, true);
-    expect(await screen.findByText('Off. Requests connect directly to upstreams.')).toBeVisible();
-    expect(screen.getByRole('switch', { name: 'Cloudflare forwarding' })).toBeVisible();
+    expect(
+      await screen.findByText(
+        'Off. Calls to this model go directly to the provider. Model lists and key checks still use matching legacy routes.',
+      ),
+    ).toBeVisible();
+    const toggle = screen.getByRole('switch', { name: 'Cloudflare forwarding' });
+    expect(toggle).toBeVisible();
+    expect(toggle).not.toBeChecked();
     expect(f.sent).toHaveLength(0);
   });
   it.each([normalizeAdminCharityModel, normalizeStewardCharityModel])(

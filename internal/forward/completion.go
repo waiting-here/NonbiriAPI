@@ -11,6 +11,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 )
 
@@ -169,8 +170,11 @@ func (service *Service) writePreAcceptanceFailure(
 		trace = nil
 	}
 	failure := failureForError(err, charity)
-	if failure.code == httperr.CodeRateLimited && claim.AdmissionReason(err) != "" {
-		requestattempt.Stage(parent, "preflight", "resource_limit_exceeded")
+	if failure.code == httperr.CodeRateLimited {
+		if cause := claim.AdmissionReason(err); cause != "" {
+			requestattempt.Stage(parent, "preflight", "resource_limit_exceeded")
+			observability.MarkInferenceModelDenial(parent, cause)
+		}
 	}
 	requestattempt.Detail(parent, failure.detail)
 	if recordedShort {

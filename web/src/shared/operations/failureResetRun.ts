@@ -1,3 +1,4 @@
+import { isAccountChanged, isStewardPermissionDenied } from '@shared/query/http';
 import { operationKey } from './api';
 import type {
   FailureResetBatch,
@@ -21,6 +22,7 @@ interface Transport {
   reset: (items: FailureResetRef[], key: string) => Promise<FailureResetBatch>;
   guard: () => void;
   progress: () => void;
+  deferConfirmation?: () => boolean;
   yield: () => Promise<void>;
 }
 export class FailureResetRun {
@@ -47,7 +49,21 @@ export class FailureResetRun {
     private confirmationRequired = false,
   ) {}
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
+    if (this.running) this.io.progress();
+  }
+  get pausing() {
+    return this.running && this.stopped;
+  }
+  get needsConfirmation() {
+    return this.confirmationRequired;
+  }
+  get readyForReview() {
+    return this.confirmationRequired && this.selectionDone && this.entries.size > this.skipped;
+  }
+  get unconfirmed() {
+    return this.pending?.key ? this.pending.items.length : 0;
   }
   get counts() {
     return {
@@ -79,20 +95,26 @@ export class FailureResetRun {
     return this.resume();
   }
   async resume() {
-    if (this.running || this.phase === 'done') return;
+    if (
+      this.running ||
+      this.phase === 'done' ||
+      isAccountChanged(this.error) ||
+      isStewardPermissionDenied(this.error)
+    )
+      return;
     this.running = true;
     this.stopped = false;
     this.error = null;
     try {
       this.io.guard();
-      this.phase = this.selectionDone ? 'resetting' : 'selecting';
+      this.phase = this.selectionDone && !this.confirmationRequired ? 'resetting' : 'selecting';
       this.io.progress();
       while (!this.selectionDone && !this.stopped) {
         const target = this.targets[this.targetIndex];
         if (!target) {
           this.selectionDone = true;
           this.queue = Array.from(this.entries.values());
-          this.phase = 'resetting';
+          if (!this.confirmationRequired) this.phase = 'resetting';
           for (const entry of this.queue)
             if (this.donations.get(entry.donation_id)!.conflict) this.mark(entry, 'conflict');
           this.io.progress();
@@ -117,13 +139,8 @@ export class FailureResetRun {
         this.io.progress();
         await this.io.yield();
       }
-      if (
-        this.selectionDone &&
-        this.confirmationRequired &&
-        !this.stopped &&
-        this.entries.size > this.skipped
-      ) {
-        this.phase = 'confirming';
+      if (this.readyForReview && !this.stopped) {
+        this.phase = this.io.deferConfirmation?.() ? 'paused' : 'confirming';
         return;
       }
       while (this.selectionDone && !this.stopped) {
@@ -141,10 +158,7 @@ export class FailureResetRun {
                 expected_revision: donation.revision,
               });
           }
-          if (items.length === 0) {
-            this.phase = 'done';
-            break;
-          }
+          if (items.length === 0) break;
           this.pending = { items, key: '' };
         }
         if (!this.pending.key) this.pending.key = operationKey();
@@ -170,7 +184,10 @@ export class FailureResetRun {
         this.io.progress();
         await this.io.yield();
       }
-      if (this.phase !== 'done') this.phase = 'paused';
+      this.phase =
+        this.selectionDone && !this.pending && this.processed === this.entries.size
+          ? 'done'
+          : 'paused';
     } catch (error) {
       this.phase = 'paused';
       this.error = error;

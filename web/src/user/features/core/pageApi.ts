@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { responseFields } from '@shared/query/responseFields';
 import {
   canonicalResourceFilters,
@@ -58,7 +59,7 @@ function exactRecord(
   const allowedKeys = new Set(allowed);
   if (
     Object.keys(record).some((key) => !allowedKeys.has(key)) ||
-    required.some((key) => !Object.hasOwn(record, key))
+    required.some((key) => !hasOwn(record, key))
   ) {
     invalidRequest(label);
   }

@@ -1,4 +1,5 @@
 import { TableCheckbox } from './ui/TableCheckbox';
+import { NumberEntry } from './ui/NumberEntry';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { DirectoryFilterBar } from '@shared/components/DirectoryFilterBar';
 import { useDirectoryChoice, useDirectoryFilters } from '@shared/operations/useDirectoryFilters';
@@ -9,6 +10,7 @@ import { ManagedUserRestrictions } from './ManagedUserRestrictions';
 import { UserActionDescription } from './UserActionDescription';
 import { UserReasonField } from './UserReasonField';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { InferenceLimitFields, InferenceLimitSummary } from './userInferenceLimits';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
@@ -37,7 +39,6 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { routePath } from '@shared/routing/routeRegistry';
 import {
-  Affix,
   DataTable,
   Field,
   Fold,
@@ -800,40 +801,36 @@ function UserAuthority({
                 </Field>
                 <Field label={t('management.users.levelControl')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       disabled={!levelEditable}
                       value={draft.level}
                       onChange={(event) => setDraft({ ...draft, level: event.target.value })}
-                    >
-                      <option value="">{t('management.users.levelManualNone')}</option>
-                      {(role === 'admin'
-                        ? [1, 2, 3, 4, 5, 6]
-                        : [1, 2, 3, 4, 5].filter((level) => level < actorLevel)
-                      ).map((level) => (
-                        <option key={level} value={level}>
-                          {level}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('management.users.levelManualNone') },
+                        ...(role === 'admin'
+                          ? [1, 2, 3, 4, 5, 6]
+                          : [1, 2, 3, 4, 5].filter((level) => level < actorLevel)
+                        ).map((level) => ({ value: String(level), label: String(level) })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field label={t('management.users.language')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       disabled={!profileEditable}
                       value={draft.lang}
                       onChange={(event) =>
                         setDraft({ ...draft, lang: event.target.value as UserDraft['lang'] })
                       }
-                    >
-                      <option value="" disabled>
-                        {t('management.users.languageDefault')}
-                      </option>
-                      <option value="zh">中文</option>
-                      <option value="en">English</option>
-                    </select>
+                      options={[
+                        { value: '', label: t('management.users.languageDefault'), disabled: true },
+                        { value: 'zh', label: '中文' },
+                        { value: 'en', label: 'English' },
+                      ]}
+                    />
                   )}
                 </Field>
                 {role === 'admin' ? (
@@ -842,7 +839,7 @@ function UserAuthority({
                     help={t('management.users.discordGateHelp')}
                   >
                     {(field) => (
-                      <select
+                      <WrappingSelect
                         {...field}
                         value={draft.discordGatePolicy}
                         onChange={(event) =>
@@ -851,11 +848,12 @@ function UserAuthority({
                             discordGatePolicy: event.target.value as UserDraft['discordGatePolicy'],
                           })
                         }
-                      >
-                        <option value="inherit">{t('management.users.discordGateInherit')}</option>
-                        <option value="require">{t('management.users.discordGateRequire')}</option>
-                        <option value="exempt">{t('management.users.discordGateExempt')}</option>
-                      </select>
+                        options={[
+                          { value: 'inherit', label: t('management.users.discordGateInherit') },
+                          { value: 'require', label: t('management.users.discordGateRequire') },
+                          { value: 'exempt', label: t('management.users.discordGateExempt') },
+                        ]}
+                      />
                     )}
                   </Field>
                 ) : null}
@@ -991,7 +989,7 @@ function UserAuthority({
                     }
                   >
                     {(field) => (
-                      <Affix
+                      <NumberEntry
                         {...field}
                         aria-label={t('management.users.economyPositiveAmount')}
                         unit={t(economyTargetLabels[target ?? 'balance'])}
@@ -1430,8 +1428,8 @@ export function UserManagement({
         ? !detail.isPending && !detail.isFetching
         : !deletedDetail.isPending && !deletedDetail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selection, navigationReady);
-  const selectUser = (id: string, grants = false) => {
-    remember();
+  const selectUser = (id: string, trigger: HTMLButtonElement, grants = false) => {
+    remember(trigger);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('user', id);
@@ -1442,8 +1440,8 @@ export function UserManagement({
       return next;
     });
   };
-  const selectDeleted = (id: string) => {
-    remember();
+  const selectDeleted = (id: string, trigger: HTMLButtonElement) => {
+    remember(trigger);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('deleted', id);
@@ -1487,7 +1485,7 @@ export function UserManagement({
               filters={filters}
               query={users}
               label={t('management.users.searchAria')}
-              placeholder={t('management.users.searchPlaceholder')}
+              placeholder={t('common.search')}
             />
             {invalidSelection ? (
               <Note tone="warn">
@@ -1633,10 +1631,10 @@ export function UserManagement({
                               type="button"
                               disabled={!scopeReady || listLoading}
                               aria-label={deleted ? t('management.users.view') : undefined}
-                              onClick={() =>
+                              onClick={(event) =>
                                 deleted
-                                  ? selectDeleted(entry.deleted.record_id)
-                                  : selectUser(entry.user.id)
+                                  ? selectDeleted(entry.deleted.record_id, event.currentTarget)
+                                  : selectUser(entry.user.id, event.currentTarget)
                               }
                             >
                               {deleted ? accountLabels.deleted : entry.user.username}
@@ -1688,7 +1686,9 @@ export function UserManagement({
                                 type="button"
                                 className="user-list-grants"
                                 disabled={!scopeReady || listLoading}
-                                onClick={() => selectUser(entry.user.id, true)}
+                                onClick={(event) =>
+                                  selectUser(entry.user.id, event.currentTarget, true)
+                                }
                                 aria-label={t('management.permissions.openFor', {
                                   name: entry.user.username,
                                 })}
@@ -1746,7 +1746,7 @@ export function UserManagement({
                               accountLabels.unknown
                             ) : (
                               <span className="nb-amount">
-                                <CreditNumber value={formatCredits(balance)} />
+                                <CreditNumber value={formatCredits(balance)} wrapThousands />
                               </span>
                             )}
                           </span>

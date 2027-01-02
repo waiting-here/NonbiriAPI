@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InactivityPolicyPage } from './InactivityPolicyPage';
-import { InactivityStatus } from './InactivityStatus';
-import { credits, type Configuration, type Policy } from './api';
+import { InactivityStatus, PolicySummary } from './InactivityStatus';
+import { credits, getStatus, type Configuration, type Policy } from './api';
 import { DisplayTimeContext } from '@shared/components/timeContextValue';
 
 const requests = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -229,6 +229,51 @@ describe('inactivity policy', () => {
   });
 });
 
+describe('account activity responses', () => {
+  const status = {
+    configuration,
+    activity: { observation_started_at: 1800000000, last_active_at: null },
+    exempt_reason: 'future_reason',
+    decay_at: null,
+    protection_at: null,
+  };
+  it('accepts a new reason, optional timestamps and extra fields without editing the policy', async () => {
+    const response = { ...status, extra: true, protection_at: 1800000100 };
+    requests.apiFetch.mockResolvedValue(response);
+    await expect(getStatus()).resolves.toEqual(response);
+    requests.apiFetch.mockResolvedValue({ ...status, exempt_reason: '__proto__' });
+    mount(<InactivityStatus accountId="17" />);
+    expect(await screen.findByText('__proto__')).toBeInTheDocument();
+  });
+
+  it.each([
+    {},
+    true,
+    { ...status, exempt_reason: {} },
+    { ...status, activity: null },
+    { ...status, activity: { ...status.activity, observation_started_at: -1 } },
+    { ...status, activity: { ...status.activity, last_active_at: 'not a time' } },
+    { ...status, decay_at: 253402300800 },
+    { ...status, protection_at: false },
+    { ...status, configuration: { ...configuration, decay: { enabled: true } } },
+    {
+      ...status,
+      configuration: { ...configuration, protection: { enabled: true, inactive_days: null } },
+    },
+    {
+      ...status,
+      configuration: {
+        ...configuration,
+        execution_time: '12:00',
+        site_timezone_offset_minutes: 999,
+      },
+    },
+  ])('rejects an unreadable status before rendering (%#)', async (response) => {
+    requests.apiFetch.mockResolvedValue(response);
+    await expect(getStatus()).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+});
+
 it('uses the returned revision immediately after saving without another reload', async () => {
   const updated = { ...configuration, revision: '9007199254740994' };
   requests.apiFetch.mockImplementation(saveReply(configuration));
@@ -440,6 +485,53 @@ it('identifies a failed preview page at the list and retries precisely that page
   fireEvent.click(retry);
   expect(await within(region).findByText('user-2')).toBeVisible();
   expect(savedRequests()).toHaveLength(0);
+});
+
+it('uses the singular for one day in the shared policy summary', () => {
+  const policy: Policy = {
+    ...configuration,
+    enabled: true,
+    decay: { ...configuration.decay, enabled: true, inactive_days: 1, interval_days: 1 },
+    protection: { enabled: true, inactive_days: 1 },
+  };
+  const view = render(<PolicySummary policy={policy} zh={false} />);
+  expect(screen.getByText('After 1 inactive day, decay runs daily.')).toBeVisible();
+  expect(screen.getByText(/After 1 inactive day, the account/)).toBeVisible();
+  view.rerender(
+    <PolicySummary
+      policy={{ ...policy, decay: { ...policy.decay, inactive_days: 2, interval_days: 3 } }}
+      zh={false}
+    />,
+  );
+  expect(screen.getByText('After 2 inactive days, decay runs every 3 days.')).toBeVisible();
+});
+it('never rounds long credit entries or replaces an invalid draft with the previous amount', async () => {
+  const base: Configuration = {
+    ...configuration,
+    enabled: true,
+    decay: {
+      enabled: true,
+      inactive_days: 1,
+      interval_days: 1,
+      assets: { general: { mode: 'fixed', value: '1', floor: '0' }, game: null },
+    },
+  };
+  requests.apiFetch.mockImplementation(saveReply(base));
+  mount(<InactivityPolicyPage />);
+  const input = await screen.findByLabelText('Decay per period');
+  const exact = '170141183460469231731687303715884105.727';
+  fireEvent.change(input, { target: { value: exact } });
+  expect(input).toHaveValue(exact);
+  expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(input, { target: { value: exact.slice(0, -1) + '8' } });
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(action('Save policy'));
+  expect(savedRequests()).toHaveLength(0);
+  fireEvent.change(input, { target: { value: '1.010' } });
+  expect(input).toHaveValue('1.010');
+  fireEvent.click(action('Save policy'));
+  await waitFor(() => expect(savedRequests()).toHaveLength(1));
+  expect(savedRequests()[0][1].json.policy.decay.assets.general.value).toBe('1010');
 });
 
 it('can turn off an incomplete rule without silently replacing a balance floor or charge', async () => {

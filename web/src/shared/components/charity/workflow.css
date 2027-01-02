@@ -1,7 +1,56 @@
+.nb-channel-presets .nb-panel__body {
+  container: binding-presets / inline-size;
+}
+
+@container binding-presets (width < 38rem) {
+  .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
+
+.nb-channel-presets .nb-form > .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.nb-channel-presets .nb-field__label {
+  text-wrap: balance;
+}
+
+@container binding-presets (width < 16rem) {
+  .nb-form > .nb-btn {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+}
+
 .nb-workflow-id,
 .charity-binding-picker .charity-binding-selection strong {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.nb-binding-mappings {
+  padding-inline-start: 1.25rem;
+}
+label > .nb-binding-proposal {
+  display: block;
+}
+.charity-binding-picker .nb-fold__title > strong {
+  text-wrap: balance;
+}
+.nb-binding-model,
+.nb-binding-source,
+.nb-binding-services {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  text-wrap: balance;
+}
+.nb-binding-services {
+  word-break: keep-all;
 }
 
 .nb-workflow-price-tools {
@@ -10,14 +59,19 @@
   margin-block: var(--nb-space-3);
 }
 
+.nb-workflow-price-area {
+  container: price-area / inline-size;
+}
+
 .nb-workflow-price-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   align-items: start;
 }
 
-.nb-workflow-price-workspace.is-reference-open {
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+.nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
+  display: none;
 }
 
 .nb-workflow-price-editor,
@@ -56,13 +110,17 @@
 
 .nb-workflow-price-reference-body {
   container: price-reference / inline-size;
-  max-height: 40rem;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .nb-workflow-price-reference .nb-table {
   min-width: 0;
+}
+
+/* Keep the single action intact while long model and template names wrap. */
+@container price-reference (width >= 24rem) {
+  .nb-workflow-price-reference .nb-table td.is-action > .nb-btn {
+    white-space: nowrap;
+  }
 }
 
 /* The price picker is a narrow second pane even on a large desktop. */
@@ -72,33 +130,42 @@
   }
 }
 
+@container price-reference (width < 16rem) {
+  .nb-workflow-price-tools .nb-form > .nb-btn {
+    padding-inline: var(--nb-space-1);
+    text-wrap: balance;
+  }
+  .nb-workflow-price-tools > .nb-fold:not(.nb-fold--plain) > :is(summary, .nb-fold__body) {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+}
+
 .charity-management .nb-pager button,
 .charity-management .nb-pager input,
 .charity-management .nb-pager select {
   min-height: 2.5rem;
 }
 
-.nb-workflow-price-reference-mobile-return {
-  display: none;
-}
+/* Sidebars and zoom can leave a wide viewport with room for just one pane. */
+@media (width >= 64rem) {
+  @container price-area (width >= 44rem) {
+    .nb-workflow-price-workspace.is-reference-open {
+      grid-template-columns: minmax(0, 1fr) 24rem;
+    }
 
-@media (width < 64rem) {
-  .nb-workflow-price-workspace.is-reference-open {
-    grid-template-columns: minmax(0, 1fr);
-  }
+    .nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
+      display: block;
+    }
 
-  .nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
-    display: none;
-  }
+    .nb-workflow-price-reference-body {
+      max-height: 40rem;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
 
-  .nb-workflow-price-reference-body {
-    max-height: none;
-    overflow: visible;
-    scrollbar-gutter: auto;
-  }
-
-  .nb-workflow-price-reference-mobile-return {
-    display: block;
+    .nb-workflow-price-reference-mobile-return {
+      display: none;
+    }
   }
 }
 
@@ -122,10 +189,31 @@
   display: flex;
   flex-direction: column;
   gap: var(--nb-space-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.nb-workflow-price-brief .nb-amount {
+  white-space: normal;
+}
+.nb-workflow-price-brief .nb-amount__unit {
+  white-space: nowrap;
+}
+@container (width < 13rem) {
+  .nb-workflow-price-brief {
+    font-size: min(1em, 16px);
+  }
+  .charity-model-summary-bar > .nb-inline > .nb-small {
+    font-size: min(0.875rem, 14px);
+  }
+}
+@container (width < 7rem) {
+  .nb-workflow-price-brief {
+    font-size: min(1em, clamp(13px, 18cqi, 14px));
+  }
 }
 
-.nb-workflow-price-tools .nb-btn,
-.charity-binding-picker .nb-btn {
+.nb-workflow-price-tools .nb-btn {
   min-height: 2.5rem;
   white-space: nowrap;
 }
@@ -153,6 +241,12 @@
 
   .nb-workflow-prices > div {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container price-area (width < 10rem) {
+  .nb-price-config-fields .nb-fold:not(.nb-fold--plain) > .nb-fold__body:has(.time-context-notice) {
+    padding-inline: min(var(--nb-space-2), 3%);
   }
 }
 
@@ -212,7 +306,7 @@
   gap: var(--nb-space-3);
   min-width: 0;
   margin: 0;
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) clamp(1%, (100% - 10rem) / 2, var(--nb-space-3));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
 }
@@ -239,8 +333,59 @@
   max-width: 100%;
 }
 
+.nb-recurring-discount__weekdays > .nb-actions {
+  grid-column: 1 / -1;
+}
+.nb-recurring-discount__weekdays > .nb-actions > .nb-btn {
+  padding-inline: var(--nb-space-2);
+}
+.nb-recurring-discount .nb-choice-row__content > strong {
+  text-wrap: balance;
+}
+
+/* Leave room for the native picker, including its AM/PM field, before adding insets. */
+.nb-price-config-fields .nb-fold:not(.nb-fold--plain) > .nb-fold__body:has(.nb-recurring-discount) {
+  padding-inline: clamp(1.5%, (100% - 12rem)/2, min(var(--nb-space-5), 6vw));
+}
+
+.nb-recurring-discount input[type='time'] {
+  padding-inline: clamp(0.125rem, (100% - 9rem)/2, var(--nb-space-3));
+}
+.nb-recurring-discount .nb-choice-row {
+  padding-inline: min(0.4rem, 4%);
+  gap: var(--nb-space-2);
+}
+.nb-recurring-discount__period > .nb-choice-row,
+.nb-recurring-discount__period .nb-form > .nb-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-1);
+}
+.nb-recurring-discount__period > .nb-choice-row .nb-choice-row__content,
+.nb-recurring-discount__period .nb-form > .nb-choice-row .nb-choice-row__content {
+  flex: 1 1 9.5rem;
+}
+.nb-price-fields-section > .nb-toggle,
+.nb-price-config-fields .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
+.nb-price-fields-section > .nb-toggle .nb-toggle__text,
+.nb-price-config-fields .nb-toggle__text {
+  flex: 1 1 12.5rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.nb-price-config-fields .nb-fold:not(.nb-fold--plain) > summary {
+  padding-inline: min(var(--nb-space-5), 3.5%);
+  gap: min(var(--nb-space-3), 3%);
+}
+.nb-price-config-fields .nb-fold__title strong {
+  text-wrap: balance;
+}
+
 .nb-price-review {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-3));
+  scroll-margin-block-start: calc(var(--nb-header-height, 4rem) + var(--nb-space-3));
   min-width: 0;
   overflow-wrap: anywhere;
   padding: var(--nb-space-3);

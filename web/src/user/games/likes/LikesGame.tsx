@@ -4,8 +4,9 @@ import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { useTranslation } from 'react-i18next';
 import { Note } from '@shared/components/ui/Note';
+import { withWordBreaks } from '@shared/components/messageText';
 import { GameActionBar } from '../common/GameActionBar';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { GameWallets } from '../common/GameWallets';
@@ -13,11 +14,11 @@ import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
 import { GamePayment } from '../common/GamePayment';
 import { gameRequest } from '../common/request';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel } from '../common/duel/api';
+import { useQueryCountdown } from '../common/countdown';
+import { duelKeys, useDuel } from '../common/duel/api';
 import { DuelDialog } from '../common/duel/Dialog';
-import { DuelFeedback } from '../common/duel/Feedback';
-import { entryMessage, entryProblem } from '../common/duel/availability';
+import { DuelEntryLabel, DuelFeedback } from '../common/duel/Feedback';
+import { entryProblem } from '../common/duel/availability';
 import { DuelFinance, DuelTerms } from '../common/duel/Finance';
 import { DuelHistory, DuelRoundLog } from '../common/duel/History';
 import type { DuelLobbyContext, DuelResult, Seat } from '../common/duel/types';
@@ -37,6 +38,7 @@ import { LikesRoundLog } from './Log';
 import { useReducedMotion, useServerClock } from './motion';
 import { likesCodec } from './normalize';
 import { PlanEditor } from './PlanEditor';
+import { useBattleBars } from './useBattleBars';
 import { useActionWarning } from './useActionWarning';
 import { skillName } from './labels';
 import { likesAudioFacts, likesMusicScene, type MusicScene } from './audioFacts';
@@ -164,8 +166,8 @@ function Lobby({
             <strong>
               {catalog.mode === 'quick' ? text('likes.quickMode') : text('likes.standardMode')}
             </strong>{' '}
-            · {roleName} · {harnessObj?.name ?? selection.harness} · {text('likes.skills')}{' '}
-            {selection.skills.length}/{slots} ·{' '}
+            · {roleName} · {harnessObj?.name ?? selection.harness ?? text('likes.none2')} ·{' '}
+            {text('likes.skills')}&nbsp;{selection.skills.length}/{slots} ·{' '}
             {text('likes.targetRounds', {
               likes: catalog.parameters.TARGET_LIKES,
               rounds: catalog.parameters.MAX_ROUNDS,
@@ -174,7 +176,7 @@ function Lobby({
           {mode && <DuelTerms mode={mode} />}
         </div>
         <div className="likes-enqueue">
-          <GameActionBar cost={<GameMoney value={mode?.ticket ?? '0'} />}>
+          <GameActionBar cost={<GameMoney value={mode?.ticket ?? '0'} wrapThousands />}>
             <button
               type="button"
               className="likes-primary"
@@ -183,11 +185,7 @@ function Lobby({
               }
               onClick={() => onQueue(selection)}
             >
-              {unavailable
-                ? entryMessage(unavailable, text)
-                : !enough
-                  ? text('bidding.insufficientCredits')
-                  : text('bidding.payEntryAndFindAMatch')}
+              <DuelEntryLabel problem={unavailable} enough={enough} />
             </button>
           </GameActionBar>
         </div>
@@ -244,7 +242,8 @@ export function LikesGame(context: DuelLobbyContext) {
     staleTime: Infinity,
   });
   const [mode, setMode] = useState<'quick' | 'standard'>('quick');
-  const [tutorial, setTutorial] = useState(false);
+  const [tutorial, setTutorial] = useState<'invite' | 'menu' | null>(null);
+  const returnToMode = useRef(false);
   const [tutorialSeen, setTutorialSeen] = useState(() => !!tutorialStatus());
   const [tutorialScene, setTutorialScene] = useState<MusicScene>('lobby');
   const [drafts, setDrafts] = useState<Partial<Record<'quick' | 'standard', Selection>>>({});
@@ -286,7 +285,8 @@ export function LikesGame(context: DuelLobbyContext) {
     setLobbyForResult(result?.id ?? null);
     audio.sound.play('common_select');
   };
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(likesCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,
@@ -318,18 +318,49 @@ export function LikesGame(context: DuelLobbyContext) {
     !current && !queue && result?.resolution && now < result.resolution.endsAt && result.view;
   const canTeach =
     !!catalogQuery.data && !duel.blocked && !current && !queue && !terminalPresentation;
-  if (tutorial && (current || queue || duel.uncertain)) setTutorial(false);
+  if (tutorial && (current || queue || duel.uncertain)) setTutorial(null);
+  const actionKey = current ? `${current.id}:${current.phaseSeq}` : undefined;
+  const board = useBattleBars(
+    c && compatible ? (terminalPresentation ? 'final' : actionKey) : undefined,
+  );
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === tutorialStorageKey) setTutorialSeen(!!tutorialStatus());
+      if (event.key !== tutorialStorageKey) return;
+      const seen = !!tutorialStatus();
+      if (seen && board.current?.querySelector('.likes-tutorial-invite:focus-within')) {
+        returnToMode.current = true;
+      }
+      setTutorialSeen(seen);
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, []);
+  }, [board]);
+  useEffect(() => {
+    if (!returnToMode.current) return;
+    returnToMode.current = false;
+    // The invitation disappears after use. A replay from More still has its own trigger.
+    const root = board.current;
+    if (!root || tutorial || !canTeach) return;
+    const doc = root.ownerDocument;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== root.closest('main')) return;
+    const modes = root.querySelector('.likes-modes');
+    const step = modes?.closest('details')?.querySelector('summary');
+    const target = step?.getClientRects().length
+      ? step
+      : (modes?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
+        modes?.querySelector<HTMLButtonElement>('button:enabled') ??
+        root.querySelector<HTMLButtonElement>('.likes-role-option[aria-pressed="true"]:enabled'));
+    if (!target || !target.getClientRects().length) return;
+    target.focus({ preventScroll: true });
+    if (doc.activeElement === target)
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  }, [board, canTeach, tutorial, tutorialSeen]);
   const exitTutorial = (status: 'completed' | 'skipped', selection?: Selection) => {
+    returnToMode.current = tutorial !== 'menu';
     saveTutorialStatus(status);
     setTutorialSeen(true);
-    setTutorial(false);
+    setTutorial(null);
     if (selection && !current && !queue && !duel.blocked) {
       setMode('quick');
       setDrafts((previous) => ({ ...previous, quick: selection }));
@@ -339,7 +370,7 @@ export function LikesGame(context: DuelLobbyContext) {
   const logSession = current?.id ?? result?.id,
     logSeat = current?.you ?? result?.you ?? 0;
   return (
-    <div className="likes-game">
+    <div className="likes-game" ref={board}>
       <header className="likes-heading">
         <div>
           <GameBackLink />
@@ -388,7 +419,7 @@ export function LikesGame(context: DuelLobbyContext) {
                 label: text('likes.tutorial'),
                 icon: 'play',
                 disabled: !canTeach,
-                onClick: () => setTutorial(true),
+                onClick: () => setTutorial('menu'),
               },
               {
                 id: 'credit-history',
@@ -416,10 +447,17 @@ export function LikesGame(context: DuelLobbyContext) {
       )}
       {!tutorialSeen && canTeach && (
         <div className="likes-tutorial-invite">
-          <Note tone="info" title={text('likes.newHereTryAGuidedMatch')}>
+          <Note
+            tone="info"
+            title={withWordBreaks(text('likes.newHereTryAGuidedMatch'), [
+              '第一次来',
+              '一起',
+              '练习一局',
+            ])}
+          >
             <div className="duel-actions">
-              <button type="button" className="likes-primary" onClick={() => setTutorial(true)}>
-                {text('likes.startTutorial')}
+              <button type="button" className="likes-primary" onClick={() => setTutorial('invite')}>
+                {withWordBreaks(text('likes.startTutorial'), ['开始', '新手引导'])}
               </button>
               <button type="button" onClick={() => exitTutorial('skipped')}>
                 {text('likes.skipForNow')}
@@ -438,13 +476,14 @@ export function LikesGame(context: DuelLobbyContext) {
         entryProblem={entryProblem(context, mode)}
         error={duel.error ?? duel.query.error ?? catalogQuery.error}
         uncertain={duel.uncertain}
+        refreshing={duel.retryingRead || catalogQuery.isFetching}
         pending={duel.pending || duel.query.isPending || catalogQuery.isPending}
         onRetry={
           duel.uncertain
             ? duel.retry
             : () => {
-                duel.refresh();
-                void catalogQuery.refetch();
+                duel.retryRead();
+                void catalogQuery.refetch({ cancelRefetch: false });
               }
         }
       />
@@ -454,27 +493,31 @@ export function LikesGame(context: DuelLobbyContext) {
           {current ? (
             <>
               <div className={`likes-phase ${urgent ? 'likes-action-urgent' : ''}`}>
-                <strong>
-                  {text('bidding.round')} {current.round}/{c.parameters.MAX_ROUNDS}{' '}
-                  {text('bidding.message')}
+                <div className="likes-phase-info">
+                  <strong>
+                    {text('bidding.round')} {current.round}/{c.parameters.MAX_ROUNDS}{' '}
+                    {text('bidding.message')}
+                  </strong>
+                  <span>
+                    {current.phase === 'settlement'
+                      ? text('likes.settlement')
+                      : text('likes.chooseSkills')}
+                  </span>
+                  <button type="button" onClick={() => setLog(true)}>
+                    {text('likes.roundLog')}
+                  </button>
+                  <CompactScores
+                    view={current.view}
+                    resolution={current.resolution}
+                    roundStart={current.roundStart}
+                    now={now}
+                    reduced={reduced}
+                    you={current.you}
+                  />
+                </div>
+                <strong className={urgent ? 'likes-clock is-urgent' : 'likes-clock'}>
+                  {remaining ?? '—'}s
                 </strong>
-                <span>
-                  {current.phase === 'settlement'
-                    ? text('likes.settlement')
-                    : text('likes.chooseSkills')}
-                </span>
-                <strong className={urgent ? 'is-urgent' : ''}>{remaining ?? '—'}s</strong>
-                <button type="button" onClick={() => setLog(true)}>
-                  {text('likes.roundLog')}
-                </button>
-                <CompactScores
-                  view={current.view}
-                  resolution={current.resolution}
-                  roundStart={current.roundStart}
-                  now={now}
-                  reduced={reduced}
-                  you={current.you}
-                />
               </div>
               {current.round === 1 && current.phase === 'plan' && (
                 <div className="likes-matched">
@@ -510,7 +553,7 @@ export function LikesGame(context: DuelLobbyContext) {
                     </p>
                   )}
                   <PlanEditor
-                    key={`${current.id}:${current.phaseSeq}`}
+                    key={actionKey}
                     catalog={c}
                     state={current}
                     blocked={duel.blocked || remaining === 0}
@@ -566,8 +609,12 @@ export function LikesGame(context: DuelLobbyContext) {
           ) : terminalPresentation && result?.view && result.resolution ? (
             <>
               <div className="likes-phase">
-                <strong>{text('likes.finalSettlement')}</strong>
-                <span>{Math.max(0, Math.ceil(result.resolution.endsAt - now))}s</span>
+                <div className="likes-phase-info">
+                  <strong>{text('likes.finalSettlement')}</strong>
+                </div>
+                <strong className="likes-clock">
+                  {Math.max(0, Math.ceil(result.resolution.endsAt - now))}s
+                </strong>
               </div>
               <Arena
                 catalog={c}
@@ -601,31 +648,36 @@ export function LikesGame(context: DuelLobbyContext) {
               >
                 <div className="likes-step-panel">
                   <div className="likes-modes" role="group" aria-label={text('likes.mode')}>
-                    {(['quick', 'standard'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        aria-pressed={mode === m}
-                        disabled={duel.pending || duel.uncertain || !!entryProblem(context, m)}
-                        onClick={() => {
-                          setMode(m);
-                          editLobby();
-                        }}
-                      >
-                        <strong>
-                          {m === 'quick' ? text('likes.quick') : text('likes.standard')}
-                        </strong>
-                        <span>
-                          {text('likes.targetRounds', {
-                            likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
-                            rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
-                          })}
-                        </span>
-                        {entryProblem(context, m) ? (
-                          <small>{entryMessage(entryProblem(context, m)!, text)}</small>
-                        ) : null}
-                      </button>
-                    ))}
+                    {(['quick', 'standard'] as const).map((m) => {
+                      const problem = entryProblem(context, m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          aria-pressed={mode === m}
+                          disabled={duel.pending || duel.uncertain || !!problem}
+                          onClick={() => {
+                            setMode(m);
+                            editLobby();
+                          }}
+                        >
+                          <strong>
+                            {m === 'quick' ? text('likes.quick') : text('likes.standard')}
+                          </strong>
+                          <span>
+                            {text('likes.targetRounds', {
+                              likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
+                              rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
+                            })}
+                          </span>
+                          {problem ? (
+                            <small>
+                              <DuelEntryLabel problem={problem} />
+                            </small>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </LoadoutStep>
@@ -711,12 +763,14 @@ export function LikesGame(context: DuelLobbyContext) {
         />
       )}
       {log && logSession && c && (
-        <DuelDialog title={text('likes.roundLog')} onClose={closeLog} className="likes-glossary">
+        <DuelDialog
+          title={text('likes.roundLog')}
+          onClose={closeLog}
+          className="likes-glossary likes-log-dialog"
+        >
           <div className="likes-log-return">
-            <span>
-              {current ? text('likes.theGameClockContinues') : text('likes.completed')}{' '}
-              {current ? `${remaining ?? '—'}s` : ''}
-            </span>
+            <span>{current ? text('likes.theGameClockContinues') : text('likes.completed')}</span>
+            {current && <strong>{remaining ?? '—'}s</strong>}
             <button type="button" onClick={closeLog}>
               {text('likes.returnToBattle')}
             </button>

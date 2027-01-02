@@ -1,13 +1,23 @@
 @media (width >= 64rem) {
-  .likes-game {
+  .likes-game:where(:not(dialog)) {
     width: 100%;
     max-width: none;
   }
 
   .likes-entry-bar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.25rem;
+  }
+
+  .likes-entry-bar__info {
+    flex: 1 1 20rem;
+  }
+
+  .likes-entry-bar .likes-enqueue {
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 
   .likes-entry-bar .game-actionbar {
@@ -21,10 +31,6 @@
     border: 1px solid var(--l-line-strong);
     border-radius: var(--nb-radius-md);
     box-shadow: 0 8px 24px rgb(4 10 22 / 0.24);
-  }
-
-  .nb-user-shell__main .likes-phase {
-    top: 4.25rem;
   }
 
   .likes-compact-scores {
@@ -202,14 +208,6 @@
 
   .likes-skill-grid {
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  }
-
-  .likes-harness-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .likes-role-option > .likes-art {
-    max-height: 11rem;
   }
 
   .likes-outcome-art > div {

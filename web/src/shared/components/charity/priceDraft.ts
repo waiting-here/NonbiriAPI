@@ -1,3 +1,4 @@
+import { hasOwn } from '../../utils/hasOwn';
 import {
   defaultRecurringDiscount,
   validRecurringDiscount,
@@ -129,9 +130,7 @@ export function priceDraft(config?: CharityPriceConfig): PriceDraft {
 
 function hasModalities(value: ModalityPricing) {
   return (
-    value.input_enabled ||
-    value.output_enabled ||
-    MODALITIES.some((key) => Object.hasOwn(value, key))
+    value.input_enabled || value.output_enabled || MODALITIES.some((key) => hasOwn(value, key))
   );
 }
 

@@ -392,6 +392,15 @@ func TestDiscoverySelectionScansAllPagesWithBoundScope(t *testing.T) {
 			t.Fatalf("unexpected donation %+v", item)
 		}
 	}
+	scoped, err := env.service.selectDiscoveries(t.Context(), reviewerSteward, steward, parseTestID(t, second.ID), "")
+	if err != nil || scoped.NextCursor != nil || len(scoped.Items) != len(next.Items) {
+		t.Fatalf("single donation after unrelated keys: %+v %v", scoped, err)
+	}
+	for i, item := range scoped.Items {
+		if item != next.Items[i] {
+			t.Fatalf("scoped item %d = %+v, want %+v", i, item, next.Items[i])
+		}
+	}
 	for _, call := range []func() error{
 		func() error {
 			_, err := env.service.selectDiscoveries(context.Background(), reviewerAdmin, 0, 0, *page.NextCursor)

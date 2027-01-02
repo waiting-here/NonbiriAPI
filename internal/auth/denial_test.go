@@ -91,6 +91,115 @@ func TestDenialGrantPaginatedCurrentReasonsAndCredentialIsolation(t *testing.T) 
 	}
 }
 
+func TestDenialReadsLeaveNewerBrowserVerificationAlone(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	const discord = "111111111111111111"
+	raw, err := f.runtime.issueDenial(context.Background(), discord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := []*http.Cookie{{Name: DenialCookieName, Value: raw}}
+	read := func(want int, cookies []*http.Cookie) {
+		t.Helper()
+		r := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, "https://user.example/api/auth/access-denied-reasons", "", cookies, nil)
+		if r.Code != want {
+			t.Fatalf("read status %d, want %d", r.Code, want)
+		}
+		// A later verification can finish in another tab before these headers arrive.
+		for _, c := range r.Result().Cookies() {
+			if c.Name == DenialCookieName {
+				t.Error("a read could replace a newer verification")
+			}
+		}
+	}
+	read(http.StatusUnauthorized, nil)
+	read(http.StatusUnauthorized, []*http.Cookie{{Name: DenialCookieName, Value: "invalid"}})
+	// A failed revocation must not report that the grant was retired.
+	if _, err := f.store.DB().Exec(`CREATE TRIGGER refuse_denial_removal BEFORE DELETE ON auth_denial_grants BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	read(http.StatusInternalServerError, grant)
+	if _, err := f.store.DB().Exec(`DROP TRIGGER refuse_denial_removal`); err != nil {
+		t.Fatal(err)
+	}
+	read(http.StatusOK, grant)
+	read(http.StatusUnauthorized, grant)
+}
+
+func TestDenialPaginationRechecksCurrentDecisions(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	loginUser(t, f, "initial", "")
+	const discord = "123456789012345678"
+	const path = "https://user.example/api/auth/access-denied-reasons"
+	write := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.store.DB().Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("UPDATE users SET discord_id=?,is_banned=1,banned_reason='Initial ban' WHERE discord_id='discord-1'", discord)
+	write("INSERT INTO discord_blacklist(discord_id,reason,created_at) VALUES(?,'Initial decision',?)", discord, authTestNow)
+	addNote := func(i int) {
+		write("INSERT INTO discord_blacklist_events(discord_id,operation_key,actor_kind,reason_codes_json,safe_note,created_at) VALUES(?,?,'automatic','[]',?,?)", discord, fmt.Sprint(i), fmt.Sprint("Note ", i), authTestNow+int64(i))
+	}
+	for i := range 21 {
+		addNote(i)
+	}
+	raw, err := f.runtime.issueDenial(context.Background(), discord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(cursor string, want int) DenialPage {
+		t.Helper()
+		target := path
+		if cursor != "" {
+			target += "?cursor=" + cursor
+		}
+		r := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, target, "", []*http.Cookie{{Name: DenialCookieName, Value: raw}}, nil)
+		if r.Code != want {
+			t.Fatalf("read status %d, want %d", r.Code, want)
+		}
+		if want == http.StatusConflict && (!strings.Contains(r.Body.String(), "refresh_required") || strings.Contains(r.Body.String(), "Note ")) {
+			t.Fatal("changed decision should request a refresh without disclosing any page")
+		}
+		var page DenialPage
+		if err := json.Unmarshal(r.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+
+	first := read("", http.StatusOK)
+	if first.NextCursor == "" || len(first.Items) != 20 || first.Items[19].Reason != "Note 18" {
+		t.Fatal("missing initial page")
+	}
+	addNote(21)
+	if next := read(first.NextCursor, http.StatusOK); len(next.Items) != 3 || next.Items[0].Reason != "Note 19" || next.Items[2].Reason != "Note 21" {
+		t.Fatal("an appended note disrupted pagination")
+	}
+	write("UPDATE users SET banned_reason='Current ban' WHERE discord_id=?", discord)
+	read(first.NextCursor, http.StatusConflict)
+	current := read("", http.StatusOK)
+	if current.NextCursor == "" || len(current.Items) == 0 || current.Items[0].Reason != "Current ban" {
+		t.Fatal("first page did not reflect the change")
+	}
+	write("DELETE FROM discord_blacklist WHERE discord_id=?", discord)
+	read(current.NextCursor, http.StatusConflict)
+	if remaining := read("", http.StatusOK); len(remaining.Items) != 1 || remaining.Items[0].Kind != "ban" || remaining.NextCursor != "" {
+		t.Fatal("withdrawn blacklist details were still present")
+	}
+	// A new entry can reuse the same visible text and creation second.
+	write("INSERT INTO discord_blacklist(discord_id,reason,created_at) VALUES(?,'Initial decision',?)", discord, authTestNow)
+	addNote(22)
+	read(current.NextCursor, http.StatusConflict)
+	write("DELETE FROM discord_blacklist WHERE discord_id=?", discord)
+	write("UPDATE users SET is_banned=0,banned_reason='' WHERE discord_id=?", discord)
+	if lifted := read(current.NextCursor, http.StatusOK); lifted.Restricted || len(lifted.Items) != 0 {
+		t.Fatal("lifted restrictions were still present")
+	}
+	read("", http.StatusUnauthorized)
+}
+
 func TestDenialLongestRuleFactsFitBudgetWithoutLosingManualHistory(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	loginUser(t, f, "initial", "")
@@ -169,6 +278,16 @@ func TestDenialCursorBoundToGrantExpiryAndLongReasonsBudget(t *testing.T) {
 	var page DenialPage
 	if err = json.Unmarshal(response.Body.Bytes(), &page); err != nil || response.Code != 200 || len(response.Body.Bytes()) > 128*1024 || page.NextCursor == "" || len(page.Items) >= 20 {
 		t.Fatal(response.Code, len(response.Body.Bytes()), err)
+	}
+	// A valid grant can outlive a software update. An offset alone cannot
+	// establish that the current reasons match an older page.
+	var domain []byte
+	if err := f.store.DB().QueryRow("SELECT cursor_domain FROM auth_denial_grants WHERE discord_id=?", discord).Scan(&domain); err != nil {
+		t.Fatal(err)
+	}
+	old := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, "https://user.example/api/auth/access-denied-reasons?cursor="+denialCursor(domain, nil, 20), "", []*http.Cookie{cookie}, nil)
+	if old.Code != http.StatusConflict || !strings.Contains(old.Body.String(), "refresh_required") {
+		t.Fatal("expected a refresh for an earlier cursor format", old.Code)
 	}
 	other, err := f.runtime.issueDenial(ctx, discord)
 	if err != nil {

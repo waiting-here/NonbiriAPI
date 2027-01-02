@@ -1,7 +1,9 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { retainQueryScope } from '@shared/query/retain';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { SimplePager } from '@shared/operations/SimplePager';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useState } from 'react';
 import {
   Button,
@@ -41,6 +43,8 @@ interface Filter {
   outcome: string;
   from: string;
   to: string;
+  fromIncomplete: boolean;
+  toIncomplete: boolean;
 }
 const initialFilter: Filter = {
   game: 'bidding',
@@ -50,6 +54,8 @@ const initialFilter: Filter = {
   outcome: '',
   from: '',
   to: '',
+  fromIncomplete: false,
+  toIncomplete: false,
 };
 function validRulesVersion(version: string) {
   return !version || (/^[1-9][0-9]{0,9}$/.test(version) && Number(version) <= 2147483647);
@@ -62,6 +68,7 @@ function selectionFor(f: Filter, offsetMinutes: number | null): Selection {
     selection.rules_version = Number(f.version);
   }
   if (f.outcome) selection.outcome = f.outcome;
+  if (f.fromIncomplete || f.toIncomplete) throw new Error('date');
   if (f.from || f.to) {
     if (offsetMinutes === null) throw new Error('site time unavailable');
     if (f.from)
@@ -314,59 +321,59 @@ export function DuelHistoryPage() {
               <>
                 <Field size="short" label={t('游戏', 'Game')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.game}
                       onChange={(e) => edit({ game: e.target.value as GameID, mode: '' })}
-                    >
-                      {(['bidding', 'likes', 'gwent'] as const).map((game) => (
-                        <option key={game} value={game}>
-                          {gameLabel(game, t)}
-                        </option>
-                      ))}
-                    </select>
+                      options={(['bidding', 'likes', 'gwent'] as const).map((value) => ({
+                        value,
+                        label: gameLabel(value, t),
+                      }))}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('数据集', 'Dataset')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.dataset}
                       onChange={(e) => edit({ dataset: e.target.value as Dataset })}
-                    >
-                      <option value="recent">{t('近30天完整历史', 'Recent 30 days')}</option>
-                      <option value="anonymous">{t('长期匿名资料', 'Anonymous archive')}</option>
-                    </select>
+                      options={[
+                        { value: 'recent', label: t('近30天完整历史', 'Recent 30 days') },
+                        { value: 'anonymous', label: t('长期匿名资料', 'Anonymous archive') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('模式', 'Mode')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.mode}
                       onChange={(e) => edit({ mode: e.target.value })}
-                    >
-                      <option value="">{t('全部模式', 'All modes')}</option>
-                      {historyModesFor(draft.game).map((mode) => (
-                        <option key={mode} value={mode}>
-                          {modeLabel(mode, t)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('全部模式', 'All modes') },
+                        ...historyModesFor(draft.game).map((value) => ({
+                          value,
+                          label: modeLabel(value, t),
+                        })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('结果', 'Outcome')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.outcome}
                       onChange={(e) => edit({ outcome: e.target.value })}
-                    >
-                      <option value="">{t('全部结果', 'All outcomes')}</option>
-                      <option value="normal">{t('分出胜负', 'Decided')}</option>
-                      <option value="draw">{t('平局', 'Draw')}</option>
-                      <option value="system_cancelled">{t('系统取消', 'System cancelled')}</option>
-                    </select>
+                      options={[
+                        { value: '', label: t('全部结果', 'All outcomes') },
+                        { value: 'normal', label: t('分出胜负', 'Decided') },
+                        { value: 'draw', label: t('平局', 'Draw') },
+                        { value: 'system_cancelled', label: t('系统取消', 'System cancelled') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
@@ -387,30 +394,43 @@ export function DuelHistoryPage() {
                       type="text"
                       inputMode="numeric"
                       value={draft.version}
-                      placeholder={t('全部版本', 'All versions')}
                       onChange={(e) => edit({ version: e.target.value })}
                     />
                   )}
                 </Field>
                 <Field label={t('结束时间从', 'Ended from')}>
                   {(props) => (
-                    <input
+                    <DateTimeControl
                       {...props}
                       type="datetime-local"
                       disabled={siteOffset === null}
                       value={draft.from}
-                      onChange={(e) => edit({ from: e.target.value })}
+                      aria-invalid={draft.fromIncomplete || undefined}
+                      partialEdit={{
+                        incomplete: draft.fromIncomplete,
+                        onChange: (incomplete) => edit({ fromIncomplete: incomplete }),
+                      }}
+                      onChange={(e) =>
+                        edit({ from: e.target.value, fromIncomplete: e.target.validity.badInput })
+                      }
                     />
                   )}
                 </Field>
                 <Field label={t('结束时间至', 'Ended through')}>
                   {(props) => (
-                    <input
+                    <DateTimeControl
                       {...props}
                       type="datetime-local"
                       disabled={siteOffset === null}
                       value={draft.to}
-                      onChange={(e) => edit({ to: e.target.value })}
+                      aria-invalid={draft.toIncomplete || undefined}
+                      partialEdit={{
+                        incomplete: draft.toIncomplete,
+                        onChange: (incomplete) => edit({ toIncomplete: incomplete }),
+                      }}
+                      onChange={(e) =>
+                        edit({ to: e.target.value, toIncomplete: e.target.validity.badInput })
+                      }
                     />
                   )}
                 </Field>

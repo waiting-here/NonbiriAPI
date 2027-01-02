@@ -14,6 +14,8 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import type { KeyQueueConfig } from '../../src/shared/operations/keyQueue';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
+import { assertReadableSelection } from '../e2e/support';
 
 type Cookie = { Name: string; Value: string };
 interface Fixture {
@@ -166,6 +168,21 @@ test('donor edits shared queue limits, returns to the donation, and management r
       return editor;
     };
     const saveAndReturn = async (editor: Locator, expected: Limits) => {
+      const viewport = page.viewportSize()!;
+      const originalSize = await page.evaluate(() => {
+        const style = document.documentElement.style;
+        const size = style.fontSize;
+        style.fontSize = '32px';
+        return size;
+      });
+      await page.setViewportSize({ width: 320, height: 750 });
+      for (const label of [ownerCopy.concurrencyOverflow, ownerCopy.rpmOverflow]) {
+        await assertReadableSelection(editor.getByLabel(label, { exact: true }));
+      }
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, originalSize);
+      await page.setViewportSize(viewport);
       const keyPath = `/api/endpoints/${endpointID}/keys/${physicalKeyID}`;
       const saved = page.waitForResponse(
         (response) =>
@@ -198,6 +215,12 @@ test('donor edits shared queue limits, returns to the donation, and management r
       await expect(summary).toContainText(
         ownerCopy.queueSummary.replace('{{limit}}', String(queueLimit)),
       );
+      const managed = await read<{ keys: (Limits & { id: string })[] }>(
+        admin,
+        state.admin_url,
+        `/admin/api/donations/${donationID}`,
+      );
+      expect(managed.keys.find((item) => item.id === donatedKey.id)).toMatchObject({ ...expected });
     };
     const first: Limits = {
       max_concurrency: 2,
@@ -208,6 +231,14 @@ test('donor edits shared queue limits, returns to the donation, and management r
       rpm_queue_limit: original.rpm_queue_limit,
     };
     let editor = await openEditor();
+    await withEnlargedView(page, 320, 'both', async () => {
+      const back = page.getByRole('link', {
+        name: userEn.user.services.backToAllKeys,
+        exact: true,
+      });
+      await expectControlsInFrame(back, '.core-card');
+      await expectWholeWords(back);
+    });
     await editor.getByLabel(ownerCopy.concurrency, { exact: true }).fill('2');
     await editor.getByLabel(ownerCopy.rpm, { exact: true }).fill('30');
     await editor.getByLabel(ownerCopy.concurrencyOverflow, { exact: true }).selectOption('queue');
@@ -240,12 +271,6 @@ test('donor edits shared queue limits, returns to the donation, and management r
     };
     await saveAndReturn(editor, final);
 
-    const managed = await read<{ keys: (Limits & { id: string })[] }>(
-      admin,
-      state.admin_url,
-      `/admin/api/donations/${donationID}`,
-    );
-    expect(managed.keys.find((item) => item.id === donatedKey.id)).toMatchObject({ ...final });
     const manager = await admin.newPage();
     manager.on('pageerror', (error) => pageErrors.push(error.message));
     await manager.goto(
@@ -266,6 +291,13 @@ test('donor edits shared queue limits, returns to the donation, and management r
     await expect(limits.getByLabel(managerCopy.concurrencyQueueLimit, { exact: true })).toHaveCount(
       0,
     );
+    for (const width of [320, 480]) {
+      await withEnlargedView(manager, width, 'both', async () => {
+        const label = limits.getByText(managerCopy.rpmQueueLimit, { exact: true });
+        await expectWholeWords(label, '排队|上限');
+        await expectControlsInFrame(queueLimit, '.nb-key-limits');
+      });
+    }
     await visuals(manager, info, 'key-queue-admin-rpm', queueLimit);
     expect(pageErrors).toEqual([]);
   } finally {

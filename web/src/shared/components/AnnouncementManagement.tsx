@@ -7,6 +7,7 @@ import { DataTable } from '@shared/components/ui/DataTable';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { FilterBar } from '@shared/components/ui/FilterBar';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Button } from '@shared/components/ui/Button';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import { useEffect, useRef, useState } from 'react';
@@ -39,6 +40,14 @@ import {
 } from '@shared/operations/managedAnnouncements';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import '@shared/operations/operations.css';
+
+// The creator stays mounted across list changes. A different steward tab or
+// announcement, even on the same path, can replace it.
+function creatorContext(search: string): string {
+  const params = new URLSearchParams(search);
+  for (const key of ['state', 'severity', 'page', 'page_size']) params.delete(key);
+  return params.toString();
+}
 
 interface AnnouncementDraft {
   title_zh: string;
@@ -132,6 +141,8 @@ export function AnnouncementManagement({
     dismissible: true,
     expires: createTimeDraft(null, 'minute'),
   }));
+  const updateDraft = <K extends keyof AnnouncementDraft>(key: K, value: AnnouncementDraft[K]) =>
+    setDraft((current) => ({ ...current, [key]: value }));
   const list = useQuery({
     queryKey: managedAnnouncementKeys.page(
       role,
@@ -232,6 +243,10 @@ export function AnnouncementManagement({
     warning: t('management.announcements.severity.warning'),
     important: t('management.announcements.severity.important'),
   };
+  const severityOptions = Object.entries(severityLabels).map(([value, label]) => ({
+    value,
+    label,
+  }));
   if (isUnauthorized(authorityError) || isForbidden(authorityError))
     return <ErrorState error={authorityError} />;
   const intro = t(
@@ -265,9 +280,10 @@ export function AnnouncementManagement({
               draft.severity !== 'info' ||
               expiry !== null)),
         )}
-        allowNavigation={({ nextLocation }) =>
+        allowNavigation={({ currentLocation, nextLocation }) =>
           nextLocation.pathname + nextLocation.search === savedDestination.current ||
-          (nextLocation.pathname === location.pathname && nextLocation.search === location.search)
+          (nextLocation.pathname === currentLocation.pathname &&
+            creatorContext(nextLocation.search) === creatorContext(currentLocation.search))
         }
       />
       {embedded ? (
@@ -287,30 +303,29 @@ export function AnnouncementManagement({
         <Card>
           <h2>{t('management.announcements.newDraft')}</h2>
           <p>{t('management.announcements.draftHint')}</p>
+          <AnnouncementContentFields
+            disabled={locked}
+            draft={draft}
+            onReview={() => setReviewed(true)}
+            onChange={updateDraft}
+          />
+          {reviewed && !draftValid ? (
+            <p className="field-error" role="alert">
+              {t('management.announcements.validation')}
+            </p>
+          ) : null}
+          {/* Keep validation outside the fieldset. Inserting a sibling before a size
+              container here can collapse all its controls in Chromium. */}
           <fieldset disabled={locked} className="nb-fieldset nb-stack">
-            <AnnouncementContentFields
-              disabled={locked}
-              draft={draft}
-              onReview={() => setReviewed(true)}
-              onChange={(key, value) => setDraft({ ...draft, [key]: value })}
-            />
-            {reviewed && !draftValid ? (
-              <p className="field-error" role="alert">
-                {t('management.announcements.validation')}
-              </p>
-            ) : null}
-            <Fields>
+            <Fields className="announcement-settings">
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.severity}
-                    onChange={(event) => setDraft({ ...draft, severity: event.target.value })}
-                  >
-                    <option value="info">{severityLabels.info}</option>
-                    <option value="warning">{severityLabels.warning}</option>
-                    <option value="important">{severityLabels.important}</option>
-                  </select>
+                    onChange={(event) => updateDraft('severity', event.target.value)}
+                    options={severityOptions}
+                  />
                 )}
               </Field>
               <TimeInput
@@ -331,7 +346,7 @@ export function AnnouncementManagement({
                     {...field}
                     type="checkbox"
                     checked={draft.pinned}
-                    onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })}
+                    onChange={(event) => updateDraft('pinned', event.target.checked)}
                   />
                 )}
               </Field>
@@ -341,7 +356,7 @@ export function AnnouncementManagement({
                     {...field}
                     type="checkbox"
                     checked={draft.dismissible}
-                    onChange={(event) => setDraft({ ...draft, dismissible: event.target.checked })}
+                    onChange={(event) => updateDraft('dismissible', event.target.checked)}
                   />
                 )}
               </Field>
@@ -400,7 +415,7 @@ export function AnnouncementManagement({
           )}
         </Card>
       ) : null}
-      <Card>
+      <Card className="announcement-records">
         <FilterBar
           query={list}
           activeCount={[state, severity, titleQuery].filter(Boolean).length}
@@ -423,35 +438,32 @@ export function AnnouncementManagement({
               </Field>
               <Field label={t('management.announcements.stateLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={state}
                     onChange={(event) => {
                       setFilter('state', event.target.value);
                     }}
-                  >
-                    <option value="">{t('management.announcements.all')}</option>
-                    <option value="draft">{stateLabels.draft}</option>
-                    <option value="published">{stateLabels.published}</option>
-                    <option value="withdrawn">{stateLabels.withdrawn}</option>
-                    <option value="expired">{stateLabels.expired}</option>
-                  </select>
+                    options={[
+                      { value: '', label: t('management.announcements.all') },
+                      ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
+                    ]}
+                  />
                 )}
               </Field>
               <Field label={t('management.announcements.severityLabel')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={severity}
                     onChange={(event) => {
                       setFilter('severity', event.target.value);
                     }}
-                  >
-                    <option value="">{t('management.announcements.all')}</option>
-                    <option value="info">{severityLabels.info}</option>
-                    <option value="warning">{severityLabels.warning}</option>
-                    <option value="important">{severityLabels.important}</option>
-                  </select>
+                    options={[
+                      { value: '', label: t('management.announcements.all') },
+                      ...severityOptions,
+                    ]}
+                  />
                 )}
               </Field>
               {state || severity || titleQuery ? (

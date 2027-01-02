@@ -7,6 +7,7 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type ConfigEnv, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { stationCopy } from './station-copy.ts';
+import { modulePreloads } from './module-preloads.ts';
 
 /**
  * Two independent stations, each a separate Vite build producing its own
@@ -57,6 +58,7 @@ function stationFor(mode: string): StationConfig {
 
 export default defineConfig(({ mode, command }: ConfigEnv): UserConfig => {
   const station = stationFor(mode);
+  const preloads = modulePreloads();
   return {
     root: station.root,
     define:
@@ -66,6 +68,21 @@ export default defineConfig(({ mode, command }: ConfigEnv): UserConfig => {
     publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
     plugins: [
       stationCopy(),
+      {
+        name: 'index-loaded-scripts',
+        apply: 'build',
+        // Vite writes preload lists after Rolldown assigns immutable URLs.
+        // Version the policy in the file names of dynamic importers as well.
+        augmentChunkHash(chunk) {
+          if (chunk.dynamicImports.length) return 'preload-only-new-scripts-v1';
+        },
+        generateBundle: {
+          order: 'pre',
+          handler(_options, bundle) {
+            preloads.index(bundle);
+          },
+        },
+      },
       react(),
       ...(mode === 'admin'
         ? [
@@ -117,6 +134,7 @@ export default defineConfig(({ mode, command }: ConfigEnv): UserConfig => {
       outDir: fileURLToPath(new URL(`./dist/${station.distDir}`, import.meta.url)),
       emptyOutDir: true,
       sourcemap: false,
+      modulePreload: { resolveDependencies: preloads.resolveDependencies },
       rolldownOptions: {
         input:
           mode === 'user'

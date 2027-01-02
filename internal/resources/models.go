@@ -631,9 +631,7 @@ JOIN endpoint_key_current_credentials k ON k.id=p.endpoint_key_id
 JOIN endpoints e ON e.id=k.endpoint_id
 JOIN model_discovery_evidence d ON d.endpoint_key_id=k.id
 WHERE e.user_id=? AND k.id=? AND p.normalized_model_id=?
-  AND e.enabled=1 AND k.enabled=1
-  AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id)
-  AND (p.manual_supports>0 OR (p.automatic_supports>0 AND d.state='succeeded' AND d.revision=p.automatic_revision))`,
+  AND `+eligibleBindingCandidate,
 		userID, keyID, upstreamModelID).Scan(&connectorType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil

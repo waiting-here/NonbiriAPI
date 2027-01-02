@@ -63,17 +63,16 @@ describe('request service type', () => {
           ),
         ).toBe(true),
       );
-      const exportLink = view.container.querySelector<HTMLAnchorElement>(
-        'a[download][href*="export.csv"]',
-      );
-      expect(exportLink).not.toBeNull();
-      expect(new URL(exportLink!.href).searchParams.get('operation')).toBe('images_generations');
+      const action = () =>
+        view.container.querySelector(
+          role === 'admin' ? 'a[download][href*="export.csv"]' : 'button[data-download="csv"]',
+        );
+      const attribute = role === 'admin' ? 'href' : 'value';
+      const url = new URL(action()!.getAttribute(attribute)!, window.location.origin);
+      expect(url.searchParams.get('operation')).toBe('images_generations');
       await view.user.selectOptions(select, '');
       await waitFor(() => expect(screen.getByTestId('query')).not.toHaveTextContent('operation='));
-      expect(view.container.querySelector('a[download][href*="export.csv"]')).not.toHaveAttribute(
-        'href',
-        expect.stringContaining('operation='),
-      );
+      expect(action()).not.toHaveAttribute(attribute, expect.stringContaining('operation='));
       await view.user.click(screen.getByRole('button', { name: /^Back$/ }));
       await waitFor(() => expect(select).toHaveValue('images_generations'));
     },

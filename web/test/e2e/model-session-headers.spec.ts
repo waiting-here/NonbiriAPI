@@ -5,9 +5,10 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import userZh from '../../src/user/i18n/zh.json' with { type: 'json' };
+import { clickDisclosure, expectControlsInFrame, withEnlargedView } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test, type Page } from './test';
 type Kind = 'personal' | 'admin' | 'steward';
 type Row = { name: string; idle_seconds: number; format: string };
@@ -211,9 +212,11 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         await nameEditor
           .getByLabel(personal ? core['models.model'] : user.user.steward.model, { exact: true })
           .fill('example');
-        await page
-          .getByText(personal ? user.user.models.advanced : copy.advancedRequests, { exact: true })
-          .click();
+        await clickDisclosure(
+          page.getByText(personal ? user.user.models.advanced : copy.advancedRequests, {
+            exact: true,
+          }),
+        );
         const sessionFold = page.locator('summary').filter({ hasText: headers.title });
         await sessionFold.click();
         const formats = [
@@ -240,7 +243,34 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
                 options.map((option) => (option as HTMLOptionElement).value),
               ),
           ).toEqual(formats);
-          for (const format of formats) await select.selectOption(format);
+          for (const format of formats) {
+            await select.selectOption(format);
+            if (format === 'opencode_message' && i === 0 && width === 390) {
+              await page.setViewportSize({ width: 320, height: 900 });
+              await assertReadableSelection(select);
+              if (locale === 'zh') {
+                await page.evaluate(() => {
+                  document.documentElement.style.fontSize = '32px';
+                });
+                const add = page.getByRole('button', { name: headers.add, exact: true });
+                await assertReadableSelection(select);
+                for (const checkWidth of [320, 1280]) {
+                  await page.setViewportSize({ width: checkWidth, height: 900 });
+                  expect(
+                    await add.evaluate((button) => {
+                      const range = document.createRange();
+                      range.selectNodeContents(button);
+                      return range.getClientRects().length;
+                    }),
+                  ).toBe(1);
+                }
+                await page.evaluate(() => {
+                  document.documentElement.style.removeProperty('font-size');
+                });
+              }
+              await page.setViewportSize({ width, height: 900 });
+            }
+          }
           if (i === 1) await select.selectOption('opencode_session');
         }
         const saveModel = () =>
@@ -389,6 +419,14 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         });
         if (personal && width === 390) {
           const bar = page.locator('form .nb-savebar');
+          await withEnlargedView(page, 320, 'both', async () => {
+            await expectControlsInFrame(bar, 'form');
+            await expectControlsInFrame(bar.getByRole('button'), 'form');
+            const sheet = page.locator('.nb-sheet').filter({ has: bar });
+            await expect
+              .poll(() => sheet.evaluate((el) => el.scrollWidth - el.clientWidth))
+              .toBeLessThanOrEqual(1);
+          });
           const normal = await page.evaluate(() => document.documentElement.style.fontSize);
           await page.setViewportSize({ width, height: 296 });
           await page.evaluate(() => {

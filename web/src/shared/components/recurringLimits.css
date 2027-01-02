@@ -1,9 +1,15 @@
+.quota-access-lost {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
+
 .recurring-limits-disclosure {
   min-width: 0;
 }
 
 .recurring-limits {
+  container: recurring-editor / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 1rem;
   color: var(--nb-color-text);
@@ -18,6 +24,47 @@
   justify-content: space-between;
   gap: 0.75rem;
   min-width: 0;
+}
+
+.recurring-limits__toolbar {
+  flex-wrap: wrap;
+}
+
+.recurring-limits__refresh .nb-note > div:lang(zh) {
+  word-break: keep-all;
+}
+
+.recurring-limits__refresh p {
+  margin: 0.25em 0 0;
+}
+
+.recurring-limits__header h3 {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
+
+.recurring-limits__refresh .nb-note > .nb-btn--retry:last-child {
+  white-space: nowrap;
+}
+
+@container recurring-editor (width < 22rem) {
+  .recurring-limits__refresh .nb-note:has(> .nb-btn--retry:last-child) {
+    padding-inline: min(0.75rem, 4%);
+  }
+
+  .recurring-limits__refresh .nb-note > .nb-btn--retry:last-child {
+    flex: 1 1 100%;
+    grid-column: 1 / -1;
+    padding-inline: min(0.75rem, 4%);
+  }
+}
+
+.recurring-limits__toolbar > .nb-inline {
+  max-width: 100%;
+}
+
+.recurring-limits__toolbar .nb-btn {
+  max-width: 100%;
+  padding-inline: min(0.75rem, 4%);
 }
 
 .recurring-limits__header h3,
@@ -36,6 +83,10 @@
 
 .recurring-limits__header > div {
   min-width: 0;
+}
+
+.recurring-limits__account-scope {
+  min-width: min(100%, 9rem);
 }
 
 .recurring-limits__header p,
@@ -125,6 +176,12 @@
   line-height: 1.5;
 }
 
+.recurring-limits__summary-text span {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
 .recurring-limits__state {
   grid-column: 2;
   justify-self: start;
@@ -152,7 +209,8 @@
 
 .recurring-limits__rule-actions {
   display: flex;
-  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
@@ -171,10 +229,6 @@
   gap: 1rem;
   border-top: 1px solid var(--nb-color-border);
   padding: 0.9rem;
-}
-
-.recurring-limits__rule-body input[type='datetime-local'] {
-  min-inline-size: 0;
 }
 
 .recurring-limits__metrics {
@@ -222,6 +276,14 @@
 
 .recurring-limits__state-help,
 .recurring-limits__time {
+  overflow-wrap: anywhere;
+}
+
+.recurring-limits__clock {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
+  word-break: normal;
   overflow-wrap: anywhere;
 }
 
@@ -288,6 +350,20 @@
   background: var(--nb-color-info-soft);
 }
 
+.recurring-limits__form > :is([role='status'], [role='alert']) {
+  margin-block-start: 0.5em;
+}
+
+.recurring-limits__changes li:lang(zh),
+.recurring-limits__saved:lang(zh) {
+  text-wrap: balance;
+}
+
+.recurring-limits__form > :is([role='status'], [role='alert']),
+.recurring-limits__form button[type='submit'] {
+  scroll-margin-block-start: calc(var(--nb-header-height, 0px) + 0.5rem);
+}
+
 .recurring-limits__saved {
   color: var(--nb-color-success);
   font-weight: 650;
@@ -334,5 +410,170 @@
   .recurring-limits__rule-summary,
   .recurring-limits__rule-body {
     padding: 0.65rem;
+  }
+}
+
+/* A model rule can sit inside several cards on an otherwise wide screen. */
+@container recurring-editor (width < 22rem) {
+  .recurring-limits__header,
+  .recurring-limits__rule-summary,
+  .recurring-limits__conflict-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .recurring-limits__comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recurring-limits__toggle {
+    flex: initial;
+  }
+
+  .recurring-limits__rule-summary,
+  .recurring-limits__rule-body,
+  .recurring-limits__metrics > div,
+  .recurring-limits__conflict,
+  .recurring-limits__notice,
+  .recurring-limits__changes,
+  .recurring-limits__unknown {
+    padding-inline: min(0.5rem, 3%);
+  }
+
+  .recurring-limits__rule-actions :is(.btn, .nb-btn) {
+    padding-inline: min(0.5rem, 3%);
+  }
+}
+
+@container recurring-editor (width < 12rem) {
+  .recurring-limits__form .nb-btn {
+    max-width: 100%;
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em min(0.75rem, 3%);
+  }
+
+  .recurring-limits__changes,
+  .recurring-limits__conflict,
+  .recurring-limits__unknown {
+    padding-block: 0.6em;
+    gap: 0.5em;
+  }
+
+  .recurring-limits__changes ul,
+  .recurring-limits__comparison ul,
+  .recurring-limits__preview ol {
+    list-style-position: inside;
+    padding-inline-start: 0;
+  }
+
+  .recurring-limits__preview li + li {
+    margin-block-start: 0.5em;
+  }
+
+  .recurring-limits__form :is(h4, strong, p, li, .nb-btn, .recurring-limits__hint) {
+    text-wrap: pretty;
+  }
+
+  .recurring-limits__form :is(h4, strong, .nb-btn, .recurring-limits__saved) {
+    text-wrap: balance;
+  }
+
+  .recurring-limits__toggle {
+    display: block;
+    padding-inline: 0;
+    font-size: min(1rem, 16px);
+  }
+
+  .recurring-limits__toggle > span:first-child {
+    margin-inline-end: 0.25em;
+  }
+
+  .recurring-limits__toggle .recurring-limits__state {
+    display: block;
+  }
+
+  .recurring-limits__form,
+  .recurring-limits__form :is(h4, p, .nb-btn, .recurring-limits__hint),
+  .recurring-limits__notice,
+  .recurring-limits__privacy,
+  .recurring-limits__empty,
+  .recurring-limits__limit-note,
+  .recurring-limits__new-note,
+  .recurring-limits__state-help,
+  .recurring-limits__header,
+  .recurring-limits__header :is(h3, p),
+  .recurring-limits__toolbar,
+  .recurring-limits__toolbar .nb-btn,
+  .recurring-limits__rule-actions :is(.btn, .nb-btn),
+  .recurring-limits__summary-text,
+  .recurring-limits__state,
+  .recurring-limits__metrics :is(dt, dd),
+  .recurring-limits__usage > p,
+  .recurring-limits__preview,
+  .recurring-limits__time,
+  .recurring-limits__help,
+  .recurring-limits__rule-body
+    :is(.nb-field__label, .nb-field__help, .nb-wrapping-select__label, input) {
+    font-size: min(1rem, 16px);
+    overflow-wrap: anywhere;
+  }
+
+  .recurring-limits__rule-actions :is(.btn, .nb-btn) {
+    width: 100%;
+    text-wrap: balance;
+  }
+}
+
+.recurring-limits__state:lang(zh),
+.recurring-limits__new-note:lang(zh) {
+  text-wrap: balance;
+}
+
+.recurring-limits__header > div p:lang(zh),
+.recurring-limits__help p:lang(zh),
+.recurring-limits__notice:lang(zh),
+.recurring-limits__empty:lang(zh),
+.recurring-limits__limit-note:lang(zh),
+.recurring-limits__new-note:lang(zh),
+.recurring-limits__usage > p:lang(zh),
+.recurring-limits__rule-body .nb-field:has(.nb-suggestions) .nb-field__help:lang(zh),
+.recurring-limits__form :is(h4, strong, p, li, .nb-btn):lang(zh),
+.recurring-limits__summary-text:lang(zh),
+.recurring-limits__state:lang(zh),
+.recurring-limits__toolbar .nb-btn:lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+@container recurring-editor (width < 130px) {
+  .recurring-limits__toolbar > .nb-inline > .nb-btn {
+    width: 100%;
+    min-height: min(2.5rem, 44px);
+    padding: 0.4em 2%;
+    text-wrap: balance;
+  }
+
+  .recurring-limits__refresh .nb-note {
+    font-size: min(1rem, 16px);
+  }
+
+  .recurring-limits__form,
+  .recurring-limits__form :is(h4, p, .nb-btn, .recurring-limits__hint),
+  .recurring-limits__metrics dt,
+  .recurring-limits__usage > p,
+  .recurring-limits__preview,
+  .recurring-limits__header p,
+  .recurring-limits__rule-body :is(.nb-wrapping-select__label, .nb-field__help) {
+    font-size: min(1rem, 14px);
+  }
+
+  .recurring-limits__rule-body .nb-wrapping-select__label {
+    padding-inline: 1%;
+    gap: 1%;
+  }
+
+  .recurring-limits__rule-body .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
   }
 }

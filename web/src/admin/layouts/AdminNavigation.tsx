@@ -8,6 +8,7 @@ import { NavLink, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
 import { Icon } from '@shared/components/Icon';
+import { revealDrawerControl } from '@shared/components/overlayBehavior';
 import {
   ADMIN_NAV_GROUPS,
   ADMIN_PRIMARY_NAV,
@@ -30,9 +31,11 @@ function searchable(value: string) {
 }
 
 function revealResults(input: HTMLInputElement) {
-  // The search box stays visible even when the first result is off-screen.
   const sidebar = input.closest('aside');
-  if (sidebar) sidebar.scrollTop = 0;
+  if (!sidebar) return;
+  sidebar.scrollTop = 0;
+  // On short screens the search box scrolls with its results.
+  if (sidebar.classList.contains('is-open')) revealDrawerControl(sidebar, input);
 }
 
 function labelFor(item: SearchNavItem, t: TFunction) {
@@ -55,9 +58,11 @@ function searchLabels(item: SearchNavItem, t: TFunction) {
 export function AdminNavigation({
   accountId,
   onNavigate,
+  onOpenSearch,
 }: {
   accountId: string;
   onNavigate: () => void;
+  onOpenSearch: (field: HTMLInputElement) => void;
 }) {
   const { t, i18n } = useTranslation(undefined, { bindI18n: 'languageChanged loaded' });
   const { pathname, search, hash } = useLocation();
@@ -66,13 +71,8 @@ export function AdminNavigation({
   const input = useRef<HTMLInputElement>(null);
   const nav = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
-  const alerts = useAdminAlertPage(
-    accountId ? 'admin:' + accountId : undefined,
-    'false',
-    '1',
-    20,
-    Boolean(accountId),
-  );
+  const scope = accountId ? 'admin:' + accountId : '';
+  const alerts = useAdminAlertPage(scope || undefined, 'false', '1', 20, Boolean(accountId));
   const reports = useQuery({
     queryKey: reportPageKeys.badge(accountId || 'anonymous'),
     queryFn: ({ signal }) => getReportBadge(signal),
@@ -82,6 +82,10 @@ export function AdminNavigation({
   });
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
+      const dialog =
+        event.target instanceof Element
+          ? event.target.closest('dialog[open],[role="dialog"],[role="alertdialog"]')
+          : null;
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -89,17 +93,22 @@ export function AdminNavigation({
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== 'k' ||
         !input.current ||
-        input.current.closest('[inert]')
+        input.current.closest('[inert],[aria-hidden="true"]') ||
+        (dialog && !dialog.contains(input.current))
       )
         return;
       event.preventDefault();
+      if (getComputedStyle(input.current).visibility === 'hidden') {
+        onOpenSearch(input.current);
+        return;
+      }
       input.current.focus();
       input.current.select();
       revealResults(input.current);
     };
     document.addEventListener('keydown', focusSearch);
     return () => document.removeEventListener('keydown', focusSearch);
-  }, []);
+  }, [onOpenSearch]);
   const normalizedQuery = searchable(query).trim();
   const searching = normalizedQuery.length > 0;
   const otherLanguage = i18n.resolvedLanguage === 'zh' ? 'en' : 'zh';
@@ -309,7 +318,7 @@ export function AdminNavigation({
                 return item.key === 'admin-charity' ? (
                   <div className="nb-admin-sidebar__row" key={item.key}>
                     {link}
-                    <DonationPendingBadge role="admin" accountID={accountId} onNavigate={follow} />
+                    <DonationPendingBadge role="admin" accountID={scope} onNavigate={follow} />
                   </div>
                 ) : (
                   link

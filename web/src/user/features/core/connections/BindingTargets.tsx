@@ -4,7 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Fold, Note } from '@shared/components/ui';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
+import { actionLabel } from '@shared/components/actionLabel';
+import { savedBindingRevision } from '@shared/operations/bindingReceipt';
 import { getBindings } from '../api';
+import { BindingKeyLabel } from '../models/BindingKeyLabel';
 import { coreKeys } from '../queries';
 import type { Binding, Model } from '../types';
 import { TargetMatrix, type MatrixTarget } from './TargetMatrix';
@@ -14,6 +17,7 @@ import { useMetadataOperation } from './useMetadataOperation';
 import { resourcePath } from './api';
 import { useBindingCopy } from '../models/bindingCopy';
 import { boundIdentities } from '../models/bindingIdentity';
+import './binding-targets.css';
 
 export function BindingTargetEditor({
   accountId,
@@ -35,9 +39,15 @@ export function BindingTargetEditor({
   const [targets, setTargets] = useState<MatrixTarget[]>(
     () =>
       binding?.targets?.map((row) => ({
-        ...row,
-        options: row.native_services,
+        endpoint_key_id: row.endpoint_key_id,
+        upstream_model_id: row.upstream_model_id,
+        native_services: row.native_services,
+        capabilities: row.capabilities,
+        options: row.available_native_services ?? row.native_services,
         label: row.base_url,
+        key_note: row.credential_note || row.key_note,
+        display_head: row.display_head,
+        display_tail: row.display_tail,
       })) ?? [],
   );
   const [expectedRevision, setExpectedRevision] = useState(model.binding_revision);
@@ -56,13 +66,25 @@ export function BindingTargetEditor({
     'PUT',
     (signal) => getBindings(model.id, signal),
     () => onSaved?.(),
-    (saved) => setExpectedRevision(saved.binding_revision),
+    undefined,
+    {
+      onReceipt(value, input) {
+        setExpectedRevision(
+          savedBindingRevision(value, binding?.id, input.expected_binding_revision),
+        );
+      },
+    },
   );
   const operation = binding ? replace : create;
   const locked =
     operation.isPending ||
     operation.outcome === 'unknown' ||
     operation.outcome === 'refresh-failed';
+  const needsReview =
+    operation.outcome === 'conflict' ||
+    (binding &&
+      operation.outcome === 'confirmed' &&
+      BigInt(model.binding_revision) > BigInt(expectedRevision));
   const ready =
     targets.length > 0 &&
     targets.every((row) => row.native_services.length > 0 && row.capabilities?.can_bind !== false);
@@ -98,8 +120,8 @@ export function BindingTargetEditor({
         disabled={locked}
         bound={boundIdentities(bindings.filter((row) => row.id !== binding?.id))}
       />
-      <ConnectionOperationNotice operation={operation} />
-      {operation.outcome === 'conflict' ? (
+      <ConnectionOperationNotice operation={operation} showSaved={!needsReview} />
+      {needsReview ? (
         <Note tone="warn">
           <p>{t('common.connections.conflictDraft')}</p>
           <button
@@ -111,17 +133,17 @@ export function BindingTargetEditor({
               operation.reset();
             }}
           >
-            {t('common.connections.useCurrentRevision')}
+            {actionLabel(t('common.connections.useCurrentRevision'))}
           </button>
         </Note>
       ) : null}
       <button
         type="button"
         className="nb-btn nb-btn--primary"
-        disabled={locked || !ready || operation.outcome === 'conflict'}
+        disabled={locked || !ready || needsReview}
         onClick={save}
       >
-        {binding ? copy.saveCombination : copy.addCombination}
+        {actionLabel(binding ? copy.saveCombination : copy.addCombination)}
       </button>
     </div>
   );
@@ -133,9 +155,9 @@ export function BindingTargets({ accountId, model }: { accountId: string; model:
     queryFn: ({ signal }) => getBindings(model.id, signal),
   });
   return (
-    <Fold lazy title={copy.advanced}>
+    <Fold className="model-call-combinations" lazy title={actionLabel(copy.advanced)}>
       <p className="nb-sub">{copy.advancedHelp}</p>
-      <Fold lazy title={copy.addCombination}>
+      <Fold lazy title={actionLabel(copy.addCombination)}>
         {query.data ? (
           <BindingTargetEditor
             accountId={accountId}
@@ -157,7 +179,14 @@ export function BindingTargets({ accountId, model }: { accountId: string; model:
           {binding.targets.map((target) => (
             <div key={target.id}>
               <strong>
-                {target.base_url} · {target.upstream_model_id}
+                <bdi>{target.base_url}</bdi> ·{' '}
+                <BindingKeyLabel
+                  id={target.endpoint_key_id}
+                  note={target.credential_note || target.key_note}
+                  head={target.display_head}
+                  tail={target.display_tail}
+                />{' '}
+                · <bdi>{target.upstream_model_id}</bdi>
               </strong>
               <ServiceRoutesSummary value={target.service_routes} />
             </div>

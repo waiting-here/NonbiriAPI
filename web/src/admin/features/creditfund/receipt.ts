@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import type { Change, Movement } from './api';
 import type { Item } from '../managementHistory/api';
 
@@ -33,7 +34,7 @@ export function historyReceipt(item: Item, createdAt: number | undefined, accoun
     item.target_kind !== 'credit_fund' ||
     item.outcome !== 'succeeded' ||
     !operation ||
-    !Object.hasOwn(kinds, item.action) ||
+    !hasOwn(kinds, item.action) ||
     createdAt === undefined
   )
     return;

@@ -66,6 +66,41 @@ describe('managed donation discovery', () => {
     expect(io.read).toHaveBeenCalledTimes(2);
     expect(run.phase).toBe('done');
   });
+  it.each([
+    ['resource_locked', 423],
+    ['conflict', 409],
+    ['invalid_request', 400],
+  ] as const)(
+    'distinguishes %s after acceptance from a rejected submission',
+    async (code, status) => {
+      const io = transport();
+      io.read.mockRejectedValueOnce(new ApiError(code, 'Read unavailable', status));
+      const run = new DonationDiscoveryRun(item, io);
+      await run.resume();
+      expect(run.phase).toBe('paused');
+      expect(run.counts.processed).toBe(0);
+      expect(run.results).toEqual([]);
+      await run.resume();
+      expect(io.start).toHaveBeenCalledTimes(1);
+      expect(io.read).toHaveBeenCalledTimes(2);
+      expect(run.results[0]).toMatchObject({ ...item, status: 'succeeded', count: '0' });
+    },
+  );
+  it('can leave a blocked result unconfirmed and continue a batch without sending it again', async () => {
+    const io = transport();
+    const next = { donation_id: '2', key_id: '4' };
+    io.select.mockResolvedValue({ items: [item, next], next_cursor: null });
+    io.read.mockRejectedValueOnce(new ApiError('resource_locked', 'Unavailable', 423));
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    await run.resume();
+    expect(run.awaitingResult).toBe(true);
+    await run.skipResult();
+    expect(run.results.map((row) => row.status)).toEqual(['unconfirmed', 'succeeded']);
+    expect(io.start.mock.calls.map(([ref]) => ref)).toEqual([item, next]);
+    expect(run.phase).toBe('done');
+    expect(run.awaitingResult).toBe(false);
+    expect(run.counts.skipped).toBe(1);
+  });
   it('stops before the next key, then resumes without skipping or repeating the first', async () => {
     const io = transport();
     const next = { donation_id: '8', key_id: '9' };
@@ -81,6 +116,112 @@ describe('managed donation discovery', () => {
     await run.resume();
     expect(io.start.mock.calls.map((call) => call[0])).toEqual([item, next]);
     expect(run.counts.succeeded).toBe(2);
+  });
+  it('finishes after a stop if the last result arrived and selection ended', async () => {
+    const io = transport();
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return empty;
+    });
+    await run.resume();
+    expect(run.counts).toMatchObject({ processed: 1, succeeded: 1 });
+    expect(run.phase).toBe('done');
+    await run.resume();
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(1);
+  });
+  it('does not complete a stopped batch with an unread page or an accepted result', async () => {
+    const io = transport();
+    io.select
+      .mockResolvedValueOnce({ items: [item], next_cursor: 'more' })
+      .mockResolvedValueOnce({ items: [], next_cursor: null });
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.start.mockImplementationOnce(async () => {
+      run.stop();
+      return checking;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.awaitingResult).toBe(true);
+    expect(io.read).not.toHaveBeenCalled();
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return empty;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.counts.processed).toBe(1);
+    expect(io.select).toHaveBeenCalledTimes(1);
+    await run.resume();
+    expect(run.phase).toBe('done');
+    expect(io.select).toHaveBeenLastCalledWith('2', 'more');
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(1);
+  });
+  it('pauses an unfinished read without polling again after a stop', async () => {
+    const io = transport();
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    io.read.mockImplementationOnce(async () => {
+      run.stop();
+      return checking;
+    });
+    await run.resume();
+    expect(run.phase).toBe('paused');
+    expect(run.awaitingResult).toBe(true);
+    expect(io.wait).not.toHaveBeenCalled();
+    await run.resume();
+    expect(io.start).toHaveBeenCalledTimes(1);
+    expect(io.read).toHaveBeenCalledTimes(2);
+    expect(run.phase).toBe('done');
+  });
+  it('keeps the first key queued when creating its request ID fails', async () => {
+    const io = transport();
+    const next = { donation_id: '2', key_id: '4' };
+    io.select.mockResolvedValue({ items: [item, next], next_cursor: null });
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementationOnce(() => {
+      throw new Error('Random bytes unavailable');
+    });
+    try {
+      await run.resume();
+    } finally {
+      random.mockRestore();
+    }
+    expect(run.phase).toBe('paused');
+    expect(run.counts).toMatchObject({ selected: 2, processed: 0 });
+    expect(run.current).toEqual(item);
+    expect(run.needsRequestKey).toBe(true);
+    expect(io.start).not.toHaveBeenCalled();
+    await run.resume();
+    expect(io.start.mock.calls.map(([ref]) => ref)).toEqual([item, next]);
+    expect(run.phase).toBe('done');
+    expect(run.counts.processed).toBe(2);
+    expect(run.needsRequestKey).toBe(false);
+  });
+  it.each(
+    (['account_changed', 'steward_permission_denied'] as const).flatMap((reason) =>
+      (['select', 'start', 'read'] as const).map((step) => [reason, step] as const),
+    ),
+  )('stops the batch on %s during %s without counting a conflict', async (reason, step) => {
+    const io = transport();
+    io.select.mockResolvedValue({ items: [item, { ...item, key_id: '4' }], next_cursor: null });
+    const changed = new ApiError(
+      reason,
+      'Access changed',
+      reason === 'account_changed' ? 409 : 403,
+    );
+    io[step].mockRejectedValueOnce(changed);
+    const run = new DonationDiscoveryRun({ donation_id: null }, io);
+    await run.resume();
+    await run.skipResult();
+    await run.resume();
+    expect(run.error).toBe(changed);
+    expect(run.counts.processed).toBe(0);
+    expect(run.results).toEqual([]);
+    expect(io.select).toHaveBeenCalledOnce();
+    expect(io.start).toHaveBeenCalledTimes(step === 'select' ? 0 : 1);
+    expect(io.read).toHaveBeenCalledTimes(step === 'read' ? 1 : 0);
   });
   it('distinguishes unavailable, concurrent, superseded, and failed results', async () => {
     const io = transport();

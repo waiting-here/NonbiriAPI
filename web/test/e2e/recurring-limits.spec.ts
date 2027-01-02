@@ -4,10 +4,17 @@ import type {
   RecurringLimitRuleView,
   RecurringLimitsWritePayload,
 } from '../../src/shared/operations/recurringLimits';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
   installURLPersistenceObserver,
   mockPublicConfig,
   mockRoleSession,
@@ -440,6 +447,9 @@ test.describe('recurring limits in the complete charity pages', () => {
               : ['1,234 tokens', '56 tokens', '831,210 tokens', '832,500 tokens'];
           await expect(card.locator('.recurring-limits__metrics dd')).toHaveText(expected);
           const summary = card.locator('.recurring-limits__summary-text');
+          if (locale === 'en' && theme === 'light') {
+            await assertReadableSelection(card.getByLabel('Starts at', { exact: true }));
+          }
           const progress = `${expected[0]} / ${expected[3]}`;
           await expect(summary).toContainText(progress);
           await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0.15');
@@ -521,8 +531,13 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect.poll(() => flow.state.writes.length).toBe(1);
     await expect(editor.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
     await expect(editor.getByLabel('Limit', { exact: true })).toBeDisabled();
+    const skip = page.locator('.skip-link');
+    await skip.focus();
+    await expect(skip).toBeInViewport();
     flow.state.releaseSave?.();
     await expect(editor).toContainText('Recurring limits saved.');
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport();
     expect(flow.state.writes[0]?.payload).toEqual({
       expected_revision: '7',
       rules: [
@@ -552,6 +567,281 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(editor.getByLabel('Limit', { exact: true })).toHaveValue('150');
     await expect(editor.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Kolkata');
     expect(flow.state.writes).toHaveLength(1);
+  });
+
+  for (const locale of ['en', 'zh'] as const) {
+    test(`model quota controls and rule order survive zoom in ${locale}`, async ({
+      context,
+      page,
+    }) => {
+      const zh = locale === 'zh';
+      const flow = await prepare(context, page, zh ? 'steward' : 'admin', locale, 'light', 390);
+      const name = 'example/model';
+      const chosen = zh ? 'America/Indiana/Indianapolis' : 'Asia/Kolkata';
+      await page.route('**/api/time-zones', (route) =>
+        json(route, {
+          version: 'go1.26.6-zoneinfo',
+          zones: ['America/Indiana/Indianapolis', 'America/New_York', 'Asia/Kolkata', 'UTC'],
+        }),
+      );
+      await page.route('**/donations/7/keys/11/model-limits?*', async (route) => {
+        expect(route.request().method()).toBe('GET');
+        const params = new URL(route.request().url()).searchParams;
+        const limits = {
+          credits: null,
+          calls: '100',
+          tokens: null,
+          input_tokens: null,
+          output_tokens: null,
+        };
+        const zero = {
+          credits: '0',
+          calls: '0',
+          tokens: '0',
+          input_tokens: '0',
+          output_tokens: '0',
+        };
+        const model = {
+          upstream_model_id: name,
+          limits,
+          remaining: limits,
+          used: zero,
+          reserved: zero,
+          unattributed_total_tokens: '0',
+          tracking_started_at: NOW,
+          historical_costs_partial: false,
+        };
+        return json(route, {
+          ...numberedPage([model], params),
+          donation_id: '7',
+          key_id: '11',
+          donation_revision: flow.state.revision,
+        });
+      });
+      await flow.open();
+      const panel = page.locator('.model-limits');
+      await panel.locator(':scope > summary').click();
+      const button = (label: string) => panel.getByRole('button', { name: label, exact: true });
+      const edit = button(zh ? '配置' : 'Configure');
+      await expect(edit).toBeVisible();
+      await withEnlargedView(page, 280, 'both', async () => {
+        await expectSingleLineActions(edit);
+        await edit.click();
+        await expect(panel.locator('h3.model-limits__model')).toHaveText(name);
+        const sections = panel.locator('.nb-actions[role="group"] > button');
+        await expectWholeWords(sections.or(button(zh ? '返回模型列表' : 'Back to models')));
+        await expectWholeWords(
+          panel.locator('form .nb-field__help:visible, form .nb-fields__legend:visible'),
+          '[A-Za-z]{3,}|已用|预留|剩余',
+        );
+        await button(zh ? '周期额度' : 'Recurring quotas').click();
+        const rule = panel.locator('.recurring-limits__rule');
+        await expect(rule).toHaveCount(1);
+        const summary = rule.locator('.recurring-limits__summary-text');
+        const toggle = rule.locator('.recurring-limits__toggle');
+        const summaryText = zh
+          ? '规则 1 · 刷新 · 周期: 5 小时 · 调用次数 · 90次 / 100次'
+          : 'Rule 1 · Reset · Period: 5 hours · Calls · 90 calls / 100 calls';
+        await expect(summary).toHaveText(summaryText);
+        await expect(toggle).toHaveAccessibleName(
+          (zh ? '收起规则: ' : 'Collapse rule: ') + summaryText,
+        );
+        await expectWholeWords(
+          summary,
+          zh ? '规则 1|5 小时|90次|100次' : 'Rule 1|5 hours|90 calls|100 calls',
+        );
+        const zone = panel.locator('.recurring-limits__account-scope');
+        await expect(zone).toHaveText(/America\/New_York$/);
+        await expectWholeWords(zone, '[A-Za-z]{3,}|浏览器|时区');
+        const arrows = rule.getByRole('button', { name: zh ? /^(上移|下移)$/ : /^Move / });
+        if (zh) await expectSingleLineActions(arrows, 2);
+        await expectWholeWords(rule.locator('button, dt'), '[A-Za-z]{3,}|上移|下移|删除|规则');
+        await expectWholeWords(rule.locator('.nb-wrapping-select__label, .nb-field__help'));
+        await button(zh ? '+ 每日重置' : '+ Daily reset').click();
+        await expect(rule).toHaveCount(2);
+        const added = rule.last();
+        if (zh) {
+          const note = added.locator('.recurring-limits__new-note');
+          await expect(note).toHaveText('已发出的请求仍按原规则结算。');
+          await expectWholeWords(note, '发出|请求|原规则|结算');
+          await expectWholeWords(
+            rule.first().locator('.recurring-limits__time'),
+            '周期|时间|重置|恢复|时区|首次|成功|公益|调用',
+          );
+        }
+        const timeZone = added.getByRole('combobox', {
+          name: zh ? '时区' : 'Time zone',
+          exact: true,
+        });
+        await timeZone.fill(chosen.slice(0, 8));
+        await expect(timeZone).toHaveAccessibleDescription(
+          zh
+            ? '从列表选择时区后可查看当地时间。'
+            : 'Choose a time zone from the list to see local time.',
+        );
+        if (zh) {
+          await expectWholeWords(
+            added.locator('.nb-field__help').filter({ hasText: '从列表' }),
+            '选择|时区|当地|时间',
+          );
+        }
+        await timeZone.press('ArrowDown');
+        const city = page.getByRole('option', { name: chosen, exact: true });
+        await expect(city).toBeInViewport({ ratio: 0.8 });
+        await expect(timeZone).toBeInViewport({ ratio: 0.5 });
+        await expectWholeWords(city);
+        if (zh) await city.click();
+        else await timeZone.press('Enter');
+        await expect(timeZone).toHaveValue(chosen);
+        const hint = added.locator('.nb-field__help').filter({ hasText: chosen });
+        await expect(hint).toContainText(zh ? '当前偏移' : 'UTC+5:30');
+        await expectWholeWords(hint, '[A-Za-z]{3,}|当前偏移|当地示例');
+        await added.getByLabel(zh ? '上限' : 'Limit', { exact: true }).fill('20');
+
+        // Reopen the selected value in landscape. A moving option could receive the pointer up.
+        await page.setViewportSize({ width: 720, height: 320 });
+        await timeZone.evaluate((input) => {
+          input.scrollIntoView({ block: 'center', behavior: 'instant' });
+          const rect = input.getBoundingClientRect();
+          window.scrollBy({ top: rect.top + (rect.height - innerHeight) / 2, behavior: 'instant' });
+        });
+        const box = (await timeZone.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(city).toBeInViewport({ ratio: 0.9 });
+        await expect(timeZone).toBeFocused();
+        expect(Math.abs((await timeZone.boundingBox())!.y - box.y)).toBeLessThan(3);
+        await timeZone.press('Escape');
+        await expect(city).toHaveCount(0);
+        await expect(timeZone).toHaveValue(chosen);
+        await page.setViewportSize({ width: 280, height: 840 });
+        await added.getByRole('button', { name: zh ? '上移' : 'Move up' }).click();
+        const changes = panel.locator('.recurring-limits__changes');
+        await expectWholeWords(changes, '[A-Za-z]{3,}|新请求|保存|发出|原规则|规则|结算');
+        await expectControlsInFrame(changes.locator('li'), '.recurring-limits__changes');
+        await button(zh ? '保存循环限量' : 'Save recurring limits').click();
+        await expect(panel.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
+      });
+      await expect.poll(() => flow.state.writes.length).toBe(1);
+      await expect(panel).toContainText(zh ? '循环限量已保存' : 'Recurring limits saved.');
+      expect(flow.state.writes[0]?.payload).toMatchObject({
+        upstream_model_id: name,
+        rules: [
+          { interval: 'day', limit: '20', time_zone: chosen },
+          { id: RULE_ID, interval: '5h', limit: '100' },
+        ],
+      });
+      await flow.check('model-quota-order-' + locale);
+    });
+  }
+
+  test('stewards can read rule counts and presets with enlarged text', async ({
+    context,
+    page,
+  }) => {
+    const flow = await prepare(context, page, 'steward', 'zh', 'light', 320);
+    await flow.open();
+    await flow.expand();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const toolbar = page.locator('.recurring-limits__toolbar');
+    await expect(toolbar.getByText('1/16 条规则')).toBeVisible();
+    const actions = toolbar.getByRole('button');
+    await expectSingleLineActions(toolbar.locator(':scope > span'));
+    await expectSingleLineActions(actions, 4);
+    for (const mode of ['page', 'both'] as const) {
+      await withEnlargedView(page, 280, mode, async () => {
+        await expectSingleLineActions(actions, 4);
+      });
+    }
+    await withEnlargedView(page, 265, 'both', async () => {
+      await expectWholeWords(actions, '\\+ (?:每日|每周|每小时)|添加|循环|规则|限量|重置');
+      await expectControlsInFrame(actions, '.recurring-limits__toolbar');
+    });
+    await toolbar.getByRole('button', { name: '添加循环规则' }).click();
+    await expect(toolbar.getByText('2/16 条规则')).toBeVisible();
+    const summary = page.locator('.recurring-limits__summary-text').last();
+    await expect(summary).toHaveText(/— \/ —$/);
+    await page.setViewportSize({ width: 265, height: 650 });
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '16px';
+      await document.fonts.ready;
+    });
+    // Measure both placeholders, even when the slash has its own text node.
+    const dashLines = await summary.evaluate((label) => {
+      const tree = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      const lines: number[] = [];
+      const range = document.createRange();
+      for (let node = tree.nextNode(); node; node = tree.nextNode()) {
+        for (const dash of (node.textContent ?? '').matchAll(/—/gu)) {
+          range.setStart(node, dash.index);
+          range.setEnd(node, dash.index + 1);
+          lines.push(Math.round(range.getBoundingClientRect().top));
+        }
+      }
+      return lines;
+    });
+    expect(dashLines).toHaveLength(2);
+    expect(dashLines[0]).toBe(dashLines[1]);
+    expect(flow.state.writes).toHaveLength(0);
+  });
+
+  test('rule actions stay inside the card beside a wide sidebar', async ({ context, page }) => {
+    const flow = await prepare(context, page, 'admin', 'en', 'light', 1152);
+    await flow.open();
+    await flow.expand();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const card = page.locator('.recurring-limits__rule');
+    const actions = card.locator('.recurring-limits__rule-actions');
+    await expect(actions.getByRole('button', { name: 'Delete rule', exact: true })).toBeVisible();
+    const inside = await card.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return Array.from(node.querySelectorAll('.recurring-limits__rule-actions button')).every(
+        (button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.left >= box.left &&
+            rect.right <= box.right &&
+            button.scrollWidth <= button.clientWidth + 1
+          );
+        },
+      );
+    });
+    expect(inside).toBe(true);
+    await actions.getByRole('button', { name: 'Delete rule', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    expect(flow.state.writes).toHaveLength(0);
+  });
+
+  test('rule time and reference time have distinct labels', async ({ context, page }) => {
+    const flow = await prepare(context, page, 'admin', 'en', 'light', 1440);
+    await flow.open();
+    await flow.expand();
+    const usage = page.locator('.recurring-limits__usage');
+    await expect(usage).toContainText('Site time');
+    await expect(usage).not.toContainText('browser-local');
+    await expect(usage).not.toContainText('UTC UTC');
+    await expect(usage).toContainText('first successful charity call');
+    const zone = page.getByRole('combobox', { name: 'Time zone', exact: true });
+    const timeParts = String.raw`UTC[+−-]\d{1,2}(?::\d{2}){0,2}\)?|\d{1,2}:\d{2}(?::\d{2})?\s+(?:AM|PM)`;
+    for (const [city, offset] of [
+      ['America/New_York', 'UTC-5'],
+      ['Asia/Kolkata', 'UTC+5:30'],
+    ] as const) {
+      await zone.fill(city);
+      await zone.press('Tab');
+      const hint = page.locator('.nb-field__help').filter({ hasText: city });
+      await expect(hint).toContainText(offset);
+      await expect(hint).toContainText(/\d{1,2}:\d{2}:\d{2}\s+(?:AM|PM)/);
+      for (const width of [320, 393, 620]) {
+        await page.setViewportSize({ width, height: 740 });
+        await expectWholeWords(hint, timeParts);
+        await expectWholeWords(usage, timeParts);
+      }
+    }
+    expect(flow.state.writes).toHaveLength(0);
   });
 
   test('one key keeps the exact reset field and its help inside the rule', async ({
@@ -587,6 +877,20 @@ test.describe('recurring limits in the complete charity pages', () => {
       }
       await expect(reset).toHaveValue('2036-10-29T23:59:58');
     }
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const local = editor.locator('time[datetime="2036-10-29T23:59:58"]');
+    await expect(local).toBeVisible();
+    await expect(local).toHaveText('2036-10-29 23:59:58');
+    expect(await local.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await reset.fill('2036-10-30T00:01:02');
+    await expect(local).toHaveCount(0);
+    await expect(editor.getByText('2036-10-30 00:01:02', { exact: true })).toBeVisible();
+    await reset.clear();
+    await expect(editor.getByText('2036-10-30 00:01:02', { exact: true })).toHaveCount(0);
+    expect(flow.state.writes).toHaveLength(0);
   });
 
   test('admin adds a one-hour rule while preserving the 5h default and legal mode switches', async ({
@@ -659,8 +963,12 @@ test.describe('recurring limits in the complete charity pages', () => {
     await flow.expand();
     await flow.expand();
     await expect(editor).toContainText('The save result is unknown.');
-    await editor.getByRole('button', { name: 'Retry the same save', exact: true }).click();
-    await expect(editor).toContainText('Recurring limits saved.');
+    await withEnlargedView(page, 280, 'both', async () => {
+      const retry = editor.getByRole('button', { name: 'Retry the same save', exact: true });
+      await retry.click();
+      await expect(editor).toContainText('Recurring limits saved.');
+      await expect(editor.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
+    });
     expect(flow.state.writes).toHaveLength(2);
     expect(flow.state.writes[1]).toEqual(flow.state.writes[0]);
     expect(flow.state.revision).toBe('8');
@@ -683,9 +991,15 @@ test.describe('recurring limits in the complete charity pages', () => {
     await expect(comparison).toContainText('UTC');
     await expect(editor.getByRole('button', { name: '保存循环限量', exact: true })).toBeDisabled();
     await flow.check('quota-steward-conflict-320-dark-zh');
-    await editor.getByRole('button', { name: '保留我的草稿', exact: true }).click();
-    await editor.getByRole('button', { name: '保存循环限量', exact: true }).click();
-    await expect(editor).toContainText('循环限量已保存');
+    await withEnlargedView(page, 280, 'both', async () => {
+      await page.setViewportSize({ width: 280, height: 656 });
+      await editor.getByRole('button', { name: '保留我的草稿', exact: true }).click();
+      const save = editor.getByRole('button', { name: '保存循环限量', exact: true });
+      await expect(save).toBeInViewport({ ratio: 0.95 });
+      await save.click();
+      await expect(editor).toContainText('循环限量已保存');
+      await expect(editor.locator('.recurring-limits__saved')).toBeInViewport({ ratio: 0.95 });
+    });
     expect(flow.state.writes[1]?.payload.expected_revision).toBe('8');
     expect(flow.state.writes[1]?.payload.rules[0]?.time_zone).toBe('UTC');
     expect(flow.state.writes[1]?.key).not.toBe(flow.state.writes[0]?.key);

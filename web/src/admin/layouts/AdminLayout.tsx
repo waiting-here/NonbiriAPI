@@ -1,26 +1,30 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/overlayBehavior';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useStationDrawer } from '@shared/components/overlayBehavior';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Brand, useBrandFavicon } from '@shared/components/Brand';
+import { withWordBreaks } from '@shared/components/messageText';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { LanguageSwitcher } from '@shared/components/LanguageSwitcher';
 import { PublicShell } from '@shared/components/PublicShell';
+import { SignOutWarning } from '@shared/components/SignOutWarning';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { usePublicConfig } from '@shared/query/publicConfig';
-import { ErrorState, LoadingState, PageFooter } from '@shared/components/States';
+import { LoadingState, PageFooter, RequestErrorText } from '@shared/components/States';
 import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
-import { apiFetch, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import { apiSignOut, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { ThemeToggle, DisplayPreferences } from '@shared/theme/ThemeToggle';
-import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
-import { useAdminSession } from '../data';
+
+import { signInAdmin, useAdminSession } from '../data';
 import { useAdminBranding } from '../branding';
+import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 import { clearManagementSession } from '@shared/charityManagement';
 import { AdminNavigation } from './AdminNavigation';
@@ -52,6 +56,39 @@ function AdminBrand({ siteName, siteLogoURL }: { siteName: string; siteLogoURL?:
   );
 }
 
+const loginScroll = { block: 'nearest', inline: 'nearest', behavior: 'instant' } as const;
+
+function observeLoginFields(form: HTMLFormElement | null) {
+  const view = form?.ownerDocument.defaultView;
+  if (!form || !view) return;
+  let frame: number | undefined;
+  const reveal = () => {
+    if (frame !== undefined) return;
+    // WebKit can scroll only the caret into view. Let that scroll finish,
+    // then reveal the current field within the space below the header.
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined;
+      const field = form.ownerDocument.activeElement;
+      if (field instanceof HTMLInputElement && form.contains(field)) {
+        // Native focus scrolling may finish after the validation message appears.
+        const description = field.getAttribute('aria-describedby');
+        if (description)
+          form.ownerDocument.getElementById(description)?.scrollIntoView?.(loginScroll);
+        field.scrollIntoView?.(loginScroll);
+      }
+    });
+  };
+  form.addEventListener('focusin', reveal);
+  view.addEventListener('resize', reveal);
+  view.visualViewport?.addEventListener('resize', reveal);
+  return () => {
+    form.removeEventListener('focusin', reveal);
+    view.removeEventListener('resize', reveal);
+    view.visualViewport?.removeEventListener('resize', reveal);
+    if (frame !== undefined) view.cancelAnimationFrame(frame);
+  };
+}
+
 function AdminLogin({
   onSignedIn,
   notice,
@@ -67,90 +104,157 @@ function AdminLogin({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [validationError, setValidationError] = useState('');
+  const feedback = {
+    missing: t('admin.shell.loginMissing'),
+    denied: t('admin.shell.loginDenied'),
+    limited: t('admin.shell.loginLimited'),
+    unavailable: t('admin.shell.loginUnavailable'),
+    session: t('admin.shell.loginSession'),
+  };
+  const [issue, setIssue] = useState<keyof typeof feedback | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [replyAtName, setReplyAtName] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const feedbackId = useId();
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const editedSinceSubmit = useRef(false);
+  const submittedFromMain = useRef(false);
+
+  const edit = (name: string, secret: string) => {
+    editedSinceSubmit.current = true;
+    setUsername(name);
+    setPassword(secret);
+    if (issue === 'denied' || (issue === 'missing' && name.trim() && secret)) {
+      setIssue(null);
+    }
+  };
+
+  useEffect(() => {
+    const message = feedbackRef.current;
+    if (!message || busy) return;
+    // A disabled submit button can leave focus on the body. A WebKit pointer
+    // submission can stay on main. Leave focus moved elsewhere alone.
+    const active = document.activeElement;
+    if (
+      active === document.body ||
+      message.closest('form')?.contains(active) ||
+      (submittedFromMain.current && active === message.closest('main'))
+    ) {
+      message.scrollIntoView?.(loginScroll);
+      if (active instanceof HTMLButtonElement) active.scrollIntoView?.(loginScroll);
+    }
+  }, [issue, error, busy]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     setError(null);
-    setValidationError('');
+    setIssue(null);
+    submittedFromMain.current = document.activeElement === event.currentTarget.closest('main');
     if (!username.trim() || !password) {
-      setValidationError(t('common.formInvalid'));
+      setIssue('missing');
+      const missing = username.trim() ? passwordRef : nameRef;
+      missing.current?.focus();
       return;
     }
+    editedSinceSubmit.current = false;
     const submittedPassword = password;
     setPassword('');
     setBusy(true);
+    let accepted = false;
     try {
-      await apiFetch<unknown>('/admin/api/login', {
-        method: 'POST',
-        json: { username: username.trim(), password: submittedPassword },
-      });
+      await signInAdmin(username.trim(), submittedPassword);
+      accepted = true;
       await onSignedIn();
     } catch (requestError) {
-      setError(requestError);
+      // The focused field may have changed while the request was pending.
+      setReplyAtName(document.activeElement === nameRef.current);
+      if (accepted) {
+        if (isUnauthorized(requestError) || isNotFoundError(requestError)) setIssue('session');
+        else setError(requestError);
+      } else if (isUnauthorized(requestError)) {
+        // A late rejection describes the submitted values, not the next draft.
+        if (!editedSinceSubmit.current) setIssue('denied');
+      } else if (isApiError(requestError) && requestError.status === 429) {
+        setIssue('limited');
+      } else if (isApiError(requestError) && requestError.status === 503) {
+        setIssue('unavailable');
+      } else {
+        setError(requestError);
+      }
     } finally {
       setBusy(false);
     }
   };
 
+  const missingName = issue === 'missing' && !username.trim();
+  const atName = issue === 'missing' ? missingName : replyAtName;
+  const message =
+    issue || error ? (
+      <p id={feedbackId} ref={feedbackRef} className="field-error" role="alert">
+        {issue ? (
+          withWordBreaks(feedback[issue], ['用户名', '不可用', '会话', '刷新'])
+        ) : (
+          <RequestErrorText error={error} keepTogether={['操作', '无效', '连接', '重试', '稍后']} />
+        )}
+      </p>
+    ) : null;
+
   return (
     <div className="auth-shell">
-      <header className="site-header nb-admin-header">
+      <a className="skip-link" href="#main">
+        {t('shell.skipToContent')}
+      </a>
+      <header className="site-header nb-admin-header" ref={observeStationHeader}>
         <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <div className="site-actions">
           <LanguageSwitcher />
           <ThemeToggle />
         </div>
       </header>
-      <main className="auth-main">
+      <main id="main" className="auth-main" tabIndex={-1}>
         <section className="card login-card" aria-labelledby="admin-login-title">
+          {notice ? <SignOutWarning error={notice} /> : null}
           <p className="eyebrow">{siteName}</p>
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>
-          <p className="page-description">{t('admin.shell.loginBody')}</p>
-          <form className="login-form" onSubmit={submit} noValidate>
+          <p className="page-description">{withWordBreaks(t('admin.shell.loginBody'))}</p>
+          <form ref={observeLoginFields} className="login-form" onSubmit={submit} noValidate>
             <Field label={t('admin.shell.username')}>
               {(props) => (
                 <input
                   {...props}
                   className="nb-input"
+                  ref={nameRef}
+                  aria-invalid={missingName || undefined}
+                  aria-describedby={message && atName ? feedbackId : undefined}
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => edit(event.target.value, password)}
                   autoComplete="username"
                   maxLength={128}
                   required
                 />
               )}
             </Field>
+            {atName ? message : null}
             <Field label={t('admin.shell.password')}>
               {(props) => (
                 <input
                   {...props}
                   className="nb-input"
                   type="password"
+                  ref={passwordRef}
+                  aria-invalid={(issue === 'missing' && !password) || undefined}
+                  aria-describedby={message && !atName ? feedbackId : undefined}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => edit(username, event.target.value)}
                   autoComplete="current-password"
                   maxLength={512}
                   required
                 />
               )}
             </Field>
-            {validationError ? (
-              <p className="field-error" role="alert">
-                {validationError}
-              </p>
-            ) : null}
-            {notice ? (
-              isApiError(notice) ? (
-                <p className="field-error" role="alert">
-                  {notice.message}
-                </p>
-              ) : (
-                <ErrorState error={notice} />
-              )
-            ) : null}
-            {error ? <ErrorState error={error} /> : null}
+            {!atName ? message : null}
             <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
               {busy ? t('common.working') : t('admin.shell.login')}
             </button>
@@ -166,18 +270,27 @@ export function AdminLayout() {
   const queryClient = useQueryClient();
   const toastContext = useOptionalToast();
   const clearToasts = toastContext?.clear;
-  const [logoutRequested, setLogoutRequested] = useState(false);
+  const [entry, setEntry] = useState<'normal' | 'signingOut' | 'signedOut' | 'checkingLogin'>(
+    'normal',
+  );
+  const logoutRequested = entry !== 'normal';
+  const logoutBusy = entry === 'signingOut';
   const session = useAdminSession(!logoutRequested);
   const branding = useAdminBranding();
   const config = usePublicConfig(Boolean(session.data) && !logoutRequested, '/admin/api/config');
   const siteName = (config.data?.siteName ?? branding.data?.siteName) || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL ?? branding.data?.siteLogoURL;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const sidebarRef = useRef<HTMLElement>(null);
-  const headerRef = useRef<HTMLElement>(null);
+  const {
+    menuOpen,
+    setMenuOpen,
+    menuButtonRef,
+    followNavigation,
+    navRef: sidebarRef,
+    closeMenu,
+    openForSearch,
+    drawerProps,
+  } = useStationDrawer();
   const [logoutError, setLogoutError] = useState<unknown>(null);
-  const [logoutBusy, setLogoutBusy] = useState(false);
   const toastIdentity = logoutRequested
     ? 'logout'
     : session.data?.admin.username
@@ -185,37 +298,7 @@ export function AdminLayout() {
       : 'anonymous';
   const previousToastIdentityRef = useRef<string | undefined>(undefined);
 
-  const restoreMenuFocus = useCallback(() => {
-    // The menu button is hidden on desktop; only restore focus when the
-    // responsive drawer is available.
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.admin).matches
-    ) {
-      menuButtonRef.current?.focus();
-    }
-  }, []);
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    requestAnimationFrame(restoreMenuFocus);
-  }, [restoreMenuFocus]);
-
   useStationTitle('admin', siteName, Boolean(session.data) && !logoutRequested);
-  const shellReady = Boolean(session.data && config.data) && !logoutRequested;
-  useEffect(() => {
-    const header = headerRef.current;
-    if (!shellReady || !header || typeof ResizeObserver === 'undefined') return;
-    const root = document.documentElement.style;
-    const measure = () => root.setProperty('--nb-admin-header-height', `${header.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    return () => {
-      observer.disconnect();
-      root.removeProperty('--nb-admin-header-height');
-    };
-  }, [shellReady]);
 
   useEffect(() => {
     if (previousToastIdentityRef.current && previousToastIdentityRef.current !== toastIdentity)
@@ -225,52 +308,38 @@ export function AdminLayout() {
 
   useBrandFavicon(siteLogoURL);
 
-  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, sidebarRef);
+  // After sign-out the observer stays disabled. A new login receipt allows
+  // us to check the session again, including a manual retry of that read.
+  const checkSession = async () => {
+    const result = await session.refetch({ cancelRefetch: false });
+    if (result.data && !result.error) {
+      setLogoutError(null);
+      setEntry('normal');
+    } else if (logoutRequested) {
+      setEntry('checkingLogin');
+    }
+    return result;
+  };
 
-  useEffect(() => {
-    if (!menuOpen || typeof window === 'undefined' || typeof window.matchMedia !== 'function')
-      return;
-    const media = window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.admin);
-    const closeForDesktop = (event?: MediaQueryListEvent) => {
-      if (event && event.matches) return;
-      if (!media.matches) setMenuOpen(false);
-    };
-    closeForDesktop();
-    media.addEventListener('change', closeForDesktop);
-    return () => media.removeEventListener('change', closeForDesktop);
-  }, [menuOpen]);
-
-  if (logoutRequested) {
-    if (logoutBusy) return <LoadingState />;
+  if (logoutBusy) return <LoadingState />;
+  if (
+    session.isPending ||
+    (entry !== 'signedOut' &&
+      session.error &&
+      !session.data &&
+      !isUnauthorized(session.error) &&
+      !isNotFoundError(session.error))
+  ) {
+    return <StationReadState query={session} onRetry={checkSession} />;
+  }
+  if (logoutRequested || !session.data) {
     return (
       <AdminLogin
         siteName={siteName}
         siteLogoURL={siteLogoURL}
         notice={logoutError}
         onSignedIn={async () => {
-          const result = await session.refetch();
-          if (result.error) throw result.error;
-          setLogoutRequested(false);
-        }}
-      />
-    );
-  }
-  if (session.isPending) return <LoadingState />;
-  if (
-    session.error &&
-    !session.data &&
-    !isUnauthorized(session.error) &&
-    !isNotFoundError(session.error)
-  ) {
-    return <ErrorState error={session.error} onRetry={() => void session.refetch()} />;
-  }
-  if (!session.data) {
-    return (
-      <AdminLogin
-        siteName={siteName}
-        siteLogoURL={siteLogoURL}
-        onSignedIn={async () => {
-          const result = await session.refetch();
+          const result = await checkSession();
           if (result.error) throw result.error;
         }}
       />
@@ -279,21 +348,10 @@ export function AdminLayout() {
 
   // Only an authenticated admin may reach the protected bootstrap. Do not
   // mount the normal sidebar/content until its closed DTO has resolved.
-  if (config.isPending && !config.data) {
+  if ((config.isPending || config.error) && !config.data) {
     return (
       <PublicShell station="admin" siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <LoadingState />
-        </div>
-      </PublicShell>
-    );
-  }
-  if (config.error && !config.data) {
-    return (
-      <PublicShell station="admin" siteName={siteName}>
-        <div className="nb-page nb-page--readable">
-          <ErrorState error={config.error} onRetry={() => void config.refetch()} />
-        </div>
+        <StationReadState query={config} />
       </PublicShell>
     );
   }
@@ -303,32 +361,30 @@ export function AdminLayout() {
     // Close the station at user intent, before the network request. A failed
     // logout must not retain the old admin's projections or shell.
     clearManagementSession(queryClient, 'admin');
-    setLogoutRequested(true);
+    setEntry('signingOut');
     setMenuOpen(false);
-    setLogoutBusy(true);
     try {
-      await apiFetch<void>('/admin/api/logout', { method: 'POST' });
+      await apiSignOut('admin');
       clearManagementSession(queryClient, 'admin');
-      await session.refetch();
-      setMenuOpen(false);
     } catch (error) {
       clearManagementSession(queryClient, 'admin');
       setLogoutError(error);
     } finally {
-      setLogoutBusy(false);
+      setEntry('signedOut');
     }
   };
 
   return (
-    <>
+    <div className="nb-admin-frame">
       <a className="skip-link" href="#main">
         {t('shell.skipToContent')}
       </a>
-      <header className="site-header nb-admin-header" ref={headerRef}>
+      <header className="site-header nb-admin-header" ref={observeStationHeader}>
         <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <button
           type="button"
           ref={menuButtonRef}
+          onBlur={followNavigation}
           className="nb-btn nb-btn--secondary mobile-menu-btn admin-menu-btn nb-menu-button"
           style={menuOpen ? { visibility: 'hidden' } : undefined}
           aria-expanded={menuOpen}
@@ -366,6 +422,7 @@ export function AdminLayout() {
       <div className="nb-admin-shell">
         <FocusScope contain={menuOpen}>
           <aside
+            onBlur={followNavigation}
             {...drawerProps}
             role={menuOpen ? 'dialog' : undefined}
             aria-modal={menuOpen || undefined}
@@ -374,7 +431,12 @@ export function AdminLayout() {
             className={`nb-admin-sidebar${menuOpen ? ' is-open' : ''}`}
             aria-label={t('admin.shell.navLabel')}
           >
-            <AdminNavigation key={toastIdentity} accountId={toastIdentity} onNavigate={closeMenu} />
+            <AdminNavigation
+              key={toastIdentity}
+              accountId={session.data.admin.username}
+              onNavigate={closeMenu}
+              onOpenSearch={openForSearch}
+            />
             {menuOpen && <DrawerHeader onClose={closeMenu} />}
           </aside>
         </FocusScope>
@@ -384,7 +446,6 @@ export function AdminLayout() {
               <Link to="/settings?group=maintenance">{t('admin.audit.stationMaintenance')}</Link>
             </p>
           )}
-          {logoutError ? <ErrorState error={logoutError} /> : null}
           {/* Keep route-local mutation and form state scoped to one admin. */}
           <TimeContextProvider station="admin">
             <DraftLeaveScope>
@@ -394,6 +455,6 @@ export function AdminLayout() {
           <PageFooter copyright={t('common.copyright', { year: new Date().getFullYear() })} />
         </main>
       </div>
-    </>
+    </div>
   );
 }

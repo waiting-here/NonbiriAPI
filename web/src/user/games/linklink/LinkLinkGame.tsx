@@ -1,12 +1,15 @@
+import { Trans } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useRankingDestination } from '../common/rankingNavigation';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
-import { useGameCopy } from '../copy';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from '../common/RankingText';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
@@ -15,7 +18,7 @@ import {
   isResponseUnknown,
 } from '../common/request';
 import { creditsToMilli, formatCredits } from '../common/strict';
-import { useAuthoritativeCountdown } from '../common/countdown';
+import { useQueryCountdown } from '../common/countdown';
 import { useGameSound } from '../common/useGameSound';
 import { GameHeader } from '../common/GameHeader';
 import { RandomnessProof } from '../common/RandomnessProof';
@@ -164,9 +167,11 @@ function SummaryCrest({ completed }: { readonly completed: boolean }) {
 
 function SummaryCard({
   summary,
+  newGameRef,
   onNew,
 }: {
   readonly summary: LinkLinkSummary;
+  readonly newGameRef: Ref<HTMLButtonElement>;
   readonly onNew: () => void;
 }) {
   const { text } = useGameCopy();
@@ -185,7 +190,7 @@ function SummaryCard({
         ) : null}
         <SummaryCrest completed={completed} />
         <p className="eyebrow">{text(`linklink.summary.${summary.terminalReason}`)}</p>
-        <h2>{text(`linklink.spec`, { spec: summary.spec })}</h2>
+        <h2 className="linklink-spec-name">{text(`linklink.spec`, { spec: summary.spec })}</h2>
       </div>
       <dl className="linklink-facts">
         <div className="linklink-facts__score">
@@ -220,6 +225,7 @@ function SummaryCard({
       </dl>
       <button
         type="button"
+        ref={newGameRef}
         className="nb-btn nb-btn--primary linklink-summary__cta"
         onClick={onNew}
       >
@@ -235,7 +241,8 @@ function SummaryCard({
 
 function LinkCountdown({ state, onElapsed }: { state: LinkLinkState; onElapsed: () => void }) {
   const { text } = useGameCopy();
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    linkLinkKeys.current,
     state.sessionID + ':' + state.revision,
     state.deadline,
     state.serverNow,
@@ -322,7 +329,12 @@ export function LinkLinkGame() {
   const [selectedSpec, setSelectedSpec] = useState<LinkLinkSpec>('6x8');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
-  const [review, setReview] = useState(false);
+  useRankingDestination(snapshot.isPending || (!maintenance && current.isPending), {
+    show: setRankingsOpen,
+  });
+  const startButton = useRef<HTMLButtonElement>(null);
+  const newGameButton = useRef<HTMLButtonElement>(null);
+  const [review, setReview] = useState<'lobby' | 'summary' | null>(null);
   const [abandonReview, setAbandonReview] = useState(false);
   const [selection, setSelection] = useState<{
     readonly identity: string;
@@ -405,7 +417,7 @@ export function LinkLinkGame() {
       try {
         if (intent.kind === 'start') {
           if (!adopt(await startLinkLink(intent.spec, intent.key))) await refetchCurrent();
-          setReview(false);
+          setReview(null);
         } else if (intent.kind === 'match') {
           const before = isActiveLinkLink(current.data) ? current.data : null;
           const { result: next, path } = await matchLinkLink(intent.value);
@@ -464,7 +476,7 @@ export function LinkLinkGame() {
           void queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
       } catch (error) {
         setMutationError(error);
-        if (intent.kind === 'start') setReview(false);
+        if (intent.kind === 'start') setReview(null);
         if (intent.kind === 'abandon') setAbandonReview(false);
         if (isResponseUnknown(error)) setMutationState('unknown');
         else {
@@ -549,33 +561,33 @@ export function LinkLinkGame() {
 
   if (snapshot.isPending && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !maintenance && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if ((!snapshot.data || maintenance) && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
 
   return (
-    <main className={`game-page linklink-page${state ? ' is-playing' : ''}`}>
+    <div className={`game-page linklink-page${state ? ' is-playing' : ''}`}>
       <GameHeader
         wallets={snapshot.data}
         game="linklink"
@@ -607,7 +619,9 @@ export function LinkLinkGame() {
             <div className="linklink-heading">
               <div className="linklink-heading__main">
                 <div className="linklink-heading__title-row">
-                  <h2>{text('linklink.spec', { spec: state.spec })}</h2>
+                  <h2 className="linklink-spec-name">
+                    {text('linklink.spec', { spec: state.spec })}
+                  </h2>
                   {comboDisplay &&
                   comboDisplay.sessionID === state.sessionID &&
                   comboDisplay.count >= 2 ? (
@@ -729,10 +743,11 @@ export function LinkLinkGame() {
           ) : null}
           <SummaryCard
             summary={summary}
+            newGameRef={newGameButton}
             onNew={() => {
               setSelectedSpec(summary.spec);
               setAnimation(null);
-              setReview(true);
+              setReview('summary');
             }}
           />
         </>
@@ -760,10 +775,14 @@ export function LinkLinkGame() {
                 >
                   <div className="linklink-spec-card__head">
                     <SpecGridEmblem spec={value} />
-                    <strong>{text('linklink.spec', { spec: value })}</strong>
+                    <strong className="linklink-spec-name">
+                      {text('linklink.spec', { spec: value })}
+                    </strong>
                   </div>
                   <div className="linklink-spec-card__meta">
-                    <span>{valueSpec ? <GameMoney value={valueSpec.price} /> : '—'}</span>
+                    <span>
+                      {valueSpec ? <GameMoney wrapThousands value={valueSpec.price} /> : '—'}
+                    </span>
                     <span>
                       {valueSpec ? text('linklink.seconds', { seconds: valueSpec.seconds }) : '—'}
                     </span>
@@ -780,12 +799,13 @@ export function LinkLinkGame() {
               {text('linklink.lowBalance')}
             </p>
           ) : null}
-          <GameActionBar cost={<GameMoney value={spec?.price ?? '0'} />}>
+          <GameActionBar cost={<GameMoney wrapThousands value={spec?.price ?? '0'} />}>
             <button
               type="button"
               className="nb-btn nb-btn--primary"
+              ref={startButton}
               disabled={!canStart || mutationState !== 'idle'}
-              onClick={() => setReview(true)}
+              onClick={() => setReview('lobby')}
             >
               {text('linklink.start', { spec: selectedSpec })}
             </button>
@@ -793,9 +813,9 @@ export function LinkLinkGame() {
         </Card>
       ) : null}
       {current.isSuccess && !state && !maintenance ? (
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <Fold
-            title={text('linklink.scoreBoard')}
+            title={<RankingText name={gameCopyKeys['linklink.scoreBoard']} />}
             open={rankingsOpen}
             onOpenChange={setRankingsOpen}
             lazy
@@ -805,21 +825,29 @@ export function LinkLinkGame() {
         </div>
       ) : null}
       <ConfirmDialog
-        open={review}
+        open={review !== null}
+        triggerRef={review === 'summary' ? newGameButton : startButton}
         title={text(freeSpec ? 'linklink.startReviewFree' : 'linklink.startReview')}
-        description={text('linklink.startConsequences')}
+        description={
+          <Trans
+            i18nKey={gameCopyKeys['linklink.startConsequences']}
+            components={{ term: <span className="game-review-term" /> }}
+          />
+        }
         confirmLabel={text('linklink.start', { spec: selectedSpec })}
         busy={mutationState === 'sending'}
         confirmDisabled={!canStart || mutationState !== 'idle'}
         showClose
-        onCancel={() => setReview(false)}
+        onCancel={() => setReview(null)}
         onConfirm={() =>
           void execute({ kind: 'start', spec: selectedSpec, key: createIdempotencyKey() })
         }
       >
         <p>
-          <strong>{text('linklink.spec', { spec: selectedSpec })}</strong> ·{' '}
-          {spec ? <GameMoney value={spec.price} /> : null}
+          <strong className="linklink-spec-name">
+            {text('linklink.spec', { spec: selectedSpec })}
+          </strong>{' '}
+          · {spec ? <GameMoney wrapThousands value={spec.price} /> : null}
         </p>
       </ConfirmDialog>
       <ConfirmDialog
@@ -868,6 +896,6 @@ export function LinkLinkGame() {
         <ErrorState error={mutationError} onRetry={() => void reconcile()} />
       ) : null}
       {rulesDialog}
-    </main>
+    </div>
   );
 }

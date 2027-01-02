@@ -1,5 +1,14 @@
-import { Field, Fields, FormActions, Note, StatusBadge } from '@shared/components/ui';
-import { useState, type ReactNode } from 'react';
+import {
+  Field,
+  Fields,
+  FormActions,
+  Note,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { withWordBreaks } from '@shared/components/messageText';
+import { useActivityReadRetry } from '../../components/useActivityReadRetry';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
@@ -26,7 +35,7 @@ import {
   type ExchangeResult,
 } from '@shared/limitedactivities/api';
 import { currencyLabel, statusLabel, useActivityText } from '@shared/limitedactivities/copy';
-import { formatDateTime } from '@shared/utils/datetime';
+import { ActivityTime } from '../../components/ActivityTime';
 import { useUserSession } from '../../data';
 import { UserPageGate } from '../../components/UserPageGate';
 import { economySessionRequest } from '../economy/queries';
@@ -46,7 +55,14 @@ const nextStep = {
 export function LimitedActivitiesSection({
   hideEmpty = false,
   children,
-}: { hideEmpty?: boolean; children?: ReactNode } = {}) {
+  nextHeading,
+  onDirectoryReady,
+}: {
+  hideEmpty?: boolean;
+  children?: ReactNode;
+  nextHeading?: () => HTMLHeadingElement | null;
+  onDirectoryReady?: (ready: boolean) => void;
+} = {}) {
   const text = useActivityText(),
     session = useUserSession(),
     client = useQueryClient(),
@@ -56,23 +72,27 @@ export function LimitedActivitiesSection({
     queryFn: () => economySessionRequest(client, getDirectory, account),
     enabled: !!account && !session.error && !session.isFetching,
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const read = useActivityReadRetry(query, heading, { nextHeading });
+  useLayoutEffect(() => {
+    onDirectoryReady?.(!query.isPending);
+  }, [query.isPending, onDirectoryReady]);
   if (hideEmpty && query.data?.length === 0 && !query.error && !children) return null;
   return (
     <section className="limited-section" aria-label={text('common.limitedTimeActivities')}>
-      <SectionHead title={text('common.limitedTimeActivities')} />
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : null}
-      {query.data?.length === 0 && !children ? (
+      <SectionHead title={text('common.limitedTimeActivities')} headingRef={heading} />
+      {read.feedback ?? (query.isPending ? <LoadingState /> : null)}
+      {query.data?.length === 0 && !query.error && !children ? (
         <EmptyState title={text('common.noLimitedTimeActivitiesAreListed')} body="" />
       ) : null}
       {(query.data?.length ?? 0) > 0 ? (
         <div className="limited-grid">
           {query.data?.map((activity) => {
             const isBook = activity.key === 'picture-book';
-            const name = isBook ? text('common.pictureBook') : text('common.fatFish');
+            const name = withWordBreaks(
+              isBook ? text('common.pictureBook') : text('common.fatFish'),
+              ['喵帕斯', '绘本', '饲养', '大肥鱼'],
+            );
             return (
               <Link
                 key={activity.key}
@@ -111,23 +131,70 @@ export function LimitedActivitiesSection({
                               : 'neutral'
                       }
                     >
-                      {statusLabel(activity.status, text)}
+                      <span>
+                        {withWordBreaks(statusLabel(activity.status, text), [
+                          '活动',
+                          '尚未',
+                          '开始',
+                          '暂停',
+                          '结束',
+                          '配置',
+                          '不可用',
+                        ])}
+                      </span>
                     </StatusBadge>
                   </div>
                   <p>
-                    {isBook
-                      ? text('common.openThePictureBookAndCollectSketch')
-                      : text('common.moveObstaclesAndGuideHungryFatFish')}
+                    {withWordBreaks(
+                      isBook
+                        ? text('common.openThePictureBookAndCollectSketch')
+                        : text('common.moveObstaclesAndGuideHungryFatFish'),
+                      [
+                        '准备好',
+                        '草稿纸',
+                        '画笔',
+                        '报价',
+                        '脑洞',
+                        '画出来',
+                        '饿了',
+                        '满了',
+                        '搭好',
+                      ],
+                    )}
                   </p>
                   {activity.starts_at !== null && activity.ends_at !== null && (
                     <p className="limited-entry__schedule">
                       <span>{text('common.schedule')}: </span>
-                      {formatDateTime(activity.starts_at)} — {formatDateTime(activity.ends_at)}
+                      <ActivityTime at={activity.starts_at} /> —{' '}
+                      <ActivityTime at={activity.ends_at} />
                     </p>
                   )}
-                  <p className="limited-entry__next">{text(nextStep[activity.status])}</p>
+                  <p className="limited-entry__next">
+                    {withWordBreaks(text(nextStep[activity.status]), [
+                      '当前',
+                      '暂停',
+                      '活动',
+                      '查看',
+                      '详情',
+                      '规则',
+                      '资格',
+                      '费用',
+                      '参加',
+                      '本期',
+                      '结束',
+                      '进入',
+                      '时间',
+                      '显示',
+                      '安排',
+                      '开始',
+                      '开放',
+                      '记录',
+                      '无法',
+                      '稍后',
+                    ])}
+                  </p>
                   <span className="limited-entry__action">
-                    {text('common.viewActivity')}: {name}
+                    {withWordBreaks(text('common.viewActivity'), ['查看', '活动'])}: {name}
                   </span>
                 </div>
               </Link>
@@ -154,7 +221,7 @@ function ActivityInformation({ detail }: { readonly detail: ActivityDetail }) {
     >
       {detail.starts_at !== null && detail.ends_at !== null ? (
         <p>
-          {formatDateTime(detail.starts_at)} — {formatDateTime(detail.ends_at)}
+          <ActivityTime at={detail.starts_at} /> — <ActivityTime at={detail.ends_at} />
         </p>
       ) : null}
       <p>{text('common.balancesAndRecordsContinueWhenTheActivity')}</p>
@@ -275,14 +342,15 @@ function ExchangePanel({
               <Fields>
                 <Field label={text('common.currency')} size="short">
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={asset}
                       onChange={(event) => setAsset(event.target.value as ActivityAsset)}
-                    >
-                      <option value="sketch_paper">{currencyLabel('sketch_paper', text)}</option>
-                      <option value="sketch_brush">{currencyLabel('sketch_brush', text)}</option>
-                    </select>
+                      options={[
+                        { value: 'sketch_paper', label: currencyLabel('sketch_paper', text) },
+                        { value: 'sketch_brush', label: currencyLabel('sketch_brush', text) },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
@@ -384,7 +452,7 @@ function PictureBookContent({
     queryFn: () => economySessionRequest(client, getDetail, account),
   });
   return (
-    <div className="page">
+    <div className="page picturebook-page">
       <PageHeader
         title={text('common.pictureBook')}
         eyebrow={text('common.limitedTimeActivity')}

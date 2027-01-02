@@ -77,6 +77,29 @@ export interface DiscoveryPreset {
   base_url: string;
   list_format: DiscoveryFormat;
 }
+
+function hasChatPath(address: string): boolean {
+  try {
+    const url = new URL(address);
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      /\/chat\/completions(?:\/models)?\/*$/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function chatPathInBase(address: string, connector: string | undefined): boolean {
+  return isOpenAIConnector(connector) && hasChatPath(address);
+}
+
+export function discoveryAddressHelp(address: string, format: DiscoveryFormat) {
+  return format === 'openai' && hasChatPath(address)
+    ? 'common.connections.chatPathInList'
+    : 'common.connections.independentDiscovery';
+}
+
 export interface ModelMapping {
   model_id: string;
   entries: { entry_id: string; upstream_model_id: string; native_services: NativeService[] }[];

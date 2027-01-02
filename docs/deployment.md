@@ -232,6 +232,10 @@ is the window's total completed requests, `http.active` is active work at emissi
 and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
+Starting in v1.6.3, read `/api/debug/events` separately from short requests.
+It measures the lifetime of the debug stream, including time spent waiting
+for events. When comparing totals with v1.6.2, add it back to `/api/other`.
+The account stream still uses `/api/events`.
 
 In v1.6.2, `writer_version: 2` adds writer occupancy and the following
 breakdowns in `routes`. When comparing releases, group the new routes such
@@ -242,11 +246,125 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   that entered a connector. `connector_attempts` counts each entry including
   retries. These are counted on completion and do not prove provider receipt.
   `no_status` counts requests that finished without an observed HTTP status.
-  Each of 401, 429 and 503 in `chat.responses` has its own `total`. Its parts
+  Each of 401, 404, 429, 500, 502 and 503 in `chat.responses` has its own `total`. Its parts
   are `platform_before_identity`, `platform_before_attempt`,
   `platform_after_attempt`, `upstream_after_attempt` and `unclassified`.
   Missing or inconsistent evidence stays unclassified. A later stream error
-  cannot replace a 200 already sent to the client.
+  cannot replace a 200 already sent to the client. The upstream bucket
+  identifies the error source in the response envelope. A gateway failure
+  can also occur while handling a provider's HTTP 200 response.
+  Version 1.6.3 adds 404, 500 and 502. For 404, a model lookup can fail before
+  any connector is attempted. A provider can also return 404 after dispatch.
+  Check the source and stage before drawing conclusions. Version 1.6.3 also adds
+  `chat.recorded_failures`. It counts confirmed request completions for these
+  six failure codes. For each code, `same_status`, `after_200`, `other_status` and
+  `no_status` partition its `total` by the first HTTP status observed on
+  this site. Requests rejected before admission, intermediate attempts and
+  pending recovery are excluded. A confirmed 502 sent as HTTP 502 contributes
+  to both breakdowns. Never add their totals.
+  All remaining 5xx codes share two optional counters in v1.6.3.
+  `chat.other_5xx_responses` uses the same source breakdown as `responses`.
+  `chat.other_5xx_recorded_failures` uses the delivery breakdown from
+  `recorded_failures`. The two status codes must match exactly to count as
+  `same_status`. For example, a recorded 524 with a 522 response counts as
+  `other_status`. Include these counters when calculating 5xx totals.
+- From v1.6.3, POST `/v1/embeddings` and POST `/v1/images/generations` have
+  separate `embeddings` and `image_generations` counters. Both use the same
+  attempt, response and failure breakdowns as chat. For all three routes,
+  `before_attempt_503` groups authenticated platform 503 responses before
+  the first connector attempt by a fixed set of error codes. The field
+  `canceled_by_elapsed` groups canceled requests by whole elapsed seconds,
+  from `0s` through `29s`, then `30s+`. Each group separates `before_attempt`
+  and `after_attempt`.
+- For each of these three POST routes, `retries` is present when at least
+  one completed request entered a connector twice or more. Its `total`
+  counts these requests once each. Divide by `attempted_requests` for the
+  share of attempted requests that retried. Subtract `attempted_requests`
+  from `connector_attempts` for the number of extra entries, which can
+  exceed the number of retried requests. `three_or_more` and `four_or_more`
+  count requests with at least three and at least four entries, respectively.
+  The first HTTP status sent to the caller partitions `total` into
+  `status_200`, `status_4xx`, `status_5xx`, `other_status` and `no_status`.
+  `retries.upstream_429` and `retries.upstream_503` count retried requests
+  whose first non-informational HTTP status was a 429 or 503 attributed to
+  the upstream. Each is included in the corresponding `status_4xx` or
+  `status_5xx` and `responses.<status>.upstream_after_attempt` totals.
+  Subtract the retry count from that upstream total to get responses
+  after a single connector entry. A request retried after two upstream
+  429s that then succeeds contributes two to `retry_previous_status.status_429`
+  and zero to `retries.upstream_429`. A missing retry counter means zero
+  in v1.6.3. The number is unknown in older versions.
+  `recorded_after_200` counts retried requests with a tracked failure
+  confirmed after an initial 200. `canceled` counts retried requests whose
+  outer context had ended at handler exit. These flags can overlap.
+  A 200 alone cannot confirm successful stream completion.
+- On the same routes, `retry_previous_status` counts extra connector entries
+  by the preceding attempt's reported upstream status. For example, a
+  429 followed by a 503 and then success adds one to `status_429` and one
+  to `status_503`. The sum across all buckets equals `connector_attempts`
+  minus `attempted_requests`. There are separate buckets for 200, 401,
+  403, 404, 429, 500, 502 and 503. Other statuses use `other_4xx`,
+  `other_5xx` or `other_status`. Use `no_status` when the previous result
+  had no HTTP status. Skipped candidates and waits that end without
+  another connector entry contribute nothing. These counts cannot establish
+  the cause of a retry, the provider's identity or the final outcome.
+- Starting in v1.6.3, the `chat`, `embeddings` and `image_generations`
+  sections include `egress_wait` when a request had to wait for outbound
+  capacity. Counts belong to the window in which the request completed.
+  `requests` counts each affected request once. `waits` counts blocked
+  acquisitions across all attempts. Each contributes one to `global_only`,
+  `endpoint_only` or `both` according to the limits reached on its first
+  check. Further wakeups during that wait do not add counts. `interrupted`
+  counts waits that ended on cancellation or timeout. A timed-out attempt
+  may still be followed by a successful retry.
+  Timing starts on the first block and stops at permit acquisition or
+  interruption. Sum the waits for each request before truncating to
+  milliseconds. `total_ms` sums those values and `max_request_ms` is the
+  largest. `requests_ge_20s` counts requests with at least 20 seconds of
+  cumulative waiting. A sub-millisecond wait can contribute zero milliseconds.
+  Other work includes authorization, dispatch checks, networking, provider
+  processing and settlement. Subtracting these waits from total latency
+  cannot isolate provider processing time.
+- For chat only, `chat.elapsed_ge_20m` appears in v1.6.3 when at least one
+  completed POST took 20 minutes or longer from HTTP handler entry to exit.
+  Each request contributes once to `total` in its completion window. The
+  first status uses the same five categories as `retries`. `recorded_success`
+  counts confirmed logical successes. `recorded_after_200` and `canceled`
+  use the definitions above. A late disconnect can overlap with success.
+  `attempt_deadline` counts requests with an unsuccessful connector return
+  where the execution deadline had expired while the outer request was
+  still active. This check runs after any response conversion and before
+  attempt settlement. It excludes deadlines reached only during admission,
+  retry backoff or settlement. `deadline_with_200` is the subset with an
+  initial HTTP 200. Elapsed time alone cannot establish a timeout.
+- For embeddings only, `slow_by_elapsed` counts completed requests taking
+  at least 20 seconds. The ranges `20s-30s`, `30s-60s`, `60s-120s` and
+  `120s+` include their lower bound. Sum their `total` counts to get the
+  number of slow requests. Each request counts once, including retries.
+  For each range `connector_attempts` counts connector entries and
+  `retried_requests` counts requests with more than one entry. The five
+  delivery counts `status_200`, `status_4xx`, `status_5xx`, `other_status`
+  and `no_status` add up to `total`. They refer to the first non-informational
+  status on this site. A handler can fail after sending HTTP 200.
+  `before_attempt` counts requests with no connector attempt. `no_status`
+  counts those without an observed final HTTP status. `first_response_ge_20s`
+  counts requests where the site first issued a final HTTP status at least
+  20 seconds after handler entry, including local responses. These flags can
+  overlap with `canceled` and `server_errors`. Use `canceled_server_errors`
+  for the intersection of those last two counts. In v1.6.3 each range also
+  reports `egress_wait_requests` and `egress_wait_ms` when nonzero, using
+  the same request and millisecond units as `egress_wait`. Use the range's
+  `total` as the denominator for the fraction that waited for capacity.
+- On POST `/api/gacha/actions`, `gacha_draws` counts draw requests reaching the
+  service with a valid action shape and idempotency key. Each contributes one
+  `single.*` or `ten.*` count in the HTTP completion window. `committed` means a
+  new draw transaction committed. `replayed` includes expired receipts. Both
+  `tickets` (insufficient tickets) and `closed` (pool unavailable) can return
+  HTTP 200. `other` includes conflicts and failures. A ten-pull counts once.
+  Use only the two committed counts to estimate new draws. Neither a commit
+  nor an HTTP 200 proves that the client received the result. Actions other
+  than draws, requests rejected before validation and taps that never sent a
+  request are outside these counts. Unused buckets are omitted.
 - For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
   `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
   windows and sum counts before dividing. Each conflict has one entry in
@@ -286,17 +404,34 @@ and compare their `active_ms` with the window length and writer wait time.
 `connection.<operation>` measures connection acquisition; `transaction.<operation>`
 measures work from begin through commit/rollback and connection return. Fixed
 operations include `session`, `personal_models`, `charity_models`,
-`charity_capability`, `catalog`, `fishing_cleanup`, `donation_expiry`,
+`charity_capability`, `catalog`, `catalog_check`, `fishing_cleanup`, `donation_expiry`,
 `lake_checkpoint`, `lake_mutation`, `lake_profile`, `lake_recovery`,
 `lake_retention`, `claim_accept`, `claim_prepare`, `claim_release`,
 `claim_attempt`, `claim_complete`, `claim_batch`, `fishing_settle`, `reward_delivery` and
 `activities_projection`, `lifecycle_checkpoint`, `legal_hold_expiry` and
 `legal_hold_retention`. Transaction timing includes `BeginTx` after pool
 acquisition. Fishing settlement returns its connection before publishing events.
+Use `catalog` for model list reads and `catalog_check` for the onboarding
+check that looks for one usable model. Each operation has its own connection
+and transaction timings.
+From v1.6.3, compare reader acquisition and transaction times separately for
+`fishing_rank_single`, `fishing_rank_recent_single` and `fishing_rank_total`.
+`phase.expire.fishing_rank_total` covers the expiry check and any catch-up
+before the total board acquires its ranking snapshot. It overlaps any
+`fishing_cleanup` transactions it triggers.
 Database phases count non-cancellation errors in `failures` and interrupted work
-in `canceled`. HTTP groups retain `server_errors` for server failures. Game-state
-transaction timing retains its existing start after the writer lock and decision
-clock. Background workers use the same observer as requests.
+in `canceled`. Game-state transaction timing starts after the writer lock and
+decision clock. Background workers use the same observer as requests.
+
+HTTP groups count statuses of 500 or higher and handlers that did not return
+normally in `server_errors`. At handler exit, `canceled` counts incoming request
+contexts with an error. It includes the `deadlines` subset whose incoming
+context expired. Child operations can time out independently. When either
+`server_errors` or `canceled` is positive, `canceled_server_errors` counts
+requests in both groups. Its presence, even as zero, indicates that both
+the overlap and incoming deadlines were measured. Overlap alone cannot
+establish which event came first or which status reached the caller. Earlier
+versions did not measure the overlap or incoming HTTP deadlines.
 
 `operation.activities_publish`, `operation.lifecycle_recovery` and
 `operation.lifecycle_retention` cover the complete operation, including waits
@@ -307,6 +442,22 @@ adds up the domain's own batches and pool waits. It excludes other domains'
 turns. Worker checkpoints and legal-hold batches separately measure connection
 acquisition and holding time.
 
+From v1.6.3, each retention domain's `retention` object reports calls in
+the minute in which each batch finished. Divide `limit_sum` by `batches`
+for the average requested batch size. Only valid results contribute to
+`accepted` and `processed`. Processed units can include protected items
+and scans without a deletion. The ledger splits them into newly eligible
+operations (`ledger_due`), earlier operations revisited (`ledger_rechecked`)
+and terminal request rows scanned (`terminal_scanned`).
+
+`budget_misses` includes exhausted retries. `budget_cuts`, `wait_caps`
+and `growth_caps` count actual reductions of the proposed next limit
+after a missed budget, new writer contention or restrained regrowth.
+A cap can limit growth without reducing the size below the previous
+batch. A final batch can complete the domain after earlier batches were
+counted in other minutes. Pool waits and transaction counts have separate
+denominators.
+
 During a backlog, cleanup takes turns across domains and checks for due
 recovery work every 30 seconds between batches. All batches in one cleanup
 pass use the same cutoff. A successful pass schedules the next one six hours
@@ -316,6 +467,24 @@ double the delay up to one hour. For a paused domain, inspect **Alerts**, fix
 the reported consistency problem and resume cleanup there. Marking an alert
 resolved leaves the schedule unchanged. A successful full pass closes the
 open cleanup alert.
+
+From v1.6.3, `operation.risk_minutes` measures risk observation batches
+at completion, including connection waits. Its `risk_minutes.observations`
+is the sum of `direct_updates`, `upserts`, `skipped` and `unconfirmed`.
+Several observations can refer to the same account or storage row.
+`gap_inputs` counts supplied gaps, excluding any added by triggers.
+`unconfirmed_gaps` is the subset without a confirmed outcome.
+
+From v1.6.3, `risk_scan.<kind>.<stage>` measures work inside scan worker
+write transactions for `users`, `user_ips`, `shared_ips` and `client_hits`.
+`next` selects and starts a new group or reads the next client batch.
+A final empty lookup counts as a successful selection. `group` processes a
+batch, including result links and publication. Resuming a pending group
+skips selection. `checkpoint` saves progress or completion and includes
+commit. `risk_scan.expiry` covers the worker's expiry and revoked-access
+cleanup transaction after acquisition. Idle checks add no rows. Compare
+these times with `occupancy.hold.worker.risk_scans` without adding them.
+The hold also covers authorization and other work outside these stages.
 
 Lake operations also expose fixed `phase.<phase>.<operation>` rows for
 request preparation, authorization, configuration, profile reads, rules, encoding, writes,
@@ -419,8 +588,10 @@ own status in the details and do not acquire the site's login/session semantics.
 
 **[Upgrades from schema 64 or earlier reset Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
 
-A fresh installation creates v1.6.2 schema 66 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.6.2
+A fresh v1.6.3 installation creates schema 66 with the `v1.6.2` database marker.
+Stop an existing service and preserve the matching recovery set. When moving
+from v1.6.2, compare the schema, marker, manifest and DDL hash. An exact
+match needs only a change of build. For older sources, explicitly run the v1.6.2
 [standalone upgrader](../scripts/migrations/v1.6.2/README.md) on the matching released database from v1.3.10 through v1.6.1. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 44. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.

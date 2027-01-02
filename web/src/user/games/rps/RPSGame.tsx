@@ -1,6 +1,7 @@
 import { CreditText } from '@shared/components/CreditText';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { DuelDialog } from '../common/duel/Dialog';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { OverlayPortal } from '@shared/components/OverlayPortal';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
@@ -9,7 +10,9 @@ import { GamePrivacyLink } from '../common/GamePrivacyControl';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
-import { useGameCopy } from '../copy';
+import { Trans } from 'react-i18next';
+import { gameCopyKeys, useGameCopy } from '../copy';
+import { RankingText } from '../common/RankingText';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
@@ -21,7 +24,7 @@ import {
 import { creditsToMilli, formatCredits, multiplyCredits } from '../common/strict';
 import { RPS_MODES, type RPSMode, type RPSModeConfig } from '../common/types';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
-import { useAuthoritativeCountdown } from '../common/countdown';
+import { useQueryCountdown } from '../common/countdown';
 import { useGameVisibility } from '../common/visibility';
 import { useGameSound } from '../common/useGameSound';
 import { GameHeader } from '../common/GameHeader';
@@ -46,6 +49,8 @@ import {
 } from './api';
 import { rpsDeviceToken } from './device';
 import { shouldApplyRPSReplacement } from './normalize';
+import { supportsAccountStream } from '@shared/query/accountStream';
+import { useUserSession } from '../../data';
 import { connectRPSStream } from './stream';
 import { GestureArt } from './GestureArt';
 import { ActionControls } from './ActionControls';
@@ -188,6 +193,34 @@ function RPSRules({
       onClose={onClose}
     />
   );
+}
+
+const lobbyTerm = <span className="rps-lobby-term" />;
+
+function LobbyText({
+  name,
+  seconds,
+}: {
+  name:
+    | `rps.mode.${RPSMode}Help`
+    | 'rps.base'
+    | 'rps.entry'
+    | 'rps.queueTime'
+    | 'rps.pendingQueue'
+    | 'rps.pendingQueuePrivacy'
+    | 'rps.queuePayment'
+    | 'rps.cancelQueue';
+  seconds?: number;
+}) {
+  return (
+    <Trans i18nKey={gameCopyKeys[name]} values={{ seconds }} components={{ term: lobbyTerm }} />
+  );
+}
+
+function LobbyModeName({ mode }: { mode: RPSMode }) {
+  const { text } = useGameCopy();
+  const name = text(`rps.mode.${mode}`);
+  return <span className="rps-lobby-term rps-mode-name">{name}</span>;
 }
 
 function queueCommitment(mode: RPSMode, base: string, balance: string): string {
@@ -396,7 +429,8 @@ function Match({
 }) {
   const { text } = useGameCopy();
   const visible = useGameVisibility();
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    rpsKeys.state,
     `${state.sessionID}:${state.phaseSeq}:${state.revision}`,
     state.deadline,
     state.serverNow,
@@ -430,7 +464,13 @@ function Match({
             <StatusBadge
               tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
             >
-              {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+              <span
+                className="rps-stream-label"
+                data-connecting={text('rps.stream.connecting')}
+                data-polling={text('rps.stream.polling')}
+              >
+                <span>{text(`rps.stream.${stream}` as 'rps.stream.connected')}</span>
+              </span>
             </StatusBadge>
             {lease !== 'active' ? (
               <StatusBadge tone={lease === 'lost' || lease === 'stopped' ? 'bad' : 'warn'}>
@@ -569,7 +609,9 @@ function Match({
       <Fold className="rps-economy" title={text('rps.economyDetails')}>
         <dl>
           <div>
-            <dt>{text('rps.base')}</dt>
+            <dt>
+              <LobbyText name="rps.base" />
+            </dt>
             <dd>
               <GameMoney value={state.ruleSnapshot.base} />
             </dd>
@@ -951,7 +993,9 @@ function RPSRankings({ mode }: { readonly mode: RPSMode }) {
   return (
     <section className="rps-leaderboards">
       <div className="rps-board-heading">
-        <h2>{text('rps.leaderboard.title')}</h2>
+        <h2 className="sr-only">
+          <RankingText name={gameCopyKeys['rps.leaderboard.title']} />
+        </h2>
         <div className="rps-board-heading__actions">
           <span>{text(`rps.mode.${mode}`)}</span>
           <button
@@ -1002,10 +1046,14 @@ export function RPSGame() {
   const [selectedMode, setSelectedMode] = useState<RPSMode>('quick');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
+  useRankingDestination(snapshot.isPending || (!maintenance && homeQuery.isPending), {
+    show: setRankingsOpen,
+  });
   const displayedMode = authoritativeMode ?? selectedMode;
   const [tutorialPage, setTutorialPage] = useState(0);
   const [tutorialVisibility, setTutorialVisibility] = useState<'auto' | 'open' | 'closed'>('auto');
   const [tutorialSaveFailed, setTutorialSaveFailed] = useState(false);
+  const queueButton = useRef<HTMLButtonElement>(null);
   const [deathmatchReview, setDeathmatchReview] = useState(false);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [operationState, setOperationState] = useState<'idle' | 'sending' | 'unknown'>('idle');
@@ -1016,11 +1064,15 @@ export function RPSGame() {
     setOperationError(null);
   }
   const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
+  const login = useUserSession(false).data;
+  const account = login?.user.id;
+  const canStream = supportsAccountStream();
   const [stream, setStream] = useState<
     'connecting' | 'connected' | 'disconnected' | 'gap' | 'polling'
-  >(typeof EventSource === 'undefined' ? 'polling' : 'connecting');
+  >(canStream && account ? 'connecting' : 'polling');
   const [phaseEmphasis, setPhaseEmphasis] = useState<string | null>(null);
   const streamPhase = useRef<'opening' | 'live' | 'gap'>('opening');
+  const transport = useRef({ healthy: false });
   const [ackStatus, setAckStatus] = useState<{
     readonly sessionID: string;
     readonly value: 'sending' | 'failed';
@@ -1106,22 +1158,28 @@ export function RPSGame() {
     (home?.kind === 'queue' && !maintenance),
   );
   useEffect(() => {
-    if (!streamEnabled || typeof EventSource === 'undefined') return undefined;
+    transport.current = { healthy: false };
+    if (!streamEnabled || !canStream || !account) return undefined;
     return connectRPSStream({
+      account,
       onConnection: (state) => {
-        // A newly opened transport has not delivered its first snapshot yet.
+        // A valid replay or stable heartbeat proves transport health only.
+        // Later heartbeats on this connection must not invalidate a slow read.
+        if (state === 'connected' && transport.current.healthy) return;
+        transport.current = { healthy: state === 'connected' };
         if (state !== 'connected') {
           if (streamPhase.current !== 'gap') streamPhase.current = 'opening';
           setStream(state);
         }
       },
       onResync: (reason) => {
+        transport.current = { healthy: false };
         if (reason !== 'disconnect') streamPhase.current = 'gap';
         setPhaseEmphasis(null);
         setStream(reason === 'gap' || reason === 'malformed' ? 'gap' : 'disconnected');
         reconcile();
       },
-      onReplace: (next, isDelta) => {
+      onReplace: (next, isDelta, occurredAt) => {
         if (next.kind === 'queue' && next.queue.id === cancelledQueue.current) return;
         if (
           acked.current &&
@@ -1132,12 +1190,21 @@ export function RPSGame() {
         // A normal Last-Event-ID replay can start with a complete projection
         // in a delta. A declared gap needs a fresh full state before replay.
         if (isDelta && streamPhase.current === 'gap') return;
+        // An older idle snapshot must not remove the current queue's
+        // revision and clock guard before its earlier entries replay.
+        if (next.kind === 'idle') {
+          const current = queryClient.getQueryData<RPSHomeState>(rpsKeys.state);
+          if (current?.kind === 'queue' && occurredAt < current.queue.serverNow) {
+            setStream((state) => (state === 'connected' ? 'polling' : state));
+            return;
+          }
+        }
         if (!replaceHome(next, isDelta && streamPhase.current === 'live')) return;
         if (!isDelta) streamPhase.current = 'live';
         setStream('connected');
       },
     });
-  }, [replaceHome, reconcile, streamEnabled]);
+  }, [account, login?.mfaSession, canStream, queryClient, replaceHome, reconcile, streamEnabled]);
   useEffect(() => {
     if (
       !streamEnabled ||
@@ -1147,14 +1214,17 @@ export function RPSGame() {
       return;
     let stopped = false;
     const poll = async () => {
-      const previous = queryClient.getQueryData<RPSHomeState>(rpsKeys.state);
+      const previous = queryClient.getQueryState<RPSHomeState>(rpsKeys.state);
+      if (previous && previous.fetchStatus !== 'idle') return;
+      const started = transport.current;
       const refreshed = await refetchHome({ cancelRefetch: false });
-      if (stopped) return;
-      // A stale response keeps the previous object. Only a fresh full state can clear a gap.
+      if (stopped || started !== transport.current) return;
+      // Replayed data can predate the disconnect read. Only a new full state
+      // from this connection's lifetime can end polling without a replacement.
       if (refreshed.isError) setStream('disconnected');
-      else if (refreshed.data !== previous) {
+      else if (refreshed.data && refreshed.data !== previous?.data) {
         streamPhase.current = 'opening';
-        setStream('polling');
+        setStream(started.healthy ? 'connected' : 'polling');
       }
     };
     const timer = window.setInterval(() => void poll(), 1_250);
@@ -1311,7 +1381,8 @@ export function RPSGame() {
     }
   };
   const queue = home?.kind === 'queue' ? home.queue : null;
-  const queueRemaining = useAuthoritativeCountdown(
+  const queueRemaining = useQueryCountdown(
+    rpsKeys.state,
     queue ? `${queue.id}:${queue.revision}` : 'none',
     queue?.deadline ?? null,
     queue?.serverNow ?? 0,
@@ -1370,19 +1441,19 @@ export function RPSGame() {
   const continuing = session || showPendingResult || home?.kind === 'queue';
   if (snapshot.isPending && !continuing)
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !maintenance && !snapshot.data && !continuing)
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (
     (!snapshot.data || maintenance) &&
@@ -1391,16 +1462,16 @@ export function RPSGame() {
     (maintenance || home?.kind !== 'queue')
   )
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
   return (
-    <main className={`game-page rps-page${session ? ' is-playing' : ''}`}>
+    <div className={`game-page rps-page${session ? ' is-playing' : ''}`}>
       <GameHeader
         wallets={snapshot.data}
         game="rps"
@@ -1466,21 +1537,22 @@ export function RPSGame() {
       ) : null}
       {queue ? (
         <Card className="rps-queue">
-          <h2>{text('rps.pendingQueue')}</h2>
-          <p>{text('rps.pendingQueuePrivacy')}</p>
+          <h2>
+            <LobbyText name="rps.pendingQueue" />
+          </h2>
+          <p>
+            <LobbyText name="rps.pendingQueuePrivacy" />
+          </p>
           {queue.payment ? (
             <div>
-              <p>{text('rps.queuePayment')}</p>
+              <p>
+                <LobbyText name="rps.queuePayment" />
+              </p>
               <GamePayment payment={queue.payment} />
             </div>
           ) : null}
-          <StatusBadge
-            tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
-          >
-            {text(`rps.stream.${stream}` as 'rps.stream.connected')}
-          </StatusBadge>
-          <p>
-            {text(`rps.mode.${queue.mode}`)} · {queueRemaining ?? 0}s
+          <p className="rps-queue-time">
+            <LobbyModeName mode={queue.mode} /> <strong>{queueRemaining ?? 0}s</strong>
           </p>
           <button
             type="button"
@@ -1495,8 +1567,16 @@ export function RPSGame() {
               })
             }
           >
-            {text('rps.cancelQueue')}
+            <span>
+              <LobbyText name="rps.cancelQueue" />
+            </span>
           </button>
+          {/* A reconnect notice can change height while the user is leaving. */}
+          <StatusBadge
+            tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
+          >
+            {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+          </StatusBadge>
         </Card>
       ) : null}
       {session ? (
@@ -1533,17 +1613,29 @@ export function RPSGame() {
                   onClick={() => setSelectedMode(mode)}
                 >
                   <GameHero kind="rps" />
-                  <strong>{text(`rps.mode.${mode}`)}</strong>
-                  <span>{text(`rps.mode.${mode}Help`)}</span>
+                  <strong>
+                    <LobbyModeName mode={mode} />
+                  </strong>
+                  <span>
+                    <LobbyText name={`rps.mode.${mode}Help`} />
+                  </span>
                   {config ? (
                     <>
                       <span>
-                        {text('rps.base')}: <GameMoney value={config.base} />
+                        <span>
+                          <LobbyText name="rps.base" />:
+                        </span>{' '}
+                        <GameMoney wrapThousands value={config.base} />
                       </span>
                       <span>
-                        {text('rps.entry')}: <GameMoney value={commitment!} />
+                        <span>
+                          <LobbyText name="rps.entry" />:
+                        </span>{' '}
+                        <GameMoney wrapThousands value={commitment!} />
                       </span>
-                      <span>{text('rps.queueTime', { seconds: config.queueSeconds })}</span>
+                      <span>
+                        <LobbyText name="rps.queueTime" seconds={config.queueSeconds} />
+                      </span>
                     </>
                   ) : null}
                   <StatusBadge tone={open ? 'ok' : 'bad'}>
@@ -1566,6 +1658,7 @@ export function RPSGame() {
           <GameActionBar
             cost={
               <GameMoney
+                wrapThousands
                 value={
                   selectedConfig && available
                     ? queueCommitment(displayedMode, selectedConfig.base, available.total)
@@ -1577,6 +1670,7 @@ export function RPSGame() {
             <button
               type="button"
               className="nb-btn nb-btn--primary"
+              ref={queueButton}
               disabled={!canQueue || operationState !== 'idle'}
               onClick={() => {
                 if (displayedMode === 'deathmatch') setDeathmatchReview(true);
@@ -1590,30 +1684,50 @@ export function RPSGame() {
                   });
               }}
             >
-              {text('rps.queue', { mode: text(`rps.mode.${displayedMode}`) })}
+              <span>
+                <Trans
+                  i18nKey={gameCopyKeys['rps.queue']}
+                  components={{
+                    term: lobbyTerm,
+                    mode: <LobbyModeName mode={displayedMode} />,
+                  }}
+                />
+              </span>
             </button>
           </GameActionBar>
         </Card>
       ) : null}
       {snapshot.data && home?.kind !== 'pending_result' ? (
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <Fold
-            title={text('rps.leaderboard.title')}
+            title={<RankingText name={gameCopyKeys['rps.leaderboard.title']} />}
             open={rankingsOpen}
             onOpenChange={setRankingsOpen}
             lazy
           >
             <RPSRankings mode={displayedMode} />
           </Fold>
-          <GamePrivacyLink />
+          <GamePrivacyLink pending={homeQuery.isPending} />
         </div>
       ) : null}
       <ConfirmDialog
         open={deathmatchReview && home?.kind === 'idle' && operationState !== 'unknown'}
-        title={text('rps.mode.deathmatch')}
-        description={text('rps.deathmatchReview')}
-        confirmLabel={text('rps.deathmatchConfirm')}
-        cancelLabel={text('linklink.keep')}
+        triggerRef={queueButton}
+        title={<LobbyModeName mode="deathmatch" />}
+        description={
+          <Trans
+            i18nKey={gameCopyKeys['rps.deathmatchReview']}
+            components={{ term: lobbyTerm, mode: <LobbyModeName mode="deathmatch" /> }}
+          />
+        }
+        confirmLabel={
+          <span className="rps-confirm-action">
+            <Trans
+              i18nKey={gameCopyKeys['rps.deathmatchConfirm']}
+              components={{ term: lobbyTerm, mode: <LobbyModeName mode="deathmatch" /> }}
+            />
+          </span>
+        }
         danger
         confirmDisabled={!canQueueDeathmatch || operationState !== 'idle'}
         onCancel={() => setDeathmatchReview(false)}
@@ -1630,7 +1744,10 @@ export function RPSGame() {
         {available ? <GamePayment payment={available} /> : null}
         {deathmatchCommitment ? (
           <p>
-            <strong>{text('rps.entry')}:</strong> <GameMoney value={deathmatchCommitment} />
+            <strong>
+              <LobbyText name="rps.entry" />:
+            </strong>{' '}
+            <GameMoney wrapThousands value={deathmatchCommitment} />
           </p>
         ) : null}
       </ConfirmDialog>
@@ -1667,6 +1784,6 @@ export function RPSGame() {
         <ErrorState error={operationError} onRetry={reconcile} />
       ) : null}
       {rulesDialog}
-    </main>
+    </div>
   );
 }

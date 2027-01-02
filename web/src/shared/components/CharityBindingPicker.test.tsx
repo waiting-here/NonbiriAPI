@@ -246,6 +246,48 @@ describe('CharityBindingPicker numbered source flow', () => {
     expect(modelCheckbox('model-b')).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /model-a/ })).not.toBeChecked();
   });
+  it('drops an invisible filter when the last selection leaves through the candidate list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(sourcePage([candidate(), candidate({ modelID: 'model-b' })]))),
+    );
+    const view = await renderWithProviders(
+      <PickerHarness fixedKey={normalizeKeySummary(key(), 0)} />,
+      { station: 'admin' },
+    );
+    authorize(view.queryClient);
+    const first = await screen.findByRole('checkbox', { name: 'model-a' });
+    const second = screen.getByRole('checkbox', { name: 'model-b' });
+    const search = () => screen.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    await view.user.click(first);
+    await view.user.type(search(), 'model-a');
+    await view.user.click(first);
+    expect(screen.queryByRole('searchbox', { name: 'Search selected upstream IDs' })).toBeNull();
+    await view.user.click(second);
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Remove selected model-b' })).toBeVisible();
+    await view.user.type(search(), 'model-b');
+    const actions = () => screen.getByRole('group', { name: 'Model selection on this page' });
+    const clear = screen.getByRole('button', { name: 'Clear this page' });
+    clear.focus();
+    await view.user.keyboard('{Enter}');
+    expect(actions()).toHaveFocus();
+    expect(clear).toBeDisabled();
+    await view.user.tab();
+    expect(screen.getByRole('button', { name: 'Select this page (2)' })).toHaveFocus();
+    await view.user.keyboard(' ');
+    expect(actions()).toHaveFocus();
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    await view.user.tab();
+    expect(clear).toHaveFocus();
+    await view.user.click(clear);
+    expect(actions()).toHaveFocus();
+    await view.user.click(first);
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Remove selected model-a' })).toBeVisible();
+  });
+
   it('keeps 144 fixed-key selections across candidate pages and searches and renders only each page', async () => {
     const catalog = Array.from({ length: 144 }, (_, index) =>
       candidate({ modelID: `provider/model-${String(index).padStart(3, '0')}-2026-10` }),
@@ -281,32 +323,49 @@ describe('CharityBindingPicker numbered source flow', () => {
       { station: 'admin' },
     );
     authorize(view.queryClient);
-    await screen.findByRole('checkbox', { name: /provider\/model-000/ });
+    const firstCandidate = async () => {
+      const list = await screen.findByRole('region', { name: '3 · Choose models' });
+      const name = catalog[0].upstream_model_id;
+      const label = (await within(list).findByText(name)).closest('label');
+      expect(label).not.toBeNull();
+      return within(label!).getByRole('checkbox', { name });
+    };
+    await firstCandidate();
     const candidatePager = () => screen.getAllByRole('navigation', { name: 'Pagination' })[0];
     await view.user.selectOptions(within(candidatePager()).getByRole('combobox'), '100');
-    await screen.findByRole('button', { name: 'Select this page (100)' });
+    const firstPage = await screen.findByRole('button', { name: 'Select this page (100)' });
     expect(screen.getAllByRole('checkbox', { name: /provider\/model-/ })).toHaveLength(100);
-    await view.user.click(screen.getByRole('button', { name: 'Select this page (100)' }));
+    await view.user.click(firstPage);
     await view.user.click(within(candidatePager()).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('button', { name: 'Select this page (44)' });
-    await view.user.click(screen.getByRole('button', { name: 'Select this page (44)' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Select this page (44)' }));
     expect(screen.getByRole('heading', { name: 'Selected connections (144)' })).toBeVisible();
     expect(screen.getAllByRole('checkbox', { name: /provider\/model-/ })).toHaveLength(44);
     await view.user.click(within(candidatePager()).getByRole('button', { name: 'Previous' }));
-    expect(await screen.findByRole('checkbox', { name: /provider\/model-000/ })).toBeChecked();
-    await view.user.click(screen.getByRole('searchbox', { name: 'Search selected upstream IDs' }));
+    expect(await firstCandidate()).toBeChecked();
+    const selected = within(screen.getByRole('region', { name: 'Selected models' }));
+    const search = selected.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    await view.user.click(search);
     await view.user.paste('model-143');
     await view.user.click(
-      screen.getByRole('button', { name: 'Remove selected provider/model-143-2026-10' }),
+      selected.getByRole('button', { name: 'Remove selected provider/model-143-2026-10' }),
     );
-    expect(screen.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
-    expect(screen.getByRole('searchbox', { name: 'Search selected upstream IDs' })).toHaveFocus();
-    await view.user.click(screen.getByRole('button', { name: 'Clear all selections' }));
-    expect(screen.getByRole('heading', { name: 'Selected connections (0)' })).toBeVisible();
+    expect(selected.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
+    expect(search).toHaveFocus();
+    expect(selected.getByText('No selected connections match')).toBeVisible();
+    await view.user.click(selected.getByRole('button', { name: 'Show all selected' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(
+      selected.getByRole('button', { name: 'Remove selected provider/model-000-2026-10' }),
+    ).toBeVisible();
+    expect(selected.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
+    await view.user.click(selected.getByRole('button', { name: 'Clear all selections' }));
+    const empty = selected.getByRole('heading', { name: 'Selected connections (0)' });
+    expect(empty).toBeVisible();
     expect(
       screen.queryByRole('searchbox', { name: 'Search selected upstream IDs' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Selected connections (0)' })).toHaveFocus();
+    expect(empty).toHaveFocus();
     expect(requests.every((url) => url.pathname.endsWith('/binding-candidates'))).toBe(true);
   });
 
@@ -835,6 +894,38 @@ function discoveryEvidence(state: 'checking' | 'succeeded' | 'failed') {
 }
 
 describe('CharityBindingPicker key shortcuts', () => {
+  it.each([
+    ['available', false, true],
+    ['pending', undefined, true],
+    ['expired', true, false],
+    ['ended', true, false],
+  ] as const)(
+    'uses key lifecycle for discovery on a fixed %s key',
+    async (charityState, canManage, enabled) => {
+      const raw = {
+        ...key({ charityState }),
+        ended_reason: charityState === 'ended' ? 'withdrawn' : null,
+      };
+      const fixedKey = normalizeKeySummary(
+        canManage === undefined ? raw : { ...raw, can_manage: canManage },
+        0,
+      );
+      const calls = vi.fn<typeof fetch>(async () => jsonResponse(sourcePage([])));
+      vi.stubGlobal('fetch', calls);
+      const view = await renderWithProviders(<PickerHarness fixedKey={fixedKey} />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      authorize(view.queryClient);
+      const action = await screen.findByRole('button', { name: 'Fetch model list again' });
+      if (enabled) expect(action).toBeEnabled();
+      else expect(action).toBeDisabled();
+      expect(calls.mock.calls.some(([input]) => String(input).includes('/models/refresh'))).toBe(
+        false,
+      );
+    },
+  );
+
   it('starts discovery for the selected key, prevents duplicate sends, and updates candidates after completion', async () => {
     const completed = deferred<Response>();
     let modelID = 'model-before';
@@ -885,20 +976,20 @@ describe('CharityBindingPicker key shortcuts', () => {
   });
 
   it('keeps a failed upstream check recoverable and starts a new check on retry', async () => {
-    let attempts = 0;
+    const submissions: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(async (input) => {
+      vi.fn<typeof fetch>(async (input, init) => {
         const url = new URL(String(input), 'https://example.test');
         if (url.pathname.endsWith('/models/refresh')) {
-          attempts++;
+          submissions.push(new Headers(init?.headers).get('Idempotency-Key'));
           return jsonResponse({
             operation_id: 'op_' + 'A'.repeat(22),
             evidence: discoveryEvidence('checking'),
           });
         }
         if (url.pathname.endsWith('/models/discovery'))
-          return jsonResponse(discoveryEvidence(attempts === 1 ? 'failed' : 'succeeded'));
+          return jsonResponse(discoveryEvidence(submissions.length === 1 ? 'failed' : 'succeeded'));
         if (url.pathname === '/admin/api/donation-sources')
           return jsonResponse(sourcePage([source()]));
         if (url.pathname.endsWith('/keys')) return jsonResponse(sourcePage([key()]));
@@ -914,11 +1005,15 @@ describe('CharityBindingPicker key shortcuts', () => {
     await screen.findByRole('checkbox', { name: /model-a/ });
     const refresh = screen.getByRole('button', { name: 'Fetch model list again' });
     await view.user.click(refresh);
-    await screen.findByText('0 succeeded · 1 failed · 0 skipped');
+    expect(await screen.findByText(/permission to list models/i)).toBeVisible();
+    expect(submissions).toHaveLength(1);
     await waitFor(() => expect(refresh).toBeEnabled());
     await view.user.click(refresh);
-    await screen.findByText('1 succeeded · 0 failed · 0 skipped');
-    expect(attempts).toBe(2);
+    expect(await screen.findByText(/Models fetched \(1\)/)).toBeVisible();
+    expect(screen.queryByText(/permission to list models/i)).toBeNull();
+    expect(submissions).toHaveLength(2);
+    for (const id of submissions) expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(submissions[1]).not.toBe(submissions[0]);
   });
 
   it('stops the previous control when switching keys and ignores its late forbidden response', async () => {

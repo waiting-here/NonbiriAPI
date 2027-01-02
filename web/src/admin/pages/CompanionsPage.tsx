@@ -99,7 +99,7 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
   return (
     <Panel>
       <PanelBody>
-        <div className="nb-stack">
+        <div className="nb-stack companion-admin-program">
           <DraftLeaveGuard dirty={pending || (unknown && !!state.error)} />
           {state.error && (
             <ErrorState

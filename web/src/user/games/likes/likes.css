@@ -63,7 +63,8 @@
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
 }
-.likes-game button:hover:not(:disabled):not(.likes-primary):not(.likes-info):not(.likes-harness-badge) {
+.likes-game
+  button:hover:not(:disabled):not(.likes-primary):not(.likes-info):not(.likes-harness-badge) {
   border-color: var(--l-line-strong, var(--nb-color-border-strong));
   background: var(--l-raised, var(--nb-color-surface-muted));
 }
@@ -120,11 +121,18 @@
   box-shadow: none;
 }
 
+.likes-game:has(> .likes-loadout) {
+  container: likes-lobby / inline-size;
+  width: 100%;
+  padding-inline: min(3%, clamp(0.8rem, 2vw, 1.5rem));
+}
+
 /* Command readiness entry strip */
 .likes-entry-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
-  padding: 0.85rem 1rem;
+  padding: 0.85rem min(4%, 1rem);
   margin-block: var(--nb-space-2) var(--nb-space-3);
   border: 1px solid var(--l-line-strong, var(--nb-color-border-strong));
   border-radius: var(--nb-radius-md);
@@ -135,6 +143,8 @@
 .likes-entry-bar__summary {
   margin: 0;
   font-size: var(--nb-font-size-sm);
+  word-break: keep-all;
+  text-wrap: pretty;
 }
 .likes-entry-bar__summary strong {
   color: var(--l-cyan);
@@ -187,7 +197,57 @@
   margin: 0.5rem 0;
 }
 
+@container likes-lobby (width < 22rem) {
+  .likes-game .likes-loadout-step > .nb-fold__body,
+  .likes-game .likes-loadout-step > summary {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-game .likes-loadout-step > summary {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .likes-game .likes-loadout-step > summary > :is(strong, span) {
+    word-break: keep-all;
+  }
+  .likes-game > .nb-btn,
+  .likes-tutorial-invite .duel-actions button,
+  .likes-game .likes-modes > button {
+    max-width: 100%;
+    white-space: normal;
+    padding-inline: min(4%, 0.65rem);
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  .likes-tutorial-invite .nb-note {
+    padding-inline: 3%;
+    gap: 0.4rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-tutorial-invite .nb-note__icon {
+    display: none;
+  }
+}
+@container likes-lobby (width < 14rem) {
+  .likes-game .likes-heading h1 {
+    font-size: var(--nb-font-size-lg);
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+  .likes-game .likes-heading h1:lang(en) {
+    font-size: min(var(--nb-font-size-lg), 27px);
+  }
+}
+
 /* 4-step loadout panels */
+.likes-loadout {
+  container: likes-loadout / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+.likes-loadout-step > .nb-fold__body {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (width >= 40rem) {
   .likes-step-panel {
     padding: 0.9rem 1rem;
@@ -209,16 +269,17 @@
   font-size: var(--nb-font-size-xs);
   font-variant-numeric: tabular-nums;
 }
-.likes-preset-picker {
-  flex-direction: row !important;
+.likes-game .likes-preset-picker {
+  flex-direction: row;
   align-items: center;
-  gap: 0.5rem !important;
+  gap: 0.5rem;
+  max-width: 100%;
+  flex-wrap: wrap;
   font-size: var(--nb-font-size-xs);
   color: var(--l-muted);
 }
-.likes-preset-picker select {
-  width: auto;
-  min-width: 10rem;
+.likes-preset-picker .nb-wrapping-select {
+  width: min(100%, 10rem);
 }
 .likes-step-help {
   margin: 0.25rem 0 0.65rem;
@@ -240,9 +301,12 @@
   height: 100%;
   object-fit: contain;
 }
-.likes-role-grid {
+.likes-role-grid,
+.likes-harness-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+.likes-role-grid {
   gap: 0.85rem;
   margin-top: 0.5rem;
 }
@@ -257,6 +321,7 @@
 }
 .likes-role-option > .likes-art {
   width: 100%;
+  max-height: min(11rem, 45dvh);
   border: 1px solid color-mix(in srgb, var(--l-line) 75%, transparent);
 }
 .likes-role-option > strong {
@@ -277,8 +342,6 @@
 }
 
 .likes-harness-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 0.7rem;
 }
 .likes-harness-option {
@@ -294,7 +357,7 @@
   justify-content: center;
   gap: 0.35rem;
   width: 100%;
-  padding: 0.75rem 0.45rem 2.6rem;
+  padding: 0.75rem 0.45rem max(44px, 2.6rem);
   border-radius: var(--nb-radius-md);
 }
 .likes-harness-option .likes-art {
@@ -318,7 +381,19 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
 }
+.likes-loadout .likes-info,
+.likes-plan-editor .likes-skill-option > .likes-info {
+  display: grid;
+  place-items: center;
+  width: max(44px, 1.5rem);
+  height: max(44px, 1.5rem);
+  padding: 0;
+}
+.likes-loadout .likes-skill-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(8.25rem, 47%, 16rem)), 1fr));
+}
 .likes-skill-option {
+  container: likes-skill / inline-size;
   position: relative;
   display: flex;
   border: 1px solid var(--l-line);
@@ -389,7 +464,7 @@
 
 .likes-modes {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.75rem;
   margin: 0.25rem 0;
 }
@@ -402,9 +477,21 @@
   padding: 0.85rem 1rem;
   border-radius: var(--nb-radius-md);
 }
-.likes-modes span {
+.likes-modes > button > span {
   color: var(--l-muted);
   font-size: var(--nb-font-size-xs);
+}
+.likes-modes > button > small {
+  min-width: 0;
+  max-width: 100%;
+}
+@container likes-lobby (width < 6rem) {
+  .likes-modes strong:lang(en) {
+    font-size: min(1rem, 19px);
+  }
+  .likes-modes small {
+    font-size: min(var(--nb-font-size-xs), 20px);
+  }
 }
 
 .likes-custom-presets {
@@ -416,11 +503,13 @@
   gap: 0.65rem;
 }
 .likes-custom-preset {
+  container: likes-preset / inline-size;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
   justify-content: space-between;
-  padding: 0.75rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-md);
   background: var(--l-raised);
@@ -477,17 +566,97 @@
 
 /* Battle phase & tactical arena */
 .likes-phase {
-  position: sticky;
-  top: 0;
+  flex-wrap: wrap;
   z-index: 5;
   display: flex;
   align-items: center;
   gap: 0.65rem;
   background: var(--l-panel);
   border-block: 1px solid var(--l-line);
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem min(4%, 0.75rem);
   margin: 0.75rem 0;
   font-size: 0.9rem;
+}
+.likes-phase > *,
+.likes-phase-info > *,
+.likes-compact-scores > * {
+  min-width: 0;
+  max-width: 100%;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.likes-phase .likes-compact-scores {
+  flex-wrap: wrap;
+  gap: 0.25rem min(4%, 1.25rem);
+}
+.likes-game > .likes-phase[data-pinned] {
+  position: sticky;
+  top: var(--nb-header-height, 0px);
+}
+.likes-plan-editor .likes-plan-confirm[data-pinned] {
+  position: sticky;
+  top: calc(var(--nb-header-height, 0px) + var(--likes-phase-height, 0px));
+}
+.likes-game > .likes-arena :is(button, summary),
+.likes-game:has(> .likes-phase) .likes-plan-editor :is(button, input, select) {
+  scroll-margin-block-start: var(--likes-phase-height, 0px);
+}
+.likes-game:has(> .likes-phase)
+  .likes-plan-editor
+  > :not(.likes-plan-confirm)
+  :is(button, input, select) {
+  scroll-margin-block-start: calc(var(--likes-phase-height, 0px) + var(--likes-plan-height, 0px));
+}
+.likes-plan-editor .likes-skill-option button > strong {
+  scroll-margin-block-start: calc(
+    var(--likes-phase-height, 0px) + var(--likes-plan-height, 0px) + 0.4rem
+  );
+}
+.likes-phase-info {
+  display: contents;
+}
+.likes-phase-info > :is(button, .likes-compact-scores) {
+  order: 1;
+}
+.likes-phase[data-short] {
+  display: contents;
+}
+.likes-phase[data-short] .likes-phase-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+}
+.likes-phase[data-short] > .likes-clock {
+  display: block;
+  background: var(--l-panel);
+  border-block: 1px solid var(--l-line-strong);
+  padding: 0.12rem 0.5rem;
+  text-align: center;
+  margin-block: 0.35rem;
+  font-size: 1rem;
+}
+.likes-phase[data-short][data-pinned] > .likes-clock {
+  position: sticky;
+  top: var(--nb-header-height, 0px);
+  z-index: 5;
+}
+.likes-phase[data-short] .likes-compact-scores {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.2rem 0.35rem;
+  padding-inline-start: 0;
+  border: 0;
+}
+.likes-phase[data-short] .likes-compact-scores strong {
+  font-size: 0.85rem;
+}
+.likes-phase[data-short] > .is-urgent {
+  outline: 2px solid var(--nb-color-danger);
+  outline-offset: -2px;
 }
 .likes-phase > strong:nth-last-of-type(1) {
   margin-left: auto;
@@ -502,7 +671,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  padding: 0.5rem 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.5rem min(3%, 0.85rem);
   margin-bottom: 0.6rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-md);
@@ -519,6 +689,8 @@
   gap: 0.15rem;
   font-size: 0.85rem;
   font-weight: 700;
+  min-width: 0;
+  text-align: center;
 }
 .likes-matched small {
   font-size: 0.72rem;
@@ -530,6 +702,7 @@
   border-radius: var(--nb-radius-card);
   overflow: hidden;
   background: var(--l-panel);
+  container: likes-arena / inline-size;
 }
 .likes-battery {
   padding: 0.7rem 1rem;
@@ -546,6 +719,7 @@
   font-size: 0.78rem;
   font-weight: var(--nb-font-weight-bold);
   letter-spacing: 0.05em;
+  flex-wrap: wrap;
 }
 .likes-battery-heading > strong {
   color: var(--l-pink);
@@ -559,6 +733,7 @@
   min-width: 0;
   padding: 0.85rem 1rem;
   position: relative;
+  container: likes-player / inline-size;
 }
 .likes-player + article {
   border-left: 1px solid var(--l-line);
@@ -570,6 +745,8 @@
   gap: 0.5rem;
   font-size: 0.82rem;
   min-height: 2.1rem;
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
 }
 .likes-player .duel-profile {
   min-width: 0;
@@ -584,7 +761,8 @@
   color: var(--l-muted);
   font-size: 0.7rem;
   font-weight: var(--nb-font-weight-semibold);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
 }
 .likes-lock.is-locked {
   border-color: var(--l-cyan);
@@ -605,7 +783,11 @@
   margin-block: 0.35rem;
   border-radius: var(--nb-radius-md);
   background:
-    radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--strike, var(--l-cyan)) 14%, transparent), transparent 68%),
+    radial-gradient(
+      ellipse at 50% 80%,
+      color-mix(in srgb, var(--strike, var(--l-cyan)) 14%, transparent),
+      transparent 68%
+    ),
     color-mix(in srgb, var(--l-bg) 42%, transparent);
 }
 .likes-passives > summary {
@@ -618,6 +800,8 @@
   width: 110px;
   flex-shrink: 0;
   background: none;
+  max-width: 100%;
+  max-height: 100%;
 }
 .likes-chibi img {
   object-fit: contain;
@@ -630,21 +814,26 @@
   align-items: flex-start;
   position: relative;
   z-index: 1;
+  max-width: 100%;
+  min-width: 0;
 }
 .likes-character-label > strong {
   letter-spacing: 0.02em;
   font-size: 1rem;
+  text-wrap: balance;
 }
 .likes-game .likes-harness-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.16rem 0.45rem;
+  padding: 0.16rem 0.35rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-pill);
   background: var(--l-panel);
   font-size: 0.7rem;
-  min-height: 32px;
+  min-height: 36px;
+  max-width: 100%;
+  justify-content: center;
 }
 .likes-harness-badge .likes-art {
   width: 1.35rem;
@@ -673,6 +862,7 @@
 .likes-cast .likes-art {
   height: 80%;
   border: 1px solid var(--l-cyan);
+  width: 100%;
 }
 .likes-cast > strong,
 .likes-cast > small {
@@ -746,15 +936,19 @@
   align-items: baseline;
   font-size: 0.75rem;
   margin-bottom: 0.22rem;
+  flex-wrap: wrap;
 }
 .likes-meter-label > span {
   color: var(--l-muted, var(--nb-color-text-muted));
   font-weight: var(--nb-font-weight-medium);
+  word-break: keep-all;
+  text-wrap: balance;
 }
 .likes-meter-label > strong {
   font-size: 1.02rem;
   white-space: normal;
   text-align: right;
+  margin-inline-start: auto;
 }
 .likes-meter--likes .likes-meter-label > strong {
   font-size: 1.2rem;
@@ -796,6 +990,7 @@
   font-size: 0.66rem;
   margin-top: 0.2rem;
   color: var(--l-muted, var(--nb-color-text-muted));
+  flex-wrap: wrap;
 }
 .likes-meter-change > strong {
   color: var(--meter);
@@ -917,12 +1112,15 @@
   border: 1px solid var(--l-line-strong);
   border-radius: var(--nb-radius-card);
   background: var(--l-panel);
-  padding: 1rem;
+  container: likes-plan / inline-size;
+  min-width: 0;
+  padding: 1rem min(4%, 1rem);
 }
 .likes-tabs {
   display: flex;
   gap: 0.5rem;
   margin-block: 0.75rem 1rem;
+  flex-wrap: wrap;
 }
 .likes-tabs > button {
   border-radius: var(--nb-radius-pill);
@@ -954,8 +1152,6 @@
   background: color-mix(in srgb, var(--l-pink) 12%, var(--l-panel));
 }
 .likes-plan-confirm {
-  position: sticky;
-  top: 4.5rem;
   margin-bottom: 1rem;
   z-index: 4;
   box-shadow: 0 6px 20px rgb(5 12 24 / 0.28);
@@ -964,9 +1160,6 @@
   display: none;
 }
 @media (width < 40rem) {
-  .likes-phase {
-    flex-wrap: wrap;
-  }
   .likes-compact-scores {
     display: flex;
     width: 100%;
@@ -979,13 +1172,10 @@
     color: var(--l-cyan);
     font-variant-numeric: tabular-nums;
   }
-  .likes-plan-confirm {
-    top: 7rem;
-  }
 }
 .likes-plan-confirm .likes-plan-summary {
   flex: 1;
-  min-width: 130px;
+  min-width: min(100%, 130px);
 }
 .likes-choice-options {
   display: grid;
@@ -1017,7 +1207,7 @@
 }
 .likes-shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: 0.7rem;
 }
 .likes-shop-grid > div {
@@ -1087,16 +1277,6 @@
 .likes-glossary {
   width: min(66rem, calc(100vw - 1rem));
 }
-.likes-glossary-grid {
-  display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  gap: 1.5rem;
-}
-.likes-glossary-grid > nav label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
 .likes-glossary-nav {
   max-height: 55vh;
   overflow: auto;
@@ -1109,10 +1289,6 @@
   text-align: left;
   font-size: 0.8rem;
   flex-shrink: 0;
-}
-.likes-glossary-grid article {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .likes-glossary dl > div {
   margin-bottom: 1rem;
@@ -1134,6 +1310,13 @@
 .likes-harness-art {
   width: 4rem;
 }
+/* Only the clock and return action stay above the log as it scrolls. */
+.likes-log-dialog {
+  scroll-padding-block-start: 3.5rem;
+}
+.likes-log-dialog > header {
+  position: static;
+}
 .likes-log-return {
   position: sticky;
   top: 0;
@@ -1141,10 +1324,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.4rem;
   background: var(--nb-color-surface);
-  padding: 0.6rem 0;
+  padding: 0.25rem 0;
   border-bottom: 1px solid var(--nb-color-border);
+}
+.likes-log-return > strong {
+  flex: none;
+  white-space: nowrap;
+  margin-inline-end: auto;
+  font-variant-numeric: tabular-nums;
+}
+.likes-log-return button {
+  min-width: 0;
+  padding-inline: min(3%, 0.85rem);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .likes-round-log,
 .likes-frame-changes {
@@ -1152,7 +1348,13 @@
 }
 .likes-round-log {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.55rem;
+  overflow-wrap: anywhere;
+}
+.likes-round-log :is(summary, dt, dd, h4, .likes-tag, li) {
+  word-break: keep-all;
+  text-wrap: pretty;
 }
 .likes-frame-changes {
   display: grid;
@@ -1162,6 +1364,33 @@
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
+}
+.likes-frame-changes ul,
+.likes-round-log ol {
+  padding-inline-start: min(1.6rem, 12%);
+}
+@container duel-dialog (width < 35rem) {
+  .likes-frame-changes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container duel-dialog (width < 26rem) {
+  /* The full reminder remains in the first paragraph of the log. */
+  .likes-log-return:has(> strong) > span {
+    display: none;
+  }
+  .likes-log-return button {
+    padding-block: 0.1rem;
+  }
+  .likes-round-log :is(.likes-event, .likes-frame-changes) {
+    padding-inline: min(0.5rem, 3%);
+  }
+  .likes-round-log .likes-event-data > div {
+    padding-inline: min(3%, 0.5rem);
+  }
+  .likes-log-dialog .duel-actions > button {
+    width: 100%;
+  }
 }
 .likes-frame-changes > .likes-meter {
   grid-column: 1 / -1;
@@ -1205,7 +1434,7 @@
 }
 .likes-event-data {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: 0.45rem 0.85rem;
   margin: 0.5rem 0 0;
   padding-top: 0.5rem;
@@ -1281,15 +1510,19 @@
     padding: 0.45rem 0.7rem;
     gap: 0.35rem;
   }
-  .likes-entry-bar .duel-terms {
-    display: none;
+  .likes-game .game-actionbar.nb-actionbar > button {
+    flex-basis: 8rem;
+  }
+}
+@media (height < 32rem) and (width < 40rem) {
+  html:has(.likes-game > .game-actionbar) {
+    scroll-padding-bottom: calc(var(--game-actionbar-h, 4.5rem) + var(--nb-space-1));
   }
 }
 
 @media (width < 48rem) {
   .likes-role-grid {
     gap: 0.5rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .likes-heading .duel-actions {
     margin: 0;
@@ -1306,39 +1539,8 @@
     align-content: flex-start;
     gap: 0.2rem;
   }
-  .likes-character {
-    height: 135px;
-    flex-direction: column;
-    gap: 0.1rem;
-    justify-content: flex-start;
-  }
-  .likes-chibi {
-    width: 80px;
-  }
-  .likes-character-label {
-    gap: 0;
-    align-items: center;
-    text-align: center;
-  }
-  .likes-character-label > strong {
-    font-size: 0.85rem;
-  }
   .likes-lock {
     display: none;
-  }
-  .likes-cast {
-    width: 100%;
-    height: 86px;
-    top: 0;
-  }
-  .likes-cast .likes-art {
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 3 / 2;
-  }
-  .likes-cast > strong {
-    bottom: 0;
-    font-size: 0.65rem;
   }
   .likes-resource-grid {
     gap: 0.6rem;
@@ -1354,9 +1556,6 @@
   .likes-meter-label small {
     font-size: 0.6rem;
   }
-  .likes-battery .likes-meter-label {
-    flex-wrap: nowrap;
-  }
   .likes-battery {
     padding: 0.6rem;
   }
@@ -1368,7 +1567,7 @@
     min-height: 44px;
   }
   .likes-plan-editor {
-    padding: 0.75rem;
+    padding-block: 0.75rem;
   }
   .likes-skill-grid {
     grid-template-columns: 1fr;
@@ -1382,27 +1581,6 @@
     max-width: 22rem;
     margin: auto;
     width: 100%;
-  }
-  .likes-glossary-grid {
-    grid-template-columns: 1fr;
-  }
-  .likes-glossary-nav {
-    flex-direction: row;
-    max-height: 8rem;
-    flex-wrap: wrap;
-    overflow: auto;
-  }
-  .likes-glossary-nav button {
-    flex-shrink: 1;
-  }
-  .likes-glossary-grid > nav input {
-    width: 100%;
-  }
-  .likes-event-data {
-    grid-template-columns: 1fr;
-  }
-  .likes-frame-changes {
-    grid-template-columns: 1fr;
   }
   .likes-phase {
     font-size: 0.74rem;
@@ -1438,21 +1616,25 @@
   }
 }
 
+@container likes-lobby (width < 7rem) {
+  .likes-modes > button > span:lang(en),
+  .likes-game .likes-loadout-step > summary > span {
+    font-size: min(var(--nb-font-size-xs), 16px);
+  }
+  .likes-entry-bar__summary {
+    font-size: min(var(--nb-font-size-sm), 16px);
+  }
+  .likes-game .likes-loadout-step > summary > strong {
+    font-size: min(1rem, 18px);
+  }
+}
+
 @media (width < 32rem) {
-  .likes-role-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .likes-harness-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .likes-player {
     padding: 0.45rem;
   }
-  .likes-harness-badge {
-    font-size: 0.6rem !important;
-  }
   .likes-plan-confirm {
-    padding: 0.6rem;
+    padding-block: 0.6rem;
     gap: 0.5rem;
   }
   .likes-plan-confirm .likes-primary {
@@ -1469,12 +1651,13 @@
   }
 }
 
-.likes-custom-preset {
-  min-width: 0;
-  padding: 0.65rem 0.75rem;
-}
-.likes-custom-preset button {
-  white-space: nowrap;
+.likes-custom-preset-actions button {
+  max-width: 100%;
+  padding-inline: min(5%, 0.75rem);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .likes-custom-preset strong,
 .likes-preset-summary dd,
@@ -1505,13 +1688,296 @@
   padding-inline-start: 1.5rem;
   margin: 0;
 }
-@media (width >= 80rem) {
+@container likes-loadout (width >= 60rem) {
   .likes-custom-presets-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
-@media (width < 32rem) {
+@container likes-loadout (width < 28rem) {
   .likes-custom-presets-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-preset (width < 12rem) {
+  .likes-preset-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-loadout (width < 22rem) {
+  .likes-loadout .likes-character-passive {
+    padding-inline: min(3%, 0.65rem);
+  }
+  .likes-loadout .likes-character-passive .likes-term {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .likes-custom-preset {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-loadout .likes-step-panel,
+  .likes-loadout .likes-role-option,
+  .likes-loadout .likes-harness-option > button:first-child {
+    padding-inline: 2%;
+  }
+}
+@container likes-loadout (width < 8rem) {
+  .likes-loadout .likes-step-panel,
+  .likes-loadout .likes-harness-option > button:first-child {
+    padding-inline: 0;
+  }
+  .likes-loadout .likes-role-option > .likes-art {
+    max-height: min(6rem, 150px, 40dvh);
+  }
+  .likes-loadout .likes-role-option > strong,
+  .likes-loadout .likes-harness-grid button > strong {
+    max-width: 100%;
+    font-size: min(0.98rem, 16px);
+  }
+  .likes-loadout .likes-role-option > small,
+  .likes-loadout .likes-harness-grid small,
+  .likes-loadout .likes-harness-grid .likes-effect-summary {
+    max-width: 100%;
+    font-size: min(0.75rem, 14px);
+    text-wrap: pretty;
+  }
+  .likes-loadout .likes-role-option > small {
+    display: block;
+    text-wrap: balance;
+  }
+  .likes-loadout .likes-harness-grid > button {
+    padding-inline: 2%;
+  }
+  .likes-loadout .likes-harness-grid > button,
+  .likes-loadout .likes-harness-option > button:first-child,
+  .likes-loadout .likes-role-option {
+    gap: min(0.45rem, 8px);
+    padding-block-start: min(0.5rem, 10px);
+  }
+  .likes-loadout .nb-expandable-panel__head h2,
+  .likes-loadout .likes-step-panel :is(h2, h3) {
+    font-size: min(1.05rem, 18px);
+  }
+  .likes-loadout .nb-expandable-panel__head button {
+    max-width: 100%;
+    padding-inline: 3%;
+    font-size: min(1rem, 18px);
+    white-space: normal;
+  }
+  .likes-loadout .likes-harness-option .likes-art {
+    max-width: 85%;
+    width: min(2.6rem, 54px);
+  }
+}
+@container likes-skill (width < 14rem) {
+  .likes-loadout .likes-skill-option > label {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 0 min(4%, 0.6rem) 0.6rem;
+  }
+  .likes-loadout .likes-skill-option input[type='checkbox'] {
+    padding: 0;
+    margin-block: max(0.25rem, calc(22px - 0.575rem));
+  }
+  .likes-loadout .likes-skill-option label > span {
+    flex-basis: 100%;
+  }
+}
+
+/* The same board can sit in a wide match, a narrow practice dialog, or a companion panel. */
+.likes-player :is(.likes-passives, .likes-loadout-detail) > summary {
+  min-height: 44px;
+  align-content: center;
+  text-wrap: balance;
+  cursor: pointer;
+}
+.likes-game .likes-player .likes-tag {
+  min-height: 44px;
+  max-width: 100%;
+  text-wrap: balance;
+}
+@container likes-arena (width < 14.75rem) {
+  .likes-combatants {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-combatants .likes-player {
+    padding-inline: min(4%, 0.65rem);
+  }
+  .likes-combatants .likes-player + article {
+    border-inline-start: 0;
+    border-top: 1px solid var(--l-line);
+  }
+  .likes-arena .likes-battery {
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container likes-arena (14.75rem <= width < 28rem) {
+  .likes-combatants .likes-player {
+    padding-inline: min(4%, 0.45rem);
+  }
+}
+@container likes-player (width < 24rem) {
+  .likes-player .likes-resource-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-player .likes-subscription > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-player (width < 22rem) {
+  .likes-player .likes-character {
+    height: auto;
+    min-height: 8.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-items: center;
+    gap: 0.2rem;
+  }
+  .likes-character .likes-chibi,
+  .likes-character > .likes-cast {
+    grid-area: 1/1;
+  }
+  .likes-arena .likes-player .likes-character .likes-chibi {
+    height: 5.5rem;
+    width: min(100%, 5.5rem);
+  }
+  .likes-player--casting .likes-character .likes-chibi {
+    visibility: hidden;
+  }
+  .likes-character > .likes-cast {
+    position: relative;
+    inset: auto;
+    padding: 0;
+    width: 100%;
+    height: auto;
+    min-height: 5.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .likes-character > .likes-cast .likes-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .likes-character > .likes-cast > :is(strong, small) {
+    position: relative;
+    inset: auto;
+    max-width: 100%;
+    padding: 0.12rem min(3%, 0.45rem);
+    text-align: center;
+    font-size: 0.72rem;
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+  .likes-player .likes-character .likes-character-label {
+    grid-area: 2/1;
+    gap: 0;
+    text-align: center;
+    position: relative;
+    inset: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    align-items: center;
+  }
+  .likes-player .likes-character .likes-character-label > strong {
+    font-size: 0.85rem;
+  }
+}
+@container likes-player (width >= 22rem) {
+  .likes-player--casting .likes-character-label {
+    position: absolute;
+    right: 0.35rem;
+    top: 0.35rem;
+    align-items: flex-end;
+    z-index: 3;
+  }
+}
+@container likes-player (width < 12rem) {
+  .likes-player .likes-tag,
+  .likes-player .likes-counter,
+  .likes-player .likes-subscription,
+  .likes-player .likes-character-passive,
+  .likes-player .likes-resource-grid > .likes-meter:first-child {
+    padding-inline: min(3%, 0.45rem);
+  }
+  .likes-player .likes-term {
+    padding-inline: 0.2rem;
+    max-width: 100%;
+  }
+  .likes-player .likes-subscription > legend {
+    letter-spacing: normal;
+    padding-inline: 0;
+    max-width: 100%;
+  }
+  .likes-player .likes-meter-label {
+    column-gap: 0.2rem;
+  }
+}
+@container likes-player (width < 8rem) {
+  .likes-player .likes-harness-badge {
+    flex-wrap: wrap;
+  }
+}
+.likes-plan-editor .likes-plan-confirm > *,
+.likes-plan-editor .likes-plan-summary > span,
+.likes-plan-editor .likes-tabs > button {
+  max-width: 100%;
+  text-wrap: balance;
+}
+.likes-plan-editor .likes-skill-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+@container likes-plan (width < 21rem) {
+  .likes-plan-editor .likes-plan-confirm,
+  .likes-plan-editor .likes-shop-grid > div,
+  .likes-plan-editor .likes-extra,
+  .likes-plan-editor .likes-plan-summary > span,
+  .likes-plan-editor .likes-tabs > button,
+  .likes-plan-editor .likes-plan-confirm .likes-primary,
+  .likes-plan-editor .likes-shop-grid > div > button {
+    padding-inline: min(4%, 0.65rem);
+  }
+  .likes-plan-editor .likes-shop-grid > div > button {
+    text-wrap: balance;
+  }
+  .likes-plan-editor .likes-plan-confirm .likes-primary {
+    width: 100%;
+  }
+}
+@container likes-skill (width < 12rem) {
+  .likes-plan-editor .likes-skill-option > button:first-child {
+    padding: max(44px, 1.5rem) min(4%, 0.65rem) 0.75rem;
+  }
+  .likes-plan-editor .likes-skill-option > button:first-child small {
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 25rem) {
+  .likes-game:has(> .likes-arena) {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-game > .duel-actions button {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container user-shell (width < 14rem) {
+  .likes-game:has(> .likes-arena),
+  .likes-game:has(> .likes-arena) .likes-plan-editor {
+    padding-inline: 2%;
+  }
+}
+@container likes-plan (width < 10rem) {
+  .likes-plan-editor .likes-shop-grid > div {
+    padding-inline: 1%;
+    align-items: center;
+    text-align: center;
+    text-wrap: balance;
   }
 }

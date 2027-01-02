@@ -1,8 +1,14 @@
+import { StationReadState } from '@shared/components/StationReadState';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { Field, Fields, FormActions } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { useOutletContext } from 'react-router';
+import { focusPanelStart } from '@shared/components/overlayBehavior';
+import { isAccountChanged, isUnauthorized } from '@shared/query/http';
+import { routePath } from '@shared/routing/routeRegistry';
+import { Card, ErrorState, PageHeader } from '@shared/components/States';
 import { operationKey } from '@shared/operations/api';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import {
@@ -47,6 +53,8 @@ function validBaseURL(value: string): boolean {
 export function CredentialReportPage() {
   const { t } = useTranslation();
   const config = usePublicConfig();
+  const account = useOutletContext<string | null | undefined>();
+  const identityAlert = useRef<HTMLDivElement>(null);
   const [connector, setConnector] =
     useState<CredentialReportInput['connector_type']>('openai-compatible');
   const [baseURL, setBaseURL] = useState('');
@@ -57,6 +65,11 @@ export function CredentialReportPage() {
   const [error, setError] = useState<unknown>(null);
   const [validation, setValidation] = useState(false);
   const submitting = state === 'submitting';
+  const identityError = isAccountChanged(error) || isUnauthorized(error);
+
+  useEffect(() => {
+    if (identityError) focusPanelStart(identityAlert);
+  }, [identityError]);
 
   useEffect(() => {
     const clear = () => {
@@ -114,13 +127,18 @@ export function CredentialReportPage() {
     intentKey.current = currentIntent;
     setState('submitting');
     try {
-      await submitCredentialReport(payload, currentIntent);
+      await submitCredentialReport(payload, currentIntent, account ?? null);
       intentKey.current = null;
       setSecret('');
       setNote('');
       setBaseURL('');
       setState('accepted');
     } catch (submitError) {
+      if (isAccountChanged(submitError) || isUnauthorized(submitError)) {
+        clearForm();
+        setError(submitError);
+        return;
+      }
       setError(submitError);
       setState('idle');
       if (!shouldRetainCredentialReportIntent(submitError)) {
@@ -137,10 +155,8 @@ export function CredentialReportPage() {
         title={t('user.report.title')}
         description={t('user.report.description')}
       />
-      {config.isPending ? (
-        <LoadingState />
-      ) : config.error ? (
-        <ErrorState error={config.error} onRetry={() => void config.refetch()} />
+      {config.isPending || config.error ? (
+        <StationReadState query={config} />
       ) : (
         <Card className="nb-stack">
           {config.data.maintenanceMode ? (
@@ -148,24 +164,50 @@ export function CredentialReportPage() {
               {t('user.report.maintenanceUnavailable')}
             </p>
           ) : null}
-          {state === 'accepted' ? (
+          {identityError ? (
+            <div className="nb-stack" role="alert" ref={identityAlert} tabIndex={-1}>
+              <h2>{t('user.report.notSubmitted')}</h2>
+              <p>
+                {t(
+                  isUnauthorized(error)
+                    ? 'user.report.sessionExpired'
+                    : 'user.report.identityChanged',
+                )}
+              </p>
+              <a
+                className="nb-btn nb-btn--secondary credential-report-another"
+                href={
+                  isUnauthorized(error)
+                    ? '/api/auth/discord/start'
+                    : routePath('user', 'credential-report')
+                }
+              >
+                {t(isUnauthorized(error) ? 'common.signIn' : 'user.report.reopen')}
+              </a>
+            </div>
+          ) : state === 'accepted' ? (
             <div role="status" className="nb-stack">
               <h2>{t('user.report.acceptedTitle')}</h2>
               <p>{t('user.report.acceptedBody')}</p>
               <button
                 type="button"
-                className="nb-btn nb-btn--secondary"
+                className="nb-btn nb-btn--secondary credential-report-another"
                 onClick={() => setState('idle')}
               >
                 {t('user.report.submitAnother')}
               </button>
             </div>
           ) : (
-            <form className="nb-stack" noValidate onSubmit={submit} aria-busy={submitting}>
+            <form
+              className="nb-stack credential-report"
+              noValidate
+              onSubmit={submit}
+              aria-busy={submitting}
+            >
               <Fields>
                 <Field label={t('user.report.connectorLabel')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       disabled={submitting}
                       value={connector}
@@ -173,49 +215,25 @@ export function CredentialReportPage() {
                         intentKey.current = null;
                         setConnector(event.target.value as CredentialReportInput['connector_type']);
                       }}
-                    >
-                      <option value="openai-compatible">
-                        {t(CONNECTOR_LABEL_KEYS['openai-compatible'])}
-                      </option>
-                      <option value="anthropic-compatible">
-                        {t(CONNECTOR_LABEL_KEYS['anthropic-compatible'])}
-                      </option>
-                      <option value="ai-sdk-gateway-v3">
-                        {t(CONNECTOR_LABEL_KEYS['ai-sdk-gateway-v3'])}
-                      </option>
-                      <option value="ai-sdk-gateway-v4">
-                        {t(CONNECTOR_LABEL_KEYS['ai-sdk-gateway-v4'])}
-                      </option>
-                      <option value="google-gemini">
-                        {t(CONNECTOR_LABEL_KEYS['google-gemini'])}
-                      </option>
-                      <option value="openai-responses">
-                        {t(CONNECTOR_LABEL_KEYS['openai-responses'])}
-                      </option>
-                      <option value="openai-decisions">
-                        {t(CONNECTOR_LABEL_KEYS['openai-decisions'])}
-                      </option>
-                      <option value="cohere-rerank">
-                        {t(CONNECTOR_LABEL_KEYS['cohere-rerank'])}
-                      </option>
-                      <option value="jina-rerank">{t(CONNECTOR_LABEL_KEYS['jina-rerank'])}</option>
-                      <option value="siliconflow-rerank">
-                        {t(CONNECTOR_LABEL_KEYS['siliconflow-rerank'])}
-                      </option>
-                      <option value="voyage-rerank">
-                        {t(CONNECTOR_LABEL_KEYS['voyage-rerank'])}
-                      </option>
-                      <option value="typesafe-systemone">
-                        {t(CONNECTOR_LABEL_KEYS['typesafe-systemone'])}
-                      </option>
-                      <option value="openai-chat-completions">
-                        {t(CONNECTOR_LABEL_KEYS['openai-chat-completions'])}
-                      </option>
-                    </select>
+                      options={Object.entries(CONNECTOR_LABEL_KEYS).map(([value, key]) => ({
+                        value,
+                        label: t(key),
+                      }))}
+                    />
                   )}
                 </Field>
                 <Field
                   label={t('user.report.baseUrlLabel')}
+                  help={
+                    <>
+                      {t('user.report.baseUrlExample')}{' '}
+                      <bdi>
+                        https://api.
+                        <wbr />
+                        example.com/v1
+                      </bdi>
+                    </>
+                  }
                   error={validation && fields.baseURL && t(fields.baseURL)}
                 >
                   {(props) => (
@@ -224,7 +242,6 @@ export function CredentialReportPage() {
                       name="baseURL"
                       readOnly={submitting}
                       type="url"
-                      placeholder="https://api.example.com/v1"
                       required
                       value={baseURL}
                       onChange={(event) => {

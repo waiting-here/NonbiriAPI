@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Fold, Note } from '@shared/components/ui';
+import { withWordBreaks } from '@shared/components/messageText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
 import {
@@ -45,6 +46,21 @@ export function FailureDetails({
         {t(failure === null ? 'common.failure.unavailable' : 'common.failure.missing')}
       </p>
     );
+  const errorAfterOK =
+    failure.category === 'upstream' &&
+    failure.phase === 'upstream_response' &&
+    failure.code === 'upstream_error' &&
+    failure.headers_received === true &&
+    failure.upstream_status === 200;
+  const title = t(
+    errorAfterOK
+      ? 'common.failure.errorAfterOK'
+      : (failureReasonKey(failure.code) ?? failureCategoryKey(failure.category)),
+  );
+  const phase = t('common.failure.atPhase', { phase: t(failurePhaseKey(failure.phase)) });
+  const suggestion = t(
+    `common.failure.suggestion.${SUGGESTION_CATEGORIES.has(failure.category ?? '') ? failure.category : 'unknown'}`,
+  );
   const facts = [
     ['common.failure.headers', flag(failure.headers_received)],
     ['common.failure.eof', flag(failure.body_eof)],
@@ -70,25 +86,20 @@ export function FailureDetails({
       className="request-diagnostics failure-diagnostics"
       aria-label={t('common.failure.title')}
     >
-      <Note
-        tone="warn"
-        title={t(failureReasonKey(failure.code) ?? failureCategoryKey(failure.category))}
-      >
-        <p>{t('common.failure.atPhase', { phase: t(failurePhaseKey(failure.phase)) })}</p>
-        <p>
-          {t(
-            `common.failure.suggestion.${SUGGESTION_CATEGORIES.has(failure.category ?? '') ? failure.category : 'unknown'}`,
-          )}
-        </p>
+      <Note tone="warn" title={withWordBreaks(title)}>
+        <p>{withWordBreaks(phase)}</p>
+        <p>{withWordBreaks(suggestion)}</p>
       </Note>
-      {failure.response_started === true && <p>{t('common.failure.afterStarted')}</p>}
+      {failure.response_started === true && (
+        <p>{withWordBreaks(t('common.failure.afterStarted'))}</p>
+      )}
       <dl>
         <div>
-          <dt>{t('common.failure.upstreamStatus')}</dt>
+          <dt>{withWordBreaks(t('common.failure.upstreamStatus'))}</dt>
           <dd>{failure.upstream_status ?? t('common.failure.noUpstreamStatus')}</dd>
         </div>
         <div>
-          <dt>{t('common.failure.protocol')}</dt>
+          <dt>{withWordBreaks(t('common.failure.protocol'))}</dt>
           <dd>
             {failure.protocol_complete === undefined
               ? missing

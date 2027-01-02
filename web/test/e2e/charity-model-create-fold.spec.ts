@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
@@ -89,8 +90,21 @@ for (const scenario of cases) {
         },
       });
     });
-    await preview.getByRole('button').click();
-    await expect(page.locator('body')).toHaveAttribute('data-copied', fullName);
+    const copy = preview.getByRole('button');
+    const copyName = async () => {
+      await expectSingleLineActions(copy);
+      await expectControlsInFrame(copy, '.charity-model-name-preview');
+      const buttonBox = (await copy.boundingBox())!;
+      await copy.click();
+      await expect(page.locator('body')).toHaveAttribute('data-copied', fullName);
+      await expect(copy).toHaveText('Copied');
+      expect(buttonBox.height).toBeLessThanOrEqual(buttonBox.width);
+      expect((await copy.boundingBox())!.width).toBeCloseTo(buttonBox.width, 0);
+      await expectSingleLineActions(copy);
+      await expectControlsInFrame(copy, '.charity-model-name-preview');
+    };
+    if (scenario.width === 390) await withEnlargedView(page, 280, 'both', copyName);
+    else await copyName();
     await strategy.selectOption('ordered');
     const reference = page.getByRole('button', { name: 'Choose a template or reference' });
     await reference.focus();

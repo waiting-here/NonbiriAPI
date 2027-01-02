@@ -34,12 +34,16 @@ func (a *LedgerRetention) Retain(ctx context.Context, now int64, limit int, dead
 	// Drain newly eligible details and rechecks before scanning another
 	// request page. This also bounds the queue during a historical catch-up.
 	if result.Processed > 0 {
-		return lifecycle.WorkResult{Processed: result.Processed, More: true}, nil
+		work := observability.LedgerDue
+		if result.Rechecked {
+			work = observability.LedgerRecheck
+		}
+		return lifecycle.WorkResult{Processed: result.Processed, More: true, LedgerWork: work}, nil
 	}
 	requestCtx := observability.RetentionWriterContext(ctx, "terminal_requests")
 	page, err := a.requests.Retain(requestCtx, a.store.DB(), now, limit)
 	if errors.Is(err, claim.ErrInvariant) {
 		return lifecycle.WorkResult{}, errors.Join(lifecycle.ErrInvariant, err)
 	}
-	return lifecycle.WorkResult{Processed: page.Scanned, More: page.More}, err
+	return lifecycle.WorkResult{Processed: page.Scanned, More: page.More, LedgerWork: observability.TerminalRequestScan}, err
 }

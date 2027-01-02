@@ -1,6 +1,14 @@
 import { expect, test } from './test';
 import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
+  assertVisibleTabRoundTrip,
   collectConsoleViolations,
   installURLPersistenceObserver,
   mockJson,
@@ -379,6 +387,14 @@ test('pausing games preserves unrelated edits and remembers the previous modules
   await fishing.click();
   await page.getByLabel('Worm bait', { exact: true }).fill('4.25');
   await page.getByRole('button', { name: 'Done, keep draft', exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(page.locator('.nb-savebar')).toHaveCSS('position', 'sticky');
+  await assertVisibleTabRoundTrip(page.getByLabel('Games master switch'), 8);
+  await page.setViewportSize({ width: 320, height: 730 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+  await assertVisibleTabRoundTrip(fishing, 8);
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await configureNarrowReducedMotion(page);
   await page.getByLabel('Games master switch').press('Space');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable and save' }).click();
   await expect.poll(() => config.patches.length).toBe(1);
@@ -396,6 +412,11 @@ test('pausing games preserves unrelated edits and remembers the previous modules
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
   await fishing.click();
   await expect(page.getByLabel('Worm bait', { exact: true })).toHaveValue('4.25');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const enable = page.getByRole('button', { name: 'Enable master switch' });
+    await expectWholeWords(enable);
+    await expectControlsInFrame(enable, '.admin-game-panel-switch');
+  });
   await page.getByRole('button', { name: 'Done, keep draft', exact: true }).click();
   await page.reload();
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
@@ -471,6 +492,11 @@ test('keeps incomplete game numbers across panels and rejects a filtered price',
   const save = button('Save all changes');
   await open.click();
   const worm = page.getByLabel('Worm bait', { exact: true });
+  await withEnlargedView(page, 320, 'text', async () => {
+    await worm.fill('1234.567');
+    await expectReadableNumbers(worm, '.nb-expandable-panel');
+    await expect(worm).toHaveValue('1234.567');
+  });
   await worm.selectText();
   await worm.pressSequentially('8g00');
   expect(await worm.inputValue()).toBe('8g00');
@@ -525,12 +551,20 @@ test('admin validates quick amount count, duplicates and limits before saving th
   await page.getByRole('button', { name: 'Blackjack Game settings', exact: true }).click();
   const group = page.getByRole('group', { name: 'Quick stake amounts (0–8)' });
   const save = page.getByRole('button', { name: 'Save all changes', exact: true });
+  const remove = group.getByRole('button', { name: /^Remove quick amount/ });
   await expect(group.getByRole('textbox')).toHaveCount(4);
-  for (let i = 0; i < 4; i++)
-    await group
-      .getByRole('button', { name: /^Remove quick amount/ })
-      .first()
-      .click();
+  await withEnlargedView(page, 320, 'text', async () => {
+    const history = page.getByRole('link', { name: 'Blackjack history' });
+    await expect(history).toHaveCount(2);
+    await expectControlsInFrame(history, '.admin-game-links, .admin-game-panel-switch');
+    await expectWholeWords(history);
+    await expectReadableNumbers(group.getByRole('textbox'), '.nb-expandable-panel');
+    await expectControlsInFrame(remove, '.blackjack-quick-stake');
+    await expectWholeWords(remove);
+    await remove.first().click();
+    await expect(group.getByRole('textbox')).toHaveCount(3);
+  });
+  for (let i = 0; i < 3; i++) await remove.first().click();
   for (let i = 0; i < 8; i++) {
     await group.getByRole('button', { name: 'Add quick amount' }).click();
     await group
@@ -860,6 +894,12 @@ test('save all Blue Whale reward bands independently with the shared entry price
   );
   for (const [key, value] of Object.entries(expected))
     if (typeof value === 'string') await entry(key).fill(value);
+  await withEnlargedView(page, 320, 'text', async () => {
+    const rewards = dialog.locator('.whale-rewards__mode input');
+    await expect(rewards).toHaveCount(21);
+    await expectReadableNumbers(rewards, '.whale-rewards');
+    await expectControlsInFrame(dialog.locator('.admin-game-recap'), '.nb-expandable-panel');
+  });
   const visual = process.env.NONBIRI_VISUAL_DIR;
   if (visual) await dialog.screenshot({ path: `${visual}/whale-settings.png` });
   await dialog.getByRole('button', { name: 'Save all changes' }).click();
@@ -1019,19 +1059,92 @@ for (const width of [344, 1440]) {
       });
       await page.goto(ADMIN_ORIGIN + '/games');
       const directory = page.getByRole('searchbox');
+      await expect(page.locator('.game-search label')).toBeVisible();
+      const checkFilters = async (frame: string) => {
+        const filters = page.locator('.game-filters, .whale-field-filters');
+        await expectControlsInFrame(
+          filters.locator('input, select, button, label, .nb-field__help'),
+          frame,
+        );
+        await expectWholeWords(
+          filters.locator('label, .nb-field__help, button'),
+          '[A-Za-z]{3,}|游戏|小筑|设置|查找|首通|抽成|串门|蹭饭|工资|茶泡饭|清除|筛选',
+        );
+        await assertReadableSelection(filters.locator('select'));
+      };
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectControlsInFrame(
+          page.locator(
+            '.admin-game-row,.admin-game-row .nb-toggle__indicator,.admin-game-row .nb-btn,.admin-game-main .nb-toggle',
+          ),
+          '.nb-panel',
+        );
+        await directory.fill('zzzz');
+        await checkFilters('.nb-panel');
+        await expectWholeWords(
+          page.locator('.admin-game-main .nb-toggle strong, .admin-game-list > [role="status"]'),
+          '[A-Za-z]{3,}|游戏|总开关|清除|筛选',
+        );
+        const clear = page.locator('.game-filters button');
+        await clear.click();
+        await expect(directory).not.toBeFocused();
+        await directory.fill('zzzz');
+        await clear.press('Enter');
+        await expect(directory).toBeFocused();
+        await expect(directory).toBeInViewport({ ratio: 1 });
+        await expect(directory).toHaveValue('');
+        await page.keyboard.type('zzzz');
+        await expect(directory).toHaveValue('zzzz');
+        await directory.clear();
+        await expect(page.locator('.admin-game-row')).toHaveCount(10);
+      });
       await directory.fill(zh ? '小筑 蹭饭' : 'forage');
+      await expect(directory).toHaveAccessibleDescription(
+        zh ? /首通.*抽成.*串门/ : /rewards.*fees.*visits/i,
+      );
       await expect(page.locator('.admin-game-row')).toHaveCount(0);
       await page.getByRole('link', { name: zh ? '鲸鱼湾小筑' : 'Whale Haven' }).click();
       const search = page.getByRole('searchbox', {
         name: zh ? '查找小筑设置' : 'Find a Whale Haven setting',
       });
       await expect(search).toHaveValue(zh ? '蹭饭' : 'forage');
+      await expect(search).toHaveAccessibleDescription(
+        zh ? /蹭饭.*工资.*茶泡饭/ : /visits.*wages.*rice bowl/i,
+      );
+      await withEnlargedView(page, 320, 'both', async () => {
+        await checkFilters('.whale-field-tools');
+        await expectControlsInFrame(
+          page.locator(
+            '.whale-switches .nb-toggle, .whale-admin-page .nb-fold--plain .nb-fold__title',
+          ),
+          '.whale-admin-page',
+        );
+      });
       const visit = page.locator('[name="forage_visit_percent"]');
       const homes = page.locator('[name="forage_host_limit"]');
       await expect(visit).toHaveValue('75');
       await expect(homes).toHaveValue('16');
       await expect(homes).toHaveAccessibleName(/1–128/);
       await expect(visit).toBeInViewport();
+      await withEnlargedView(page, 320, 'text', async () => {
+        const group = page.locator('.whale-admin-group').filter({ has: homes });
+        await expectReadableNumbers(group.locator('input:visible'), '.whale-admin-group');
+        await expectControlsInFrame(
+          group.locator('.nb-fold__body > .nb-btn--link'),
+          '.whale-admin-group',
+        );
+      });
+      await search.clear();
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectWholeWords(
+          page.locator('.whale-shortcuts .nb-btn'),
+          '[A-Za-z]{3,}|串门|招待|工资',
+        );
+      });
+      await search.fill(zh ? '工资' : 'rice bowl');
+      await expect(
+        page.locator(zh ? '[name="guest_wage_bp"]' : '[name="feed_silver_fish_base_pearls"]'),
+      ).toBeVisible();
       await search.fill(zh ? '串门' : 'automatic visits');
       await expect(visit).toBeVisible();
       await expect(homes).toBeVisible();
@@ -1084,7 +1197,15 @@ for (const width of [344, 1440]) {
       await homes.selectText();
       await homes.pressSequentially('128');
       await expect(homes).toHaveValue('128');
-      await filter.selectOption('all');
+      await page.locator('.whale-field-filters button').press('Space');
+      await expect(filter).toHaveValue('all');
+      await expect(search).toHaveValue('');
+      await expect(search).toBeFocused();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await search.fill(zh ? '邻居' : 'forage');
+      await expect(homes).toHaveValue('128');
+      await expect(visit).toHaveValue('100');
+      expect(patches).toEqual([]);
       await expect(save).toBeEnabled();
       const visual = process.env.NONBIRI_VISUAL_DIR;
       if (visual) {

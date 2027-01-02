@@ -1,6 +1,7 @@
 import { creditFund } from '../fixtures/creditFund';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertReadableSelection,
   assertResponsiveOperationTables,
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -11,6 +12,7 @@ import {
   useNarrowReducedMotion as configureNarrowReducedMotion,
 } from './support';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 
 type BrowserContext = Parameters<typeof installURLPersistenceObserver>[0];
 type Page = Parameters<typeof collectConsoleViolations>[0];
@@ -295,6 +297,7 @@ test('anonymous credential report keeps its secret request-only and accepts the 
       body.secret === REPORT_SECRET &&
       body.note === 'Synthetic reporter context without credentials.';
     const headers = request.headers();
+    expect(headers['x-expected-user-id']).toBe('anonymous');
     observation.noStore =
       headers['cache-control'] === 'no-store' && headers['content-type'] === 'application/json';
     observation.idempotencyKey = /^[A-Za-z0-9_-]{22}$/.test(headers['idempotency-key'] ?? '');
@@ -317,6 +320,14 @@ test('anonymous credential report keeps its secret request-only and accepts the 
   await page.waitForTimeout(50);
   setup.consoleGuard = collectConsoleViolations(page);
   const serviceURL = page.getByLabel('Service address (URL)');
+  const connector = page.locator('form select');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await connector.selectOption('openai-chat-completions');
+    await assertReadableSelection(connector);
+    await expect(serviceURL).toHaveAccessibleDescription(/https:\/\/api\.example\.com\/v1/);
+    await connector.press('Home');
+    await expect(connector).toHaveValue('openai-compatible');
+  });
   await serviceURL.fill('ftp://reported.example.test/v1');
   await page.getByLabel('Suspected leaked key or credential').fill(REPORT_SECRET);
   await page
@@ -330,6 +341,11 @@ test('anonymous credential report keeps its secret request-only and accepts the 
   await page.getByRole('button', { name: 'Submit report' }).click();
 
   await expect(page.getByRole('heading', { name: 'Report accepted' })).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    const next = page.getByRole('button', { name: 'Submit another report' });
+    await expectControlsInFrame(next, '[role="status"]');
+    await expectWholeWords(next);
+  });
   await expect(page.locator('body')).not.toContainText(REPORT_SECRET);
   expect(observation).toEqual({
     count: 1,
@@ -594,6 +610,20 @@ test('cleanup status and dates stay distinct across resolution filters', async (
   await expect(page.getByLabel('解决状态')).toHaveValue('false');
   await expect(page.getByRole('button', { name: '重置', exact: true })).toHaveCount(0);
   await expect(page.locator('.alerts-schedule')).toContainText('按计划运行');
+  await withEnlargedView(page, 320, 'text', async () => {
+    for (const name of ['解决状态', '告警类型']) {
+      const select = page.getByLabel(name, { exact: true });
+      await assertReadableSelection(select);
+      const sizes = await select.evaluate((el) => {
+        const caption = el.closest('.nb-field')!.querySelector('.nb-field__label')!;
+        return {
+          label: parseFloat(getComputedStyle(caption).fontSize),
+          value: parseFloat(getComputedStyle(el.nextElementSibling!).fontSize),
+        };
+      });
+      expect(sizes.value).toBeGreaterThanOrEqual(sizes.label);
+    }
+  });
   await assertRouteClean(page, setup, scenario);
 });
 
@@ -851,6 +881,12 @@ test('administrator report inbox opens an authoritative empty case detail', asyn
   });
 
   await page.goto(`${ADMIN_ORIGIN}/reports`);
+  await withEnlargedView(page, 320, 'text', async () => {
+    const stats = page.locator('.reports-stats button');
+    await expect(stats).toHaveCount(4);
+    await expectWholeWords(stats);
+    await expectControlsInFrame(stats, '.reports-stats');
+  });
   const filter = page.getByRole('searchbox', {
     name: 'Search report ID, connector or service URL',
   });
@@ -908,6 +944,9 @@ test('administrator announcement list opens the strict published authority detai
   });
 
   await page.goto(`${ADMIN_ORIGIN}/announcements`);
+  await page.getByRole('button', { name: '创建草稿', exact: true }).click();
+  const newTitle = page.getByLabel('中文标题', { exact: true });
+  await newTitle.fill('未保存的标题');
   const filter = page.getByRole('searchbox', { name: '搜索公告标题' });
   await filter.fill(privateFilter);
   await Promise.all([
@@ -919,7 +958,14 @@ test('administrator announcement list opens the strict published authority detai
   expect(page.url()).not.toContain(privateFilter);
   const row = page.locator('tr').filter({ hasText: 'Administrator authority draft' });
   await expect(row).toBeVisible();
+  await expect(newTitle).toHaveValue('未保存的标题');
   await row.locator('button').click();
+  const leave = page.getByRole('alertdialog');
+  await leave.getByRole('button', { name: '留在这里' }).click();
+  await expect(newTitle).toHaveValue('未保存的标题');
+  await expect(filter).toHaveValue(privateFilter);
+  await row.locator('button').click();
+  await leave.getByRole('button', { name: '离开页面' }).click();
   await expect(page).toHaveURL(`${ADMIN_ORIGIN}/announcements/${ANNOUNCEMENT_ID}`);
   await expect(page.locator('input[value="Administrator authority draft"]')).toBeVisible();
   await expect(page.getByText('Published safe body.')).toBeVisible();

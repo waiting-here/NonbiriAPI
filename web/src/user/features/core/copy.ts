@@ -1,4 +1,5 @@
-import type { ConnectorType } from './types';
+import { hasOwn } from '@shared/utils/hasOwn';
+import type { ConnectorType, DiscoverySafeClass } from './types';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
@@ -91,7 +92,6 @@ const keys = {
   'connector.gatewayV4': 'user.core.connector.gatewayV4',
   'home.title': 'user.core.home.title',
   'home.signedOutTitle': 'user.core.home.signedOutTitle',
-  'home.signedOutBody': 'user.core.home.signedOutBody',
   'home.signIn': 'user.core.home.signIn',
   'home.description': 'user.core.home.description',
   'home.profileTitle': 'user.core.home.profileTitle',
@@ -368,6 +368,24 @@ const keys = {
 } as const;
 
 export type CoreCopyKey = keyof typeof keys;
+
+export const DISCOVERY_REASON_KEYS = {
+  auth: 'endpoints.discoveryReasonAuth',
+  region: 'endpoints.discoveryReasonRegion',
+  rate_limit: 'endpoints.discoveryReasonRateLimit',
+  timeout: 'endpoints.discoveryReasonTimeout',
+  protocol: 'endpoints.discoveryReasonProtocol',
+  transport: 'endpoints.discoveryReasonTransport',
+  interrupted: 'endpoints.discoveryReasonInterrupted',
+  unavailable: 'endpoints.discoveryReasonUnavailable',
+} as const satisfies Record<Exclude<DiscoverySafeClass, 'none'>, CoreCopyKey>;
+
+// Issue history may contain unrecognized reasons. Only translate known discovery codes.
+export function discoveryIssueLabelKey(detail: string) {
+  return hasOwn(DISCOVERY_REASON_KEYS, detail)
+    ? keys[DISCOVERY_REASON_KEYS[detail as keyof typeof DISCOVERY_REASON_KEYS]]
+    : undefined;
+}
 
 export const CONNECTOR_COPY_KEYS = {
   'openai-compatible': 'connector.openai',

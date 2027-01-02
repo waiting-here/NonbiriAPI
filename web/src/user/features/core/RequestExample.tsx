@@ -2,8 +2,9 @@ import { SamplingPolicyNotice } from '@shared/components/SamplingPolicy';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { CopyValue } from '@shared/components/CopyValue';
-import { Note } from '@shared/components/ui';
-import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS, type ModelType } from '@shared/modelTypes';
+import { Note, WrappingSelect } from '@shared/components/ui';
+import { ModelTypePath } from '@shared/components/ModelTypePath';
+import { MODEL_TYPE_LABEL_KEYS, type ModelType } from '@shared/modelTypes';
 import { sampleRequest } from './sampleRequest';
 import type { ModelPreflightData } from './modelPreflight';
 import './api-access.css';
@@ -49,25 +50,24 @@ export function RequestExample({
           <SamplingPolicyNotice enabled={data.autoIgnore} />
         )}
       {types.length > 0 && (types.length > 1 || !declared) ? (
-        <select
-          value={type ?? ''}
+        <WrappingSelect
+          value={declared ? type : ''}
           aria-label={t('user.core.keys.supportedPaths')}
           onChange={(event) => onChange(event.target.value as ModelType)}
-        >
-          {!declared && (
-            <option value={type ?? ''} disabled>
-              {t('user.core.keys.chooseAPI')}
-            </option>
-          )}
-          {types.map((item) => (
-            <option value={item} key={item}>
-              {t(MODEL_TYPE_LABEL_KEYS[item])}
-              {usable && !usable.includes(item)
-                ? ' · ' + t('user.core.preflight.statusUnavailable')
-                : ''}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(!declared
+              ? [{ value: '', label: t('user.core.keys.chooseAPI'), disabled: true }]
+              : []),
+            ...types.map((item) => ({
+              value: item,
+              label:
+                t(MODEL_TYPE_LABEL_KEYS[item]) +
+                (usable && !usable.includes(item)
+                  ? ' · ' + t('user.core.preflight.statusUnavailable')
+                  : ''),
+            })),
+          ]}
+        />
       ) : null}
       {!example || !type ? (
         <Note tone="warn">
@@ -78,7 +78,7 @@ export function RequestExample({
         <>
           {showPath && (
             <p className="nb-small">
-              <code>{MODEL_TYPE_PATHS[type]}</code>
+              <ModelTypePath type={type} />
             </p>
           )}
           {data && !data.usableTypes.includes(type) && (

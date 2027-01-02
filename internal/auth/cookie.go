@@ -25,6 +25,8 @@ func sessionCookie(name, value, path string, secure bool, maxAge int, expires ti
 	return c
 }
 
+// Only issue login cookies when creating a session. Browsers apply
+// Set-Cookie even to late responses from a previously active account.
 func setUserSessionCookie(w http.ResponseWriter, token string, expiry, now time.Time, secure bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	http.SetCookie(w, sessionCookie(UserSessionCookieName, token, userSessionCookiePath, secure, maxAgeUntil(expiry, now), expiry))

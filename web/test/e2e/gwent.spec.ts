@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -161,6 +162,53 @@ for (const theme of ['light', 'dark']) {
     const arena = page.frameLocator('iframe.gwent-original-frame');
     await expect(arena.locator('#arena-stats-op')).toContainText('Card player');
     await expect(arena.locator('.arena-row')).toHaveCount(6);
+    const handCard = arena.locator('#arena-hand button').first();
+    await handCard.focus();
+    state.current.profiles[1]!.display_name = 'Updated player';
+    await expect(arena.locator('#arena-stats-op')).toContainText('Updated player');
+    await expect(handCard).toBeFocused();
+    await handCard.hover();
+    await page.mouse.down();
+    try {
+      state.current.profiles[1]!.display_name = 'Card player';
+      await expect(arena.locator('#arena-stats-op')).toContainText('Card player');
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(arena.locator('#arena-me-close')).toHaveClass(/target-row/);
+    await handCard.click();
+    await expect(arena.locator('#arena-me-close')).not.toHaveClass(/target-row/);
+    // At high zoom a 280px page can leave only 112 CSS pixels for the arena.
+    // The help icon used to land underneath the surrender button there.
+    const table = page.locator('iframe.gwent-original-frame');
+    await table.evaluate((frame: HTMLIFrameElement) => {
+      frame.style.width = '112px';
+    });
+    await page.setViewportSize({ width: 280, height: 610 });
+    const help = arena.getByRole('button', { name: '查看领袖技能说明' });
+    await expect(arena.locator('#arena-leader')).toBeDisabled();
+    await expect
+      .poll(() =>
+        help.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            innerWidth <= 112 &&
+            button.contains(
+              document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+    await help.click({ timeout: 4000 });
+    await expect(arena.getByRole('dialog', { name: '领袖技能' })).toContainText('领袖尚未使用');
+    await expect(arena.locator('#arena-dialog')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(help).toBeFocused();
+    expect(writes).toEqual([]);
+    await table.evaluate((frame: HTMLIFrameElement) => {
+      frame.style.removeProperty('width');
+    });
     for (const size of [
       { width: 1440, height: 900 },
       { width: 1280, height: 720 },
@@ -221,6 +269,13 @@ for (const theme of ['light', 'dark']) {
     await expect(arena.locator('#action-title')).toContainText('Gemini 3.7 Flash');
     const pass = arena.locator('#arena-pass');
     await expect(pass).toBeEnabled();
+    // This decision has a hand card with the same instance number. It still
+    // needs a new selection before the next row click can submit a play.
+    await expect(arena.locator('#selection-info')).toBeHidden();
+    await expect(arena.locator('#arena-me-close')).not.toHaveClass(/target-row/);
+    await arena.locator('#arena-me-close .row-info').click();
+    expect(writes).toHaveLength(1);
+    await handCard.click();
     await expect(arena.locator('#selection-info')).toBeVisible();
     for (const size of [
       { width: 1440, height: 900 },
@@ -263,3 +318,229 @@ for (const theme of ['light', 'dark']) {
     errors.assertNone();
   });
 }
+
+test('a card table retry does not repeat the state and wallet reads', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  let reads = 0,
+    wallets = 0,
+    historyReads = 0;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') {
+      wallets++;
+      return route.fulfill({ json: snapshot });
+    }
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path.endsWith('/history')) {
+      if (++historyReads === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: 'service_unavailable', message: 'Try again' } },
+        });
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path.endsWith('/leaderboard'))
+      return route.fulfill({ json: { window: '7d', rows: [], me: null } });
+    if (path !== '/api/games/gwent/state') return route.fallback();
+    const n = ++reads;
+    if (n === 3) await hold;
+    if (n === 2 || n === 3)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Try again' } },
+      });
+    return route.fulfill({
+      json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const arena = page.frameLocator('iframe.gwent-original-frame');
+  const retry = arena.getByRole('button', { name: '刷新／重试', exact: true });
+  await expect(retry).toBeVisible({ timeout: 10000 });
+  await arena.locator('.match-panel [role=status]').click();
+  await retry.focus();
+  try {
+    await page.keyboard.down('Enter');
+    await expect(retry).toHaveAttribute('aria-busy', 'true');
+    await expect(retry).toBeDisabled();
+    await expect(retry).toBeFocused();
+    await page.keyboard.down('Enter');
+    release();
+    await expect(retry).toBeEnabled();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(retry).toBeFocused();
+    await retry.click();
+    await expect(retry).toBeHidden();
+    expect(reads).toBe(4);
+    expect(wallets).toBe(3);
+    // This player has no current match or previous result to initialize a battle.
+    const history = arena.locator('#platform-history');
+    await history.click();
+    const dialog = arena.locator('#arena-dialog');
+    await expect(dialog.getByRole('status')).toContainText(
+      /对局记录未能加载|Could not load match history/,
+    );
+    await dialog.getByRole('button', { name: '重试', exact: true }).press('Enter');
+    await expect(arena.locator('.platform-ledger')).toHaveText('暂无对局记录。');
+    expect(historyReads).toBe(2);
+    const actions = arena.locator('#dialog-actions');
+    await expect(actions.getByRole('button')).toHaveCount(1);
+    await expect(actions.getByRole('button', { name: '关闭' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(arena.locator('#arena-dialog')).toBeHidden();
+    await expect(history).toBeFocused();
+    const rankings = arena.locator('#platform-rankings');
+    await rankings.press('Enter');
+    await expect(page.locator('.gwent-host-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.gwent-host-dialog')).toBeHidden();
+    await expect(rankings).toBeFocused();
+    errors.assertResourceErrors([503, 503, 503]);
+  } finally {
+    release();
+    await page.keyboard.up('Enter');
+  }
+});
+
+test('a failed card download waits for an explicit reload', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') return route.fulfill({ json: snapshot });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path.endsWith('/state'))
+      return route.fulfill({
+        json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+      });
+    return route.fallback();
+  });
+  let attempts = 0;
+  await page.route('**/interface/src/cards/cards.json', (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 503, body: 'Unavailable' });
+    return route.continue();
+  });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const fallback = page.locator('.gwent-frame-fallback');
+  const frame = page.locator('iframe.gwent-original-frame');
+  const arena = frame.contentFrame();
+  await expect(fallback.getByRole('status')).toContainText(/Could not load|未能加载/);
+  await withEnlargedView(page, 280, 'both', async () => {
+    const controls = fallback.locator('a,button');
+    await expectControlsInFrame(controls, '.gwent-frame-fallback');
+    await expectWholeWords(controls, '返回|游戏|中心|重新|加载|[A-Za-z]{3,}');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+  await expect(arena.locator('#platform-history')).toBeDisabled();
+  await expect(arena.locator('#platform-back')).toHaveAttribute('href', '/games');
+  await expect(frame).toBeHidden();
+  await expect(frame).toHaveAttribute('inert', '');
+  await fallback.getByRole('button').press('Tab');
+  await expect(frame).not.toBeFocused();
+  await fallback.getByRole('button').press('Shift+Tab');
+  await expect(fallback.getByRole('link')).toBeFocused();
+  expect(attempts).toBe(1);
+  await fallback.getByRole('button').press('Enter');
+  await expect(fallback).toHaveCount(0);
+  await expect(frame).toBeVisible();
+  await expect(frame).toBeFocused();
+  await expect(arena.locator('#platform-history')).toBeEnabled();
+  await page.keyboard.press('Tab');
+  await expect(arena.locator('#platform-back')).toBeFocused();
+  expect(attempts).toBe(2);
+  errors.assertResourceErrors([503]);
+});
+
+test('dismissing a leader preview preserves the unsaved deck', async ({ page }) => {
+  const errors = collectConsoleViolations(
+    page,
+    'An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.',
+  );
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const snapshot = gamesSnapshotWire();
+  snapshot.gwent.enabled = true;
+  snapshot.gwent.modes.standard.enabled = true;
+  await page.route('**/api/games**', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/games') return route.fulfill({ json: snapshot });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: { content_hash: contentHash, modes: { standard: { rules_version: 1, cards } } },
+      });
+    if (path.endsWith('/state'))
+      return route.fulfill({
+        json: { server_now: 1800000000, queue: null, current: null, latest_result: null },
+      });
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(USER_ORIGIN + '/games/gwent');
+  const arena = page.frameLocator('iframe.gwent-original-frame');
+  const edit = arena.locator('#edit-deck');
+  await arena.locator('#player-faction').selectOption('deepseek');
+  await edit.click();
+  const picker = arena.locator('#deck-leader-select');
+  const field = arena.locator('#deck-name');
+  const editor = arena.locator('#deck-editor');
+  const tip = arena.locator('#arena-tooltip');
+  await field.fill('draft');
+  const [choice] = await picker.selectOption({ index: 1 });
+  await picker.hover();
+  await expect(tip).toContainText('检查点调度');
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(editor).toBeVisible();
+  await expect(field).toHaveValue('draft');
+  await expect(picker).toHaveValue(choice);
+  await page.setViewportSize({ width: 280, height: 610 });
+  await page.mouse.move(4, 4);
+  const help = arena.locator('#deck-leader .deck-help');
+  await help.press('Shift+Tab');
+  await expect(picker).toBeFocused();
+  await expect(tip).toBeHidden();
+  await help.press('Enter');
+  await expect(arena.locator('#arena-help')).toContainText('检查点调度');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
+  await expect(field).toHaveValue('draft');
+  await expect(picker).toHaveValue(choice);
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(edit).toBeFocused();
+  errors.assertNone();
+});

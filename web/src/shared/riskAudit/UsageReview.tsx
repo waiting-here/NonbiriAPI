@@ -92,7 +92,7 @@ function Accounts({
                 type="button"
                 className="nb-btn nb-btn--secondary nb-btn--sm"
                 data-review-id={row.user_id}
-                onClick={() => inspect(row.user_id, period)}
+                onClick={(event) => inspect(row.user_id, event.currentTarget, period)}
               >
                 {c.inspect}
               </button>

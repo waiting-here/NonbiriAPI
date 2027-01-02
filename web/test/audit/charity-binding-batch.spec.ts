@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -586,6 +587,38 @@ test('administrator and level 6 configure channel presets and apply missing or r
           .getByRole('textbox', { name: presets.upstreamLabel.replace('{{number}}', '1') })
           .fill('binding-up-1');
       }
+      const second = page.getByRole('textbox', {
+        name: presets.upstreamLabel.replace('{{number}}', '2'),
+      });
+      const save = page.getByRole('button', { name: common.common.save, exact: true });
+      const fullID = 'm'.repeat(510) + '🐟尾';
+      await second.clear();
+      await page.keyboard.insertText(fullID);
+      await expect(second).toHaveValue(fullID);
+      await expect(save).toBeEnabled();
+      await page.keyboard.insertText('x');
+      await expect(second).toHaveValue(fullID + 'x');
+      await expect(second).toHaveAccessibleDescription(presets.longID);
+      await expect(save).toBeDisabled();
+      await page.setViewportSize({ width: 768, height: 930 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const table = page.getByRole('table', { name: presets.mappings });
+      expect(
+        await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      for (const button of await table.getByRole('button').all()) {
+        expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+        await button.click({ trial: true });
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await second.fill('binding-up-3');
       // Returning within the page retains the unsaved editor and exact IDs.
       await page.getByRole('button', { name: presets.backChannels }).click();
       await page
@@ -596,8 +629,33 @@ test('administrator and level 6 configure channel presets and apply missing or r
       await expect(
         page.getByRole('textbox', { name: presets.upstreamLabel.replace('{{number}}', '2') }),
       ).toHaveValue('binding-up-3');
-      await page.getByRole('button', { name: common.common.save, exact: true }).click();
+      const prefix = role === 'admin' ? '/admin/api/' : '/api/steward/';
+      const presetURL = origin + prefix + 'charity-binding-presets/' + data.binding_channel_id;
+      let writes = 0;
+      let missedReads = 0;
+      await page.route(presetURL, async (route) => {
+        if (route.request().method() === 'PUT') writes++;
+        else if (writes && missedReads < 2) {
+          missedReads++;
+          return route.abort('connectionreset');
+        }
+        await route.continue();
+      });
+      await save.click();
+      const recheck = page.getByRole('button', {
+        name: common.common.outcome.recheck,
+        exact: true,
+      });
+      await expect(recheck).toBeEnabled();
+      await expect(second).toBeDisabled();
+      await recheck.click();
+      await expect.poll(() => missedReads).toBe(2);
+      await recheck.click();
       await expect(page.getByText(common.common.outcome.saved, { exact: true })).toBeVisible();
+      await expect(second).toBeEnabled();
+      await expect(second).toHaveValue('binding-up-3');
+      expect(writes).toBe(1);
+      await page.unroute(presetURL);
       if (role === 'admin')
         await visuals(page, info, 'channel-binding-preset', () =>
           page
@@ -735,7 +793,7 @@ test('custom donations select matching or other channel templates without changi
             ? '/charity?charity_section=donations'
             : '/steward?tab=charity&charity_section=donations';
         await page.goto(`${origin}${route}&donation_id=${data.custom_binding_donation_id}`);
-        await page.getByText(presets.applyTitle, { exact: true }).click();
+        await clickDisclosure(page.getByText(presets.applyTitle, { exact: true }));
         const picker = page.getByRole('region', { name: presets.choosePreset });
         await expect(picker.getByText(presets.recommended, { exact: true })).toBeVisible();
         await expect(picker.getByRole('row').nth(1)).toContainText('Custom preset browser service');

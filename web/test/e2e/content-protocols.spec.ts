@@ -1,3 +1,4 @@
+import { clickDisclosure } from '../controls';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -311,7 +312,7 @@ for (const width of [1440, 390]) {
         await page.getByRole('button', { name: /New channel/ }).click();
         await page.getByLabel('Channel name').fill(label);
         await page.getByRole('button', { name: c.addEntry, exact: true }).click();
-        await page.getByText(c.protocolSettings, { exact: true }).click();
+        await clickDisclosure(page.getByText(c.protocolSettings, { exact: true }));
         const options = page.getByRole('combobox', { name: c.protocol, exact: true });
         await options.selectOption(kind);
         await expect(options).toHaveValue(kind);

@@ -1,5 +1,5 @@
 import { validUserID } from '@shared/utils/identifiers';
-import { Field, FilterBar, Fold } from '@shared/components/ui';
+import { Field, FilterBar, Fold, WrappingSelect } from '@shared/components/ui';
 import { FailureDetails } from './FailureDiagnostics';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +13,7 @@ import {
 } from '@shared/query/http';
 import { SimplePager } from '@shared/operations/SimplePager';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { RawErrorViewer } from './RequestDiagnostics';
+import { RawErrorViewer, RequestSourceDetails } from './RequestDiagnostics';
 import type { DiagnosticRole } from './api';
 import {
   getIndependentDiagnostic,
@@ -21,6 +21,7 @@ import {
   validDiagnosticSubject,
   type IndependentDetail,
   type IndependentFilter,
+  type IndependentItem,
   type IndependentKind,
   type IndependentPage,
 } from './independentApi';
@@ -70,7 +71,7 @@ function ScopedDiagnostics({
   initialQuery,
   remember,
 }: Pick<Props, 'role' | 'storage' | 'initialQuery' | 'remember'>) {
-  const formatDateTime = useDateTimeFormatter();
+  const formatDateTime = useDateTimeFormatter('second');
   const words = useWords();
   const [kind, setKind] = useState<IndependentKind>(initialQuery?.filter.kind ?? 'all');
   const [user, setUser] = useState(initialQuery?.filter.user_id ?? '');
@@ -243,7 +244,7 @@ function ScopedDiagnostics({
           <>
             <Field label={words('Category', '类别')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={kind}
                   onChange={(event) => {
@@ -251,38 +252,36 @@ function ScopedDiagnostics({
                     setKind(kind);
                     search({ kind });
                   }}
-                >
-                  {(Object.keys(labels) as IndependentKind[])
+                  options={(Object.keys(labels) as IndependentKind[])
                     .filter((key) => storage || key !== 'api_request')
-                    .map((key) => (
-                      <option key={key} value={key}>
-                        {labels[key]}
-                      </option>
-                    ))}
-                </select>
+                    .map((key) => ({ value: key, label: labels[key] }))}
+                />
               )}
             </Field>
             {storage ? (
               <Field label={words('Reason', '原因')} size="short">
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={reason}
                     onChange={(event) => {
                       setReason(event.target.value);
                       search({ storage: event.target.value });
                     }}
-                  >
-                    <option value="missing">{words('All missing bodies', '全部未保存')}</option>
-                    <option value="capacity_exhausted">
-                      {words('Storage budget full', '容量不足')}
-                    </option>
-                    <option value="read_failure">{words('Read failure', '读取失败')}</option>
-                    <option value="storage_failure">{words('Storage failure', '保存失败')}</option>
-                    <option value="unspecified">
-                      {words('Unspecified older failure', '旧记录，原因未细分')}
-                    </option>
-                  </select>
+                    options={[
+                      { value: 'missing', label: words('All missing bodies', '全部未保存') },
+                      {
+                        value: 'capacity_exhausted',
+                        label: words('Storage budget full', '容量不足'),
+                      },
+                      { value: 'read_failure', label: words('Read failure', '读取失败') },
+                      { value: 'storage_failure', label: words('Storage failure', '保存失败') },
+                      {
+                        value: 'unspecified',
+                        label: words('Unspecified older failure', '旧记录，原因未细分'),
+                      },
+                    ]}
+                  />
                 )}
               </Field>
             ) : null}
@@ -330,18 +329,19 @@ function ScopedDiagnostics({
             </Field>
             <Field label={words('Period', '时间范围')} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={hours}
                   onChange={(event) => {
                     setHours(event.target.value);
                     search({ lookback_hours: Number(event.target.value) });
                   }}
-                >
-                  <option value="24">{words('Last 24 hours', '最近24小时')}</option>
-                  <option value="168">{words('Last 7 days', '最近7天')}</option>
-                  <option value="720">{words('Last 30 days', '最近30天')}</option>
-                </select>
+                  options={[
+                    { value: '24', label: words('Last 24 hours', '最近24小时') },
+                    { value: '168', label: words('Last 7 days', '最近7天') },
+                    { value: '720', label: words('Last 30 days', '最近30天') },
+                  ]}
+                />
               )}
             </Field>
           </>
@@ -380,22 +380,34 @@ function ScopedDiagnostics({
             plain
             title={
               <>
-                {labels[entry.kind]} · {entry.subject_id} · {words('User', '用户')} {entry.user_id}{' '}
-                · {formatDateTime(entry.created_at)}
+                {labels[entry.kind]} · {entry.subject_id} ·{' '}
+                <span className="independent-diagnostics__part">
+                  {words('User', '用户')} {entry.user_id}
+                </span>
                 {' · '}
-                {words('Attempt', '尝试')} {entry.attempt_seq} / {entry.event_seq} · HTTP{' '}
-                {entry.http_status ?? '—'}
+                <span className="independent-diagnostics__part">
+                  {formatDateTime(entry.created_at)}
+                </span>
+                {' · '}
+                <span className="independent-diagnostics__part">
+                  {words('Attempt', '尝试')} {entry.attempt_seq} / {entry.event_seq}
+                </span>
+                {' · '}
+                <span className="independent-diagnostics__part">
+                  HTTP {entry.http_status ?? '—'}
+                </span>
                 {entry.truncated ? words(' · truncated', ' · 已截断') : ''}
                 {entry.synthetic ? words(' · safe diagnostic', ' · 安全诊断') : ''}
               </>
             }
           >
-            {entry.save_state !== 'saved' && (
-              <OmittedBody state={entry.save_state} reason={entry.failure_reason} />
+            {busy ? (
+              entry.save_state !== 'saved' && (
+                <OmittedBody state={entry.save_state} reason={entry.failure_reason} />
+              )
+            ) : (
+              <Detail role={role} entry={entry} onReadFailure={fail} />
             )}
-            {!busy ? (
-              <Detail role={role} id={entry.id} synthetic={entry.synthetic} onReadFailure={fail} />
-            ) : null}
           </Fold>
         ))}
       </div>
@@ -433,17 +445,17 @@ export function OmittedBody({ state, reason }: { state: string; reason?: string 
 }
 function Detail({
   role,
-  id,
-  synthetic,
+  entry,
   onReadFailure,
 }: {
   role: DiagnosticRole;
-  id: string;
-  synthetic: boolean;
+  entry: IndependentItem;
   onReadFailure: (error: unknown) => void;
 }) {
   const words = useWords();
+  const { id, synthetic } = entry;
   const [detail, setDetail] = useState<IndependentDetail>();
+  const body = detail?.body ?? entry;
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -464,6 +476,9 @@ function Detail({
   }
   return (
     <div>
+      {body.save_state !== 'saved' && (
+        <OmittedBody state={body.save_state} reason={body.failure_reason} />
+      )}
       {!detail && (
         <button
           className="nb-btn nb-btn--secondary"
@@ -478,30 +493,12 @@ function Detail({
       )}
       {detail && (
         <>
-          <FailureDetails failure={detail.error_diagnostics} />
+          <FailureDetails failure={detail.error_diagnostics} showMissing={false} />
           {detail.item.kind === 'image_discovery' && (
             <DispatchDetails dispatch={detail.item.dispatch} />
           )}
-          {detail.body.save_state === 'saved' ? (
-            <RawErrorViewer key={id} body={detail.body} />
-          ) : (
-            <OmittedBody state={detail.body.save_state} reason={detail.body.failure_reason} />
-          )}
-          {detail.source && (
-            <section aria-label={words('Request source', '请求来源')}>
-              <p>
-                {words('Client headers are self-reported clues.', '客户端请求头是客户端自报线索。')}
-              </p>
-              <dl className="nb-facts nb-facts--inline">
-                {Object.entries(detail.source).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
+          {detail.body.save_state === 'saved' && <RawErrorViewer key={id} body={detail.body} />}
+          {detail.source && <RequestSourceDetails source={detail.source} />}
         </>
       )}
     </div>

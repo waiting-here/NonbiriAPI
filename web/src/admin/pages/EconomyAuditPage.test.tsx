@@ -712,11 +712,11 @@ it('looks up the hold behind a release on demand without changing the ledger fil
     route:
       '/economy-audit?view=operations&from=1799999998&to=1800000000&kind=charity_release&channel=charity',
   });
-  await view.user.click(
-    await screen.findByText('Charity API · Release hold', {
-      selector: '.audit-operation-row span span',
-    }),
-  );
+  const release = await screen.findByText('Release hold', {
+    selector: '.audit-operation summary *',
+  });
+  expect(release.closest('summary')).toHaveTextContent('Charity API · Release hold');
+  await view.user.click(release);
   expect(screen.getByText('Reserve')).toBeVisible();
   expect(screen.queryByText(/A negative change in the issuance/)).toBeNull();
   expect(screen.getByText('General credits · Charity API · Release hold')).toBeVisible();

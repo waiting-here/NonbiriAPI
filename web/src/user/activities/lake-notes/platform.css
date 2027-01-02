@@ -1,3 +1,41 @@
+.lake-platform-controls,
+.lake-exchange {
+  overflow-wrap: anywhere;
+}
+:is(.lake-platform-controls, .lake-exchange) .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  padding-inline: min(1rem, 4%);
+}
+@media (width < 40rem) {
+  .card:is(.lake-platform-controls, .lake-exchange) {
+    padding-inline: min(1rem, 4%);
+  }
+}
+@container user-shell (width < 8rem) {
+  .lake-page .card.lake-exchange {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+    padding-inline: 1%;
+  }
+  .lake-page .lake-exchange .nb-btn {
+    padding-inline: 1%;
+    letter-spacing: -0.025em;
+  }
+  .lake-daily-allowance {
+    font-size: var(--nb-font-size-sm);
+    text-wrap: balance;
+  }
+  .lake-form .nb-wrapping-select__label {
+    display: block;
+    padding-inline: 2%;
+    text-align: center;
+  }
+  .lake-form .nb-wrapping-select__label > svg {
+    margin-inline: auto;
+  }
+}
 .lake-platform-controls {
   display: flex;
   align-items: center;
@@ -37,8 +75,17 @@
   padding: 0;
   border: 0;
 }
+.lake-form[aria-busy='true'] ~ :not(button) {
+  visibility: hidden;
+}
+.lake-form .nb-btn[aria-busy='true'] {
+  cursor: progress;
+  background: var(--nb-color-surface-muted);
+  color: var(--nb-color-text-subtle);
+}
 .lake-form fieldset .nb-field {
   min-width: min(100%, 14rem);
+  grid-template-columns: minmax(0, 1fr);
   max-width: 100%;
 }
 .lake-save-note,
@@ -57,18 +104,38 @@
   z-index: var(--nb-z-overlay);
 }
 .lake-original #gameRoot .overlay {
+  container: lake-overlay / inline-size;
+  padding-inline: max(min(12px, 4%), env(safe-area-inset-left))
+    max(min(12px, 4%), env(safe-area-inset-right));
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .lake-original #gameRoot .overlay-card {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.lake-original #gameRoot .overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+.lake-original #gameRoot .overlay-actions .secondary {
+  flex: 1 1 126px;
+}
 .lake-original #gameRoot .overlay-actions [hidden] {
   display: none;
 }
 .lake-original #gameRoot .overlay-actions button {
+  scroll-margin-block: 8px;
   white-space: normal;
   text-wrap: balance;
+}
+.lake-original #gameRoot :is(#overlayText, #overlayNotice) {
+  text-wrap: balance;
+}
+.lake-original #gameRoot :is(#overlayText, #overlayNotice):lang(en) {
+  font-family: var(--nb-font-sans);
+}
+.lake-original #gameRoot :is(#overlayText, #overlayNotice):has(wbr) {
+  word-break: keep-all;
 }
 .lake-original #gameRoot #overlayNotice {
   font-weight: var(--nb-font-weight-semibold);
@@ -85,6 +152,24 @@
   .lake-original #gameRoot .overlay-card h3 {
     margin: 4px 0;
     font-size: 20px;
+  }
+}
+@container lake-overlay (width < 190px) {
+  .lake-original #gameRoot .overlay-card {
+    padding-inline: 5%;
+  }
+  .lake-original #gameRoot .overlay-card h3 {
+    font-size: clamp(16px, 14cqi, 20px);
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+  .lake-original #gameRoot .overlay-actions button {
+    padding-inline: 2%;
+    border-radius: min(18px, 10cqi);
+    letter-spacing: normal;
+  }
+  .lake-original #gameRoot .overlay-actions .resume {
+    font-size: clamp(14px, 12cqi, 16px);
   }
 }
 .lake-original .catalog-reward {

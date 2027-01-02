@@ -1,9 +1,12 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
-import { oneOf, record } from '@shared/operations/wire';
+import { boolean, oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
+import { throwIfAborted, withSignal } from '@shared/query/cancellation';
 import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
+  ActivityReadError,
+  isInvalidActivityResponse,
   normalizeActivitiesSnapshot,
   normalizeWelfareReceipt,
   normalizeContributionReceipt,
@@ -72,6 +75,15 @@ function createMutationIdentity(): string {
   const bytes = new Uint8Array(24);
   cryptoValue.getRandomValues(bytes);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+export async function hasUsableCharityModel(signal?: AbortSignal): Promise<boolean> {
+  const result = record(
+    await apiFetch<unknown>('/api/charity/models?view=has_usable_model', { signal }),
+    ['has_usable_model'],
+    'model availability',
+  );
+  return boolean(result.has_usable_model, 'model availability');
 }
 
 export async function getDonationIntake(signal?: AbortSignal): Promise<DonationIntakeState> {
@@ -228,11 +240,50 @@ export async function terminateDonation(
   );
 }
 
-export async function getActivities(signal?: AbortSignal): Promise<ActivitiesSnapshot> {
-  return normalizeActivitiesSnapshot(await apiFetch<unknown>('/api/activities', { signal }));
+export function getActivities(account: string, signal?: AbortSignal): Promise<ActivitiesSnapshot> {
+  // Bound this GET through the last body byte. The query owns retries and
+  // the caller owns cancellation, including a new stream snapshot arriving.
+  return withSignal(
+    signal ? [signal] : [],
+    async (readSignal) => {
+      let markedAsPage = false;
+      let body: unknown;
+      try {
+        body = await apiFetch<unknown>('/api/activities', {
+          headers: { 'X-Expected-User-ID': account },
+          signal: readSignal,
+          readHeaders(headers) {
+            const type = headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+            markedAsPage = type === 'text/html' || type === 'application/xhtml+xml';
+          },
+        });
+      } catch (error) {
+        throwIfAborted(signal);
+        if (isInvalidActivityResponse(error)) {
+          throw new ActivityReadError(readSignal.aborted ? 'timeout' : 'body', error);
+        }
+        // Without a successful HTTP response the initial stream recovery
+        // does not apply. Preserve refusals even when their body stalls.
+        if (readSignal.aborted && !isApiError(error)) {
+          throw new ActivityReadError(
+            'timeout',
+            new ApiError('network_error', 'Activity read timed out.', 0),
+          );
+        }
+        throw error;
+      }
+      throwIfAborted(signal);
+      if (readSignal.aborted) throw new ActivityReadError('timeout');
+      // Proxies can mislabel valid JSON. Only consult the media type if reading failed.
+      if (body === undefined) throw new ActivityReadError(markedAsPage ? 'document' : 'body');
+      return normalizeActivitiesSnapshot(body);
+    },
+    15_000,
+  );
 }
 
 function postActivity(
+  account: string,
   path: string,
   json: Record<string, string>,
   key: string,
@@ -240,27 +291,34 @@ function postActivity(
 ) {
   return apiFetch<unknown>('/api/activities/' + path, {
     method: 'POST',
-    headers: { 'Idempotency-Key': key },
+    headers: { 'Idempotency-Key': key, 'X-Expected-User-ID': account },
     json,
     signal,
   });
 }
 
 export async function claimWelfare(
+  account: string,
   siteDay: string,
   key = createMutationIdentity(),
   signal?: AbortSignal,
 ): Promise<WelfareClaimResult> {
   const response = normalizeWelfareClaimResult(
-    await postActivity('welfare/claims', { expected_site_day: siteDay }, key, signal),
+    await postActivity(account, 'welfare/claims', { expected_site_day: siteDay }, key, signal),
   );
   if (response.siteDay !== siteDay)
     throw new ApiError('invalid_response', 'Unexpected site day.', 200);
   return response;
 }
 
-export async function checkWelfareClaim(siteDay: string, key: string, signal?: AbortSignal) {
+export async function checkWelfareClaim(
+  account: string,
+  siteDay: string,
+  key: string,
+  signal?: AbortSignal,
+) {
   const value = await postActivity(
+    account,
     'welfare/claims/status',
     { expected_site_day: siteDay },
     key,
@@ -276,6 +334,7 @@ function contributionBody(periodId: string, expectedRevision: string) {
 }
 
 export async function contributeThursday(
+  account: string,
   periodId: string,
   expectedRevision: string,
   key = createMutationIdentity(),
@@ -283,6 +342,7 @@ export async function contributeThursday(
 ): Promise<ThursdayContributionResult> {
   return normalizeThursdayContributionResult(
     await postActivity(
+      account,
       'thursday/contributions',
       contributionBody(periodId, expectedRevision),
       key,
@@ -292,12 +352,14 @@ export async function contributeThursday(
 }
 
 export async function checkThursdayContribution(
+  account: string,
   periodId: string,
   expectedRevision: string,
   key: string,
   signal?: AbortSignal,
 ) {
   const value = await postActivity(
+    account,
     'thursday/contributions/status',
     contributionBody(periodId, expectedRevision),
     key,

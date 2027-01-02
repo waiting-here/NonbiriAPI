@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ModalSurface } from '../OverlaySurface';
 import { Icon } from '../Icon';
 import { Button } from './Button';
@@ -10,6 +10,7 @@ export function Sheet({
   description,
   closeLabel,
   onClose,
+  triggerRef,
   busy = false,
   keepMounted = false,
   size = 'md',
@@ -21,6 +22,7 @@ export function Sheet({
   description?: ReactNode;
   closeLabel: string;
   onClose: () => void;
+  triggerRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
   /** Retain a visited task while dismissed so drafts and write recovery survive reopening. */
   keepMounted?: boolean;
@@ -46,6 +48,7 @@ export function Sheet({
       onClose={onClose}
       busy={busy}
       initialFocusRef={titleRef}
+      triggerRef={triggerRef}
       backdropClassName="nb-sheet-backdrop"
       className={'nb-sheet nb-sheet--' + size}
       aria-labelledby={titleID}

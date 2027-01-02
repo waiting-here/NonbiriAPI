@@ -173,9 +173,8 @@ func TestUserElevationJSONHandoffAndBoundCallback(t *testing.T) {
 	if callback.Code != http.StatusFound || callback.Header().Get("Location") != "/account" {
 		t.Fatalf("callback=%d location=%q body=%s", callback.Code, callback.Header().Get("Location"), callback.Body.String())
 	}
-	renewed := responseCookie(t, callback, UserSessionCookieName)
-	if renewed.Value != cookie.Value {
-		t.Fatalf("renewed session cookie=%+v", renewed)
+	if countSessionCookies(callback.Result(), UserSessionCookieName) != 0 {
+		t.Fatal("a non-login response must not reinstall the session")
 	}
 	elevated := responseCookie(t, callback, ElevatedCookieName)
 	if elevated.HttpOnly || elevated.SameSite != http.SameSiteLaxMode || !elevated.Secure {

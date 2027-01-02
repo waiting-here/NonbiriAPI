@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -5,6 +6,8 @@ import { ApiError } from '@shared/query/http';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
+import { observeStickyActions } from '@shared/components/ui/observeStickyActions';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
@@ -343,6 +346,19 @@ function RetainedSettingsPanel({
   );
 }
 
+function focusSaveResult(message: HTMLElement | null, block: ScrollLogicalPosition = 'start') {
+  // The original action has gone away. Leave a user who moved elsewhere alone.
+  if (!message || document.activeElement !== document.body) return;
+  message.focus({ preventScroll: true });
+  message.scrollIntoView?.({ block, behavior: 'instant' });
+}
+
+function observeUnconfirmedSave(bar: HTMLDivElement | null) {
+  const cleanup = observeStickyActions(bar);
+  focusSaveResult(bar, bar?.hasAttribute('data-inline') ? 'start' : 'nearest');
+  return cleanup;
+}
+
 export function SettingsPage() {
   const authority = useQuery({
     queryKey: adminCoreKeys.settings,
@@ -402,12 +418,17 @@ export function SettingsPage() {
   const save = useSettingsSave(authority.refetch, (input) => {
     clearHistory(Object.keys(input.values));
     setDrafts((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([key]) => !Object.hasOwn(input.values, key)),
-      ),
+      Object.fromEntries(Object.entries(current).filter(([key]) => !hasOwn(input.values, key))),
     );
   });
   const uncertain = save.outcome === 'unknown' ? save.variables : undefined;
+  const retryRequested = useRef(false);
+  const savedNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (save.isPending || !retryRequested.current) return;
+    retryRequested.current = false;
+    if (save.isSuccess) focusSaveResult(savedNotice.current);
+  }, [save.isPending, save.isSuccess]);
   const pending: Record<string, CatalogValue> = {};
   const changedElsewhere: SiteConfigCatalogEntry[] = [];
   const invalidDrafts: { entry: SiteConfigCatalogEntry; message: string }[] = [];
@@ -610,7 +631,7 @@ export function SettingsPage() {
   const canChoose = Boolean(limit || rejected) && Object.keys(pending).length > 1;
   const singleOver = limit && !canChoose;
   const overField = singleOver
-    ? authority.data?.catalog.find((entry) => Object.hasOwn(pending, entry.key))
+    ? authority.data?.catalog.find((entry) => hasOwn(pending, entry.key))
     : null;
   const correction = hiddenErrors[0]?.entry ?? dependencyField ?? overField;
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
@@ -670,7 +691,7 @@ export function SettingsPage() {
             onSubmit={() => setSearch(searchDraft.trim())}
             onReset={() => setSearch('')}
             search={
-              <Field label={t('common.search')}>
+              <Field label={t('admin.settings.searchHelp')}>
                 {(props) => (
                   <input
                     {...props}
@@ -679,7 +700,7 @@ export function SettingsPage() {
                     className="settings-search"
                     type="search"
                     value={searchDraft}
-                    placeholder={t('admin.settings.searchHelp')}
+                    placeholder={t('common.search')}
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 )}
@@ -720,39 +741,36 @@ export function SettingsPage() {
               <div className="settings-mobile-selector">
                 <Field label={t('admin.settings.navigation')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={search.trim() ? '' : activeGroup}
                       onChange={(event) => selectGroup(event.target.value)}
-                    >
-                      {search.trim() ? (
-                        <option value="">{t('admin.settings.searchResults')}</option>
-                      ) : null}
-                      {[false, true].map((dangerous) => (
-                        <optgroup
-                          key={String(dangerous)}
-                          label={t(
+                      options={[
+                        ...(search.trim()
+                          ? [{ value: '', label: t('admin.settings.searchResults') }]
+                          : []),
+                        ...[false, true].map((dangerous) => ({
+                          label: t(
                             dangerous ? 'admin.settings.cautious' : 'admin.settings.regular',
-                          )}
-                        >
-                          {navigationGroups
+                          ),
+                          options: navigationGroups
                             .filter(
                               (name) =>
                                 (DANGEROUS_GROUPS.has(name) ||
                                   name === 'legal-hold' ||
                                   name === 'maintenance') === dangerous,
                             )
-                            .map((name) => (
-                              <option key={name} value={name}>
-                                {navigationLabel(t, name)}
-                                {editedGroups.includes(name)
-                                  ? ` · ${t('admin.settings.unsaved')}`
-                                  : ''}
-                              </option>
-                            ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                            .map((name) => ({
+                              value: name,
+                              label:
+                                navigationLabel(t, name) +
+                                (editedGroups.includes(name)
+                                  ? ' · ' + t('admin.settings.unsaved')
+                                  : ''),
+                            })),
+                        })),
+                      ]}
+                    />
                   )}
                 </Field>
               </div>
@@ -895,7 +913,7 @@ export function SettingsPage() {
               )
             ) : null}
             {save.isSuccess && !save.isPending && !authority.error ? (
-              <p role="status">
+              <p role="status" ref={savedNotice} tabIndex={-1}>
                 {t(
                   save.data && BigInt(authority.data.revision) > BigInt(save.data.revision)
                     ? 'admin.settings.newerSaved'
@@ -908,12 +926,20 @@ export function SettingsPage() {
             ) : null}
           </div>
           {uncertain ? (
-            <div className="nb-savebar" role="alert">
+            <div
+              ref={observeUnconfirmedSave}
+              className="nb-savebar nb-sticky-actions"
+              role="alert"
+              tabIndex={-1}
+            >
               <p>{t('admin.settings.unconfirmed')}</p>
               <Button
                 variant="primary"
                 disabled={save.isPending}
-                onClick={() => save.mutate(uncertain)}
+                onClick={() => {
+                  retryRequested.current = true;
+                  save.mutate(uncertain);
+                }}
               >
                 {t('admin.settings.retryOriginal')}
               </Button>

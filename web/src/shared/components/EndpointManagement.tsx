@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import { TableCheckbox } from './ui/TableCheckbox';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { clearStationSession } from '@shared/charityManagement';
@@ -26,7 +26,7 @@ import { isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SectionHead } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { Button, DataTable, Field, Fold, Note, Panel, PanelBody } from './ui';
+import { Button, DataTable, Field, Fold, Note, Panel, PanelBody, WrappingSelect } from './ui';
 import { AsyncLeaveDialog } from './AsyncLeaveDialog';
 import { EndpointTagResult, type EndpointTagChange } from './EndpointTagResult';
 import { EndpointTagRules } from './EndpointTagRules';
@@ -54,6 +54,19 @@ function useEndpointAccessError(role: ManagementRole, error: unknown) {
     else if (role === 'steward' && isStewardPermissionDenied(error))
       void client.invalidateQueries({ queryKey: ['user', 'session'] });
   }, [client, role, error]);
+}
+
+function RulePattern({ value }: { value: string }) {
+  return (
+    <code>
+      {value.split(/(?=\.)/u).map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ))}
+    </code>
+  );
 }
 
 function EndpointUsersPanel({
@@ -384,7 +397,6 @@ export function EndpointManagement({
           <TextFilterBar
             query={showResults ? result : undefined}
             label={t('management.endpoints.searchAria')}
-            placeholder={t('management.endpoints.searchPlaceholder')}
             value={draft}
             appliedValue={query}
             onChange={setDraft}
@@ -401,7 +413,7 @@ export function EndpointManagement({
             onReset={() => commitFilter('', '', '')}
           >
             <Field
-              label={t('common.userId')}
+              label={t('management.endpoints.userLabel')}
               size="short"
               error={
                 repeatedUser ? (
@@ -418,7 +430,6 @@ export function EndpointManagement({
                   inputMode="numeric"
                   aria-invalid={userInvalid || repeatedUser}
                   value={userDraft}
-                  placeholder={t('management.endpoints.userPlaceholder')}
                   onChange={(event) => setUserDraft(event.target.value)}
                 />
               )}
@@ -429,7 +440,7 @@ export function EndpointManagement({
               error={tagInvalid ? t('common.invalidFilterChoice') : undefined}
             >
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   aria-invalid={tagInvalid}
                   value={tagDraft}
@@ -438,20 +449,15 @@ export function EndpointManagement({
                     if (canApply && validTagFilter(next)) commitFilter(draft, normalizedUser, next);
                     else setTagDraft(next);
                   }}
-                >
-                  {tagInvalid ? (
-                    <option disabled value={tagDraft}>
-                      {t('common.chooseFilter')}
-                    </option>
-                  ) : null}
-                  <option value="">{t('management.endpoints.allTags')}</option>
-                  <option value="untagged">{t('management.endpoints.untagged')}</option>
-                  {ENDPOINT_TAGS.map((value) => (
-                    <option key={value} value={value}>
-                      {t(endpointTagKeys[value])}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    ...(tagInvalid
+                      ? [{ value: tagDraft, label: t('common.chooseFilter'), disabled: true }]
+                      : []),
+                    { value: '', label: t('management.endpoints.allTags') },
+                    { value: 'untagged', label: t('management.endpoints.untagged') },
+                    ...ENDPOINT_TAGS.map((value) => ({ value, label: t(endpointTagKeys[value]) })),
+                  ]}
+                />
               )}
             </Field>
           </TextFilterBar>
@@ -475,19 +481,17 @@ export function EndpointManagement({
               <div className="endpoint-batch-bar__controls">
                 <Field label={t('management.endpoints.tags')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={editTag}
+                      options={ENDPOINT_TAGS.map((value) => ({
+                        value,
+                        label: t(endpointTagKeys[value]),
+                      }))}
                       onChange={(event) =>
                         setEditTag(event.target.value as EndpointTagChange['tag'])
                       }
-                    >
-                      {ENDPOINT_TAGS.map((value) => (
-                        <option key={value} value={value}>
-                          {t(endpointTagKeys[value])}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   )}
                 </Field>
                 <Button type="button" disabled={selected.length === 0} onClick={() => batch(true)}>
@@ -657,7 +661,7 @@ export function EndpointManagement({
                                 <ul className="endpoint-rule-sources">
                                   {group.tag_rules.map((rule) => (
                                     <li key={rule.pattern}>
-                                      <code>{rule.pattern}</code> ·{' '}
+                                      <RulePattern value={rule.pattern} /> ·{' '}
                                       {t(
                                         rule.action === 'remove'
                                           ? 'management.endpoints.rules.clearTags'

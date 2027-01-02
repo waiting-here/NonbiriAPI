@@ -34,10 +34,15 @@ export function AppearanceOptions({
   useEffect(() => {
     if (open && returnFocus.current) {
       returnFocus.current = false;
-      viewButton.current?.focus({ preventScroll: true });
+      const button = viewButton.current;
+      if (button?.getClientRects().length) {
+        button.focus({ preventScroll: true });
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
     }
   }, [open]);
-  const [choice, setChoice] = useState('default');
+  const [choiceOverride, setChoice] = useState<string>();
+  const choice = choiceOverride ?? appearance?.state.selected ?? 'default';
   const [error, setError] = useState<unknown>(null);
   const { intensity, setIntensity } = useTheme();
   const { playback, motion, quality, setMotion, setQuality, animated, retry } =
@@ -47,11 +52,12 @@ export function AppearanceOptions({
   const previousOpen = useRef(false);
   useEffect(() => {
     if (open && !previousOpen.current) {
-      setChoice(appearance?.state.selected ?? 'default');
+      setChoice(undefined);
       setError(null);
     }
-    previousOpen.current = open;
-  }, [open, appearance?.state.selected]);
+    // Viewing the current scene only hides the sheet. Its selection is still a draft.
+    previousOpen.current = open || requestedScene !== undefined;
+  }, [open, requestedScene]);
   if (!appearance) return null;
   const english = i18n.language.startsWith('en');
   const moment = momentByKey.get(appearance.state.moment ?? '') ?? defaultMoment;
@@ -64,6 +70,7 @@ export function AppearanceOptions({
     <div className="nb-appearance-control">
       <Sheet
         open={open}
+        keepMounted={requestedScene !== undefined}
         title={t('user.appearance.title')}
         description={t('user.appearance.description')}
         closeLabel={t('common.close')}
@@ -102,7 +109,9 @@ export function AppearanceOptions({
             <Button
               ref={viewButton}
               className="nb-background-view-in-sheet"
-              onClick={() => {
+              onClick={(event) => {
+                // A tap does not always focus the button before the native dialog opens.
+                event.currentTarget.focus({ preventScroll: true });
                 setRequestedScene(
                   appearance.state.selected + '/' + (appearance.state.moment ?? ''),
                 );
@@ -229,7 +238,9 @@ export function AppearanceOptions({
               );
             })}
         </div>
-        {choice === 'heart-moment' && <MomentPicker />}
+        {choice === 'heart-moment' && (
+          <MomentPicker onDraftChange={(dirty) => setChoice(dirty ? 'heart-moment' : undefined)} />
+        )}
       </Sheet>
       <BackgroundViewButton
         requestedScene={requestedScene}

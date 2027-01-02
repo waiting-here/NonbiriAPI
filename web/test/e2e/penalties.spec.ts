@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { clickDisclosure, withEnlargedView, expectControlsInFrame } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -90,7 +91,23 @@ for (const scenario of [
     await expect(dialog.getByRole('status')).toContainText(
       zh ? '没有保存统计依据' : 'no saved statistical evidence',
     );
-    await dialog.getByLabel(zh ? '处罚类型' : 'Penalty type').selectOption('ban');
+    const kind = dialog.getByLabel(zh ? '处罚类型' : 'Penalty type');
+    await kind.selectOption('charity_suspend');
+    await expect.poll(() => queries.some((q) => q.includes('type=charity_suspend'))).toBe(true);
+    await withEnlargedView(page, 320, 'page', async () => {
+      const label = dialog
+        .locator('.nb-wrapping-select__label')
+        .filter({ hasText: zh ? '公益暂停' : 'Charity suspension' });
+      await expect(label).toHaveText(await kind.locator('option:checked').innerText());
+      await expectControlsInFrame(kind, '.nb-filter');
+      expect(
+        await label.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+        ),
+      ).toBe(true);
+    });
+    await kind.selectOption('ban');
     await expect.poll(() => queries.some((q) => q.includes('type=ban'))).toBe(true);
     await dialog.getByRole('button', { name: zh ? '查看处理记录' : 'View actions' }).click();
     await expect(
@@ -111,9 +128,9 @@ for (const scenario of [
     await expect
       .poll(() => queries.some((q) => q.includes('/evidence?page=2&page_size=20')))
       .toBe(true);
-    await dialog
-      .getByText(zh ? '查看当时完整规则' : 'View all rules at the time', { exact: true })
-      .click();
+    await clickDisclosure(
+      dialog.getByText(zh ? '查看当时完整规则' : 'View all rules at the time', { exact: true }),
+    );
     await expect(
       dialog.getByText(zh ? '频率违规封禁阈值（次）' : 'Rate ban threshold (requests)'),
     ).toBeVisible();
@@ -224,8 +241,13 @@ for (const { role, width } of logExportScenarios) {
       .selectOption('pre_handler');
     await expect.poll(() => filters.some((q) => q.includes('phase=pre_handler'))).toBe(true);
     await page.locator('.log-export > summary').click();
-    const exportLink = page.getByRole('link', { name: 'Export JSON (programs)' });
-    const exportURL = new URL((await exportLink.getAttribute('href'))!, origin);
+    const exportLink = page.getByRole(role === 'admin' ? 'link' : 'button', {
+      name: 'Export JSON (programs)',
+    });
+    const exportURL = new URL(
+      (await exportLink.getAttribute(role === 'admin' ? 'href' : 'value'))!,
+      origin,
+    );
     const activeFilters = new URL(page.url()).searchParams;
     expect(exportURL.pathname).toBe(path + '/export.json');
     expect(Object.fromEntries(exportURL.searchParams)).toEqual({

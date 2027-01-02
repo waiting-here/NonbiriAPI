@@ -1,10 +1,17 @@
 import { donationEnded } from '@shared/operations/donationLifecycle';
 import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
+import { actionLabel } from '../actionLabel';
 import { TextSummary } from '../TextSummary';
+import { observeStickyActions } from '../ui/observeStickyActions';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
-import { donationUseBatches } from '@shared/operations/useDonationUses';
+import {
+  donationUseBatches,
+  useDonationUses,
+  type KeyUseScope,
+} from '@shared/operations/useDonationUses';
+import { StewardPermissionNotice } from '../StewardPermissionNotice';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
@@ -16,9 +23,11 @@ import { DonationDetailState } from './DonationDetailState';
 import {
   DataTable,
   TextFilterBar,
+  WrappingSelect,
   RepeatedFilterError,
   Fold,
   MoreMenu,
+  type MoreMenuItem,
   Segmented,
   Note,
   Button,
@@ -42,7 +51,7 @@ import {
   type ManagedDonationKeySummary,
 } from '@shared/operations/donationPages';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { focusAndReveal, useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
 import { usePageResults } from '@shared/operations/usePageResults';
 import { DonationKeyFinder, keyLayout } from '../DonationKeyList';
@@ -58,7 +67,7 @@ import {
 } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import {
@@ -72,8 +81,13 @@ import {
   validText,
 } from './managementFields';
 import { DonationReviewFacts, DonationThanks } from '../DonationControlFacts';
+import { useDonationActionAccess } from './donationActionAccess';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
-import { DonationHandlingControl, DonationHandlingStatus } from '../DonationHandling';
+import {
+  DonationHandlingControl,
+  DonationHandlingStatus,
+  DonationSearchLabel,
+} from '../DonationHandling';
 import { DonationBindingWorkflow } from './DonationBindingWorkflow';
 import { DonationPresetApply } from './DonationPresetApply';
 import { donationDecisionKey, donationHandlingStateKey } from '../donationHandlingCopy';
@@ -154,20 +168,20 @@ interface DonationDetailProps {
   reviewRefresh?: () => Promise<unknown>;
 }
 
-function DonationDetail(props: DonationDetailProps) {
+function DonationDetail(props: DonationDetailProps & { bindingKey: string }) {
   const [reviewPending, setReviewPending] = useState(false);
   const { onPendingChange } = props;
   useEffect(() => {
     onPendingChange?.(reviewPending);
     return () => onPendingChange?.(false);
   }, [onPendingChange, reviewPending]);
-  const [params] = useSearchState();
   return (
     <div className="nb-stack">
-      {!selectedID(params, 'binding_key') ? (
+      {!props.bindingKey ? (
         <DonationReview key={props.item.id} {...props} onPendingChange={setReviewPending} />
       ) : null}
       <DonationKeyPages
+        bindingKey={props.bindingKey}
         navigationReady={props.navigationReady}
         disabled={props.busy || reviewPending}
         item={props.item}
@@ -196,6 +210,7 @@ function DonationReview({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
+  const { review: canReview, forceReject } = useDonationActionAccess();
   const reviewPager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'donation-review-keys',
@@ -203,7 +218,10 @@ function DonationReview({
   });
   const reviewPage = snapshotPage(item.keys, reviewPager.page, reviewPager.pageSize);
   const legacyPendingReview =
-    !item.use_summary && item.status === 'pending' && !item.can_force_reject;
+    canReview && !item.use_summary && item.status === 'pending' && !item.can_force_reject;
+  const pendingReview =
+    (item.status === 'pending' || item.status === 'approved') &&
+    (item.use_summary ? item.use_summary.pending !== '0' : item.status === 'pending');
   const [pendingDecision, setPendingDecision] = useState<'approve' | 'reject'>('approve');
   const decision = legacyPendingReview ? pendingDecision : 'force_reject';
   const [reason, setReason] = useState('');
@@ -296,17 +314,21 @@ function DonationReview({
   return (
     <fieldset className="nb-stack nb-unframed" disabled={busy || review.isPending}>
       <Card>
-        <h3>{t('common.donationReview.title')}</h3>
+        <h3>{t(canReview ? 'common.donationReview.title' : 'common.donationHistory.detail')}</h3>
+        {pendingReview && !canReview ? (
+          <p className="nb-muted">
+            {t('common.donationReview.permission', {
+              permission: t('management.permissions.labels.donations_review'),
+            })}
+          </p>
+        ) : null}
         {item.use_summary ? (
           <DonationUsesPanel
             role={role}
             accountId={accountId}
             donationId={item.id}
             donationRevision={item.revision}
-            reviewable={
-              (item.status === 'pending' || item.status === 'approved') &&
-              item.use_summary.pending !== '0'
-            }
+            reviewable={canReview && pendingReview}
             onReviewed={onUsesReviewed}
             onPendingChange={setUseReviewPending}
           />
@@ -360,7 +382,8 @@ function DonationReview({
           ) : null}
         </dl>
       </Card>
-      {!item.can_force_reject &&
+      {forceReject &&
+      !item.can_force_reject &&
       item.force_reject_unavailable_reason !== 'not_approved' &&
       item.force_reject_unavailable_reason ? (
         <p role="note">
@@ -370,7 +393,7 @@ function DonationReview({
           )}
         </p>
       ) : null}
-      {legacyPendingReview || item.can_force_reject ? (
+      {legacyPendingReview || (forceReject && item.can_force_reject) ? (
         <Card>
           <h3>
             {t(
@@ -389,26 +412,27 @@ function DonationReview({
           <Fields>
             <Field label={t('common.operations.charity.decisionLabel')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={decision}
                   onChange={(event) => {
                     setPendingDecision(event.target.value as typeof pendingDecision);
                   }}
-                >
-                  {legacyPendingReview ? (
-                    <>
-                      <option value="approve">
-                        {t('common.operations.charity.decision.approve')}
-                      </option>
-                      <option value="reject">
-                        {t('common.operations.charity.decision.reject')}
-                      </option>
-                    </>
-                  ) : (
-                    <option value="force_reject">{t('common.donationReview.forceTitle')}</option>
-                  )}
-                </select>
+                  options={
+                    legacyPendingReview
+                      ? [
+                          {
+                            value: 'approve',
+                            label: t('common.operations.charity.decision.approve'),
+                          },
+                          {
+                            value: 'reject',
+                            label: t('common.operations.charity.decision.reject'),
+                          },
+                        ]
+                      : [{ value: 'force_reject', label: t('common.donationReview.forceTitle') }]
+                  }
+                />
               )}
             </Field>
             <Field label={t('common.operations.charity.reason')} size="long">
@@ -535,8 +559,7 @@ function DonationReview({
           {review.refreshError ? (
             <ErrorState error={review.refreshError} onRetry={() => void review.refresh()} />
           ) : null}
-          {/* Stays at the bottom of the screen while a long key list is reviewed. */}
-          <div className="charity-review-actions">
+          <div ref={observeStickyActions} className="charity-review-actions nb-sticky-actions">
             <FormActions>
               <button
                 className={
@@ -637,7 +660,70 @@ function DonationReview({
   );
 }
 
+function clearDonationBinding(params: URLSearchParams) {
+  params.delete('binding_donation');
+  params.delete('binding_key');
+  params.delete('binding_target');
+  params.delete('binding_use');
+  params.delete('binding_service');
+}
+
+function bindingUnavailableReason(donation: ManagedDonation, id: string) {
+  const key = donation.keys.find((entry) => entry.id === id);
+  if (!key) return 'common.operations.charity.selectedKeyMissing';
+  if (managedKeyEnded(key, donation.status))
+    return 'common.operations.charity.sourceBrowser.stateReason.ended';
+  // A pending donation may already contain approved keys. Check the individual
+  // key, including when the reviewer only has the separate binding grant.
+  if (key.charity_state === 'pending')
+    return 'common.operations.charity.sourceBrowser.stateReason.pending';
+  return null;
+}
+
+function shouldFocusDonationKey(params: URLSearchParams, count: number) {
+  // A stale binding may point elsewhere. Show its notice before the selected key.
+  const binding = selectedID(params, 'binding_key');
+  if (binding && binding !== selectedID(params, 'donation_key')) return false;
+  // A model shortcut names a specific key, even in a single-key donation.
+  // Opening the donation itself still starts at its review and return link.
+  return count > 1 || oneParam(params, 'donation_from') === 'models';
+}
+
+// Key limits and model bindings have separate grants. Without key maintenance,
+// consult the per-service capability from the same batch as the key controls.
+function BindingForKey({
+  children,
+  known,
+  onBack,
+  ...scope
+}: KeyUseScope & {
+  known: boolean;
+  children: ReactNode;
+  onBack?: () => void;
+}) {
+  const { t } = useTranslation();
+  const uses = useDonationUses({ ...scope, enabled: !known });
+  if (known || (!uses.error && uses.data?.some((row) => row.capabilities.can_bind)))
+    return children;
+  if (!onBack) return null;
+  return (
+    <div className="nb-stack">
+      {uses.isPending ? (
+        <LoadingState />
+      ) : uses.error ? (
+        <ErrorState error={uses.error} onRetry={() => void uses.refetch()} />
+      ) : (
+        <Note>{t('common.operations.charity.keyUnavailable')}</Note>
+      )}
+      <Button type="button" variant="ghost" onClick={onBack}>
+        {t('common.workflow.returnDonation')}
+      </Button>
+    </div>
+  );
+}
+
 function DonationKeyPages({
+  bindingKey,
   navigationReady,
   item,
   disabled = false,
@@ -647,6 +733,7 @@ function DonationKeyPages({
   onCapabilityLoss,
 }: {
   disabled?: boolean;
+  bindingKey: string;
   navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
@@ -657,8 +744,8 @@ function DonationKeyPages({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
+  const { manageKeys, manageBindings, readModels } = useDonationActionAccess();
   const [bindingSnapshot, setBindingSnapshot] = useState<ManagedDonationKeySummary | null>(null);
-  const bindingKey = selectedID(params, 'binding_key');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-donation-keys',
@@ -668,7 +755,10 @@ function DonationKeyPages({
     clearOnWindowChange: 'donation_key',
   });
   const lookup = useDonationKeyPage(item.keys, pager);
-  const { page, focusKey } = lookup;
+  const { focusKey } = lookup;
+  // A direct binding can name a key on a different page from the list selection.
+  const bindingPage = bindingKey ? lookup.pageForKey(bindingKey) : undefined;
+  const page = bindingPage ?? lookup.page;
   const results = usePageResults(t('common.operations.charity.donationKeys'));
   const queryKey = [
     ...charityKeys.root(role),
@@ -700,11 +790,38 @@ function DonationKeyPages({
   const maintenanceScopeRequired = keys.data?.data.some((key) => key.maintenance_scope_required);
   const { resultsRef, missing, targetFor } = useDonationKeyTarget(lookup, keys, {
     ready: navigationReady,
-    enabled: !bindingKey && item.keys.length > 1,
+    enabled: !bindingKey && shouldFocusDonationKey(params, item.keys.length),
   });
+  const requestedBinding = selectedID(params, 'binding_key');
+  const missingAtReview =
+    lookup.missing &&
+    manageBindings &&
+    readModels &&
+    requestedBinding &&
+    requestedBinding === selectedID(params, 'donation_key');
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
     (bindingSnapshot?.key_id === bindingKey ? bindingSnapshot : null);
+  // Model creation hides the binding form to preserve its draft. When it
+  // reappears, navigate to it again even though the key did not change.
+  const bindingHidden = oneParam(params, 'charity_section') === 'models';
+  // A direct link or browser history can select a key without clicking
+  // a launcher here. Keep the last binding distinct from the list filter.
+  const returnKey = useRef(bindingKey);
+  useEffect(() => {
+    if (bindingKey) returnKey.current = bindingKey;
+  }, [bindingKey]);
+  const bindingReady =
+    !bindingHidden &&
+    navigationReady &&
+    !keys.isPending &&
+    !keys.isFetching &&
+    !keys.isPlaceholderData;
+  const { listRef: bindingButton, detailRef: bindingPanel } =
+    useDetailNavigation<HTMLButtonElement>(
+      bindingHidden ? '' : bindingKey,
+      bindingReady && 'after-layout',
+    );
   if (capabilityLost)
     return (
       <p className="field-error" role="alert">
@@ -717,41 +834,61 @@ function DonationKeyPages({
         <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
       </div>
     );
-  if (bindingItem && canMaintainDonationKey(item, bindingItem))
+  const closeBinding = () =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (bindingPage && !next.has('donation_key') && bindingPage !== lookup.page) {
+        next.set('donation_keys_page', bindingPage);
+      }
+      clearDonationBinding(next);
+      return next;
+    });
+  if (bindingItem && !managedKeyEnded(bindingItem, item.status))
     return (
-      <DonationBindingWorkflow
-        key={`${item.id}:${bindingItem.key_id}`}
-        role={role}
-        accountId={accountId}
-        item={bindingItem}
-        initialTarget={selectedID(params, 'binding_target')}
-        onCapabilityLoss={onCapabilityLoss}
-        onBack={() =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete('binding_key');
-            next.delete('binding_target');
-            next.delete('binding_use');
-            next.delete('binding_service');
-            return next;
-          })
-        }
-        onCreate={() =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            next.set('charity_section', 'models');
-            next.set('model_workspace', 'new');
-            next.set('binding_donation', item.id);
-            next.set('binding_key', bindingItem.key_id);
-            next.delete('charity_model');
-            return next;
-          })
-        }
-      />
+      <div className="nb-detail-target" ref={bindingPanel} tabIndex={-1}>
+        <BindingForKey
+          role={role}
+          accountId={accountId}
+          donationId={item.id}
+          donationKeyId={bindingItem.id}
+          useBatch={batches.get(bindingItem.id)}
+          known={canMaintainDonationKey(item, bindingItem, manageKeys)}
+          onBack={closeBinding}
+        >
+          <DonationBindingWorkflow
+            key={`${item.id}:${bindingItem.key_id}`}
+            role={role}
+            accountId={accountId}
+            item={bindingItem}
+            initialTarget={selectedID(params, 'binding_target')}
+            onCapabilityLoss={onCapabilityLoss}
+            onBack={closeBinding}
+            onCreate={() =>
+              setParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set('charity_section', 'models');
+                next.set('model_workspace', 'new');
+                next.set('binding_donation', item.id);
+                next.set('binding_key', bindingItem.key_id);
+                next.delete('charity_model');
+                return next;
+              })
+            }
+          />
+        </BindingForKey>
+      </div>
     );
   return (
     <Card>
       <h3>{t('common.operations.charity.donationKeys')}</h3>
+      {bindingKey && !keys.isPending ? (
+        <>
+          <Note>{t('common.operations.charity.keyUnavailable')}</Note>
+          <Button type="button" variant="ghost" onClick={closeBinding}>
+            {t('common.workflow.returnDonation')}
+          </Button>
+        </>
+      ) : null}
       {item.use_summary ? (
         <p className="nb-sub">{t('common.connections.legacyKeyHealth')}</p>
       ) : null}
@@ -759,7 +896,7 @@ function DonationKeyPages({
         <Note>{t('common.donationHistory.maintenanceScope')}</Note>
       ) : null}
       <DonationKeyFinder
-        onChoose={lookup.choose}
+        onChoose={(id) => lookup.choose(id, clearDonationBinding)}
         entries={item.keys.map((key) => ({
           id: key.id,
           head: key.display_head,
@@ -773,6 +910,7 @@ function DonationKeyPages({
       />
       <DonationDiscoveryControl
         key={`discovery:${role}:${accountId}:${item.id}`}
+        accountId={accountId}
         role={role}
         target={{ donation_id: item.id }}
         disabled={
@@ -801,7 +939,7 @@ function DonationKeyPages({
         />
       ) : null}
       <div {...results} ref={resultsRef}>
-        {missing ? (
+        {missing && !missingAtReview ? (
           <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
         ) : null}
         {keys.isPending ? (
@@ -836,27 +974,39 @@ function DonationKeyPages({
                     target={targetFor(key.id)}
                     layout={keyLayout(item.keys.length, keys.data.data.length)}
                     binding={
-                      canMaintainDonationKey(item, key) ? (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          onClick={() => {
-                            setBindingSnapshot(key);
-                            setParams((current) => {
-                              const next = new URLSearchParams(current);
-                              next.set('donation_key', key.id);
-                              next.set('binding_key', key.key_id);
-                              next.delete('binding_target');
-                              return next;
-                            });
-                          }}
+                      manageBindings && readModels && !managedKeyEnded(key, item.status) ? (
+                        <BindingForKey
+                          role={role}
+                          accountId={accountId}
+                          donationId={item.id}
+                          donationKeyId={key.id}
+                          useBatch={batches.get(key.id)}
+                          known={canMaintainDonationKey(item, key, manageKeys)}
                         >
-                          {t(
-                            key.can_manage === undefined
-                              ? 'common.workflow.bindThisKey'
-                              : 'common.connections.modelsAndBindings',
-                          )}
-                        </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            ref={(button) => {
+                              if (key.key_id === returnKey.current) bindingButton(button);
+                            }}
+                            onClick={() => {
+                              setBindingSnapshot(key);
+                              setParams((current) => {
+                                const next = new URLSearchParams(current);
+                                next.set('donation_key', key.id);
+                                clearDonationBinding(next);
+                                next.set('binding_key', key.key_id);
+                                return next;
+                              });
+                            }}
+                          >
+                            {t(
+                              key.can_manage === undefined
+                                ? 'common.workflow.bindThisKey'
+                                : 'common.connections.modelsAndBindings',
+                            )}
+                          </Button>
+                        </BindingForKey>
                       ) : null
                     }
                     useBatch={batches.get(key.id)}
@@ -905,6 +1055,7 @@ function DonationKeyPages({
                         />
                         <DonationDiscoveryControl
                           key={`discovery:${role}:${accountId}:${key.id}`}
+                          accountId={accountId}
                           role={role}
                           target={{ donation_id: item.id, key_id: key.id }}
                           disabled={managedKeyEnded(key, item.status)}
@@ -1006,7 +1157,16 @@ export function DonationsPanel({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
-  const [batch, setBatch] = useState<'discovery' | 'reset' | null>(null);
+  const {
+    discover,
+    manageKeys,
+    review: canReview,
+    readModels,
+    manageBindings,
+  } = useDonationActionAccess();
+  const canBind = readModels && manageBindings;
+  // Choosing the same action again should bring its retained panel back into view.
+  const [batch, setBatch] = useState<{ kind: 'discovery' | 'reset' } | null>(null);
   const [receipt, setReceipt] = useState<ManagedDonation | null>(null);
   const [useReceipt, setUseReceipt] = useState<{
     donationId: string;
@@ -1014,7 +1174,22 @@ export function DonationsPanel({
     labels: ReviewedUseLabel[];
   } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
+  const batchTrigger = useRef<HTMLButtonElement>(null);
+  const discoveryBatchRef = useRef<HTMLDivElement>(null);
   const resetBatchRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!batch) return;
+    const panel = batch.kind === 'reset' ? resetBatchRef.current : discoveryBatchRef.current;
+    const reset = panel?.querySelector<HTMLDetailsElement>('details.failure-reset-control');
+    if (reset) reset.open = true;
+    const notice = panel?.querySelector<HTMLElement>('.inline-notice > p[tabindex]');
+    focusAndReveal(
+      notice ??
+        panel?.querySelector<HTMLElement>('[role="status"][tabindex]') ??
+        panel?.querySelector<HTMLElement>('summary, button:enabled, [role="status"]'),
+      notice ? 'start' : 'center',
+    );
+  }, [batch]);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
   const rawHandling = singleFilter(searchParams, 'handling');
@@ -1047,7 +1222,7 @@ export function DonationsPanel({
   const discordValid = rawDiscord !== null && validDonorDiscord(discordID);
   const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
-  const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
+  const requestedBinding = selectedID(searchParams, 'binding_key');
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
   const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
   const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
@@ -1100,11 +1275,7 @@ export function DonationsPanel({
     });
   };
   const choiceError = t('common.invalidFilterChoice');
-  const choicePrompt = (
-    <option value="invalid" disabled>
-      {t('common.chooseFilter')}
-    </option>
-  );
+  const choicePrompt = { value: 'invalid', label: t('common.chooseFilter'), disabled: true };
   const userError =
     rawUser === null && !userDraft ? (
       <RepeatedFilterError onClear={() => updateFilters({ donor_user_id: '' })} />
@@ -1121,21 +1292,16 @@ export function DonationsPanel({
     ) : validDonorDiscord(discordDraft) ? undefined : (
       t('common.donationHistory.invalidDonorDiscord')
     );
-  const setSelected = (id: string) => {
-    if (id) remember();
+  const setSelected = (id: string, trigger?: HTMLButtonElement) => {
+    if (id) remember(trigger);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (id) next.set('donation_id', id);
       else next.delete('donation_id');
-      for (const name of [
-        'donation_key',
-        'donation_keys_page',
-        'donation_keys_page_size',
-        'binding_donation',
-        'binding_key',
-        'binding_target',
-      ])
-        next.delete(name);
+      clearDonationBinding(next);
+      next.delete('donation_key');
+      next.delete('donation_keys_page');
+      next.delete('donation_keys_page_size');
       const from = oneParam(current, 'donation_from');
       if (!id && (from === 'sources' || from === 'models')) next.set('charity_section', from);
       next.delete('donation_from');
@@ -1197,12 +1363,18 @@ export function DonationsPanel({
   const listReady = !filtersValid || (!list.isPending && !list.isFetching);
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const requestedKey = selectedID(searchParams, 'donation_key');
+  const donation = detail.data;
+  const bindingNotice =
+    requestedBinding && canBind && donation
+      ? bindingUnavailableReason(donation, requestedBinding)
+      : null;
+  const binding = Boolean(selected && requestedBinding && canBind && !bindingNotice);
   const keyDestination =
-    !binding &&
     !detail.error &&
-    detail.data &&
-    detail.data.keys.length > 1 &&
-    detail.data.keys.some((key) => key.id === requestedKey);
+    donation &&
+    (binding ||
+      (shouldFocusDonationKey(searchParams, donation.keys.length) &&
+        donation.keys.some((key) => key.id === requestedKey)));
   const { listRef, detailRef, remember } = useDetailNavigation(
     selected,
     navigationReady && keyDestination ? 'nested' : navigationReady,
@@ -1244,6 +1416,22 @@ export function DonationsPanel({
       </Card>
     );
   }
+  const batchItems: MoreMenuItem[] = [];
+  if (discover)
+    batchItems.push({
+      label: t('common.operations.charity.batchDiscovery', {
+        defaultValue: 'Fetch model lists',
+      }),
+      onSelect: () => setBatch({ kind: 'discovery' }),
+    });
+  if (manageKeys)
+    batchItems.push({
+      label: t('common.operations.charity.batchFailureReset', {
+        defaultValue: 'Reset failure counts',
+      }),
+      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
+      onSelect: () => setBatch({ kind: 'reset' }),
+    });
   const reviewReceipt = (
     <>
       {receipt ? <ReviewSaved receipt={receipt} /> : null}
@@ -1256,17 +1444,17 @@ export function DonationsPanel({
             if (reviewedTargetUnavailable) return 'denied';
             if (detail.error || !detail.data) return undefined;
             const key = detail.data.keys.find((row) => row.id === label.donation_key_id);
-            return key && canMaintainDonationKey(detail.data, key) ? 'available' : 'denied';
+            return key && canBind && !managedKeyEnded(key, detail.data.status)
+              ? 'available'
+              : 'denied';
           }}
           onConfigure={(label) =>
             setSearchParams((current) => {
               const next = new URLSearchParams(current);
               next.set('donation_id', useReceipt.donationId);
               next.set('donation_key', label.donation_key_id);
+              clearDonationBinding(next);
               next.set('binding_key', label.donation_key_id);
-              next.delete('binding_use');
-              next.delete('binding_service');
-              next.delete('binding_target');
               next.delete('donation_keys_page');
               return next;
             })
@@ -1334,36 +1522,24 @@ export function DonationsPanel({
                   })
                 }
               />
-              <div className="charity-batch-menu">
-                <MoreMenu
-                  label={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  trigger={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  triggerClassName=""
-                  items={[
-                    {
-                      label: t('common.operations.charity.batchDiscovery', {
-                        defaultValue: 'Discover all donations',
-                      }),
-                      onSelect: () => setBatch('discovery'),
-                    },
-                    {
-                      label: t('common.operations.charity.batchFailureReset', {
-                        defaultValue: 'Reset failure streaks',
-                      }),
-                      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
-                      onSelect: () => {
-                        setBatch('reset');
-                        const details = resetBatchRef.current?.querySelector('details');
-                        if (details) details.open = true;
-                      },
-                    },
-                  ]}
-                />
-              </div>
+              {batchItems.length > 0 ? (
+                <div className="charity-batch-menu">
+                  <MoreMenu
+                    label={t('common.operations.charity.batchActions', {
+                      defaultValue: 'Batch actions',
+                    })}
+                    trigger={t('common.operations.charity.batchActions', {
+                      defaultValue: 'Batch actions',
+                    })}
+                    triggerClassName=""
+                    menuClassName="charity-batch-options"
+                    onOpen={(button) => {
+                      batchTrigger.current = button;
+                    }}
+                    items={batchItems}
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="charity-donation-toolbar">
               <TextFilterBar
@@ -1381,8 +1557,7 @@ export function DonationsPanel({
                   [handling, status, userValid && userID, discordValid && discordID].filter(Boolean)
                     .length
                 }
-                label={t('common.donationHandling.search')}
-                placeholder={t('common.donationHandling.searchPlaceholder')}
+                label={<DonationSearchLabel />}
                 value={queryDraft}
                 onChange={setQueryDraft}
                 secondary={
@@ -1392,7 +1567,7 @@ export function DonationsPanel({
                         <input
                           {...field}
                           inputMode="numeric"
-                          placeholder={t('common.donationHistory.userIdPlaceholder')}
+                          placeholder={t('common.donationHistory.idPlaceholder')}
                           value={userDraft}
                           onChange={(event) => setUserDraft(event.target.value.trim())}
                         />
@@ -1403,7 +1578,7 @@ export function DonationsPanel({
                         <input
                           {...field}
                           inputMode="numeric"
-                          placeholder={t('common.donationHistory.discordIdPlaceholder')}
+                          placeholder={t('common.donationHistory.idPlaceholder')}
                           value={discordDraft}
                           onChange={(event) => setDiscordDraft(event.target.value.trim())}
                         />
@@ -1414,19 +1589,18 @@ export function DonationsPanel({
                       error={invalidHandling ? choiceError : undefined}
                     >
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={invalidHandling ? 'invalid' : handling}
                           onChange={(event) => updateFilters({ handling: event.target.value })}
-                        >
-                          {invalidHandling && choicePrompt}
-                          <option value="">{t('common.donationHandling.all')}</option>
-                          {(['pending', 'processed', 'closed', 'legacy'] as const).map((state) => (
-                            <option key={state} value={state}>
-                              {t(donationHandlingStateKey[state])}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            ...(invalidHandling ? [choicePrompt] : []),
+                            { value: '', label: t('common.donationHandling.all') },
+                            ...(['pending', 'processed', 'closed', 'legacy'] as const).map(
+                              (value) => ({ value, label: t(donationHandlingStateKey[value]) }),
+                            ),
+                          ]}
+                        />
                       )}
                     </Field>
                     <Field
@@ -1434,22 +1608,22 @@ export function DonationsPanel({
                       error={invalidStatus ? choiceError : undefined}
                     >
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={invalidStatus ? 'invalid' : status}
                           onChange={(event) =>
                             updateFilters({ donation_status: event.target.value })
                           }
-                        >
-                          {invalidStatus && choicePrompt}
-                          <option value="">{t(charityCopyKey(role, 'allStatuses'))}</option>
-                          <option value="any_pending">{t('common.governance.reviewOnly')}</option>
-                          {DONATION_DISPLAY_STATUSES.map((value) => (
-                            <option key={value} value={value}>
-                              {t(`common.connections.donationStates.${value}`)}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            ...(invalidStatus ? [choicePrompt] : []),
+                            { value: '', label: t(charityCopyKey(role, 'allStatuses')) },
+                            { value: 'any_pending', label: t('common.governance.reviewOnly') },
+                            ...DONATION_DISPLAY_STATUSES.map((value) => ({
+                              value,
+                              label: t(`common.connections.donationStates.${value}`),
+                            })),
+                          ]}
+                        />
                       )}
                     </Field>
                   </>
@@ -1529,28 +1703,38 @@ export function DonationsPanel({
                   error={invalidSort ? choiceError : undefined}
                 >
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={invalidSort ? 'invalid' : sort}
                       onChange={(event) => updateFilters({ donation_sort: event.target.value })}
-                    >
-                      {invalidSort && choicePrompt}
-                      <option value="oldest">{t('common.governance.oldest')}</option>
-                      <option value="newest">{t('common.governance.newest')}</option>
-                    </select>
+                      options={[
+                        ...(invalidSort ? [choicePrompt] : []),
+                        { value: 'oldest', label: t('common.governance.oldest') },
+                        { value: 'newest', label: t('common.governance.newest') },
+                      ]}
+                    />
                   )}
                 </Field>
               </TextFilterBar>
             </div>
-            <div hidden={batch !== 'discovery'} className="charity-batch-section">
+            <div
+              hidden={batch?.kind !== 'discovery'}
+              ref={discoveryBatchRef}
+              className="charity-batch-section"
+            >
               <DonationDiscoveryControl
                 key={`discovery-all:${role}:${accountId}`}
+                accountId={accountId}
                 role={role}
                 target={{ donation_id: null }}
                 onCapabilityLoss={onCapabilityLoss}
               />
             </div>
-            <div hidden={batch !== 'reset'} ref={resetBatchRef} className="charity-batch-section">
+            <div
+              hidden={batch?.kind !== 'reset'}
+              ref={resetBatchRef}
+              className="charity-batch-section"
+            >
               {filtersValid && list.data ? (
                 <FailureResetControl
                   key={`${role}:${accountId}:${status}:${handling}:${query}:${userID}:${discordID}`}
@@ -1580,8 +1764,15 @@ export function DonationsPanel({
               ) : null}
             </div>
             {batch ? (
-              <button type="button" className="nb-btn nb-btn--ghost" onClick={() => setBatch(null)}>
-                {t('common.close')}
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost charity-batch-hide"
+                onClick={() => {
+                  setBatch(null);
+                  focusAndReveal(batchTrigger.current, 'center');
+                }}
+              >
+                {actionLabel(t('common.operations.charity.hideBatch'))}
               </button>
             ) : null}
             <div {...pager.results(t(charityCopyKey(role, 'donationsTitle')))}>
@@ -1710,9 +1901,13 @@ export function DonationsPanel({
                           className="nb-btn nb-btn--secondary nb-row-action"
                           disabled={list.isFetching}
                           title={t('common.workflow.openDonationHandling')}
-                          onClick={() => setSelected(item.id)}
+                          onClick={(event) => setSelected(item.id, event.currentTarget)}
                         >
-                          {t('common.operations.charity.openReview')}
+                          {t(
+                            canReview
+                              ? 'common.operations.charity.openReview'
+                              : 'common.operations.charity.view',
+                          )}
                         </button>
                       ),
                     },
@@ -1757,8 +1952,15 @@ export function DonationsPanel({
                       busy={detail.isFetching}
                       onCapabilityLoss={onCapabilityLoss}
                     />
+                    {bindingNotice ? <Note>{t(bindingNotice)}</Note> : null}
+                    {requestedBinding && !canBind ? (
+                      <StewardPermissionNotice
+                        permission={manageBindings ? 'charity.read' : 'charity.manage'}
+                      />
+                    ) : null}
                     <DonationDetail
                       key={current.id}
+                      bindingKey={binding ? requestedBinding : ''}
                       navigationReady={navigationReady}
                       item={current}
                       accountId={accountId}

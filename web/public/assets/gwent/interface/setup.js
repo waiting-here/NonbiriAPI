@@ -24,7 +24,7 @@ export class PlatformSetup {
     document.getElementById('launch-play').onclick = () => this.launch();
     document.getElementById('companion-entry').onclick = () =>
       host.send({ type: 'companion-entry' });
-    document.addEventListener('arena-deck-change', () => this.render());
+    editor.onDeckChange = () => this.render();
   }
   update(snapshot) {
     this.snapshot = snapshot;

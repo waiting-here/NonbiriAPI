@@ -156,7 +156,7 @@ export function riskCopy(t: TFunction) {
   };
 }
 export type RiskCopy = ReturnType<typeof riskCopy>;
-export function fieldLabel(field: string, c: RiskCopy): string {
+export function fieldLabel(field: string, c: Pick<RiskCopy, 'ip'>): string {
   const labels: Record<string, string> = {
     effective_ip: c.ip,
     user_agent: 'User-Agent',

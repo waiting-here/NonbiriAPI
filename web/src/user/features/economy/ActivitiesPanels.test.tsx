@@ -1,6 +1,7 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
+import { DisplayTimeContext } from '@shared/components/timeContextValue';
 import { renderWithProviders } from '../../../../test/unit/support';
 import userEn from '../../i18n/en.json';
 import { ActivitiesPage } from '../../pages/ActivitiesPage';
@@ -102,6 +103,60 @@ describe('activity cards', () => {
     });
   });
 
+  it('explains a paused activity read without inviting a retry on either stale card', async () => {
+    const refresh = { paused: true, pending: false, retry: vi.fn() };
+    const cards = () => (
+      <>
+        <WelfareCard
+          account="7"
+          welfare={{ ...welfare, state: 'available', poolBalance: '10' }}
+          masterAvailable
+          refresh={refresh}
+        />
+        <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />
+      </>
+    );
+    const view = await renderWithProviders(cards(), {
+      station: 'user',
+      role: 'user',
+      locale: 'en',
+    });
+    expect(screen.getAllByText(activityCopy.readFailure.paused)).toHaveLength(2);
+    expect(screen.queryByText(activityCopy.snapshotFailed)).not.toBeInTheDocument();
+    const reads = screen.getAllByRole('button', { name: activityCopy.refreshActivity });
+    expect(reads).toHaveLength(2);
+    for (const read of reads) {
+      expect(read).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(read);
+    }
+    expect(refresh.retry).not.toHaveBeenCalled();
+    refresh.paused = false;
+    view.rerender(cards());
+    expect(screen.getAllByText(activityCopy.snapshotFailed)).toHaveLength(2);
+    await view.user.click(screen.getAllByRole('button', { name: activityCopy.refreshActivity })[0]);
+    expect(refresh.retry).toHaveBeenCalledTimes(1);
+    expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the receipt check distinct from a paused scheduled read', async () => {
+    contributionMutation.unknown = true;
+    contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
+    const refresh = { paused: true, pending: false, retry: vi.fn() };
+    const view = await renderWithProviders(
+      <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const check = screen.getByRole('button', { name: activityCopy.checkAttempt });
+    expect(
+      screen.queryByRole('button', { name: activityCopy.refreshActivity }),
+    ).not.toBeInTheDocument();
+    await view.user.click(check);
+    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(refresh.retry).not.toHaveBeenCalled();
+  });
+
   it('keeps actual page locks mounted across ordinary SSE day and period replacement', async () => {
     claimMutation.input = welfare.siteDay;
     contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
@@ -201,6 +256,28 @@ describe('activity cards', () => {
       expect(button).toBeDisabled();
       await view.user.click(button);
       expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['zh', false, '今日未领取'],
+    ['zh', true, '今日已领取'],
+    ['en', false, 'Not claimed today'],
+    ['en', true, 'Claimed today'],
+  ] as const)(
+    'states the daily claim status directly in %s (claimed: %s)',
+    async (locale, claimedToday, message) => {
+      const view = await renderWithProviders(
+        <WelfareCard
+          account="7"
+          welfare={{ ...welfare, claimedToday, state: claimedToday ? 'claimed' : 'empty' }}
+          masterAvailable
+        />,
+        { station: 'user', role: 'user', locale },
+      );
+      await view.user.click(screen.getByText(locale === 'zh' ? '规则' : 'Rules'));
+      expect(screen.getByText(message, { selector: 'p' })).toBeVisible();
+      expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
     },
   );
 
@@ -392,6 +469,175 @@ describe('activity cards', () => {
     expect(claimMutation.mutateAsync).toHaveBeenLastCalledWith('2026-09-01');
   });
 
+  it('asks for a refresh before showing the latest figures after a conflict', async () => {
+    const card = () => <ThursdayCard account="7" thursday={thursday} masterAvailable />;
+    contributionMutation.error = new ApiError('conflict', 'Rejected', 409);
+    contributionMutation.snapshotFailed = true;
+    contributionMutation.reconcileError = new ApiError('network_error', 'Offline', 0);
+    const view = await renderWithProviders(card(), { station: 'user', role: 'user' });
+    expect(screen.getByRole('alert')).toHaveTextContent(activityCopy.mutationConflictStale);
+    await view.user.click(screen.getByRole('button', { name: activityCopy.refreshActivity }));
+    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+
+    contributionMutation.snapshotFailed = false;
+    contributionMutation.reconcileError = null;
+    view.rerender(card());
+    expect(screen.getByRole('alert')).toHaveTextContent(activityCopy.mutationConflictRefreshed);
+    expect(screen.getByRole('button', { name: /Enter again/ })).toBeEnabled();
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['thursday', 'welfare'] as const)(
+    'keeps keyboard focus off the %s submit button after a read-only refresh',
+    async (slot) => {
+      const retry = vi.fn();
+      const card = (pending?: boolean) => {
+        const refresh = pending === undefined ? undefined : { pending, paused: false, retry };
+        return slot === 'thursday' ? (
+          <ThursdayCard account="7" thursday={thursday} masterAvailable refresh={refresh} />
+        ) : (
+          <WelfareCard
+            account="7"
+            welfare={{ ...welfare, state: 'available', poolBalance: '50' }}
+            masterAvailable
+            refresh={refresh}
+          />
+        );
+      };
+      const view = await renderWithProviders(card(false), { station: 'user', role: 'user' });
+      const button = screen.getByRole('button', { name: activityCopy.refreshActivity });
+      button.focus();
+      await view.user.keyboard('{Enter}');
+      expect(retry).toHaveBeenCalledTimes(1);
+      vi.useFakeTimers();
+      try {
+        view.rerender(card(true));
+        expect(button).toHaveFocus();
+        view.rerender(card());
+        // A second key press can arrive before scroll and focus feedback.
+        expect(button).not.toBeInTheDocument();
+        const name = slot === 'thursday' ? /50\.001/ : activityCopy.welfare.claim;
+        expect(screen.getByRole('button', { name })).toBeEnabled();
+        await act(() => vi.advanceTimersByTimeAsync(80));
+        expect(screen.getByRole('heading', { name: activityCopy[slot].title })).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+      await view.user.keyboard('{Enter}');
+      expect(claimMutation.mutateAsync).not.toHaveBeenCalled();
+      expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not turn a held Enter key into a second Thursday entry', async () => {
+    await renderWithProviders(<ThursdayCard account="7" thursday={thursday} masterAvailable />, {
+      station: 'user',
+      role: 'user',
+    });
+    const button = screen.getByRole('button');
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: false })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true);
+  });
+
+  it('keeps a pending resize correction through a live Thursday update', async () => {
+    const card = (revision: string) => (
+      <ThursdayCard
+        account="7"
+        thursday={{ ...thursday, current: { ...thursday.current!, revision } }}
+        masterAvailable
+      />
+    );
+    const view = await renderWithProviders(card('7'), { station: 'user', role: 'user' });
+    await view.user.click(screen.getByRole('button'));
+    contributionMutation.error = new ApiError('insufficient_credits', 'Denied', 403);
+    vi.useFakeTimers();
+    try {
+      view.rerender(card('7'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveFocus();
+      const group = notice.parentElement!;
+      const scroll = vi.fn();
+      group.scrollIntoView = scroll;
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, window.innerHeight + 100, 200, 120),
+      );
+      fireEvent(window, new Event('resize'));
+      view.rerender(card('8'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      fireEvent.wheel(notice);
+      fireEvent(window, new Event('resize'));
+      view.rerender(card('9'));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the local UTC offset at each activity boundary, including a repeated hour', async () => {
+    const opensAt = Date.parse('2026-11-01T05:30:00Z') / 1000;
+    const closesAt = opensAt + 3600;
+    const card = (browserZone: string | null) => (
+      <DisplayTimeContext.Provider value={{ mode: 'browser', offset_minutes: null, browserZone }}>
+        <ThursdayCard
+          account="7"
+          masterAvailable
+          thursday={{
+            ...thursday,
+            serverNow: opensAt - 90,
+            current: null,
+            state: 'not_open',
+            next: { ...thursday.current!, opensAt, closesAt },
+          }}
+        />
+      </DisplayTimeContext.Provider>
+    );
+    const view = await renderWithProviders(card('America/New_York'), {
+      station: 'user',
+      role: 'user',
+    });
+    const dates = () =>
+      Array.from(view.container.querySelectorAll('.economy-thursday-preview time'));
+    const offsets = () => dates().map((el) => el.querySelector('bdi')?.textContent);
+    expect(offsets()).toEqual(['UTC-04:00', 'UTC-05:00']);
+    expect(dates().map((el) => el.getAttribute('datetime'))).toEqual([
+      '2026-11-01T05:30:00.000Z',
+      '2026-11-01T06:30:00.000Z',
+    ]);
+    expect(dates()[0].firstChild?.textContent).toBe(dates()[1].firstChild?.textContent);
+    view.rerender(card('Asia/Kathmandu'));
+    expect(offsets()).toEqual(['UTC+05:45', 'UTC+05:45']);
+    view.rerender(card('Asia/Shanghai'));
+    expect(offsets()).toEqual(['UTC+08:00', 'UTC+08:00']);
+    const parts = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
+      .mockImplementation(() => {
+        throw new RangeError('No offset information');
+      });
+    try {
+      view.rerender(card('Asia/Kathmandu'));
+      expect(dates().map((el) => el.textContent)).toEqual([
+        '2026-11-01 05:30 UTC',
+        '2026-11-01 06:30 UTC',
+      ]);
+    } finally {
+      parts.mockRestore();
+    }
+    for (const zone of [null, 'Invalid/Zone']) {
+      view.rerender(card(zone));
+      expect(dates().map((el) => el.textContent)).toEqual([
+        '2026-11-01 05:30 UTC',
+        '2026-11-01 06:30 UTC',
+      ]);
+    }
+    expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('keeps the live countdown on server time when the device clock changes', async () => {
     vi.useFakeTimers();
     try {
@@ -409,6 +655,12 @@ describe('activity cards', () => {
       );
       const clock = view.container.querySelector('.economy-countdown strong');
       expect(clock).toHaveTextContent('00:01:30');
+      const closesAt = view.container.querySelector('.economy-countdown time');
+      expect(closesAt).toHaveAttribute(
+        'datetime',
+        new Date((thursday.serverNow + 90) * 1000).toISOString(),
+      );
+      expect(closesAt).toHaveTextContent(/UTC/);
       vi.setSystemTime(now + 3_600_000);
       await act(() => vi.advanceTimersByTimeAsync(1_000));
       expect(clock).toHaveTextContent('00:01:29');

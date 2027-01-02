@@ -230,6 +230,51 @@ test('long Flash chain reveals each authoritative cast pair once', async ({ page
   errors.assertNone();
 });
 
+test('battle log keeps the current field and return action visible on a short display', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page, 'partial');
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  const trigger = page.getByRole('button', { name: 'Round log', exact: true });
+  await trigger.click();
+  const log = page.locator('dialog:visible').last();
+  await log.locator('.duel-round > summary').press('Enter');
+  const first = log.locator('.likes-event').first();
+  await first.locator('summary').press('Enter');
+  const field = first.locator('.likes-event-data > div').first();
+  await expect(field).toBeVisible();
+  await field.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  expect(
+    await field.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+    }),
+  ).toBe(true);
+  const back = log.getByRole('button', { name: 'Return to battle' });
+  await expect(back).toBeInViewport({ ratio: 0.98 });
+  await page.setViewportSize({ width: 305, height: 810 });
+  const footer = log.locator('.duel-actions button').last();
+  await footer.scrollIntoViewIfNeeded();
+  expect(await log.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const timer = log.locator('.likes-log-return strong');
+  await expect(timer).toHaveText(/^\d+s$/);
+  expect(
+    await timer.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size;
+    }),
+  ).toBe(1);
+  await back.click();
+  await expect(trigger).toBeFocused();
+  errors.assertNone();
+});
+
 test('saved legacy catalog displays its original passives and round facts', async ({ page }) => {
   const errors = collectConsoleViolations(page);
   await setup(page, 'legacy');

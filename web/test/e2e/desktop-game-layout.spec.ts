@@ -143,6 +143,26 @@ test('desktop battle uses both screen halves while narrow screens retain compact
       true,
     );
   }
+  await page.setViewportSize({ width: 768, height: 970 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  const cards = page.locator('.likes-player--casting');
+  await expect(cards).toHaveCount(2);
+  for (const card of await cards.all()) {
+    const [art, label, title, passive] = await Promise.all([
+      card.locator('.likes-cast').boundingBox(),
+      card.locator('.likes-character-label').boundingBox(),
+      card.locator('.likes-cast > strong').boundingBox(),
+      card.locator('.likes-passives > summary').boundingBox(),
+    ]);
+    expect(art!.y + art!.height).toBeLessThanOrEqual(label!.y + 1);
+    expect(title!.y + title!.height).toBeLessThanOrEqual(label!.y + 1);
+    expect(label!.y + label!.height).toBeLessThanOrEqual(passive!.y + 1);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('zoom');
+  });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(
     await page

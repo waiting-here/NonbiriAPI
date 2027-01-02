@@ -2,6 +2,13 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
 import {
+  clickControlEdge,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import { installRPSStream } from './rps-events';
+import {
   collectConsoleViolations,
   mockPublicConfig,
   mockRoleSession,
@@ -370,49 +377,7 @@ function leaderboard(mode: RPSMode, board: 'profit_rate' | 'net_profit') {
 async function signedIn(page: Page) {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
-  await installEventSource(page);
-}
-
-async function installEventSource(page: Page) {
-  await page.addInitScript(() => {
-    const streams: Array<{ readonly emit: (type: string, data: string, id: string) => void }> = [];
-    class FixtureEventSource extends EventTarget {
-      static readonly CONNECTING = 0;
-      static readonly OPEN = 1;
-      static readonly CLOSED = 2;
-      readonly CONNECTING = 0;
-      readonly OPEN = 1;
-      readonly CLOSED = 2;
-      readyState = 0;
-      onopen: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super();
-        void url;
-        void options;
-        const stream = {
-          emit: (type: string, data: string, id: string) => {
-            this.dispatchEvent(new MessageEvent(type, { data, lastEventId: id }));
-          },
-        };
-        streams.push(stream);
-        queueMicrotask(() => {
-          if (this.readyState === 0) {
-            this.readyState = 1;
-            this.onopen?.();
-          }
-        });
-      }
-      close() {
-        this.readyState = 2;
-      }
-    }
-    Object.defineProperty(window, 'EventSource', { configurable: true, value: FixtureEventSource });
-    Object.defineProperty(window, '__rpsEmit', {
-      configurable: false,
-      value: (type: string, data: string, id: string) => streams.at(-1)?.emit(type, data, id),
-    });
-  });
+  await installRPSStream(page);
 }
 
 async function emitRPSFrame(
@@ -975,6 +940,60 @@ test.describe('RPS dealer and follower controls', () => {
   });
 });
 
+const scrollbarTest = test.extend({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+for (const game of ['linklink', 'rps'] as const) {
+  scrollbarTest(
+    `${game} restores the entry button after cancelling on a phone`,
+    async ({ page }) => {
+      const errors = collectConsoleViolations(page);
+      const writes: string[] = [];
+      const phone = { width: 393, height: 741 };
+      await page.setViewportSize(phone);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await signedIn(page);
+      await installGameRoutes(page, { linkHome: linkCompletedSummary(), rpsHome: idleHome() });
+      await page.route('**/api/games/**', (route) => {
+        if (route.request().method() === 'GET') return route.fallback();
+        writes.push(route.request().method());
+        return route.fulfill({ status: 405, json: {} });
+      });
+      await page.goto(`${USER_ORIGIN}/games/${game}`);
+      if (game === 'rps') await page.locator('[data-mode="deathmatch"]').press('Space');
+
+      const bar = page.locator('.game-actionbar');
+      const start = bar.getByRole('button');
+      const dialog = page.getByRole('alertdialog');
+      await expect(bar).toHaveCSS('position', 'fixed');
+      await start.press('Enter');
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(start).toBeFocused();
+      await expect(bar).toHaveCSS('position', 'fixed');
+      await start.click();
+      await expect(dialog).toBeVisible();
+      await page.setViewportSize({ width: 741, height: 393 });
+      await expect(bar).not.toHaveCSS('position', 'fixed');
+      await dialog.locator('.nb-dialog-actions button').first().press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(start).toBeFocused();
+      await expect(start).toBeInViewport({ ratio: 1 });
+      if (game === 'linklink') {
+        const again = page.locator('.linklink-summary__cta');
+        await again.press('Enter');
+        await expect(dialog).toBeVisible();
+        await page.setViewportSize(phone);
+        await expect(bar).toHaveCSS('position', 'fixed');
+        await page.keyboard.press('Escape');
+        await expect(again).toBeFocused();
+      }
+      expect(writes).toEqual([]);
+      errors.assertNone();
+    },
+  );
+}
+
 for (const game of ['linklink', 'rps'] as const) {
   test(`${game} keeps the clock and continuation warning readable while the lease is pending or lost`, async ({
     page,
@@ -1031,6 +1050,90 @@ for (const game of ['linklink', 'rps'] as const) {
   });
 }
 
+test('the RPS queue keeps the refund and leave action in the card while connecting', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await signedIn(page);
+  const queue = {
+    id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
+    mode: 'standard',
+    state: 'waiting',
+    revision: '1',
+    deadline: NOW + 60,
+    server_now: NOW,
+    rules_version: 2,
+    payment: { general: '0.001', game: '9.999' },
+  };
+  const home = { kind: 'queue', queue };
+  const routes = await installGameRoutes(page, { rpsHome: home });
+  const attempts: unknown[] = [];
+  await page.route('**/api/games/rps/queue/' + queue.id, async (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    attempts.push(route.request().postDataJSON());
+    routes.setRPSHome(idleHome());
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`${USER_ORIGIN}/games/rps`);
+  const card = page.locator('.rps-queue');
+  const cancel = card.getByRole('button', { name: 'Leave queue and return the entry amount' });
+  await expect(cancel).toBeEnabled();
+  await expectControlsInFrame(cancel, '.rps-queue');
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectControlsInFrame(card.locator('.nb-badge, .game-wallets, button'), '.rps-queue');
+    await expectWholeWords(card.locator('h2, p, button, .nb-badge'));
+    await expect(card.locator('.game-wallets')).toContainText('0.001');
+    await expect(card.locator('.game-wallets')).toContainText('9.999');
+    const offset = () =>
+      cancel.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top - el.closest('.rps-queue')!.getBoundingClientRect().top,
+      );
+    const before = await offset();
+    await emitRPSFrame(page, 'snapshot', home, { revision: '1', identityEpoch: null });
+    await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+    expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
+    await clickControlEdge(cancel, 'bottom');
+    await expect(page.locator('.rps-lobby')).toBeVisible();
+    expect(attempts).toEqual([{ expected_revision: '1' }]);
+  });
+});
+
+test('the last ten seconds keep the decision and gesture buttons in place', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await signedIn(page);
+  await page.clock.install({ time: new Date((NOW - 60) * 1000) });
+  await page.clock.pauseAt(new Date(NOW * 1000));
+  await installGameRoutes(page, { rpsHome: { kind: 'session', session: rpsState({}) } });
+  await page.goto(`${USER_ORIGIN}/games/rps`);
+  const timer = page.locator('.rps-countdown');
+  // Let the lazy route and account bootstrap paint without ticking a full second.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(40);
+      return timer.count();
+    })
+    .toBe(1);
+  await expect(timer.locator('b')).toHaveText('10s');
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+  });
+  const distance = () =>
+    timer.evaluate((el) => {
+      const rock = document.querySelector('.rps-actions button')!;
+      return rock.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+  const before = await distance();
+  await page.clock.runFor(1050);
+  await expect(timer.locator('b')).toHaveText('9s');
+  expect(Math.abs((await distance()) - before)).toBeLessThanOrEqual(1);
+  await withEnlargedView(page, 280, 'both', async () => {
+    await expectWholeWords(timer.locator('strong'));
+    await expectControlsInFrame(timer.locator('b'), '.rps-match__status');
+  });
+});
+
 test('RPS stream transitions emphasize a new phase, disable during a gap, and recover on a full snapshot', async ({
   page,
 }) => {
@@ -1039,13 +1142,26 @@ test('RPS stream transitions emphasize a new phase, disable during a gap, and re
   const initial = rpsState({ phase: 'gesture', revision: '1', phaseSeq: '1' });
   await installGameRoutes(page, { rpsHome: { kind: 'session', session: initial } });
   await page.goto(`${USER_ORIGIN}/games/rps`);
-  await expect(page.getByRole('button', { name: 'Rock' })).toBeEnabled();
-  await emitRPSFrame(
-    page,
-    'snapshot',
-    { kind: 'session', session: initial },
-    { revision: '1', identityEpoch: '1' },
-  );
+  const rock = page.getByRole('button', { name: 'Rock' });
+  await expect(rock).toBeEnabled();
+  await withEnlargedView(page, 280, 'both', async () => {
+    await rock.focus();
+    const heading = page.locator('.rps-match__heading');
+    const height = () => heading.evaluate((el) => el.getBoundingClientRect().height);
+    await expect(heading.getByText('Connecting…', { exact: true })).toBeVisible();
+    const before = await height();
+    await emitRPSFrame(
+      page,
+      'snapshot',
+      { kind: 'session', session: initial },
+      { revision: '1', identityEpoch: '1' },
+    );
+    const status = heading.locator('.rps-connection');
+    await expect(status).toHaveText('Connected');
+    await expect(status).toMatchAriaSnapshot('- text: Connected');
+    await expect(rock).toBeFocused();
+    expect(Math.abs((await height()) - before)).toBeLessThanOrEqual(1);
+  });
   const dealer = rpsState({ phase: 'dealer_raise', revision: '2', phaseSeq: '2' });
   await emitRPSFrame(
     page,

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { actionLabel } from '@shared/components/actionLabel';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
@@ -11,6 +12,9 @@ import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
 import { SourceForm } from './SourceForm';
+import type { DraftReadback } from './draftState';
+import { shouldRetry } from '@shared/query/client';
+import { isTemporaryReadError } from '@shared/query/http';
 import { SourceAssociations } from './SourceAssociations';
 import { SourceModelMapping } from './SourceModelMapping';
 import type { DiscoverySource } from './types';
@@ -25,33 +29,48 @@ export function DiscoverySourceDetail({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const polling = useRef({ marker: '', started: 0 });
+  const client = useQueryClient();
+  const polling = useRef<{ owner: string; marker: string; started: number } | null>(null);
+  const owner = accountId + ':' + id;
   const source = useQuery({
     queryKey: [...connectionKeys.root(accountId), 'source', id],
     queryFn: ({ signal }) => connectionAPI.source(id, signal),
     refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data || data.state !== 'checking') return false;
+      const { data, error } = query.state;
+      // A failed read can retain an earlier pending result. Don't let the
+      // interval retry a request the query client has declined to repeat.
+      if (data?.state !== 'checking' || (error && !shouldRetry(0, error))) return false;
       const marker = data.revision + ':' + data.updated_at;
-      if (polling.current.marker !== marker) polling.current = { marker, started: Date.now() };
+      if (polling.current?.owner !== owner || polling.current.marker !== marker)
+        polling.current = { owner, marker, started: Date.now() };
       return Date.now() - polling.current.started < 30000 ? 1500 : false;
     },
   });
+  useEffect(() => {
+    if (polling.current?.owner !== owner || !source.data || source.data.state === 'checking')
+      return;
+    // Consecutive runs share the source metadata. End the old polling window
+    // and discard any reads issued before this run published its catalog.
+    polling.current = null;
+    void client.resetQueries({
+      queryKey: [...connectionKeys.root(accountId), id, 'source-models'],
+    });
+  }, [accountId, client, id, owner, source.data]);
   const back = (
     <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-      {t('common.connections.backToSources')}
+      {actionLabel(t('common.connections.backToSources'))}
     </button>
   );
   if (source.isPending)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreLoading />
       </div>
     );
-  if (source.error || !source.data)
+  if (!source.data || (source.error && !isTemporaryReadError(source.error)))
     return (
-      <div className="nb-stack">
+      <div className="nb-stack connection-resource-detail">
         {back}
         <CoreErrorPanel error={source.error} onRetry={() => void source.refetch()} />
       </div>
@@ -61,6 +80,7 @@ export function DiscoverySourceDetail({
       key={accountId + ':' + source.data.id}
       accountId={accountId}
       source={source.data}
+      readback={source}
       onBack={onBack}
       onCheck={() => void source.refetch()}
     />
@@ -71,11 +91,13 @@ function SourceDetails({
   source,
   onBack,
   onCheck,
+  readback,
 }: {
   accountId: string;
   source: DiscoverySource;
   onBack: () => void;
   onCheck: () => void;
+  readback: DraftReadback;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
@@ -110,11 +132,49 @@ function SourceDetails({
     change.outcome === 'unknown' ||
     remove.isPending ||
     remove.outcome === 'unknown';
+  const editor = editing ? (
+    <ExpandablePanel
+      key="edit"
+      open
+      title={t('common.connections.editSource')}
+      closeLabel={t('common.connections.close')}
+      onClose={() => setEditing(false)}
+    >
+      <SourceForm
+        accountId={accountId}
+        connectionId={source.connection_id ?? ''}
+        source={source}
+        readback={readback}
+        onSaved={() => setEditing(false)}
+      />
+    </ExpandablePanel>
+  ) : null;
+  const back = (
+    <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
+      {actionLabel(t('common.connections.backToSources'))}
+    </button>
+  );
+  // Keep drafts mounted but inaccessible while a temporary read fails.
+  // Loss of access or a missing source still unmounts the whole detail.
+  const catalog = (
+    <div key="catalog" className="nb-stack connection-source-lists" hidden={!!readback.error}>
+      <Fold lazy title={actionLabel(t('common.connections.associateEntries'))}>
+        <SourceAssociations accountId={accountId} source={source} />
+      </Fold>
+      <SourceModelMapping accountId={accountId} source={source} />
+    </div>
+  );
+  if (readback.error)
+    return (
+      <div className="nb-stack connection-resource-detail">
+        {back}
+        {editor ?? <CoreErrorPanel error={readback.error} onRetry={onCheck} />}
+        {catalog}
+      </div>
+    );
   return (
-    <div className="nb-stack">
-      <button type="button" className="nb-btn nb-btn--secondary" onClick={onBack}>
-        {t('common.connections.backToSources')}
-      </button>
+    <div className="nb-stack connection-resource-detail">
+      {back}
       <Panel>
         <PanelHead
           title={source.name || t('common.connections.discoverySource')}
@@ -160,7 +220,7 @@ function SourceDetails({
           <div className="nb-actions">
             {source.state === 'checking' ? (
               <button type="button" className="nb-btn nb-btn--secondary" onClick={onCheck}>
-                {t('common.connections.checkResult')}
+                {t('common.connections.checkRefresh')}
               </button>
             ) : null}
             <button
@@ -216,25 +276,8 @@ function SourceDetails({
           <ConnectionOperationNotice operation={change} />
         </PanelBody>
       </Panel>
-      {editing ? (
-        <ExpandablePanel
-          open
-          title={t('common.connections.editSource')}
-          closeLabel={t('common.connections.close')}
-          onClose={() => setEditing(false)}
-        >
-          <SourceForm
-            accountId={accountId}
-            connectionId={source.connection_id ?? ''}
-            source={source}
-            onSaved={() => setEditing(false)}
-          />
-        </ExpandablePanel>
-      ) : null}
-      <Fold title={t('common.connections.associateEntries')}>
-        <SourceAssociations accountId={accountId} source={source} />
-      </Fold>
-      <SourceModelMapping accountId={accountId} source={source} />
+      {editor}
+      {catalog}
       <ConfirmDialog
         open={disabling !== null}
         title={t('common.connections.disable')}

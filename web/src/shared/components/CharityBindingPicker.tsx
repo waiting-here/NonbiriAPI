@@ -3,8 +3,11 @@ import {
   BindingKeyChoice,
   BindingModelChoice,
 } from './charity/BindingChoices';
+import { useSourceDenialHandler } from './charity/donationActionAccess';
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
-import { Fold } from './ui';
+import { BindingSelectionSearch } from './charity/BindingSelectionSearch';
+import { UpstreamModelID } from './UpstreamModelID';
+import { Fold, WrappingSelect } from './ui';
 import type { NativeService } from '@shared/nativeServices';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
@@ -18,7 +21,11 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useManagementCapability } from '@shared/charityManagement';
 import { useBindingPage, sessionAccount } from './charity/useBindingPage';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  isManagementForbidden,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
 import {
   getDonationSourceKeysPage,
   getDonationSourcesPage,
@@ -41,6 +48,7 @@ import {
 import type { PageMetadata } from '@shared/operations/pageNumbers';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
+import { keySharingEnded } from '@shared/operations/donationLifecycle';
 import { DonationDiscoveryControl } from './DonationDiscoveryControl';
 import './CharityBindingPicker.css';
 
@@ -72,7 +80,7 @@ function sourceTitle(source: DonationPageSafeSource, translate: TFunction): stri
 }
 
 function isTerminalKey(key: ManagedDonationKeySummary): boolean {
-  return key.charity_state === 'ended' || key.charity_state === 'expired';
+  return keySharingEnded(key.charity_state, key.ended_reason);
 }
 
 function sourcePageFilters(query: string, scope: SourceScope, key_state: KeyState) {
@@ -115,6 +123,7 @@ interface CharityBindingPickerProps {
   onChange: (next: Record<string, CharitySelection>) => void;
   locked: boolean;
   onCapabilityLoss?: () => void;
+  onCandidateDenied?: () => void;
   onReadStateChange?: (blocked: boolean) => void;
   onInspectBindings?: () => void;
   renderKeyManager?: (props: CharityPickerKeyManagerProps) => ReactNode;
@@ -169,6 +178,7 @@ function CharityBindingPickerBody({
   onChange,
   locked,
   onCapabilityLoss,
+  onCandidateDenied,
   onReadStateChange,
   onInspectBindings,
   renderKeyManager,
@@ -184,10 +194,13 @@ function CharityBindingPickerBody({
 }) {
   const { t } = useTranslation();
   const [keyState, setKeyState] = useState<KeyState>('all');
+  const allSelectedEntries = Object.entries(selected);
   const [selectedSearch, setSelectedSearch] = useState('');
+  if (!allSelectedEntries.length && selectedSearch) setSelectedSearch('');
   const selectedSearchInput = useRef<HTMLInputElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
+  const pageActions = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<{ restoreId?: string } | null>(null);
   const [scope, setScope] = useState<SourceScope>('all');
   const [sourceQueryDraft, setSourceQueryDraft] = useState('');
@@ -247,7 +260,7 @@ function CharityBindingPickerBody({
     station,
     listType: 'charity-binding-selected',
     scopeKey: `${account ?? 'no-account'}:${modelId}`,
-    resetKey: selectedSearch,
+    resetKey: allSelectedEntries.length ? selectedSearch : undefined,
   });
 
   const sessionCapabilityLost = management.data === true;
@@ -321,6 +334,24 @@ function CharityBindingPickerBody({
       ),
   );
 
+  const onSourceDenied = useSourceDenialHandler(
+    role,
+    sources.error,
+    sourceKeys.error,
+    Boolean(fixedKey) ||
+      sessionCapabilityLost ||
+      sessionErrorLost ||
+      isUnauthorized(candidates.error) ||
+      isManagementForbidden(candidates.error),
+  );
+  // Fixed-key workflows can return to the donation even if this model's
+  // candidates are no longer readable. A session failure takes priority.
+  const candidateDenied =
+    role === 'steward' &&
+    Boolean(fixedKey) &&
+    !sessionCapabilityLost &&
+    !sessionErrorLost &&
+    isStewardPermissionDenied(candidates.error);
   const requestErrors = [sessionError, sources.error, sourceKeys.error, candidates.error];
   const requestCapabilityLost = requestErrors.some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
@@ -329,8 +360,17 @@ function CharityBindingPickerBody({
     if (!sessionCapabilityLost && !requestCapabilityLost) return;
     if (lossNotified.current) return;
     lossNotified.current = true;
-    onCapabilityLoss?.();
-  }, [onCapabilityLoss, requestCapabilityLost, sessionCapabilityLost]);
+    if (onSourceDenied) onSourceDenied();
+    else if (candidateDenied && onCandidateDenied) onCandidateDenied();
+    else onCapabilityLoss?.();
+  }, [
+    candidateDenied,
+    onCandidateDenied,
+    onCapabilityLoss,
+    onSourceDenied,
+    requestCapabilityLost,
+    sessionCapabilityLost,
+  ]);
 
   const sourceReadActive = canRead && !fixedKey;
   const sourceKeyReadActive = canRead && Boolean(selectedSource) && !fixedKey;
@@ -426,7 +466,6 @@ function CharityBindingPickerBody({
   const sourceBusy = interactionBlocked || sourceReadBlocked;
   const keyBusy = interactionBlocked || sourceKeyReadBlocked;
   const candidateBusy = interactionBlocked || candidateReadBlocked;
-  const allSelectedEntries = Object.entries(selected);
   const remainingOnPage = selectable.filter(
     (entry) => !selected[charitySelectionKey(entry)],
   ).length;
@@ -534,15 +573,16 @@ function CharityBindingPickerBody({
                 />
                 <Field label={t('common.operations.charity.sourceScope')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={scope}
                       disabled={interactionBlocked}
                       onChange={(event) => changeScope(event.target.value as SourceScope)}
-                    >
-                      <option value="active">{t('common.operations.charity.scopeActive')}</option>
-                      <option value="all">{t('common.operations.charity.scopeAll')}</option>
-                    </select>
+                      options={[
+                        { value: 'active', label: t('common.operations.charity.scopeActive') },
+                        { value: 'all', label: t('common.operations.charity.scopeAll') },
+                      ]}
+                    />
                   )}
                 </Field>
               </TextFilterBar>
@@ -687,20 +727,17 @@ function CharityBindingPickerBody({
               ) : (
                 <>
                   <div className="charity-binding-key-shortcuts">
-                    {!managingKey ? (
+                    {!managingKey && account ? (
                       <DonationDiscoveryControl
                         key={selectedKey.key_id}
+                        accountId={role === 'admin' ? `admin:${account}` : account}
                         role={role}
                         target={{
                           donation_id: selectedKey.donation_id,
                           key_id: selectedKey.key_id,
                         }}
                         buttonLabel={t('common.operations.charity.refetchModels')}
-                        disabled={
-                          locked ||
-                          !canRead ||
-                          !(selectedKey.can_manage ?? selectedKey.charity_state === 'available')
-                        }
+                        disabled={locked || !canRead || isTerminalKey(selectedKey)}
                         onCapabilityLoss={onCapabilityLoss}
                       />
                     ) : null}
@@ -708,8 +745,8 @@ function CharityBindingPickerBody({
                       <Button
                         type="button"
                         disabled={locked || !canRead}
-                        onClick={() => {
-                          remember();
+                        onClick={(event) => {
+                          remember(event.currentTarget);
                           setManagingKey(true);
                         }}
                       >
@@ -811,7 +848,13 @@ function CharityBindingPickerBody({
                                 })}
                               </span>
                             )}
-                            <div className="nb-actions">
+                            <div
+                              className="nb-actions"
+                              role="group"
+                              aria-label={t('common.workflow.pageSelection')}
+                              ref={pageActions}
+                              tabIndex={-1}
+                            >
                               <Button
                                 type="button"
                                 disabled={
@@ -823,6 +866,7 @@ function CharityBindingPickerBody({
                                   const next = { ...selected };
                                   for (const entry of selectable)
                                     next[charitySelectionKey(entry)] ??= selectCandidate(entry);
+                                  pageActions.current?.focus();
                                   onChange(next);
                                 }}
                               >
@@ -837,6 +881,7 @@ function CharityBindingPickerBody({
                                   const next = { ...selected };
                                   for (const entry of candidatePage.data)
                                     delete next[charitySelectionKey(entry)];
+                                  pageActions.current?.focus();
                                   onChange(next);
                                 }}
                               >
@@ -879,10 +924,10 @@ function CharityBindingPickerBody({
                                       inspect={
                                         !interactionBlocked &&
                                         (onInspectBindings || renderKeyManager)
-                                          ? () => {
+                                          ? (trigger) => {
                                               if (onInspectBindings) onInspectBindings();
                                               else {
-                                                remember();
+                                                remember(trigger);
                                                 setManagingKey(true);
                                               }
                                             }
@@ -918,7 +963,7 @@ function CharityBindingPickerBody({
           >
             <h4 ref={selectionHeading} tabIndex={-1}>
               {t('common.operations.charity.selectedCount', {
-                count: Object.keys(selected).length,
+                count: allSelectedEntries.length,
               })}
             </h4>
 
@@ -938,23 +983,16 @@ function CharityBindingPickerBody({
             </p>
             {allSelectedEntries.length > 0 && (
               <>
-                <Field label={t('common.workflow.searchSelected')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.upstreamSearch')}
-                      value={selectedSearch}
-                      ref={selectedSearchInput}
-                      onChange={(event) => setSelectedSearch(event.target.value)}
-                    />
-                  )}
-                </Field>
+                <BindingSelectionSearch
+                  value={selectedSearch}
+                  onChange={setSelectedSearch}
+                  inputRef={selectedSearchInput}
+                  noMatches={selectedEntries.length === 0}
+                />
                 <Button
                   type="button"
                   disabled={interactionBlocked}
                   onClick={() => {
-                    setSelectedSearch('');
                     selectionHeading.current?.focus();
                     onChange({});
                   }}
@@ -968,7 +1006,7 @@ function CharityBindingPickerBody({
                         <div className="charity-binding-selection__metadata">
                           <strong>
                             {allSelectedEntries.findIndex(([id]) => id === key) + 1}.{' '}
-                            {entry.upstream_model_id}
+                            <UpstreamModelID value={entry.upstream_model_id} />
                           </strong>
                           <span>
                             {t('common.operations.charity.donationNumber', {
@@ -988,10 +1026,7 @@ function CharityBindingPickerBody({
                             const next = { ...selected };
                             delete next[key];
                             if (Object.keys(next).length) selectedSearchInput.current?.focus();
-                            else {
-                              setSelectedSearch('');
-                              selectionHeading.current?.focus();
-                            }
+                            else selectionHeading.current?.focus();
                             onChange(next);
                           }}
                         >

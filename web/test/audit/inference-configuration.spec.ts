@@ -1,4 +1,9 @@
-import { setControlChecked } from '../controls';
+import {
+  setControlChecked,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import {
   fillService,
   protocolServices,
@@ -273,6 +278,16 @@ test('administrator saves inherited five-limit profiles and batches only the sel
         })
         .check();
     const batch = await fold(page, limits.batchLimits);
+    await withEnlargedView(page, 320, 'text', async () => {
+      const choices = batch.locator('.user-limit-batch-fields .nb-wrapping-select__label');
+      await expect(choices).toHaveCount(5);
+      await expectWholeWords(choices);
+      await expectControlsInFrame(
+        batch.locator('.user-limit-batch-fields select'),
+        '.user-limit-batch-fields',
+      );
+      await expect(choices).toHaveText(Array(5).fill(limits.batchLimitKeep));
+    });
     await batch
       .getByLabel(limits.batchLimitAction.replace('{{label}}', limits.lightRPMLimit), {
         exact: true,
@@ -686,8 +701,13 @@ test('modality prices, long-context rewards, template application and search-uni
     await page.getByRole('button', { name: workflow.openPriceReference, exact: true }).click();
     await fold(page, workflow.templates);
     const tools = page.getByRole('region', { name: workflow.priceReferencePanel, exact: true });
-    await tools.getByPlaceholder(workflow.templateSearch).fill(updated.name);
-    await tools.getByPlaceholder(workflow.templateSearch).press('Enter');
+    const templateSearch = tools.getByRole('searchbox', {
+      name: workflow.searchTemplates,
+      exact: true,
+    });
+    await expect(templateSearch).toHaveAccessibleDescription(workflow.templateSearch);
+    await templateSearch.fill(updated.name);
+    await templateSearch.press('Enter');
     await tools
       .getByRole('row')
       .filter({ hasText: updated.name })

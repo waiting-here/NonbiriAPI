@@ -21,6 +21,7 @@ function parseWhaleHomeStatus(value: unknown): WhaleHomeStatus | undefined {
 
 export function useWhaleHavenAvailability(enabled: boolean): {
   open: boolean;
+  pending: boolean;
   exchangeEnabled: boolean;
   homeStatus?: WhaleHomeStatus;
 } {
@@ -44,7 +45,11 @@ export function useWhaleHavenAvailability(enabled: boolean): {
     retry: false,
   });
   if (!enabled || !availability.isFetchedAfterMount || !availability.isSuccess) {
-    return { open: false, exchangeEnabled: false };
+    return {
+      open: false,
+      pending: enabled && !availability.isFetchedAfterMount,
+      exchangeEnabled: false,
+    };
   }
-  return availability.data;
+  return { ...availability.data, pending: false };
 }

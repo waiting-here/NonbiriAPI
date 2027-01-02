@@ -1,6 +1,8 @@
+import { StewardPermissionNotice } from './StewardPermissionNotice';
+import { useQuotaPermissionDenied } from './charity/donationActionAccess';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
-import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import {
   getModelLimits,
@@ -17,8 +19,11 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { displayQuotaAmount, quotaInput, validQuotaInput } from '@shared/utils/quotaAmounts';
+import { exceedsSearchLimit } from '@shared/utils/textLimits';
+import { clearStationSession } from '@shared/charityManagement';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { QuotaAmountField } from './QuotaAmountField';
+import { UpstreamModelID } from './UpstreamModelID';
 import { CreditText } from './CreditText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { RecurringLimits, type RecurringLimitsProps } from './RecurringLimits';
@@ -32,6 +37,8 @@ import { Fold } from './ui/Fold';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import './modelLimits.css';
 
+// The model filter accepts exact whitespace and up to 2048 UTF-8 bytes.
+const searchBytes = 2048;
 const primaryMetrics = ['credits', 'calls', 'tokens'] as const;
 const splitMetrics = ['input_tokens', 'output_tokens'] as const;
 const metrics: readonly ModelMetric[] = [...primaryMetrics, ...splitMetrics];
@@ -61,6 +68,7 @@ function Amount({ value, metric }: { value: string | null; metric: ModelMetric }
 export function ModelLimits(props: RecurringLimitsProps) {
   const { t } = useTranslation();
   const charityModelID = useCharityModelScope();
+  const [open, setOpen] = useState(false);
   const scope = JSON.stringify([
     props.role,
     props.accountId,
@@ -69,10 +77,36 @@ export function ModelLimits(props: RecurringLimitsProps) {
     charityModelID,
   ]);
   return (
-    <Fold title={t('common.modelLimits.title')} className="model-limits" plain lazy>
-      <ModelLimitList key={scope} {...props} />
+    <Fold
+      title={t('common.modelLimits.title')}
+      className="model-limits"
+      plain
+      lazy
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <ModelLimitList key={scope} {...props} visible={open} />
     </Fold>
   );
+}
+
+function useModelLimitAccess(
+  { role, onQuotaDenied, onCapabilityLoss }: RecurringLimitsProps,
+  readError: unknown,
+  saveError?: unknown,
+) {
+  const client = useQueryClient();
+  const quotaDenied = useQuotaPermissionDenied(role, onQuotaDenied, readError, saveError);
+  const denied = [readError, saveError].some(
+    (error) => isForbidden(error) || isUnauthorized(error),
+  );
+  const unauthorizedRead = isUnauthorized(readError);
+  useEffect(() => {
+    if (!denied) return;
+    if (unauthorizedRead) clearStationSession(client, role === 'admin' ? 'admin' : 'steward');
+    onCapabilityLoss?.();
+  }, [client, denied, onCapabilityLoss, role, unauthorizedRead]);
+  return { quotaDenied, denied };
 }
 
 function ModelLimitList(props: RecurringLimitsProps) {
@@ -83,8 +117,13 @@ function ModelLimitList(props: RecurringLimitsProps) {
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState('');
+  const tooLong = exceedsSearchLimit(search, { bytes: searchBytes });
+  const [selection, setSelection] = useState({ model: '', editing: false });
+  const selected = selection.editing ? selection.model : '';
   const returnButton = useRef<HTMLButtonElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const resultGroup = useRef<HTMLDivElement>(null);
+  const restore = useRef<'back' | 'waiting' | null>(null);
   const [opened, setOpened] = useState<ModelLimitView[]>([]);
   const root = [
     props.role === 'admin' ? 'admin' : 'user',
@@ -111,9 +150,32 @@ function ModelLimitList(props: RecurringLimitsProps) {
       ),
     retry: false,
   });
-  useEffect(() => {
-    if (!selected) returnButton.current?.focus();
-  }, [selected]);
+  const { quotaDenied, denied } = useModelLimitAccess(props, list.error);
+  // A failed refresh replaces the entire table. Resolve the original model's
+  // button again after Retry, unless the reader has moved away in the meantime.
+  useLayoutEffect(() => {
+    const group = resultGroup.current;
+    if (!group || selected || !restore.current) return;
+    if (restore.current === 'waiting' && group.ownerDocument.activeElement !== group) {
+      restore.current = null;
+      return;
+    }
+    if (list.isFetching) {
+      restore.current = 'waiting';
+      group.focus({ preventScroll: true });
+      return;
+    }
+    restore.current = null;
+    const target = retry.current ?? returnButton.current ?? group;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({
+      block: target === group ? 'start' : 'center',
+      inline: 'nearest',
+      behavior: 'instant',
+    });
+  }, [selected, list.isFetching, list.data, list.error]);
+  if (quotaDenied) return <StewardPermissionNotice permission="donations.recurring" />;
+  if (denied) return <ErrorState error={list.error} />;
   return (
     <div className="nb-stack">
       <p className="field-help">{t('common.modelLimits.scope')}</p>
@@ -122,7 +184,15 @@ function ModelLimitList(props: RecurringLimitsProps) {
           <FilterBar
             query={list}
             search={
-              <Field label={t('common.modelLimits.model')}>
+              <Field
+                label={t('common.modelLimits.model')}
+                error={tooLong ? t('common.searchTooManyBytes', { limit: searchBytes }) : undefined}
+                help={
+                  !tooLong && search !== query ? (
+                    <span role="status">{t('common.searchNotApplied')}</span>
+                  ) : undefined
+                }
+              >
                 {(field) => (
                   <input
                     {...field}
@@ -134,6 +204,7 @@ function ModelLimitList(props: RecurringLimitsProps) {
               </Field>
             }
             activeCount={query ? 1 : 0}
+            submitDisabled={tooLong}
             onSubmit={() => {
               setQuery(search);
               setPage('1');
@@ -145,15 +216,23 @@ function ModelLimitList(props: RecurringLimitsProps) {
             }}
             submitLabel={t('common.modelLimits.searchAction')}
           />
-          <div {...results} className="nb-stack">
+          <div {...results} ref={resultGroup} className="nb-stack">
             {list.isPending ? (
               <LoadingState />
             ) : list.error ? (
-              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              <ErrorState
+                error={list.error}
+                retryRef={retry}
+                onRetry={() => {
+                  restore.current = 'waiting';
+                  resultGroup.current?.focus({ preventScroll: true });
+                  void list.refetch();
+                }}
+              />
             ) : list.data.data.length === 0 ? (
               <EmptyState
                 title={t('common.modelLimits.empty')}
-                body={t('common.modelLimits.emptyHelp')}
+                body={t(query ? 'common.modelLimits.filteredHelp' : 'common.modelLimits.emptyHelp')}
               />
             ) : (
               <>
@@ -168,7 +247,10 @@ function ModelLimitList(props: RecurringLimitsProps) {
                       header: t('common.modelLimits.model'),
                       cell: 'title',
                       render: (item) => (
-                        <span className="model-limits__model">{item.upstream_model_id}</span>
+                        <UpstreamModelID
+                          className="model-limits__model"
+                          value={item.upstream_model_id}
+                        />
                       ),
                     },
                     {
@@ -198,9 +280,11 @@ function ModelLimitList(props: RecurringLimitsProps) {
                       render: (item) => (
                         <Button
                           size="sm"
-                          onClick={(event) => {
-                            returnButton.current = event.currentTarget;
-                            setSelected(item.upstream_model_id);
+                          ref={
+                            selection.model === item.upstream_model_id ? returnButton : undefined
+                          }
+                          onClick={() => {
+                            setSelection({ model: item.upstream_model_id, editing: true });
                             setOpened((current) =>
                               current.some(
                                 (entry) => entry.upstream_model_id === item.upstream_model_id,
@@ -242,8 +326,12 @@ function ModelLimitList(props: RecurringLimitsProps) {
           <ModelLimitEditor
             {...props}
             initial={item}
+            list={list}
             active={selected === item.upstream_model_id}
-            onBack={() => setSelected('')}
+            onBack={() => {
+              restore.current = 'back';
+              setSelection({ model: item.upstream_model_id, editing: false });
+            }}
           />
         </div>
       ))}
@@ -253,10 +341,16 @@ function ModelLimitList(props: RecurringLimitsProps) {
 
 function ModelLimitEditor({
   initial,
+  list,
   active,
   onBack,
   ...props
-}: RecurringLimitsProps & { initial: ModelLimitView; active: boolean; onBack: () => void }) {
+}: RecurringLimitsProps & {
+  initial: ModelLimitView;
+  list: Pick<UseQueryResult, 'error' | 'isFetching' | 'refetch'>;
+  active: boolean;
+  onBack: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const formatDateTime = useDateTimeFormatter();
@@ -269,6 +363,13 @@ function ModelLimitEditor({
     changes: Partial<ModelBudgets>;
     original: ModelBudgets;
   } | null>(null);
+  const review = useRef<typeof draft>(null);
+  useLayoutEffect(() => {
+    // A confirmation applies only to the draft the user was looking at.
+    return () => {
+      review.current = null;
+    };
+  }, [active, draft, section]);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -328,18 +429,52 @@ function ModelLimitEditor({
         });
       }
       if (!responseOutcomeUnknown(error)) {
-        await client.invalidateQueries({ queryKey: root }, { throwOnError: true });
+        // List and detail have independent read errors and retries. Each one
+        // can recover even while this editor is hidden or holds another edit.
+        await client.invalidateQueries({ queryKey: root });
       }
     },
     root,
   );
-  const denied = [read.error, save.error].some(
-    (error) => isForbidden(error) || isUnauthorized(error),
-  );
-  const onCapabilityLoss = props.onCapabilityLoss;
-  useEffect(() => {
-    if (denied) onCapabilityLoss?.();
-  }, [denied, onCapabilityLoss]);
+  const listRetry = useRef<HTMLButtonElement>(null);
+  const modelRetry = useRef<HTMLButtonElement>(null);
+  const conflictNotice = useRef<HTMLDivElement>(null);
+  const saved = useRef<HTMLParagraphElement>(null);
+  const retrying = useRef<'model' | 'list' | null>(null);
+  function retry(source: 'model' | 'list') {
+    retrying.current = source;
+    panel.current?.focus({ preventScroll: true });
+    void (source === 'model' ? read : list).refetch({ cancelRefetch: false });
+  }
+  useLayoutEffect(() => {
+    const source = retrying.current;
+    if (!source) return;
+    const editor = panel.current;
+    if (!active || !editor || editor.ownerDocument.activeElement !== editor) {
+      retrying.current = null;
+      return;
+    }
+    if (source === 'model' ? read.isFetching : list.isFetching) return;
+    retrying.current = null;
+    const target =
+      (source === 'model' ? modelRetry.current : listRetry.current) ??
+      modelRetry.current ??
+      listRetry.current ??
+      conflictNotice.current ??
+      saved.current ??
+      heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [active, list.error, list.isFetching, read.error, read.isFetching]);
+  useLayoutEffect(() => {
+    const button = modelRetry.current;
+    if (!read.error || !review.current || !button || !active) return;
+    if (button.ownerDocument.activeElement !== conflictNotice.current) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [active, read.error]);
+  const { quotaDenied, denied } = useModelLimitAccess(props, read.error, save.error);
+  if (quotaDenied) return <StewardPermissionNotice permission="donations.recurring" />;
   if (denied)
     return (
       <>
@@ -363,8 +498,27 @@ function ModelLimitEditor({
         (metric) => metric in draft.changes && draft.original[metric] !== value.limits[metric],
       ),
     );
+  const staleComparison = Boolean(
+    read.error && current && editable && draft && conflict && section === 'total',
+  );
+  const readFailure = read.error ? (
+    <ErrorState
+      error={read.error}
+      retryLabel={t('common.modelLimits.retryModel')}
+      retryRef={modelRetry}
+      onRetry={() => retry('model')}
+    />
+  ) : null;
   const busy = props.disabled || save.isPending || uncertain;
   const budgets = { ...value.limits, ...draft?.changes };
+  // Preserve the exact input while typing. A prefix such as "1.0" can be
+  // equal to a saved quota even though the user is entering "1.05".
+  const limits = { ...value.limits };
+  for (const metric of metrics) {
+    const input = draft?.changes[metric];
+    if (input !== undefined) limits[metric] = input === null ? null : quotaInput(input, metric);
+  }
+  const dirty = metrics.some((metric) => limits[metric] !== value.limits[metric]);
   const invalid = (metric: ModelMetric) => {
     const amount = budgets[metric];
     return amount != null && !validQuotaInput(amount, metric);
@@ -408,7 +562,7 @@ function ModelLimitEditor({
           setDraft((previous) => {
             const original = previous?.original ?? value.limits;
             const changes = { ...previous?.changes, [metric]: text || null };
-            if ((text ? quotaInput(text, metric) : null) === original[metric])
+            if (changes[metric] === original[metric] && original[metric] === value.limits[metric])
               delete changes[metric];
             return Object.keys(changes).length
               ? { revision: previous?.revision ?? revision, original, changes }
@@ -421,16 +575,16 @@ function ModelLimitEditor({
   }
 
   return (
-    <section ref={panel} className="nb-stack model-limits__editor" aria-label={model}>
-      <DraftLeaveGuard dirty={!!draft && Object.keys(draft.changes).length > 0} />
+    <section ref={panel} tabIndex={-1} className="nb-stack model-limits__editor" aria-label={model}>
+      <DraftLeaveGuard dirty={dirty} />
       <Button variant="ghost" type="button" onClick={onBack}>
         {t('common.modelLimits.back')}
       </Button>
       <h3 ref={heading} tabIndex={-1} className="model-limits__model">
-        {model}
+        <UpstreamModelID value={model} />
       </h3>
       <p className="nb-small nb-muted">{t('common.modelLimits.keyScope', { key: props.keyId })}</p>
-      {read.error ? <ErrorState error={read.error} onRetry={() => void read.refetch()} /> : null}
+      {staleComparison ? null : readFailure}
       {read.data && !current ? (
         <EmptyState
           title={t('common.modelLimits.empty')}
@@ -463,19 +617,13 @@ function ModelLimitEditor({
                 className="nb-stack"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!read.data || !current || !draft || busy || conflict || metrics.some(invalid))
+                  if (!read.data || !current || !dirty || busy || conflict || metrics.some(invalid))
                     return;
-                  const payload: ModelLimitPayload = {
-                    ...current.limits,
+                  submit({
+                    ...limits,
                     upstream_model_id: model,
                     expected_revision: read.data.donation_revision,
-                  };
-                  for (const metric of metrics) {
-                    const input = draft.changes[metric];
-                    if (input !== undefined)
-                      payload[metric] = input === null ? null : quotaInput(input, metric);
-                  }
-                  submit(payload);
+                  });
                 }}
               >
                 <Fields
@@ -508,17 +656,34 @@ function ModelLimitEditor({
                   <Button
                     type="submit"
                     variant="primary"
-                    disabled={busy || !current || !draft || conflict || metrics.some(invalid)}
+                    disabled={busy || !current || !dirty || conflict || metrics.some(invalid)}
                   >
                     {t('common.modelLimits.save')}
                   </Button>
                 </FormActions>
-                {save.error ? <ErrorState error={save.error} /> : null}
-                {save.refreshError ? (
-                  <ErrorState error={save.refreshError} onRetry={() => void save.refresh()} />
+                {save.error && !(draft && save.outcome === 'conflict') ? (
+                  <ErrorState error={save.error} />
                 ) : null}
-                {conflict && draft ? (
-                  <div className="nb-stack nb-stack--sm" role="status">
+                {list.error ? (
+                  <ErrorState
+                    error={list.error}
+                    retryLabel={t('common.modelLimits.retryList')}
+                    retryRef={listRetry}
+                    onRetry={() => retry('list')}
+                  />
+                ) : null}
+                {staleComparison ? (
+                  <div className="nb-stack nb-stack--sm" ref={conflictNotice} tabIndex={-1}>
+                    <p role="status">{t('common.modelLimits.stale')}</p>
+                    {readFailure}
+                  </div>
+                ) : conflict && draft ? (
+                  <div
+                    className="nb-stack nb-stack--sm"
+                    ref={conflictNotice}
+                    role="status"
+                    tabIndex={-1}
+                  >
                     <p>{t('common.modelLimits.conflict')}</p>
                     {metrics
                       .filter((metric) => metric in draft.changes)
@@ -537,11 +702,23 @@ function ModelLimitEditor({
                       type="button"
                       disabled={read.isFetching}
                       onClick={async () => {
-                        const latest = await read.refetch();
-                        if (!latest.isSuccess || !latest.data.data[0]) return;
+                        review.current = draft;
+                        conflictNotice.current?.focus({ preventScroll: true });
+                        const latest = await read.refetch({ cancelRefetch: false });
+                        if (review.current !== draft || !latest.isSuccess || !latest.data.data[0])
+                          return;
                         const revision = latest.data.donation_revision;
                         const original = latest.data.data[0].limits;
-                        setDraft((previous) => previous && { ...previous, revision, original });
+                        // The read may reveal another edit. Only rebase over
+                        // values the user saw or fields they did not change.
+                        if (
+                          metrics.some(
+                            (metric) =>
+                              metric in draft.changes && original[metric] !== value.limits[metric],
+                          )
+                        )
+                          return;
+                        setDraft({ ...draft, revision, original });
                         save.reset();
                       }}
                     >
@@ -563,7 +740,11 @@ function ModelLimitEditor({
                     </Button>
                   </div>
                 ) : null}
-                {save.isSuccess ? <p role="status">{t('common.modelLimits.saved')}</p> : null}
+                {save.isSuccess ? (
+                  <p ref={saved} role="status" tabIndex={-1}>
+                    {t('common.modelLimits.saved')}
+                  </p>
+                ) : null}
               </form>
             ) : (
               <>
@@ -618,6 +799,7 @@ function ModelLimitEditor({
               <RecurringLimits
                 {...props}
                 upstreamModelID={model}
+                visible={props.visible && active && section === 'recurring'}
                 onSaved={(receipt) => {
                   void client.invalidateQueries({ queryKey: root });
                   props.onSaved?.(receipt);

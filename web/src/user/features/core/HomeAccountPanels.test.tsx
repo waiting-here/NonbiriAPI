@@ -535,7 +535,7 @@ describe('home independent capability states', () => {
       balance_cap: maximum,
     };
     const load = vi
-      .fn<(signal?: AbortSignal) => Promise<HomeCheckinStatus>>()
+      .fn<(accountId: string, signal?: AbortSignal) => Promise<HomeCheckinStatus>>()
       .mockResolvedValueOnce(initial)
       .mockResolvedValueOnce({
         ...initial,
@@ -560,6 +560,8 @@ describe('home independent capability states', () => {
 
     await waitFor(() => expect(document.body.textContent).toContain(maximum));
     expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(envelope.user.id);
+    expect(load.mock.calls.map(([id]) => id)).toEqual([envelope.user.id, envelope.user.id]);
     expect(load).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Checked in')).toBeVisible();
   });
@@ -685,7 +687,7 @@ describe('home independent capability states', () => {
       balance_cap: '100',
     };
     const load = vi
-      .fn<(signal?: AbortSignal) => Promise<HomeCheckinStatus>>()
+      .fn<(accountId: string, signal?: AbortSignal) => Promise<HomeCheckinStatus>>()
       .mockResolvedValueOnce(initial)
       .mockResolvedValueOnce({ ...initial, balance: '11' });
     const submit = vi.fn(async () => ({

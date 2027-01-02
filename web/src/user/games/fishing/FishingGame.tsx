@@ -1,4 +1,5 @@
 import { watchGameMedia } from '../common/media';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { CreditText } from '@shared/components/CreditText';
@@ -379,14 +380,14 @@ function RakeDetails({ gross, rake }: { readonly gross: string; readonly rake: F
         <div>
           <dt>{text('fishing.rake.gross')}</dt>
           <dd>
-            <GameMoney value={gross} />
+            <GameMoney value={gross} wrapThousands />
           </dd>
         </div>
         {(['platform', 'welfare', 'thursday'] as const).map((kind) => (
           <div key={kind}>
             <dt>{text(`fishing.rake.${kind}`)}</dt>
             <dd>
-              <GameMoney value={rake[kind]} />
+              <GameMoney value={rake[kind]} wrapThousands />
             </dd>
           </div>
         ))}
@@ -484,6 +485,7 @@ function ResultPanel({
               <div className="fishing-outcome__payout">
                 <span>
                   <CreditText
+                    wrapThousands
                     i18nKey="user.games.copy.fishing.reward"
                     amounts={{ amount: formatCredits(outcome.netReward) }}
                   />
@@ -520,7 +522,7 @@ function ResultPanel({
                   ) : label === 'balance' ? (
                     <GameWallets wallets={result} />
                   ) : (
-                    <GameMoney value={value} />
+                    <GameMoney value={value} wrapThousands />
                   )}
                 </dd>
               </div>
@@ -659,7 +661,10 @@ function LeaderboardCard({
                   </span>
                 ) : (
                   <>
-                    <CreditNumber value={formatCredits((row as FishingTotalRow).totalCredits)} />{' '}
+                    <CreditNumber
+                      value={formatCredits((row as FishingTotalRow).totalCredits)}
+                      wrapThousands
+                    />{' '}
                     {text('common.credits')}
                   </>
                 );
@@ -739,6 +744,9 @@ export function FishingGame() {
   const refetchPrices = snapshot.refetch;
   const maintenance = isMaintenance(snapshot.error);
   const state = useFishingState(Boolean(snapshot.data) && !maintenance);
+  useRankingDestination(
+    snapshot.isPending || (Boolean(snapshot.data) && !maintenance && state.isPending),
+  );
   const runtimeMaintenance = maintenance || isMaintenance(state.error);
   const session = useUserSession(false);
   const reducedMotion = useReducedMotion();
@@ -796,8 +804,9 @@ export function FishingGame() {
         title: text('fishing.result.title'),
         message: (
           <CreditText
+            wrapThousands
             i18nKey="user.games.copy.fishing.netReceived"
-            amounts={{ amount: formatCredits(result.netPayoutTotal) }}
+            amounts={{ amount: '+' + formatCredits(result.netPayoutTotal) }}
           />
         ),
       });
@@ -1137,33 +1146,33 @@ export function FishingGame() {
 
   if (snapshot.isPending)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !snapshot.data && !maintenance)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (runtimeMaintenance || !snapshot.data)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning" role="status">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
 
   return (
-    <main className="game-page fishing-page">
+    <div className="game-page fishing-page">
       {header}
       {snapshot.error && !waitingForPrice ? (
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
@@ -1304,7 +1313,7 @@ export function FishingGame() {
                 >
                   <BaitEmblem bait={bait} />
                   <strong>{text(`fishing.bait.${bait}`)}</strong>
-                  <GameMoney value={prices?.[bait] ?? '0'} />
+                  <GameMoney wrapThousands value={prices?.[bait] ?? '0'} />
                 </button>
               ))}
             </div>
@@ -1362,7 +1371,7 @@ export function FishingGame() {
               <div>
                 <dt>{text(waitingForPrice ? 'fishing.price.before' : 'fishing.totalPrice')}</dt>
                 <dd>
-                  <GameMoney value={frozenTotal} />
+                  <GameMoney wrapThousands value={frozenTotal} />
                 </dd>
               </div>
             </dl>
@@ -1386,7 +1395,7 @@ export function FishingGame() {
                   )}
                 </span>
               ) : (
-                <GameMoney value={frozenTotal} />
+                <GameMoney wrapThousands value={frozenTotal} />
               )
             }
           >
@@ -1442,13 +1451,13 @@ export function FishingGame() {
               <div>
                 <dt>{text('fishing.price.before')}</dt>
                 <dd>
-                  <GameMoney value={priceReview.previous} />
+                  <GameMoney wrapThousands value={priceReview.previous} />
                 </dd>
               </div>
               <div>
                 <dt>{text('fishing.price.now')}</dt>
                 <dd>
-                  <GameMoney value={priceReview.total} />
+                  <GameMoney wrapThousands value={priceReview.total} />
                 </dd>
               </div>
             </dl>
@@ -1462,7 +1471,7 @@ export function FishingGame() {
           ) : null}
         </ConfirmDialog>
       ) : null}
-      <div id="game-rankings">
+      <div id="game-rankings" tabIndex={-1}>
         <LeaderboardTabs
           items={[
             {
@@ -1487,14 +1496,14 @@ export function FishingGame() {
             },
             {
               id: 'profit',
-              label: language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
+              label: language === 'zh' ? '锦鲤榜' : 'Lucky catch',
               content: <NetProfitLeaderboard board="fishing_net_profit" />,
             },
           ]}
         />
-        <GamePrivacyLink />
+        <GamePrivacyLink pending={state.isPending} />
       </div>
       {rulesDialog}
-    </main>
+    </div>
   );
 }

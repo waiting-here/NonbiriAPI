@@ -8,6 +8,8 @@ import { OwnerFailureReset } from '../../user/features/economy/OwnerFailureReset
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+const expectSummary = (text: string) =>
+  waitFor(() => expect(screen.getByRole('status').textContent).toBe(text));
 describe('failure reset controls', () => {
   it.each(['discovery', 'reset'] as const)(
     'protects the active %s batch when leaving',
@@ -20,7 +22,11 @@ describe('failure reset controls', () => {
       vi.stubGlobal('fetch', fetch);
       const view = await renderWithProviders(
         kind === 'discovery' ? (
-          <DonationDiscoveryControl role="admin" target={{ donation_id: null }} />
+          <DonationDiscoveryControl
+            role="admin"
+            accountId="admin:fixture"
+            target={{ donation_id: null }}
+          />
         ) : (
           <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />
         ),
@@ -47,6 +53,94 @@ describe('failure reset controls', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     },
   );
+  it.each(['collapse', 'other action'])(
+    'holds a late reset list for review after the operator moves to %s',
+    async (destination) => {
+      let release!: (response: Response) => void;
+      const request = new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+      const fetch = vi.fn(() => request);
+      vi.stubGlobal('fetch', fetch);
+      const view = await renderWithProviders(
+        <>
+          <button type="button">Filter</button>
+          <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />
+        </>,
+        { station: 'admin', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      const toggle = screen.getByText('Reset failure count');
+      await view.user.click(toggle);
+      await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      const filter = screen.getByRole('button', { name: 'Filter' });
+      await view.user.click(destination === 'collapse' ? toggle : filter);
+      release(
+        json({
+          items: [{ donation_id: '9', key_id: '12', expected_revision: '7' }],
+          next_cursor: null,
+        }),
+      );
+      await screen.findByText(/list is ready/);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      if (destination === 'collapse') await view.user.click(toggle);
+      else expect(filter).toHaveFocus();
+      await view.user.click(screen.getByRole('button', { name: 'Continue' }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      expect(dialog.getByText('Donation 9 · key 12')).toBeVisible();
+      await view.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('pauses selection before confirmation and finishes on the last pending reset', async () => {
+    let answer!: (response: Response) => void;
+    const fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const view = await renderWithProviders(
+      <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />,
+      { station: 'admin', locale: 'en' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    await view.user.click(screen.getByText('Reset failure count'));
+    await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+    const pause = async () => {
+      const button = await screen.findByRole('button', { name: 'Pause' });
+      await view.user.click(button);
+      expect(button).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent(/Pausing/);
+    };
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await pause();
+    answer(
+      json({
+        items: [{ donation_id: '9', key_id: '12', expected_revision: '7' }],
+        next_cursor: null,
+      }),
+    );
+    const resume = await screen.findByRole('button', { name: 'Continue' });
+    expect(screen.getByText(/confirm before resetting/)).toBeVisible();
+    await view.user.click(resume);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Donation 9 · key 12')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await view.user.click(dialog.getByRole('button', { name: 'Reset failure count' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await pause();
+    answer(
+      json({
+        results: [{ donation_id: '9', key_id: '12', status: 'reset', revision: '8' }],
+        counts: { processed: '1', reset: '1', skipped: '0' },
+      }),
+    );
+    await expectSummary('Finished · 1 selected · 1 reset · 0 skipped');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it.each([false, true])(
     'checks all 101 keys before retrying the original batch, last skipped = %s',
     async (skipLast) => {
@@ -114,11 +208,12 @@ describe('failure reset controls', () => {
       expect(calls).toHaveLength(2);
       await view.user.click(dialog.getByRole('button', { name: 'Reset failure count' }));
       await screen.findByRole('button', { name: 'Continue' });
+      expect(screen.getByText(/Unconfirmed reset results \(100\)/)).toBeVisible();
       expect(calls.map((call) => call.path.endsWith('/selection'))).toEqual([true, true, false]);
       expect(calls[0].key).toBeNull();
       expect(calls[0].body.selection).toEqual({ view: 'donations', status: 'approved' });
       await view.user.click(screen.getByRole('button', { name: 'Continue' }));
-      await screen.findByText(
+      await expectSummary(
         skipLast
           ? 'Finished · 101 selected · 100 reset · 1 skipped'
           : 'Finished · 101 selected · 101 reset · 0 skipped',
@@ -209,7 +304,7 @@ describe('failure reset controls', () => {
         screen.getByRole('button', { name: 'Reset selected (' + choices.length + ')' }),
       );
       if (allConflicted) {
-        await screen.findByText('Finished · 2 selected · 0 reset · 2 skipped');
+        await expectSummary('Finished · 2 selected · 0 reset · 2 skipped');
         expect(screen.queryByRole('alertdialog')).toBeNull();
       } else {
         const dialog = within(await screen.findByRole('alertdialog'));
@@ -269,7 +364,7 @@ describe('failure reset controls', () => {
         name: 'Reset failure count',
       }),
     );
-    await screen.findByText('Finished · 2 selected · 0 reset · 2 skipped');
+    await expectSummary('Finished · 2 selected · 0 reset · 2 skipped');
     expect(writes).toEqual([[first.target, second.target]]);
     expect(screen.getAllByText(/Changed during selection or reset/)).toHaveLength(2);
   });
@@ -301,6 +396,94 @@ describe('failure reset controls', () => {
     await screen.findByText('Failure count reset.');
     expect(calls[1]).toEqual(calls[0]);
   });
+  it.each(['discovery', 'reset'] as const)(
+    'asks to check the account without offering to continue a stale %s batch',
+    async (kind) => {
+      const request = vi.fn(async () =>
+        json({ error: { code: 'account_changed', message: 'Account changed' } }, 409),
+      );
+      vi.stubGlobal('fetch', request);
+      const view = await renderWithProviders(
+        kind === 'discovery' ? (
+          <DonationDiscoveryControl role="steward" accountId="3" target={{ donation_id: null }} />
+        ) : (
+          <FailureResetControl role="steward" selection={{ view: 'donations' }} choices={[]} />
+        ),
+        { station: 'user', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 6 },
+      });
+      const refresh = vi.spyOn(view.queryClient, 'invalidateQueries');
+      if (kind === 'discovery') {
+        await view.user.click(
+          screen.getByRole('button', { name: 'Fetch models for all available donation keys' }),
+        );
+        await view.user.click(screen.getByRole('button', { name: 'Start fetching' }));
+      } else {
+        await view.user.click(screen.getByText('Reset failure count'));
+        await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Reload to check who’s signed in.',
+      );
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['discovery', 'reset'] as const)(
+    'refreshes only the session when a steward loses the %s grant',
+    async (kind) => {
+      const revoked = vi.fn();
+      const request = vi.fn(async () =>
+        json({ error: { code: 'steward_permission_denied', message: 'Permission denied' } }, 403),
+      );
+      vi.stubGlobal('fetch', request);
+      const view = await renderWithProviders(
+        kind === 'discovery' ? (
+          <DonationDiscoveryControl
+            role="steward"
+            accountId="3"
+            target={{ donation_id: null }}
+            onCapabilityLoss={revoked}
+          />
+        ) : (
+          <FailureResetControl
+            role="steward"
+            selection={{ view: 'donations' }}
+            choices={[]}
+            onCapabilityLoss={revoked}
+          />
+        ),
+        { station: 'user', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '3', username: 'fixture', effective_level: 5 },
+      });
+      const refresh = vi.spyOn(view.queryClient, 'invalidateQueries');
+      if (kind === 'discovery') {
+        await view.user.click(
+          screen.getByRole('button', { name: 'Fetch models for all available donation keys' }),
+        );
+        await view.user.click(screen.getByRole('button', { name: 'Start fetching' }));
+      } else {
+        await view.user.click(screen.getByText('Reset failure count'));
+        await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      }
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        kind === 'discovery'
+          ? 'Refresh donated model catalogs'
+          : 'Manage donated keys and failure policies',
+      );
+      if (kind === 'discovery') expect(screen.getByRole('button')).toBeDisabled();
+      else expect(screen.queryByRole('button')).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+      expect(revoked).not.toHaveBeenCalled();
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledWith({ queryKey: ['user', 'session'], exact: true });
+    },
+  );
   it('clears an operation when a management request loses its current role', async () => {
     vi.stubGlobal(
       'fetch',
@@ -379,7 +562,8 @@ describe('failure reset controls', () => {
         name: 'Reset failure count',
       }),
     );
-    await screen.findByText('Failures cleared: 1 · Already clear: 1');
+    const cleared = await screen.findByText(/Failures cleared: 1/);
+    expect(cleared.parentElement).toHaveTextContent('Failures cleared: 1 · Already clear: 1');
     expect(screen.getByText(/Already clear; counters reset/)).toBeVisible();
     expect(screen.getByText('No eligible approved service', { exact: false })).toBeVisible();
     expect(screen.getByText('Consecutive failures cleared (10)', { exact: false })).toBeVisible();

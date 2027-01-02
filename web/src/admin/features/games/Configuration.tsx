@@ -1,5 +1,6 @@
 import { FeeFields } from './FeeFields';
-import { Affix, Field, Note, Toggle } from '@shared/components/ui';
+import { Field, Note, Toggle } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { modeLabel, modesFor, useGameAdminText, type GameID } from './copy';
 import { type DuelGameConfig } from './config';
 
@@ -38,7 +39,7 @@ export function DuelConfiguration({
             />
             <Field size="short" label={text('每人票价', 'Entry per player')}>
               {(props) => (
-                <Affix
+                <NumberEntry
                   {...props}
                   unit={text('积分', 'credits')}
                   type="text"

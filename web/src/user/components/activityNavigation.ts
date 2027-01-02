@@ -1,0 +1,152 @@
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { useLocation, useMatch, useNavigationType } from 'react-router';
+import { routePath } from '@shared/routing/routeRegistry';
+import { arrival } from './directoryNavigation';
+
+export const AttendanceArrival = createContext<ReturnType<typeof arrival> | null>(null);
+
+// Observe input from the route change, including while the page bundle loads.
+export function useActivityNavigation() {
+  const location = useLocation();
+  const navigation = useNavigationType();
+  const section = useMatch(routePath('user', 'activities') + '/*');
+  const addressed = !!section && !section.params['*'] && location.hash === '#attendance';
+  const visit = useMemo(() => (addressed ? arrival() : null), [addressed]);
+  const previous = useRef(location);
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = location;
+    if (navigation === 'POP' && from !== location) visit?.finish();
+    return visit?.listen();
+  }, [location, navigation, visit]);
+  return visit;
+}
+
+export function useAttendanceDestination(
+  heading: RefObject<HTMLHeadingElement | null>,
+  poolsPending: boolean,
+) {
+  const visit = useContext(AttendanceArrival);
+  const [directoryReady, setDirectoryReady] = useState(false);
+  useLayoutEffect(() => {
+    const target = heading.current;
+    if (!visit?.pending() || !target) return;
+    const frame = requestAnimationFrame(() => {
+      if (!visit.pending() || !target.isConnected) return;
+      // The two optional card lists above sign-in can arrive independently.
+      if (!poolsPending && directoryReady) visit.finish();
+      if (document.activeElement !== target) target.focus({ preventScroll: true });
+      target.scrollIntoView({ behavior: 'instant', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [heading, visit, poolsPending, directoryReady]);
+  return { requested: !!visit, onDirectoryReady: visit ? setDirectoryReady : undefined };
+}
+
+type GachaReading = {
+  key: string;
+  pool: string;
+  english: boolean;
+  width: number;
+  height: number;
+  font: string;
+  zoom: string;
+  content: number;
+  y: number;
+};
+
+export const GachaVisit = createContext<ReturnType<typeof useGachaNavigation>>(null);
+
+// Only the last pool's position belongs to this mounted account. The game
+// still loads its current state on entry, including any pending operation.
+export function useGachaNavigation(active: boolean) {
+  const { key, hash } = useLocation();
+  const navigation = useNavigationType();
+  const last = useRef<GachaReading | null>(null);
+  const visit = useMemo(
+    () =>
+      active && !hash
+        ? {
+            key,
+            takePosition() {
+              const position = last.current;
+              last.current = null;
+              return position;
+            },
+            savePosition(position: GachaReading) {
+              last.current = position;
+            },
+            restore: navigation === 'POP' ? arrival() : null,
+          }
+        : null,
+    [active, hash, key, navigation],
+  );
+  useLayoutEffect(() => visit?.restore?.listen(), [visit]);
+  return visit;
+}
+
+export function useGachaReading(ready: boolean, pool: string | null, english: boolean) {
+  const visit = useContext(GachaVisit);
+  useLayoutEffect(() => {
+    if (!visit || !ready) return;
+    const { key, restore } = visit;
+    const previous = visit.takePosition();
+    if (!pool) {
+      restore?.finish();
+      return;
+    }
+    const root = document.documentElement;
+    const apply = () => {
+      if (!restore?.pending()) return;
+      restore.finish();
+      if (
+        !previous ||
+        previous.key !== key ||
+        previous.pool !== pool ||
+        previous.english !== english ||
+        previous.width !== window.innerWidth ||
+        previous.height !== window.innerHeight ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const style = getComputedStyle(root);
+      if (previous.font !== style.fontSize || previous.zoom !== style.zoom) return;
+      // Follow a moved footer only when the reader was at the very end.
+      const atEnd = previous.y > 0 && previous.content - previous.height - previous.y <= 2;
+      if (!atEnd && Math.abs(root.scrollHeight - previous.content) > 2) return;
+      window.scrollTo({ top: atEnd ? root.scrollHeight : previous.y, behavior: 'instant' });
+    };
+    let frame: number | undefined;
+    if (restore?.pending()) {
+      frame = requestAnimationFrame(() => {
+        // WebKit can paint the pool before reserving room for the draw bar.
+        if (restore.pending() && previous && Math.abs(root.scrollHeight - previous.content) > 2)
+          frame = requestAnimationFrame(apply);
+        else apply();
+      });
+    }
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      const style = getComputedStyle(root);
+      visit.savePosition({
+        key,
+        pool,
+        english,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        font: style.fontSize,
+        zoom: style.zoom,
+        content: root.scrollHeight,
+        y: window.scrollY,
+      });
+    };
+  }, [visit, ready, pool, english]);
+}

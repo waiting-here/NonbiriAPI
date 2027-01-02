@@ -136,6 +136,68 @@ func TestCloudflareWorkerMixedModelsUseTheirOwnTransport(t *testing.T) {
 	}
 }
 
+// Discovery has no model switch. A 429 from the relay itself must not be
+// reported as a provider rate limit, even if the response body is identical.
+func TestCloudflareWorkerDiscoveryStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		confirmed bool
+	}{
+		{"catalog", http.StatusOK, true},
+		{"upstream limit", http.StatusTooManyRequests, true},
+		{"unconfirmed limit", http.StatusTooManyRequests, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			body := `{"code":1015,"status":429}`
+			if tc.status == http.StatusOK {
+				body = `{"data":[{"id":"example"}]}`
+			}
+			_, stack, relay := workerClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				target, err := url.Parse(r.Header.Get(workerTargetHeader))
+				if err != nil || r.Method != http.MethodGet || target.Hostname() != "provider.example" || target.Path != "/v1/models" {
+					t.Error("unexpected model catalog request")
+				}
+				if !tc.confirmed {
+					w.Header().Del(workerResponseHeader)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, body)
+			}, nil)
+			client, err := stack.NewDiscoveryClient(routeSource + "/models")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client.worker == nil {
+				t.Fatal("catalog did not use the configured Worker")
+			}
+			client.httpClient.Transport.(*http.Transport).TLSClientConfig = relay.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+			response, err := client.Do(routedRequest(t.Context(), "/models"))
+			if response != nil {
+				defer response.Body.Close()
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("got %d relay calls, want one", calls.Load())
+			}
+			if !tc.confirmed {
+				if response != nil || ExecutionFailure(err) != FailurePlatform {
+					t.Fatal("unconfirmed limit attributed to upstream")
+				}
+				return
+			}
+			if err != nil || response == nil || response.StatusCode != tc.status {
+				t.Fatal("confirmed catalog status lost", err)
+			}
+			got, err := io.ReadAll(response.Body)
+			if err != nil || string(got) != body {
+				t.Fatal("catalog body changed", err)
+			}
+		})
+	}
+}
+
 func TestCloudflareWorkerFailureIsPlatformAndNeverFallsBack(t *testing.T) {
 	for _, marker := range []string{"configuration", "authentication", "target", "redirect", "upstream", "method", "unknown", ""} {
 		t.Run(marker, func(t *testing.T) {

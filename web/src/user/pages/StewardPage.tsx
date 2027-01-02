@@ -1,5 +1,6 @@
 import { browserAuditReturnPath, reviewReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
+import { NumberGroups } from '@shared/components/ui/NumberEntry';
 import { decimalAmount } from '@shared/inactivity/amounts';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
 import { listReturnPath } from '@shared/operations/listReturn';
@@ -18,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Tabs } from '@shared/components/ui';
+import { Button, Note, Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
@@ -83,6 +84,11 @@ const sections = [
   'maintenance',
 ] as const;
 type Section = (typeof sections)[number];
+const compactSections: Partial<Record<Section, string>> = {
+  charity: 'user.steward.compactTabs.charity',
+  announcements: 'user.steward.compactTabs.announcements',
+  maintenance: 'user.steward.compactTabs.maintenance',
+};
 
 export function StewardPage() {
   const { t } = useTranslation();
@@ -132,7 +138,14 @@ export function StewardPage() {
     setSearchParams(next, { state: null });
   }
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const permissionButton = useRef<HTMLButtonElement>(null);
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
+  const [denied, setDenied] = useState<{ sectionScope: string; entry: string } | null>(null);
+  const revision = authority.data?.steward_permissions?.revision;
+  const authorityScope = authority.data
+    ? `${authority.data.id}:${authority.data.effective_level}:${revision ?? '0'}`
+    : '';
+  const sectionScope = `${authorityScope}:${section}`;
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
       (query.queryKey[0] === 'risk' && query.queryKey[1] === 'steward') ||
@@ -150,18 +163,27 @@ export function StewardPage() {
   const authorityLoss = useCallback(() => {
     tabQueries.current = {};
     setAuthorityRefreshing(true);
-    void clearSensitiveQueries();
-    setSearchParams({}, { replace: true });
-    void refetchAuthority().finally(() => setAuthorityRefreshing(false));
-  }, [clearSensitiveQueries, refetchAuthority, setSearchParams]);
+    setDenied({ sectionScope, entry: location.key });
+    void Promise.all([clearSensitiveQueries(), refetchAuthority()]).finally(() =>
+      setAuthorityRefreshing(false),
+    );
+  }, [clearSensitiveQueries, location.key, refetchAuthority, sectionScope]);
+
+  // A fast session check can finish before React commits the replacement
+  // route. Unmount the old readers and their draft guards before navigating.
+  const leaving =
+    denied?.entry === location.key && Boolean(location.search || location.state != null);
+  useEffect(() => {
+    if (leaving) setSearchParams({}, { replace: true, state: null });
+  }, [leaving, setSearchParams]);
 
   const allowed = Boolean(
     authority.data && [5, 6].includes(authority.data.effective_level) && !authority.data.is_banned,
   );
-  const revision = authority.data?.steward_permissions?.revision;
-  const authorityScope = authority.data
-    ? `${authority.data.id}:${authority.data.effective_level}:${revision ?? '0'}`
-    : '';
+  // The first accessible tab may itself have rejected this same authority.
+  // Let a different scope or section proceed, but never reopen it in a loop.
+  if (denied && !leaving && !authorityRefreshing && denied.sectionScope !== sectionScope)
+    setDenied(null);
   const visibleSection = access[section];
   // Mount sensitive readers only after queries from the previous policy are cleared.
   const [clearedScope, setClearedScope] = useState(authorityScope);
@@ -202,7 +224,7 @@ export function StewardPage() {
     authority.data?.steward_permissions ??
     defaultStewardPermissions(authority.data?.effective_level ?? 0);
   const permissionCopy = permissionPresentationCopy(t);
-  if (authority.isPending || authorityRefreshing)
+  if (authority.isPending || authorityRefreshing || leaving)
     return (
       <div className="page nb-stack">
         <LoadingState />
@@ -250,6 +272,7 @@ export function StewardPage() {
           <button
             type="button"
             className="nb-btn nb-btn--secondary nb-btn--sm"
+            ref={permissionButton}
             aria-expanded={permissionsOpen}
             aria-controls="steward-permissions"
             onClick={() => setPermissionsOpen(!permissionsOpen)}
@@ -262,6 +285,22 @@ export function StewardPage() {
               {t('management.permissions.scope.title')} ·{' '}
               {t(`management.permissions.scope.${policy.donation_scope}.label`)}
             </p>
+            <dl>
+              {stewardLimitKeys.map((key) => (
+                <div key={key}>
+                  <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
+                  <dd>
+                    <NumberGroups
+                      value={
+                        key.endsWith('_milli')
+                          ? decimalAmount(policy.limits[key], 3)
+                          : policy.limits[key]
+                      }
+                    />
+                  </dd>
+                </div>
+              ))}
+            </dl>
             {permissionGroups.map((group) => {
               const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
               return (
@@ -275,18 +314,16 @@ export function StewardPage() {
                 )
               );
             })}
-            <dl>
-              {stewardLimitKeys.map((key) => (
-                <div key={key}>
-                  <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
-                  <dd>
-                    {key.endsWith('_milli')
-                      ? decimalAmount(policy.limits[key], 3)
-                      : policy.limits[key]}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary nb-btn--sm"
+              onClick={() => {
+                setPermissionsOpen(false);
+                permissionButton.current?.focus();
+              }}
+            >
+              {t('common.governance.closePermissions')}
+            </button>
           </div>
         </div>
         {(section === 'users' || section === 'logs') &&
@@ -306,18 +343,43 @@ export function StewardPage() {
           </Link>
         )}
         <Tabs
-          className="nb-tabs nb-tabs--wrap"
+          className="nb-tabs nb-tabs--workspace"
           label={t('user.steward.sectionsLabel')}
           value={section}
           onChange={setSection}
           tabs={sections
             .filter((value) => access[value] || value === section)
-            .map((value) => ({
-              value,
-              label: t(sectionKeys[value]),
-            }))}
+            .map((value) => {
+              const label = t(sectionKeys[value]);
+              const key = compactSections[value];
+              const compact = key && t(key);
+              return {
+                value,
+                label:
+                  compact && label !== compact ? (
+                    <>
+                      <span className="steward-tab-full">{label}</span>
+                      <span className="steward-tab-short">{compact}</span>
+                    </>
+                  ) : (
+                    label
+                  ),
+              };
+            })}
         >
-          {access[section] ? (
+          {denied && access[section] ? (
+            <Note
+              role="alert"
+              tone="warn"
+              action={
+                <Button type="button" onClick={() => setDenied(null)}>
+                  {t('common.retry')}
+                </Button>
+              }
+            >
+              {t('user.steward.sectionUnavailable')} {t('user.steward.sensitiveStateCleared')}
+            </Note>
+          ) : access[section] ? (
             <Suspense fallback={<LoadingState />}>
               {section === 'logs' ? (
                 <OperatorLogWorkspace
@@ -431,7 +493,7 @@ export function StewardPage() {
               />
               {sections.some((value) => access[value]) && (
                 <button
-                  className="nb-btn nb-btn--secondary"
+                  className="nb-btn nb-btn--secondary steward-permission-return"
                   type="button"
                   onClick={() => setSection(sections.find((value) => access[value])!)}
                 >

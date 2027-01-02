@@ -19,7 +19,8 @@ html[data-appearance]:where(:not([data-appearance='default'])) .gacha-preview {
   background: transparent;
 }
 html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
-  background: var(--nb-color-surface);
+  --nb-portal-header: var(--nb-color-surface);
+  --nb-user-header-solid: var(--nb-color-surface-raised);
   --nb-user-header-filter: blur(16px);
 }
 .nb-appearance-control {
@@ -126,6 +127,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
+  padding-inline: min(var(--nb-space-4), clamp(1.5%, 50% - 2rem, 4%));
 }
 
 html[data-appearance]:where(:not([data-appearance='default']))
@@ -133,7 +135,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
   background: var(--nb-color-surface);
 }
 html[data-appearance]:where(:not([data-appearance='default'])) .nb-tabs {
-  padding-inline: var(--nb-space-3);
+  padding-inline: min(var(--nb-space-3), 4%);
   border-radius: var(--nb-radius-sm);
 }
 
@@ -232,7 +234,7 @@ html[data-appearance]:where(:not([data-appearance='default'])) .nb-list:not(:emp
 
 html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-filter, .nb-pager, .core-resource-filters, form.nb-toolbar) {
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 4%);
   border-radius: var(--nb-radius-md);
   background: var(--nb-appearance-glass-core);
   backdrop-filter: var(--nb-appearance-blur);
@@ -312,6 +314,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
       > section:not(.nb-panel, .card, .core-card)
       > :is(h2, .nb-section-head, .field-help, .time-context-notice),
     :is(.page, .nb-page) > .nb-section-head,
+    :where(#game-rankings) > p.game-privacy-control,
     .home-checkins > .nb-section-head,
     .nb-pager:not(:has(.nb-pager__pages, .nb-pager__size, .nb-pager__notice))
   ) {
@@ -325,10 +328,34 @@ html[data-appearance]:where(:not([data-appearance='default']))
   backdrop-filter: blur(16px);
 }
 
+/* The steward workbench also renders headings several levels below the page. */
+html[data-appearance]:where(:not([data-appearance='default']))
+  :is(
+    :where(.charity-management) :is(.nb-section-head, .charity-model-summary-bar),
+    :where(.audit-page) .review-entry,
+    :where(.review-shared) > .nb-section-head,
+    :where(.audit-page [data-page-results]) > :is(h2, p:not(.review-no-results)),
+    :where(#risk-audit-results > .nb-stack) > p
+  ):not(:where(.card *, .nb-panel *, .nb-subcard *, .nb-fold *)) {
+  padding: var(--nb-space-2);
+  background-color: var(--nb-color-surface);
+  border-radius: var(--nb-radius-control);
+}
+html[data-appearance]:where(:not([data-appearance='default']))
+  :where(.charity-donations__panes > .nb-detail-target)
+  > .nb-btn--ghost {
+  background-color: var(--nb-color-surface);
+}
+
 html[data-appearance]:where(:not([data-appearance='default'])) :is(.page, .nb-page) > .nb-note {
   backdrop-filter: blur(12px);
 }
 
+/* Older WebKit positions fixed artwork inside the full page while its
+ * hidden shell is a size container. Keep the same scene in the viewport. */
+html[data-background-view='true'] .nb-user-shell {
+  container-type: normal;
+}
 html[data-background-view='true'] .nb-user-shell,
 html[data-background-view='true'] .nb-toast-viewport {
   visibility: hidden;
@@ -337,12 +364,13 @@ html[data-background-view='true'] .nb-toast-viewport {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
+  container: viewer / size;
   max-width: none;
   max-height: none;
   margin: 0;
   border: 0;
-  padding: var(--nb-space-4);
+  padding: min(var(--nb-space-4), 2%);
   background: transparent;
   color: var(--nb-color-text);
   text-align: right;
@@ -372,9 +400,6 @@ html[data-appearance='tomorrow'][data-theme='light'] .gacha-app {
   --g-muted: #354b40;
   --nb-color-accent: #164c3b;
   --nb-color-accent-hover: #103a2f;
-}
-html[data-appearance='tomorrow'] .gacha-reward-dot {
-  color: #182d25;
 }
 
 /* Resolve glass against the roles of the surface carrying it. */
@@ -498,12 +523,24 @@ html[data-background-view='true']
 html[data-background-view='true'] .nb-art-stage {
   visibility: visible;
 }
+/* A captured wallpaper still belongs below the header. Cancel its flex
+   height so the page keeps its natural length and reading position. */
+:where(html:not([data-background-view='true'])) .nb-art-stage[data-contained] {
+  --nb-art-slot: max(0px, calc(100dvh / var(--nb-art-zoom, 1) - var(--nb-art-offset, 0px)));
+  position: sticky;
+  order: -1;
+  bottom: auto;
+  flex: none;
+  height: var(--nb-art-slot);
+  margin-bottom: calc(-1 * var(--nb-art-slot));
+}
 /* Compose the workspace wallpaper inside the visible area below the sticky navigation. */
 html:not([data-background-view='true'], [data-appearance='heart-moment'])
   .nb-user-shell
   > .nb-art-stage,
 html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-composition='group'] {
-  top: var(--nb-art-header-height, 0px);
+  --nb-art-offset: var(--nb-art-header-height, 0px);
+  top: var(--nb-art-offset);
 }
 /* Compact desktops use a strip above the workspace. */
 @media (70rem <= width < 80rem) {
@@ -540,15 +577,121 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
 .nb-background-view__actions {
   display: inline-flex;
   align-items: center;
+  vertical-align: top;
   flex-wrap: wrap;
-  gap: var(--nb-space-2);
-  padding: var(--nb-space-2);
+  max-width: 100%;
+  gap: min(2cqi, var(--nb-space-2));
+  padding: min(2%, var(--nb-space-2));
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-raised);
+}
+.nb-background-view__actions .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nb-background-view :is([role='status'], .nb-background-view__caption):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.nb-background-view__actions [role='status'] {
+  overscroll-behavior: contain;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container sheet-space (width < 18rem) {
+  .nb-btn.nb-background-view-in-sheet {
+    padding-inline: 2%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@container sheet-space (width < 10rem) {
+  .nb-background-view-in-sheet > .nb-icon {
+    display: none;
+  }
 }
 .nb-appearance-setting {
   display: grid;
   gap: var(--nb-space-2);
+}
+
+@container sheet-space (width < 18rem) {
+  .nb-appearance-option {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .nb-appearance-option__image {
+    min-height: 0;
+    height: clamp(3.5rem, 36cqi, 8rem);
+    overflow: hidden;
+  }
+  .nb-appearance-option__image img {
+    object-position: 50% 30%;
+  }
+  .nb-appearance-option__copy {
+    min-width: 0;
+    padding: min(3%, var(--nb-space-3));
+    overflow-wrap: anywhere;
+    font-weight: 400;
+  }
+  .nb-appearance-setting {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .nb-sheet:has(.nb-appearance-options) .theme-select {
+    width: 100%;
+  }
+  :is(.nb-appearance-setting, .nb-appearance-intensity) .nb-seg label > span {
+    padding-inline: min(2cqi, 0.35rem);
+    word-break: keep-all;
+  }
+}
+/* Use the sheet's available width. Some WebKit versions scale cqi a
+   second time when both the page and its text are enlarged. */
+@container sheet-space (width < 258px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 25px;
+  }
+  .nb-sheet:has(.nb-appearance-options) .nb-sheet__title h2:lang(en) {
+    font-size: min(var(--appearance-type-limit), var(--nb-font-size-xl));
+  }
+  .nb-sheet:has(.nb-appearance-options)
+    :is(
+      .nb-sheet__description,
+      .nb-appearance-option__copy > span,
+      .nb-appearance-intensity > .nb-small
+    ) {
+    font-size: min(var(--appearance-type-limit), var(--nb-font-size-sm));
+  }
+  .nb-sheet:has(.nb-appearance-options)
+    :is(
+      .nb-background-view-in-sheet,
+      .nb-sheet__foot .nb-btn,
+      .nb-appearance-setting > strong,
+      .nb-appearance-option__copy strong,
+      .nb-seg label > span
+    ) {
+    font-size: min(var(--appearance-type-limit), 1rem);
+  }
+}
+@container sheet-space (width < 194px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 21px;
+  }
+}
+@container sheet-space (width < 157px) {
+  .nb-sheet:has(.nb-appearance-options) {
+    --appearance-type-limit: 18px;
+  }
+}
+@container sheet-space (width < 8rem) {
+  .nb-appearance-option__copy {
+    padding-inline: 1%;
+  }
 }
 .nb-sheet-backdrop:has(.nb-appearance-options) {
   background: color-mix(in srgb, var(--nb-color-bg) 20%, transparent);
@@ -585,10 +728,16 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
 /* Keep the full landscape canvas visible in appreciation mode. */
 html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-stage {
   inset: 50% auto auto 50%;
-  width: min(100vw, calc(100dvh * 16 / 9));
+  width: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
   transform: translate(-50%, -50%);
+}
+@media (aspect-ratio > 16/9) {
+  html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-stage {
+    width: auto;
+    height: 100%;
+  }
 }
 
 /* The same scene can be reframed without changing the selected outfit or clock. */
@@ -607,14 +756,14 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
   }
   .nb-background-view:has(.nb-background-view__framing) {
     text-align: center;
-    padding: var(--nb-viewer-pad) var(--nb-space-2);
+    padding: var(--nb-viewer-pad) 0;
     color: var(--nb-palette-night-100);
   }
   .nb-background-view__actions:has(.nb-background-view__framing) {
     justify-content: center;
     background: transparent;
-    gap: var(--nb-space-1);
-    padding: 0 0 var(--nb-space-2);
+    gap: min(1cqi, var(--nb-space-1));
+    padding: 0 1% min(2cqb, var(--nb-space-2));
   }
   .nb-background-view__actions:has(.nb-background-view__framing) [role='status'] {
     order: 1;
@@ -651,17 +800,21 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     .nb-background-view__caption {
     display: block;
     position: absolute;
-    top: calc(50% + 100vw * 9 / 32);
+    top: calc(50% + 100cqi * 9 / 32);
+    bottom: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
     margin: 0;
-    inset-inline: var(--nb-space-4);
+    inset-inline: min(4%, var(--nb-space-4));
     padding-top: clamp(1rem, 5dvh, 3rem);
-    font-size: 0.9375rem;
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, 0.9375rem);
     line-height: 1.6;
     text-wrap: balance;
   }
   .nb-background-view__caption strong {
     display: block;
-    font-size: 1.5rem;
+    font-size: clamp(var(--nb-font-size-xs), 15cqi, 1.5rem);
     font-family: ui-serif, 'Songti SC', 'Noto Serif SC', serif;
     letter-spacing: 0.08em;
     margin-block-end: var(--nb-space-2);
@@ -672,10 +825,36 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     padding-inline: var(--nb-space-1);
     font-size: 0.875rem;
   }
-  .nb-background-view__actions:has(.nb-background-view__framing)
-    .nb-btn:not(.nb-background-view__framing)
-    .nb-icon {
+  @container viewer (width >= 18rem) and (height >= 10rem) {
+    .nb-background-view__actions:has(.nb-background-view__framing)
+      .nb-btn:not(.nb-background-view__framing)
+      .nb-icon {
+      display: none;
+    }
+  }
+}
+@container viewer (width < 18rem) or (height < 10rem) {
+  .nb-background-view .nb-background-view__actions .nb-btn {
+    width: clamp(40px, min(25cqi, 15cqb), 2.75rem);
+    min-height: clamp(40px, min(25cqi, 15cqb), 2.75rem);
+    padding: 0;
+    gap: 0;
+  }
+  .nb-background-view__actions .nb-btn > .nb-icon {
+    width: clamp(20px, min(15cqi, 9cqb), 1.375rem);
+    height: clamp(20px, min(15cqi, 9cqb), 1.375rem);
+  }
+  .nb-background-view__actions .nb-btn > span {
     display: none;
+  }
+  .nb-background-view__actions [role='status'] {
+    order: 1;
+    flex-basis: 100%;
+    max-height: 24cqb;
+    overflow: auto;
+  }
+  .nb-background-view__caption strong {
+    letter-spacing: normal;
   }
 }
 
@@ -695,6 +874,27 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     .nb-user-shell[data-layout='wide']:has(> .nb-art-stage[data-composition='portrait'])
     > :is(.nb-user-shell__main, .nb-shell-status, .nb-user-shell__footer) {
     max-width: 100%;
+  }
+}
+
+/* At large text and page scales the portrait reserve can exceed the available row. */
+@media (width >= 70rem) {
+  @container user-shell (width < 62rem) {
+    html:not([data-background-view='true'])
+      .nb-user-shell:not([data-layout='game'])
+      > .nb-art-stage[data-composition='portrait'] {
+      position: relative;
+      inset: auto;
+      z-index: 0;
+      flex: none;
+      width: 100%;
+      height: min(var(--nb-art-band-height), 24cqi, 24dvh);
+    }
+    html:not([data-background-view='true'])
+      .nb-user-shell:has(> .nb-art-stage[data-composition='portrait']):not([data-layout='game'])
+      > :is(.nb-user-shell__main, .nb-shell-status, .nb-user-shell__footer) {
+      max-width: 100%;
+    }
   }
 }
 

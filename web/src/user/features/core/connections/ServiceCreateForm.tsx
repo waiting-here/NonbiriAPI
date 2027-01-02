@@ -4,9 +4,15 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Field, Fold, Note, Segmented } from '@shared/components/ui';
 import { OptionCards } from '@shared/components/ui/OptionCards';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
-import { configurationOptions, DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
+import {
+  chatPathInBase,
+  configurationOptions,
+  discoveryAddressHelp,
+  type DiscoveryPreset,
+} from '@shared/connections';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   coreKeys,
@@ -20,6 +26,7 @@ import type { ConnectorType, Endpoint, EndpointCreateInput, EndpointKey } from '
 import type { Connection, Credential, DiscoverySource } from './types';
 import type { ConnectionIntent, ConnectionResult } from './resourceOperation';
 import { CredentialPicker, credentialLabel } from './CredentialPicker';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import { PresetModels } from './PresetModels';
@@ -526,6 +533,11 @@ export function ServiceCreateForm({
           <>
             <Field
               label={t('user.services.serviceAddress')}
+              help={
+                chatPathInBase(address, chosenProtocol?.configuration_type)
+                  ? t('common.connections.chatPathInBase')
+                  : t('user.services.addressExample', { url: 'https://api.example.com/v1' })
+              }
               error={addressError ? t('user.services.serviceAddressError') : undefined}
             >
               {(props) => (
@@ -537,7 +549,6 @@ export function ServiceCreateForm({
                   ref={addressInput}
                   value={address}
                   disabled={locked || started}
-                  placeholder="https://api.example.com/v1"
                   onChange={(event) => {
                     setAddress(event.target.value);
                     setAddressError(false);
@@ -547,7 +558,7 @@ export function ServiceCreateForm({
             </Field>
             <Field label={t('common.connections.protocol')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   form={formID}
                   value={connector}
@@ -559,14 +570,14 @@ export function ServiceCreateForm({
                     setRerankPath('');
                     setDiscoveryOverride(undefined);
                   }}
-                >
-                  <option value="">{t('common.connections.selectProtocol')}</option>
-                  {configurations.map((row) => (
-                    <option key={row.connector_type} value={row.connector_type}>
-                      {coreText(CONNECTOR_COPY_KEYS[row.configuration_type as ConnectorType])}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: t('common.connections.selectProtocol') },
+                    ...configurations.map((row) => ({
+                      value: row.connector_type,
+                      label: coreText(CONNECTOR_COPY_KEYS[row.configuration_type as ConnectorType]),
+                    })),
+                  ]}
+                />
               )}
             </Field>
 
@@ -600,7 +611,7 @@ export function ServiceCreateForm({
             ) : null}
             <Field label={t('common.connections.mainstream')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   form={formID}
                   value={channelId}
@@ -618,14 +629,11 @@ export function ServiceCreateForm({
                       ),
                     );
                   }}
-                >
-                  <option value="">{t('common.connections.select')}</option>
-                  {visibleChannels.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: t('common.connections.select') },
+                    ...visibleChannels.map((row) => ({ value: row.id, label: row.name })),
+                  ]}
+                />
               )}
             </Field>
             {channels.length > 5 && filteredChannels.length === 0 ? (
@@ -805,7 +813,9 @@ export function ServiceCreateForm({
                 <>
                   <Field
                     label={t('common.connections.discoveryBaseURL')}
-                    help={t('common.connections.independentDiscovery')}
+                    help={t(
+                      discoveryAddressHelp(customDiscovery.base_url, customDiscovery.list_format),
+                    )}
                   >
                     {(props) => (
                       <input
@@ -824,27 +834,13 @@ export function ServiceCreateForm({
                       />
                     )}
                   </Field>
-                  <Field label={t('common.connections.listFormat')}>
-                    {(props) => (
-                      <select
-                        {...props}
-                        value={customDiscovery.list_format}
-                        disabled={locked || started}
-                        onChange={(event) =>
-                          setDiscoveryOverride({
-                            ...customDiscovery,
-                            list_format: event.target.value as DiscoveryPreset['list_format'],
-                          })
-                        }
-                      >
-                        {DISCOVERY_FORMATS.map((value) => (
-                          <option key={value} value={value}>
-                            {t(`common.connections.discoveryFormats.${value}`)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </Field>
+                  <DiscoveryFormatField
+                    value={customDiscovery.list_format}
+                    disabled={locked || started}
+                    onChange={(list_format) =>
+                      setDiscoveryOverride({ ...customDiscovery, list_format })
+                    }
+                  />
                 </>
               ) : null}
             </Fold>

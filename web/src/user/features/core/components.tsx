@@ -1,3 +1,4 @@
+import { StationReadState, type StationReadQuery } from '@shared/components/StationReadState';
 import { useLongPending } from '@shared/components/QueryFeedback';
 import { useTranslation } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
@@ -8,7 +9,7 @@ import { Illustration, type IllustrationName } from '@shared/components/Illustra
 import { CopyStatus } from '@shared/components/CopyValue';
 import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import { isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
-import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
+import { CONNECTOR_COPY_KEYS, DISCOVERY_REASON_KEYS, useCoreCopy } from './copy';
 import { Note, OutcomeNote } from '@shared/components/ui';
 import { useCoreMe, useCoreSession, type CoreSessionBoundary } from './queries';
 import type { ConnectorType, DiscoveryEvidence, DiscoverySafeClass, UserProfile } from './types';
@@ -32,11 +33,15 @@ export function CoreErrorPanel({
   title,
   error,
   onRetry,
+  retryPending,
+  keepTogether,
   compact = false,
 }: {
   title?: string;
   error: unknown;
   onRetry?: () => void;
+  retryPending?: boolean;
+  keepTogether?: readonly string[];
   compact?: boolean;
 }) {
   const { t } = useCoreCopy();
@@ -46,7 +51,7 @@ export function CoreErrorPanel({
     if (error.code === 'maintenance') body = t('common.maintenance');
     else if (error.code === 'forbidden') body = t('common.permissionLost');
     else if (error.code === 'conflict' || error.status === 409) body = t('common.conflict');
-    else body = <RequestErrorText error={error} />;
+    else body = <RequestErrorText error={error} keepTogether={keepTogether} />;
   }
   return (
     <div
@@ -59,7 +64,13 @@ export function CoreErrorPanel({
         <strong>{title ?? t('common.errorTitle')}</strong>
         <p>{body}</p>
         {onRetry ? (
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            aria-busy={retryPending}
+            aria-disabled={retryPending}
+            onClick={retryPending ? undefined : onRetry}
+          >
             {t('common.retry')}
           </button>
         ) : null}
@@ -110,6 +121,10 @@ export function CoreEmpty({
   );
 }
 
+export function CoreReadState({ query }: { query: StationReadQuery }) {
+  return <StationReadState query={query} loading={<CoreLoading />} Failure={CoreErrorPanel} />;
+}
+
 export function CoreProfileGate({
   session,
   children,
@@ -121,23 +136,21 @@ export function CoreProfileGate({
 }) {
   const me = useCoreMe(session.accountId, session.profile === undefined);
   if (session.profile) return children(session.profile);
-  if (me.isPending) return <CoreLoading />;
-  if (me.error) {
+  if (me.isPending || me.error) {
     if (isUnauthorized(me.error) || isNotFoundError(me.error)) {
       return <>{signedOut ?? <AuthRequired station="user" />}</>;
     }
-    return <CoreErrorPanel error={me.error} onRetry={() => void me.refetch()} />;
+    return <CoreReadState key={session.accountId} query={me} />;
   }
   return children(me.data.user);
 }
 
 export function CoreUserGate({ children }: { children: (user: UserProfile) => ReactNode }) {
   const session = useCoreSession();
-  if (session.isPending) return <CoreLoading />;
-  if (session.error) {
+  if (session.isPending || session.error) {
     if (isUnauthorized(session.error) || isNotFoundError(session.error))
       return <AuthRequired station="user" />;
-    return <CoreErrorPanel error={session.error} onRetry={() => void session.refetch()} />;
+    return <CoreReadState query={session} />;
   }
   if (session.data === null) return <AuthRequired station="user" />;
   return <CoreProfileGate session={session.data}>{children}</CoreProfileGate>;
@@ -159,10 +172,16 @@ function formatExactDecimal(value: string): string {
   return `${negative ? '-' : ''}${groupInteger(whole)}${fraction ? `.${fraction}` : ''}`;
 }
 
-export function ExactCredits({ value }: { value: string }) {
+export function ExactCredits({
+  value,
+  wrapThousands = false,
+}: {
+  value: string;
+  wrapThousands?: boolean;
+}) {
   return (
     <span className="core-number">
-      <CreditNumber value={formatExactDecimal(value)} />
+      <CreditNumber value={formatExactDecimal(value)} wrapThousands={wrapThousands} />
     </span>
   );
 }
@@ -175,7 +194,7 @@ export function CoreTime({ value }: { value: number | null }) {
   const { language } = useCoreCopy();
   if (value === null) return <span>—</span>;
   return (
-    <time dateTime={new Date(value * 1000).toISOString()}>
+    <time className="core-time" dateTime={new Date(value * 1000).toISOString()}>
       {new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en', {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -233,19 +252,9 @@ export function DiscoveryFailureNotice({
   hint?: string;
 }) {
   const { t } = useCoreCopy();
-  const reasons = {
-    auth: 'endpoints.discoveryReasonAuth',
-    region: 'endpoints.discoveryReasonRegion',
-    rate_limit: 'endpoints.discoveryReasonRateLimit',
-    timeout: 'endpoints.discoveryReasonTimeout',
-    protocol: 'endpoints.discoveryReasonProtocol',
-    transport: 'endpoints.discoveryReasonTransport',
-    interrupted: 'endpoints.discoveryReasonInterrupted',
-    unavailable: 'endpoints.discoveryReasonUnavailable',
-  } as const;
   return (
     <Note tone={hint ? 'warn' : 'bad'} title={t('endpoints.discoveryFailedTitle')}>
-      <span>{t(reasons[failure === 'none' ? 'protocol' : failure])}</span>
+      <span>{t(DISCOVERY_REASON_KEYS[failure === 'none' ? 'protocol' : failure])}</span>
       {hint ? <div>{hint}</div> : null}
     </Note>
   );

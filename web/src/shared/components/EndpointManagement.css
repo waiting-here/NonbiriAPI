@@ -17,10 +17,42 @@
   align-self: center;
 }
 .endpoint-batch-bar__controls {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--nb-space-2);
+}
+@container (width < 16rem) {
+  .endpoint-batch-bar {
+    padding-inline: 3%;
+  }
+  .endpoint-batch-bar__controls > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 4%;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .endpoint-batch-bar__controls > .nb-field {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@container (width < 9rem) {
+  .endpoint-batch-bar .nb-wrapping-select__label {
+    font-size: min(1rem, 16px);
+  }
+  .endpoint-batch-bar .nb-wrapping-select__label > svg {
+    width: 0.9em;
+    height: 0.9em;
+  }
+  .endpoint-batch-bar__controls > .nb-btn {
+    font-size: min(1rem, 18px);
+  }
 }
 .endpoint-management-url {
   overflow-wrap: anywhere;
@@ -36,7 +68,7 @@
   justify-self: start;
 }
 .endpoint-tag-cell [data-page-results] {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + 6rem);
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + 6rem);
 }
 .endpoint-tag-result code {
   white-space: normal;
@@ -47,16 +79,33 @@
   gap: var(--nb-space-2);
 }
 .endpoint-tag-cell {
-  min-width: 0;
+  min-width: 7rem;
   gap: var(--nb-space-2);
 }
 .endpoint-tag-cell .nb-fold__title {
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
+}
+.endpoint-tag-cell .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+  margin-inline-start: 0;
+  padding-inline: min(var(--nb-space-2), 4%);
+}
+.endpoint-tag-cell .nb-fold__body {
+  padding-inline: 0;
+}
+.endpoint-tag-cell .nb-badge,
+.endpoint-tag-cell .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .endpoint-tag-cell p {
   margin: 0;
 }
 @container nb-card-table (width >= 0rem) {
+  .endpoint-management .endpoint-tag-cell {
+    min-width: 0;
+  }
   .endpoint-management .nb-table td[data-column='tags'] {
     grid-column: 1 / -1;
     grid-row: auto;
@@ -119,4 +168,36 @@
 .endpoint-rule-sources {
   padding-inline-start: var(--nb-space-4);
   overflow-wrap: anywhere;
+}
+.endpoint-management .endpoint-tag-cell :is(p, li):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container nb-card-table (width < 7rem) {
+  .endpoint-management td[data-cell='meta'][data-label]::before,
+  .endpoint-management td[data-column='expand'] a,
+  .endpoint-management .endpoint-tag-badges {
+    font-size: min(1em, 18px);
+  }
+  .endpoint-management td[data-column='expand'] a {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .endpoint-management .endpoint-tag-cell p,
+  .endpoint-management .endpoint-rule-sources {
+    font-size: min(1em, 16px);
+  }
+  .endpoint-management .endpoint-rule-sources {
+    padding-inline-start: min(10%, 0.75em);
+  }
+  .endpoint-management .endpoint-rule-sources li::marker {
+    font-size: 0.75em;
+  }
+  .endpoint-management .endpoint-tag-cell .nb-actions > .nb-btn {
+    flex-grow: 1;
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+  }
 }

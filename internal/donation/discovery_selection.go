@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
+const discoverySelectionPageSize = 100
 const discoverySelectionScope = "donation-model-discovery-selection"
 const routeAdminDiscoverySelection = "/admin/api/donation-keys/models/refresh/selection"
 const routeStewardDiscoverySelection = "/api/steward/donation-keys/models/refresh/selection"
@@ -65,7 +66,7 @@ func (s *Service) selectDiscoveries(ctx context.Context, role reviewerRole, user
 	}
 	started, maximum, after := now, int64(0), int64(0)
 	if token == "" {
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM donation_keys`).Scan(&maximum)
+		maximum, err = selectionMaxKeyIDTx(ctx, tx, donationID)
 		if err != nil {
 			return empty, err
 		}
@@ -84,13 +85,7 @@ func (s *Service) selectDiscoveries(ctx context.Context, role reviewerRole, user
 			return empty, ErrInvalidRequest
 		}
 	}
-	// Budget candidate IDs before mutable eligibility filters, so sparse matches
-	// still make bounded progress and newly inserted keys cannot extend a run.
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM donation_keys WHERE id>? AND id<=? ORDER BY id LIMIT 100`, after, maximum)
-	if err != nil {
-		return empty, err
-	}
-	ids, err := scanIDs(rows)
+	ids, err := selectionKeyIDsTx(ctx, tx, donationID, after, maximum, discoverySelectionPageSize)
 	if err != nil || len(ids) == 0 {
 		return empty, err
 	}
@@ -108,7 +103,7 @@ func (s *Service) selectDiscoveries(ctx context.Context, role reviewerRole, user
 		query += " AND " + predicate
 		args = append(args, values...)
 	}
-	rows, err = tx.QueryContext(ctx, query+` ORDER BY dk.id`, args...)
+	rows, err := tx.QueryContext(ctx, query+` ORDER BY dk.id`, args...)
 	if err != nil {
 		return empty, err
 	}
@@ -141,7 +136,7 @@ func (s *Service) selectDiscoveries(ctx context.Context, role reviewerRole, user
 	}
 	out.Items = usable
 	after = ids[len(ids)-1]
-	if after < maximum {
+	if len(ids) == discoverySelectionPageSize && after < maximum {
 		next, err := db.EncodePaginationCursorWithDerivedKey(key, discoverySelectionScope, owner, uint64(started)+3600,
 			[]db.CursorAtom{{Kind: db.CursorUint, Uint: uint64(started)}, {Kind: db.CursorUint, Uint: uint64(maximum)}, {Kind: db.CursorUint, Uint: uint64(after)}})
 		if err != nil {

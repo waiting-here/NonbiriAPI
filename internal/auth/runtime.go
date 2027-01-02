@@ -215,8 +215,7 @@ func (r *Runtime) registerBuiltins() error {
 	} {
 		if strings.HasPrefix(route.path, "/admin/") {
 			anonymous := route.path == "/admin/api/login"
-			logout := route.method == http.MethodPost && route.path == "/admin/api/logout"
-			if err := r.registerAdminInternal(route.method, route.path, route.handler, anonymous, logout); err != nil {
+			if err := r.registerAdminInternal(route.method, route.path, route.handler, anonymous); err != nil {
 				return err
 			}
 		} else {
@@ -252,13 +251,11 @@ func validServeMuxPattern(pattern string) (valid bool) {
 }
 
 func (r *Runtime) registerUserInternal(method, pattern string, handler http.Handler, anonymous, maintenanceExempt bool) error {
-	// A delayed display acknowledgement must not reinstall its old session cookie.
-	renewCookie := !maintenanceExempt && pattern != "/api/me/foreground-language"
-	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt, renewCookie)
+	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt)
 	return r.mountRoute(r.userMux, method, pattern, r.managementBoundary(method, pattern, wrapped))
 }
-func (r *Runtime) registerAdminInternal(method, pattern string, handler http.Handler, anonymous, logout bool) error {
-	return r.mountRoute(r.adminMux, method, pattern, r.managementBoundary(method, pattern, r.wrapAdmin(handler, anonymous, logout)))
+func (r *Runtime) registerAdminInternal(method, pattern string, handler http.Handler, anonymous bool) error {
+	return r.mountRoute(r.adminMux, method, pattern, r.managementBoundary(method, pattern, r.wrapAdmin(handler, anonymous)))
 }
 
 func (r *Runtime) mountRoute(mux *http.ServeMux, method, pattern string, handler http.Handler) (err error) {
@@ -338,14 +335,14 @@ func (r *Runtime) RegisterContinuationUserRoute(method, pattern string, handler 
 			SessionBinding: actor.SessionTokenHash,
 		})
 	})
-	return r.mountRoute(r.userMux, method, pattern, r.wrapUser(adapter, false, true, true))
+	return r.mountRoute(r.userMux, method, pattern, r.wrapUser(adapter, false, true))
 }
 
 func (r *Runtime) RegisterAdminRoute(method, pattern string, handler http.Handler) error {
 	if handler == nil {
 		return ErrInvalidRoute
 	}
-	if err := r.registerAdminInternal(method, pattern, handler, false, false); err != nil {
+	if err := r.registerAdminInternal(method, pattern, handler, false); err != nil {
 		return err
 	}
 	r.captureManagementRoute(method, pattern, handler)
@@ -414,7 +411,40 @@ func (r *Runtime) isClosed() bool {
 	return r.closed
 }
 
-func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, renewSession bool) http.Handler {
+// These routes use the same account precondition for reads, actions and
+// receipts. Gacha and appearance keep their existing conflict responses.
+func reportsAccountChange(path string) bool {
+	switch path {
+	case "/api/checkin", "/api/checkin/game", "/api/events", "/api/caller-key", "/api/caller-key/regenerate",
+		"/api/endpoint-create-options", "/api/resource-operation-status", "/api/model-preflight",
+		"/api/credits/history", "/api/issues", "/api/home/game-summary", "/api/inactivity-policy/status",
+		"/api/charity/models", "/api/charity/leaderboard", "/api/me/usage":
+		return true
+	}
+	for _, root := range [...]string{
+		"/api/games", "/api/attendance", "/api/rewards", "/api/activities", "/api/debug",
+		"/api/logs", "/api/log-searches", "/api/steward", "/api/limited-activities",
+		"/api/endpoints", "/api/models", "/api/connections", "/api/credentials", "/api/discovery-sources", "/api/donations",
+	} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+const mfaSessionHeader = "X-MFA-Session"
+
+// The MFA page may precede the user profile. Give it a login-specific
+// precondition without exposing the account, cookie or session lookup key.
+// This value cannot authenticate a request and is never stored separately.
+func mfaSessionCheck(sessionHash string) string {
+	mac := hmac.New(sha256.New, []byte(sessionHash))
+	mac.Write([]byte("NonbiriAPI/MFA/page/v1"))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
 			return
@@ -455,20 +485,72 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		requestContext, release, err := r.admitUserLifecycle(req.Context(), p.actor, mfaBootstrapRequest(req))
+		if req.Method == http.MethodGet && req.URL.Path == "/api/session" && (err == nil || errors.Is(err, authz.ErrMFARequired)) {
+			w.Header().Set(mfaSessionHeader, mfaSessionCheck(p.actor.SessionTokenHash))
+		}
 		if err != nil {
 			r.writeUserLifecycleFailure(w, err)
 			return
 		}
 		defer release()
-		// A profile form bound to the previous account may finish after a switch.
-		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
-		if renewSession && !boundProfile {
-			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
+		// Bind reads and actions to the account on the page when the client
+		// supplies a precondition. The session still determines authorization.
+		path := req.URL.Path
+		if path == "/api/auth/mfa" || strings.HasPrefix(path, "/api/auth/mfa/") {
+			expected, valid := singleHeader(req, mfaSessionHeader, false)
+			if !valid {
+				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+				return
+			}
+			if expected != "" && !hmacStringEqual(expected, mfaSessionCheck(p.actor.SessionTokenHash)) {
+				writeStableError(w, httperr.CodeAccountChanged, "The login has changed. Reload the page before continuing.")
+				return
+			}
+		}
+		checkAccount := reportsAccountChange(path)
+		if checkAccount || path == "/api/appearance" || path == "/api/gacha/entry" || path == "/api/gacha/state" ||
+			path == "/api/gacha/history" || path == "/api/gacha/actions" {
+			expected, valid := singleHeader(req, "X-Expected-User-ID", false)
+			if !valid {
+				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+				return
+			}
+			if expected != "" && expected != strconv.FormatInt(p.actor.UserID, 10) {
+				switch {
+				case checkAccount:
+					// Keep account changes distinct from rule changes and duplicate claims.
+					// Only record the reason. The client cannot supply a history actor.
+					managementlog.SetResult(req.Context(), managementlog.Result{Outcome: managementlog.Rejected, Code: httperr.CodeAccountChanged})
+					writeStableError(w, httperr.CodeAccountChanged, "The account has changed. Reload the page and check the current account.")
+				case path == "/api/appearance":
+					writeStableError(w, httperr.CodeConflict, "profile changed")
+				default:
+					// Keep this distinct from activity and idempotency conflicts.
+					writeStableError(w, httperr.CodeRefreshRequired, "Refresh the page to check the current account.")
+				}
+				return
+			}
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))
 	})
 }
 
+// A page may remain open while another tab signs in or out. Its
+// expectation can refuse a change of identity, never establish one.
+func matchesExpectedUser(w http.ResponseWriter, req *http.Request, current string) bool {
+	expected, valid := singleHeader(req, "X-Expected-User-ID", false)
+	if !valid {
+		writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+		return false
+	}
+	if expected != "" && expected != current {
+		writeStableError(w, httperr.CodeAccountChanged, "The account has changed. Reload the page and check the current account.")
+		return false
+	}
+	return true
+}
+
+// A bad cookie must still fail authentication even for a guest form.
 func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
@@ -483,6 +565,9 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 		}
 		raw, present, valid := uniqueCookieValue(req, UserSessionCookieName)
 		if !present {
+			if !matchesExpectedUser(w, req, "anonymous") {
+				return
+			}
 			next(w, req, nil)
 			return
 		}
@@ -511,7 +596,9 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			return
 		}
 		defer release()
-		setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
+		if !matchesExpectedUser(w, req, strconv.FormatInt(p.actor.UserID, 10)) {
+			return
+		}
 		principal := &OptionalUserPrincipal{UserID: p.actor.UserID}
 		next(w, req.WithContext(requestContext), principal)
 	})
@@ -569,7 +656,7 @@ func (r *Runtime) writeUserLifecycleFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-func (r *Runtime) wrapAdmin(next http.Handler, anonymous, logout bool) http.Handler {
+func (r *Runtime) wrapAdmin(next http.Handler, anonymous bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationAdmin) {
 			return
@@ -600,9 +687,6 @@ func (r *Runtime) wrapAdmin(next http.Handler, anonymous, logout bool) http.Hand
 		if err := managementlog.SetIdentity(req.Context(), r.readDatabase(), p.actor.UserID, managementlog.SourceWeb); err != nil {
 			writeStableError(w, httperr.CodeInternal, "authentication failed")
 			return
-		}
-		if !logout {
-			setAdminSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(withActor(req.Context(), p.actor)))
 	})

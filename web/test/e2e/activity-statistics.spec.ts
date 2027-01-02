@@ -1,4 +1,6 @@
 import { expect, test, type Page } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
+import { contrastFailures } from './appearance-contrast';
 import { mockRoleSession, mockPublicConfig } from './support';
 import { ADMIN_ORIGIN } from './ports';
 import zh from '../../src/admin/i18n/zh.json' with { type: 'json' };
@@ -143,6 +145,7 @@ for (const width of [1440, 390, 344, 768]) {
       const overview = page.locator('#activity-filters');
       const logins = overview.getByRole('switch', { name: copy.includeLogin });
       await expect(logins).not.toBeChecked();
+      expect(await contrastFailures(page)).toEqual([]);
       await capture('summary', true);
       for (const date of await cards.locator('time').all()) {
         expect(
@@ -151,6 +154,35 @@ for (const width of [1440, 390, 344, 768]) {
           ),
         ).toBe(true);
       }
+      const range = overview.getByRole('button', { name: copy.dateRange, exact: true });
+      await range.click();
+      await withEnlargedView(page, 280, 'both', async () => {
+        const dates = overview.locator('.activity-dates');
+        await expectWholeWords(dates.locator('label'), 'Through|inclusive|开始|结束|日期|当天');
+        await expectWholeWords(dates.locator('time'), '[0-9]{4}-[0-9]{2}-[0-9]{2}');
+        const start = dates.locator('input[type="date"]').first();
+        const original = await start.inputValue();
+        await start.fill('');
+        await start.blur();
+        const prompt = start.locator('..').locator('.nb-date-prompt');
+        await expect(prompt).toHaveAttribute('aria-hidden', 'true');
+        await expect(dates.getByRole('button', { name: copy.apply, exact: true })).toBeDisabled();
+        if (
+          await page.evaluate(() =>
+            CSS.supports('selector(input::-webkit-calendar-picker-indicator)'),
+          )
+        ) {
+          await expect(prompt).toBeVisible();
+          await start.focus();
+          await page.keyboard.press('1');
+          await start.blur();
+          expect(await start.evaluate((el: HTMLInputElement) => el.validity.badInput)).toBe(true);
+          await expect(prompt).toBeHidden();
+        }
+        await start.fill(original);
+        await expect(start.locator('..').locator('time')).toHaveText(original);
+        await dates.getByRole('button', { name: copy.cancel, exact: true }).click();
+      });
       if (width === 390) await overview.getByText(copy.includeLogin, { exact: true }).click();
       else await logins.press('Space');
       await expect(logins).toBeChecked();

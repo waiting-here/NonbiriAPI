@@ -1,19 +1,39 @@
 import { SimplePager } from '@shared/operations/SimplePager';
 import { Fold } from '@shared/components/ui/Fold';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 function display(value: unknown): string {
   if (typeof value === 'string') return value;
   return JSON.stringify(value, null, 2) ?? String(value);
 }
+
+/** Allow breaks after underscores without changing selected text. Limit the
+ * number of nodes produced by arbitrary field names or upstream codes. */
+export function BreakableIdentifier({ value }: { value: string }) {
+  const parts = value.split('_', 9);
+  if (parts.length === 1 || parts.length === 9) return value;
+  return parts.map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && (
+        <>
+          _<wbr />
+        </>
+      )}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function MessageField({ name, value }: { name: string; value: unknown }) {
   const { t } = useTranslation();
   const text = display(value);
   const long = text.length > 2000 || text.split('\n').length > 20;
   return (
     <div className="nb-message-field">
-      <dt>{name}</dt>
+      <dt>
+        <BreakableIdentifier value={name} />
+      </dt>
       <dd>
         {long ? (
           <Fold plain title={t('common.messages.expand')}>

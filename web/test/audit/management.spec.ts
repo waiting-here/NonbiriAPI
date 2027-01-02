@@ -9,11 +9,20 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import {
+  clickDisclosure,
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import { assertReadablePlaceholder, assertReadableSelection } from '../e2e/support';
 
 import en from '../../src/user/i18n/en.json' with { type: 'json' };
 import zh from '../../src/user/i18n/zh.json' with { type: 'json' };
 import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
+import adminEn from '../../src/admin/i18n/en.json' with { type: 'json' };
 import adminZh from '../../src/admin/i18n/zh.json' with { type: 'json' };
 
 type Cookie = { Name: string; Value: string };
@@ -102,6 +111,213 @@ async function write(context: BrowserContext, origin: string, path: string, data
   return response.json();
 }
 
+test('game history keeps the selected game, dataset and outcome readable', async ({ browser }) => {
+  const state = fixture();
+  const context = await session(browser, 'admin', false, 'en');
+  try {
+    const page = await context.newPage();
+    for (const route of ['/games/history', '/games/blackjack/history']) {
+      await page.goto(state.admin_url + route);
+      const filters = page.locator('.nb-filter');
+      const dataset = filters.getByRole('combobox', { name: 'Dataset' });
+      await expect(dataset).toBeVisible();
+      await withEnlargedView(page, 320, 'text', async () => {
+        if (route === '/games/history') {
+          const game = filters.getByRole('combobox', { name: 'Game' });
+          await game.selectOption('gwent');
+          await assertReadableSelection(game);
+          const outcome = filters.getByRole('combobox', { name: 'Outcome' });
+          await outcome.selectOption('system_cancelled');
+          await assertReadableSelection(outcome);
+          await outcome.press('Shift+Tab');
+          await page.keyboard.press('Shift+Tab');
+          await expect(dataset).toBeFocused();
+        }
+        await dataset.press('End');
+        await expect(dataset).toHaveValue('anonymous');
+        await assertReadableSelection(dataset);
+        await dataset.press('Home');
+        await expect(dataset).toHaveValue('recent');
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('operation history keeps status labels and the cleanup scope inside its panels', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const context = await session(browser, 'admin');
+  try {
+    const page = await context.newPage();
+    await page.goto(state.admin_url + '/management-operations');
+    const records = page.locator('.management-history');
+    const clear = records.getByRole('button', { name: 'Clear all retained records' });
+    await expect(clear).toBeVisible();
+    await withEnlargedView(page, 768, 'text', async () => {
+      await expectControlsInFrame(records.getByRole('tab'), '.nb-panel');
+      await expectControlsInFrame(records.locator('td .nb-badge:visible'), '.nb-panel');
+    });
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(clear, '.nb-panel');
+      await expectWholeWords(clear);
+      const source = records.getByRole('combobox', { name: 'Source', exact: true });
+      await source.selectOption('mainstream_rule');
+      await expect(page).toHaveURL(/mh_source=mainstream_rule/);
+      await assertReadableSelection(source);
+      const outcome = records.getByRole('combobox', { name: 'Outcome', exact: true });
+      await outcome.selectOption('partial');
+      await expect(page).toHaveURL(/mh_outcome=partial/);
+      await assertReadableSelection(outcome);
+      await expect(source).toHaveValue('mainstream_rule');
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('activity rules fit their sheet and can be abandoned without changing the filter', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true);
+  const tr = adminEn.admin.activityStats;
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/activity-stats');
+    const filters = page.locator('.activity-filters');
+    const login = filters.getByRole('switch', { name: tr.includeLogin, exact: true });
+    const custom = filters.getByRole('button', { name: tr.custom, exact: true });
+    await expect(login).toBeEnabled();
+    const included = await login.isChecked();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(filters.locator('.nb-toggle'), '.activity-facet');
+      await custom.click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('.activity-example').click();
+      const rules = dialog.locator('.activity-rules');
+      const add = rules.getByRole('button', { name: tr.newRule, exact: true });
+      await expect(add).toBeEnabled();
+      await expectControlsInFrame(rules.locator('.activity-actions button'), '.activity-rules');
+      await expectWholeWords(dialog.locator('.activity-builder button'));
+      await add.click();
+      await expect(dialog.getByRole('button', { name: tr.apply, exact: true })).toBeDisabled();
+      await dialog.getByRole('button', { name: tr.cancel, exact: true }).last().click();
+    });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(login).toBeChecked({ checked: included });
+    await expect(filters.locator('.activity-summary')).toHaveCount(0);
+    const intervals = page.locator('.activity-intervals');
+    await intervals.locator('summary').click();
+    const frame = intervals.getByRole('region', { name: tr.showTable, exact: true });
+    const rows = frame.locator('tbody tr');
+    await expect(rows.first()).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(rows.first().locator('td'));
+      const dates = rows.locator('th time');
+      expect(await dates.count()).toBeGreaterThan(0);
+      expect(
+        await dates.evaluateAll((items) =>
+          items.every((el) => {
+            const range = new Range();
+            range.selectNodeContents(el);
+            return new Set(Array.from(range.getClientRects(), (b) => Math.round(b.top))).size === 1;
+          }),
+        ),
+      ).toBe(true);
+      await frame.focus();
+      await frame.press('End');
+      await expect(rows.last().locator('td').last()).toBeInViewport();
+      await frame.press('Home');
+      await expect(dates.first()).toBeInViewport();
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('locked companion settings stay readable when reopened at high zoom', async ({ browser }) => {
+  const context = await session(browser, 'admin', true);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/games/companions');
+    const uploads = page.locator('.companion-program-settings');
+    const summary = page.locator('details').filter({ has: uploads }).locator('summary').first();
+    await expect(summary).toBeVisible();
+    await expect(uploads).not.toBeVisible();
+    await summary.press('Enter');
+    const version = uploads.getByRole('combobox');
+    await expect(version).toBeDisabled();
+    await expect(uploads.locator('input[type=file]')).toBeDisabled();
+    await expect(uploads.getByRole('button', { name: /compile/i })).toBeDisabled();
+    for (const mode of ['text', 'page'] as const) {
+      await withEnlargedView(page, mode === 'text' ? 320 : 390, mode, async () => {
+        await expectWholeWords(summary);
+        await expectWholeWords(uploads.locator('button, legend'));
+        await expectControlsInFrame(uploads.locator('select, textarea, button'), 'fieldset');
+        // The disabled native picker still lays out its empty filename beyond the button.
+        // Check the visible control itself and its empty, locked state.
+        const picker = uploads.locator('input[type=file]');
+        await expect(picker).toHaveValue('');
+        expect(
+          await picker.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const frame = el.closest('fieldset')!.getBoundingClientRect();
+            return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.height > 0;
+          }),
+        ).toBe(true);
+        await assertReadableSelection(version);
+      });
+    }
+    await summary.press('Space');
+    await expect(uploads).not.toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+for (const role of ['admin', 6] as const) {
+  test(`endpoint batch tags and actions fit before and after selection for ${role}`, async ({
+    browser,
+  }) => {
+    const actor = await session(browser, role, true, 'en');
+    try {
+      const page = await actor.newPage();
+      await page.goto(
+        role === 'admin'
+          ? fixture().admin_url + '/endpoints'
+          : fixture().user_url + '/steward/endpoints',
+      );
+      const bar = page.locator('.endpoint-batch-bar');
+      const choice = bar.getByRole('combobox');
+      const buttons = bar.getByRole('button');
+      await expect(buttons).toHaveCount(2);
+      await expect(buttons.first()).toBeDisabled();
+      const check = async () => {
+        await expectControlsInFrame(choice, '.endpoint-batch-bar');
+        await expectControlsInFrame(buttons, '.endpoint-batch-bar');
+        await expectWholeWords(buttons);
+        await expectWholeWords(bar.locator('.nb-wrapping-select__label'));
+        await assertReadableSelection(choice);
+      };
+      await withEnlargedView(page, 320, 'page', check);
+      const rows = page.locator('main tbody').getByRole('checkbox').filter({ visible: true });
+      await rows.nth(0).check();
+      await rows.nth(1).check();
+      await expect(buttons.last()).toBeEnabled();
+      await choice.selectOption('other_third_party');
+      for (const mode of ['text', 'both'] as const) await withEnlargedView(page, 320, mode, check);
+      await expect(choice).toHaveValue('other_third_party');
+      await rows.nth(0).uncheck();
+      await rows.nth(1).uncheck();
+      await expect(buttons.last()).toBeDisabled();
+    } finally {
+      await actor.close();
+    }
+  });
+}
+
 test('date filters fit their fields across desktop and narrow containers', async ({ browser }) => {
   const state = fixture();
   const context = await session(browser, 'admin');
@@ -149,6 +365,36 @@ test('date filters fit their fields across desktop and narrow containers', async
           }
         }
       }
+      await withEnlargedView(page, 320, 'text', async () => {
+        const date = dates.first();
+        const value =
+          (await date.getAttribute('step')) === '1' ? '2026-08-10T19:42:37' : '2026-08-10T19:42';
+        await date.fill(value);
+        await date.blur();
+        const preview = date.locator('..').locator('time');
+        await expect(preview).toBeVisible();
+        await expect(preview).toHaveText(value.replace('T', ' '));
+        await expectControlsInFrame(preview, '.nb-date-control');
+        await expect(preview).toHaveCSS('opacity', '1');
+        await expectWholeWords(preview, '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}(:[0-9]{2})?');
+        const next = await dates.last().boundingBox();
+        await date.focus();
+        expect(await dates.last().boundingBox()).toEqual(next);
+        await dates.last().click();
+        await expect(dates.last()).toBeFocused();
+        await date.focus();
+        await date.press('ArrowRight');
+        await date.press('ArrowUp');
+        const edited = await date.inputValue();
+        expect(edited).not.toBe(value);
+        await expect(preview).toHaveText(edited.replace('T', ' '));
+        await date.press('Backspace');
+        await expect(date).toHaveValue('');
+        await expect(preview).toHaveCount(0);
+        await date.fill(value);
+        await date.clear();
+        await expect(preview).toHaveCount(0);
+      });
     }
   } finally {
     await context.close();
@@ -852,6 +1098,9 @@ test('verified denial grants show current-language automatic labels and preserve
       const page = await context.newPage();
       await page.goto(state.user_url + '/access-denied#restrictions=untrusted');
       await expect(
+        page.getByRole('heading', { level: 1, name: 'Access not allowed', exact: true }),
+      ).toBeVisible();
+      await expect(
         page.getByRole('heading', { name: 'Current access restriction reasons' }),
       ).toBeVisible();
       await expect(page).toHaveURL(state.user_url + '/access-denied');
@@ -872,6 +1121,92 @@ test('verified denial grants show current-language automatic labels and preserve
     } finally {
       await context.close();
     }
+  }
+});
+
+test('administrator can distinguish and change servers in the last nested rule at double text size', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true, 'zh');
+  const copy = adminZh.admin.discord;
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/settings?group=access');
+    const panel = page.locator('.dc-editor');
+    const action = (name: string) => panel.getByRole('button', { name, exact: true });
+    const names = panel.getByLabel(copy.serverName, { exact: true });
+    await expect(names).toHaveCount(1);
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectSingleLineActions(action(copy.addServer));
+      await expectSingleLineActions(action(copy.addGroup));
+      await action(copy.addServer).click();
+      const prefix = 'CommunityWithALongSharedName_';
+      await names.first().fill(prefix + 'A');
+      await names.last().fill(prefix + 'B');
+      const mode = panel.getByLabel(copy.mode, { exact: true }).last();
+      await mode.selectOption('events');
+      await assertReadableSelection(mode);
+      for (let depth = 2; depth <= 7; depth++) {
+        await panel
+          .locator('.dc-group')
+          .last()
+          .getByRole('button', { name: copy.addGroup, exact: true })
+          .click();
+        await expect(panel.locator('.dc-group')).toHaveCount(depth);
+      }
+      const branch = panel.locator('.dc-group').last();
+      const add = branch.getByRole('button', { name: copy.addCondition, exact: true });
+      await expect(branch.getByRole('button', { name: copy.addGroup, exact: true })).toHaveCount(0);
+      await expectSingleLineActions(add);
+      await add.click();
+      const condition = branch.locator('.dc-leaf').last();
+      const guild = condition.getByLabel(copy.server, { exact: true });
+      const rule = condition.getByLabel(copy.requirement, { exact: true });
+      await guild.selectOption({ label: prefix + 'B' });
+      await assertReadableSelection(guild);
+      await rule.selectOption('excluded');
+      await assertReadableSelection(rule);
+      await assertReadablePlaceholder(condition.getByLabel(copy.roleId, { exact: true }));
+      await expectControlsInFrame(condition.locator('input, select, button'), '.dc-leaf');
+      await condition.getByRole('button', { name: copy.removeCondition, exact: true }).click();
+      await expect(branch.locator('.dc-leaf')).toHaveCount(1);
+      await branch.getByRole('button', { name: copy.removeGroup, exact: true }).click();
+      await expect(panel.locator('.dc-group')).toHaveCount(6);
+      await expect(names.last()).toHaveValue(prefix + 'B');
+      await expect(mode).toHaveValue('events');
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('maintenance and legal hold choices remain legible in narrow settings', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/settings?group=maintenance');
+    const enable = page.getByRole('button', {
+      name: commonEn.common.operations.maintenance.enableAction,
+      exact: true,
+    });
+    await expect(enable).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(enable);
+    });
+    await page.goto(fixture().admin_url + '/settings?group=legal-hold');
+    const create = page.locator('.legal-hold-card--danger').last().getByRole('combobox');
+    await create.selectOption('announcement_audit');
+    await withEnlargedView(page, 320, 'text', async () => {
+      await assertReadableSelection(create);
+      await expectWholeWords(create.locator('..'));
+      await create.selectOption('maintenance_event');
+      await assertReadableSelection(create);
+    });
+    await expect(create).toHaveValue('maintenance_event');
+  } finally {
+    await context.close();
   }
 });
 
@@ -1514,7 +1849,7 @@ test('charity settings keep grouped controls, readable model sources, and action
       await expect(key).toHaveCount(1);
       const details = key.locator('.donation-key-details');
       await expect(details).toHaveJSProperty('open', false);
-      await details.getByText(copy.operations.charity.keyDetails, { exact: true }).click();
+      await clickDisclosure(details.getByText(copy.operations.charity.keyDetails, { exact: true }));
       const disclosure = details.locator('.recurring-limits-disclosure');
       await disclosure.locator(':scope > summary').click();
       const limits = disclosure.locator('.recurring-limits');

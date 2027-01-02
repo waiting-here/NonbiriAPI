@@ -1,3 +1,4 @@
+import { hasOwn } from '../utils/hasOwn';
 import { useTranslation } from 'react-i18next';
 import type { ParameterKey, TaskStatus } from './publicTypes';
 export function usePictureBookText() {
@@ -30,7 +31,7 @@ const parameterLabels = {
 } as const satisfies Record<ParameterKey, readonly [string, string]>;
 
 export function parameterLabel(key: string, t: PictureBookText) {
-  if (!Object.hasOwn(parameterLabels, key)) return key;
+  if (!hasOwn(parameterLabels, key)) return key;
   const [zh, en] = parameterLabels[key as ParameterKey];
   return t(zh, en);
 }

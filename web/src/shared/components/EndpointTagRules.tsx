@@ -258,7 +258,7 @@ function Rules({ role, account, canTag, manualPending }: Props) {
         ariaLabel={t('management.endpoints.rules.search')}
         label={t('management.endpoints.rules.search')}
         activeCount={Number(Boolean(query))}
-        placeholder="example.com"
+        searchHelp={t('management.endpoints.rules.searchHelp')}
         trim
         limit={{ bytes: 512 }}
         value={draft}

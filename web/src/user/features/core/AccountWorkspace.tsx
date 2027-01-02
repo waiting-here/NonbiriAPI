@@ -1,3 +1,4 @@
+import { withWordBreaks } from '@shared/components/messageText';
 import { AutomaticRestrictions } from '@shared/components/AutomaticRestrictions';
 import { OutcomeNote, Segmented } from '@shared/components/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -146,9 +147,13 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
       <div className="account-preference-row">
         <div>
           <h3>{t('account.language')}</h3>
-          <p className="core-muted">{t('account.languageBody')}</p>
+          <p className="core-muted">
+            {withWordBreaks(t('account.languageBody'), ['保存', '生效'])}
+          </p>
           {user.lang === '' ? (
-            <p className="nb-small nb-muted">{t('account.languageUnsetHint')}</p>
+            <p className="nb-small nb-muted">
+              {withWordBreaks(t('account.languageUnsetHint'), ['设置', '语言', '错误', '提示'])}
+            </p>
           ) : null}
         </div>
         <Segmented
@@ -257,8 +262,10 @@ function LocalPreferences() {
       ].map((preference) => (
         <div className="account-preference-row" key={preference.label}>
           <div>
-            <h3>{preference.label}</h3>
-            <p className="core-muted">{preference.hint}</p>
+            <h3>{withWordBreaks(preference.label)}</h3>
+            <p className="core-muted">
+              {withWordBreaks(preference.hint, ['系统', '大小', '保存', '浏览器', '间距'])}
+            </p>
           </div>
           <Segmented
             label={preference.label}
@@ -285,6 +292,7 @@ export function AccountLifecyclePanel({
   const navigate = useNavigate();
   const tokenRef = useRef('');
   const exportHeading = useRef<HTMLHeadingElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const [intent, setIntent] = useState<LifecycleIntent | null>(null);
   const [dialog, setDialog] = useState(false);
   const [beforeElevation, setBeforeElevation] = useState(false);
@@ -409,29 +417,49 @@ export function AccountLifecyclePanel({
     setBeforeElevation(false);
   };
   const busy = execute.isPending || elevation.isPending || authority.isPending;
+  const startingExport = intent === 'export' && elevation.isPending;
+  useEffect(() => {
+    // Showing or removing the verification error above the button can move it offscreen.
+    const button = exportButton.current;
+    if (intent === 'export' && button && button === document.activeElement)
+      button.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [intent, startingExport, elevation.isError]);
   const unknown = execute.outcome === 'unknown';
   const failed = execute.outcome === 'failed' || execute.outcome === 'conflict';
+  const verificationFailed = withWordBreaks(t('account.elevationFailed'), ['身份', '验证']);
+  const deleteNotice = withWordBreaks(t('account.deleteBody'), [
+    '账户',
+    '管理员',
+    '删号',
+    '黑名单',
+    '身份',
+    '不可逆',
+    '访问权',
+  ]);
   return (
     <>
-      <section className="core-card">
+      <section className="core-card account-lifecycle">
         <div className="core-card__header">
           <h2 ref={exportHeading} tabIndex={-1}>
             {t('account.exportTitle')}
           </h2>
         </div>
-        <p>{t('accountPresentation.exportBody')}</p>
+        <p>{withWordBreaks(t('accountPresentation.exportBody'), ['导出', '下载'])}</p>
         {!adapter.capabilities.exportAccount ? (
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}
         {intent === 'export' && (failed || elevation.isError) ? (
           <p className="core-inline-error" role="alert">
-            {t(
-              elevation.isError
-                ? 'account.elevationFailed'
-                : isForbidden(execute.error)
-                  ? 'account.exportReauthorize'
-                  : 'account.exportFailed',
-            )}
+            {elevation.isError
+              ? verificationFailed
+              : withWordBreaks(
+                  t(
+                    isForbidden(execute.error)
+                      ? 'account.exportReauthorize'
+                      : 'account.exportFailed',
+                  ),
+                  ['身份', '验证', '导出', '下载'],
+                )}
           </p>
         ) : null}
         {intent === 'export' && unknown ? (
@@ -447,14 +475,15 @@ export function AccountLifecyclePanel({
             <button type="button" className="nb-btn nb-btn--secondary" onClick={cancel}>
               {t('common.cancel')}
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            disabled={!adapter.capabilities.exportAccount || busy}
-            onClick={() => begin('export')}
+            ref={exportButton}
+            disabled={!adapter.capabilities.exportAccount || (busy && !startingExport)}
+            aria-disabled={startingExport || undefined}
+            aria-busy={startingExport || undefined}
+            onClick={busy ? undefined : () => begin('export')}
           >
             {busy && intent === 'export'
               ? t('common.working')
@@ -462,17 +491,17 @@ export function AccountLifecyclePanel({
           </button>
         </div>
       </section>
-      <section className="core-card nb-panel--danger account-delete-panel">
+      <section className="core-card account-lifecycle nb-panel--danger account-delete-panel">
         <div className="core-card__header">
           <h2>{t('account.deleteTitle')}</h2>
         </div>
-        <p>{t('account.deleteBody')}</p>
+        <p>{deleteNotice}</p>
         {!adapter.capabilities.deleteAccount ? (
           <p className="core-inline-warning">{t('account.lifecycleUnavailable')}</p>
         ) : null}
         {intent === 'delete' && (failed || elevation.isError) ? (
-          <p className="core-inline-error">
-            {t(elevation.isError ? 'account.elevationFailed' : 'common.errorBody')}
+          <p className="core-inline-error" role="alert">
+            {elevation.isError ? verificationFailed : t('common.errorBody')}
           </p>
         ) : null}
         {intent === 'delete' && unknown ? (
@@ -494,9 +523,7 @@ export function AccountLifecyclePanel({
             >
               {t('account.checkAuthority')}
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <button
             type="button"
             className="nb-btn nb-btn--danger-outline"
@@ -516,7 +543,7 @@ export function AccountLifecyclePanel({
       <ConfirmDialog
         open={dialog || beforeElevation}
         title={t('account.deleteTitle')}
-        description={t('account.deleteBody')}
+        description={deleteNotice}
         confirmLabel={t('account.deleteConfirm')}
         danger
         busy={execute.isPending}
@@ -551,7 +578,11 @@ export function AccountWorkspace({
       <PageHeader
         icon="account"
         title={t('account.title')}
-        description={t('account.description')}
+        description={
+          <>
+            {withWordBreaks(t('account.description'), ['资料', '语言', '浏览器', '显示', '偏好'])}
+          </>
+        }
         actions={
           <Link className="nb-btn nb-btn--secondary" to="/credits">
             {t('home.creditHistory')}

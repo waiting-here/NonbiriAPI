@@ -1,7 +1,7 @@
 import { Button } from '@shared/components/ui/Button';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../admin/features/operations/useRetainedOperation';
 import {
   charityKeys,
@@ -10,9 +10,10 @@ import {
   type DonationHandling,
   type DonationHandlingReceipt,
 } from '@shared/operations/charity';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { ErrorState } from './States';
+import { useDonationActionAccess } from './charity/donationActionAccess';
 import { StatusBadge } from './ui';
 import {
   donationHandlingStateKey,
@@ -20,6 +21,14 @@ import {
   donationHandlingRoleKey,
   donationHandlingReasonKey,
 } from './donationHandlingCopy';
+
+export function DonationSearchLabel() {
+  return (
+    <span className="donation-search-label">
+      <Trans i18nKey="common.donationHandling.search" components={{ term: <span /> }} />
+    </span>
+  );
+}
 
 export function DonationHandlingStatus({ handling }: { handling: DonationHandling }) {
   const { t } = useTranslation();
@@ -55,6 +64,8 @@ export function DonationHandlingControl({
     refresh,
     charityKeys.root(role),
   );
+  const { handle } = useDonationActionAccess();
+  const canProcess = handle && !isStewardPermissionDenied(process.error);
   const lost = isUnauthorized(process.error) || isForbidden(process.error);
   const reread = async () => {
     setReading(true);
@@ -84,8 +95,16 @@ export function DonationHandlingControl({
     <section className="nb-subcard" aria-label={t('common.donationHandling.title')}>
       <h4>{t('common.donationHandling.title')}</h4>
       <DonationHandlingStatus handling={handling} />
-      <p>{t(donationHandlingHelpKey[handling.state])}</p>
-      {keyCount ? <p>{t('common.workflow.wholeDonation', { count: keyCount })}</p> : null}
+      <p>
+        {handling.state === 'pending' && !canProcess
+          ? t('common.donationHandling.help.readOnly', {
+              permission: t('management.permissions.labels.donations_handle'),
+            })
+          : t(donationHandlingHelpKey[handling.state])}
+      </p>
+      {canProcess && keyCount ? (
+        <p>{t('common.workflow.wholeDonation', { count: keyCount })}</p>
+      ) : null}
       {handling.processed_at !== null && handling.processed_by_role !== null ? (
         <p>
           {t('common.donationHandling.processedInfo', {
@@ -116,7 +135,7 @@ export function DonationHandlingControl({
         </>
       ) : null}
       {readError ? <ErrorState error={readError} onRetry={() => void reread()} /> : null}
-      {handling.state === 'pending' ? (
+      {canProcess && handling.state === 'pending' ? (
         <Button
           type="button"
           variant="primary"
@@ -133,7 +152,7 @@ export function DonationHandlingControl({
           {t(keyCount ? 'common.workflow.processWhole' : 'common.donationHandling.process')}
         </Button>
       ) : null}
-      {process.outcome === 'unknown' && process.variables ? (
+      {canProcess && process.outcome === 'unknown' && process.variables ? (
         <Button
           type="button"
           disabled={process.isPending}

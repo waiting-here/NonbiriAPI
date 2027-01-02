@@ -39,6 +39,38 @@ it('reuses the uncertain submission key, then starts a new explicit submission a
   expect(view.queryClient.getQueryData(['user', 'session'])).toEqual(account);
 });
 
+it('keeps the code editable and retries only the original submission without fresh secure IDs', async () => {
+  api.redeem
+    .mockRejectedValueOnce(new ApiError('network_error', 'Response lost', 0))
+    .mockResolvedValue({ rejection: 'conditions' });
+  const view = await renderWithProviders(<RewardsPage />, { station: 'user' });
+  view.queryClient.setQueryData(['user', 'session'], account);
+  const code = screen.getByRole('textbox');
+  await view.user.type(code, 'fixture-reward');
+  const claim = screen.getByRole('button', { name: 'Claim rewards' });
+  const bytes = crypto.getRandomValues.bind(crypto);
+  try {
+    vi.stubGlobal('crypto', {});
+    await view.user.click(claim);
+    expect(await screen.findByRole('alert')).toHaveTextContent('not sent');
+    expect(claim).toBeEnabled();
+    expect(code).toBeEnabled();
+    expect(code).toHaveValue('fixture-reward');
+    expect(api.redeem).not.toHaveBeenCalled();
+    vi.stubGlobal('crypto', { getRandomValues: bytes });
+    await view.user.click(claim);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(api.redeem.mock.calls[0][1]).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
+    vi.stubGlobal('crypto', {});
+    await view.user.click(retry);
+    await waitFor(() => expect(api.redeem).toHaveBeenCalledTimes(2));
+    expect(api.redeem.mock.calls[1]).toEqual(api.redeem.mock.calls[0]);
+    expect(await screen.findByRole('button', { name: 'Claim rewards' })).toBeEnabled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('dispatches only once when the form is submitted twice before rendering busy feedback', async () => {
   api.redeem.mockImplementation(() => new Promise(() => undefined));
   const view = await renderWithProviders(<RewardsPage />, { station: 'user' });

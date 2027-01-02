@@ -1,3 +1,4 @@
+import { withWordBreaks } from '../messageText';
 import { rejectionFieldLabel } from './rejectionField';
 import { LogReadError, logAccessLost } from '@shared/observability/logReadAccess';
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
@@ -17,7 +18,7 @@ import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState, Skeleton } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
-import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
+import { LogExportMenu } from './LogExportMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
 import { RawStorageSummary } from '@shared/observability/RawStorageSummary';
 import { GlobalPressure } from '@shared/observability/GlobalPressure';
@@ -46,7 +47,6 @@ import { attemptHealthSummary } from './attemptHealthText';
 import { useTranslation } from 'react-i18next';
 import { CallerIdentity } from './CallerIdentity';
 import {
-  roleLogExportPath,
   validateLogFilter,
   logRequestID,
   type LogFiltersValue,
@@ -148,11 +148,19 @@ function requestFrom(detail: NumberedRoleLogDetail): RoleLogRow {
 }
 
 function LogTime({ at }: { at: number }) {
-  const full = useDateTimeFormatter()(at);
+  const full = useDateTimeFormatter('second')(at);
   return (
-    <time dateTime={new Date(at * 1000).toISOString()} title={full}>
+    <time className="log-record-time" dateTime={new Date(at * 1000).toISOString()} title={full}>
       {full}
     </time>
+  );
+}
+
+function UsagePair({ label, count }: { label: string; count: string }) {
+  return (
+    <span className="log-usage__pair">
+      <span>{label}</span> <span>{count}</span>
+    </span>
   );
 }
 
@@ -249,7 +257,6 @@ function AttemptTable({
   filterBy: (field: string, value: string) => void;
   canReadModels: boolean;
 }) {
-  const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const location = useLocation();
   const attemptResults = usePageResults(t('common.operations.logs.attempts'));
@@ -459,7 +466,7 @@ function AttemptTable({
                 <div>
                   <dt>{t('logs.time')}</dt>
                   <dd>
-                    {formatDateTime(attempt.started_at)} ·{' '}
+                    <LogTime at={attempt.started_at} /> ·{' '}
                     {Math.max(0, attempt.completed_at - attempt.started_at)}s
                   </dd>
                 </div>
@@ -571,6 +578,7 @@ interface RoleLogPanelProps {
   onRequestClose?: () => void;
   accountId?: string;
   scopeReady?: boolean;
+  scopeFallback?: ReactNode;
 }
 
 export function RoleLogPanel(props: RoleLogPanelProps) {
@@ -604,13 +612,14 @@ function ScopedRoleLogPanel({
   onRequestClose,
   accountID,
   scopeReady,
+  scopeFallback,
   sessionError,
 }: RoleLogPanelProps & {
   accountID: string;
   scopeReady: boolean;
   sessionError: unknown;
 }) {
-  const formatDateTime = useDateTimeFormatter();
+  const formatDateTime = useDateTimeFormatter('second');
   const { t } = useTranslation();
   const location = useLocation();
   const logReturnTo = location.pathname + location.search;
@@ -767,6 +776,7 @@ function ScopedRoleLogPanel({
           { value: '', label: t('common.all') },
           { value: 'failed', label: t('logs.finalFailure') },
           { value: 'success', label: t('logs.finalSuccess') },
+          { value: 'cancelled', label: t(RESULT_LABEL_KEYS.cancelled) },
           ...(role === 'user'
             ? []
             : [
@@ -877,6 +887,7 @@ function ScopedRoleLogPanel({
       name: 'error_code',
       label: t('logs.errorCode'),
       ariaLabel: t('logs.errorCode'),
+      placeholder: t('logs.errorCodeExample'),
     });
     values.push({
       name: 'status',
@@ -1002,12 +1013,12 @@ function ScopedRoleLogPanel({
             {model}
           </span>
         )}
-        <span className={model ? 'nb-sub' : undefined}>
+        <span className={model ? 'log-model__kind nb-sub' : 'log-model__kind'}>
           {kind}
           {mode && (
             <>
               {' '}
-              · <span>{mode}</span>
+              · <span>{withWordBreaks(mode, ['请求方式', '非流式'])}</span>
             </>
           )}
         </span>
@@ -1016,30 +1027,26 @@ function ScopedRoleLogPanel({
   };
   const usageCell = (row: RoleLogRow) => {
     if (row.usage.usage_unknown) return '—';
+    const read = row.usage.cache_read_input_tokens;
+    const write = row.usage.cache_write_input_tokens;
     const input = (
       BigInt(row.usage.uncached_input_tokens) +
-      BigInt(row.usage.cache_read_input_tokens) +
-      BigInt(row.usage.cache_write_input_tokens)
+      BigInt(read) +
+      BigInt(write)
     ).toString();
     return (
       <span className="log-usage">
-        {t('common.operations.logs.presentation.usage', { input, output: row.usage.output_tokens })}
-        {row.usage.cache_read_input_tokens !== '0' || row.usage.cache_write_input_tokens !== '0' ? (
+        <UsagePair label={t('common.operations.logs.presentation.totalInput')} count={input} />{' '}
+        <UsagePair label={t('common.usageDetails.output')} count={row.usage.output_tokens} />
+        {read !== '0' || write !== '0' ? (
           <span className="nb-sub">
-            {[
-              row.usage.cache_read_input_tokens !== '0'
-                ? t('common.operations.logs.presentation.cacheRead', {
-                    tokens: row.usage.cache_read_input_tokens,
-                  })
-                : '',
-              row.usage.cache_write_input_tokens !== '0'
-                ? t('common.operations.logs.presentation.cacheWrite', {
-                    tokens: row.usage.cache_write_input_tokens,
-                  })
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {read !== '0' && (
+              <UsagePair label={t('common.usageDetails.cache_read_input')} count={read} />
+            )}
+            {read !== '0' && write !== '0' && ' '}
+            {write !== '0' && (
+              <UsagePair label={t('common.usageDetails.cache_write_input')} count={write} />
+            )}
           </span>
         ) : null}
       </span>
@@ -1061,12 +1068,17 @@ function ScopedRoleLogPanel({
     client_rule_ban: t('common.operations.logs.facts.client_rule_ban'),
     context_penalty: t('common.operations.logs.facts.context_penalty'),
   };
-  const actionText = (row: RoleLogRow) =>
+  const actionList = (row: RoleLogRow) =>
     row.automatic_actions == null
       ? t('common.operations.logs.facts.unknown')
       : row.automatic_actions.length === 0
         ? t('common.operations.logs.facts.noActions')
-        : row.automatic_actions.map((action) => actionLabels[action]).join(' · ');
+        : row.automatic_actions.map((action, index, actions) => (
+            <span className="log-result__action" key={`${action}:${index}`}>
+              {actionLabels[action]}
+              {index < actions.length - 1 && ' · '}
+            </span>
+          ));
   function duration(row: RoleLogRow) {
     if (row.completed_at === null) return '—';
     const seconds = row.completed_at - row.started_at;
@@ -1131,7 +1143,7 @@ function ScopedRoleLogPanel({
           )}
           {row.route_kind.startsWith('charity_') && row.automatic_actions?.length !== 0 && (
             <span className="nb-sub">
-              {row.automatic_actions == null ? t('logs.actionsUnknown') : actionText(row)}
+              {row.automatic_actions == null ? t('logs.actionsUnknown') : actionList(row)}
             </span>
           )}
         </>
@@ -1146,7 +1158,12 @@ function ScopedRoleLogPanel({
           {duration(row)}
           {'attempt_count' in row && (
             <span className="nb-sub">
-              {t('common.operations.logs.attempts')} · {row.attempt_count}
+              {t(
+                row.attempt_count === '1'
+                  ? 'common.operations.logs.attemptCount_one'
+                  : 'common.operations.logs.attemptCount_other',
+                { amount: row.attempt_count },
+              )}
             </span>
           )}
         </>
@@ -1160,7 +1177,7 @@ function ScopedRoleLogPanel({
       align: 'num',
       render: (row) => (
         <span className="nb-amount">
-          <CreditNumber value={formatCredits(row.usage.charge)} />
+          <CreditNumber value={formatCredits(row.usage.charge)} wrapThousands />
         </span>
       ),
     },
@@ -1201,6 +1218,12 @@ function ScopedRoleLogPanel({
 
   const detailData = detail.error ? undefined : detail.data;
   const detailRequest = detailData ? requestFrom(detailData) : null;
+  const sentStatus = detailData?.delivery?.http_status;
+  const finalStatus = detailRequest?.caller_status;
+  const statusDifference =
+    sentStatus != null && finalStatus != null && sentStatus !== finalStatus
+      ? t('logs.statusDifference', { sent: sentStatus, final: finalStatus })
+      : undefined;
   const writeFailed = detailData?.delivery?.failed === true;
   const writeFailure = writeFailed ? t('logs.recovery.writeFailure') : undefined;
   const outcome = detailRequest && logResult(detailRequest);
@@ -1227,9 +1250,7 @@ function ScopedRoleLogPanel({
             attempt.role !== 'user' && detailRequest && isCharityRoute(detailRequest.route_kind)
               ? attemptHealthSummary(attempt, t, formatDateTime)
               : undefined,
-          ]
-            .filter(Boolean)
-            .join(' · ');
+          ].filter(Boolean);
         })
       : [];
   const detailFields =
@@ -1262,7 +1283,7 @@ function ScopedRoleLogPanel({
                 },
               ]
             : []),
-          { label: t('logs.time'), value: formatDateTime(detailRequest.started_at) },
+          { label: t('logs.time'), value: <LogTime at={detailRequest.started_at} /> },
           {
             label: t('common.model'),
             value:
@@ -1299,7 +1320,7 @@ function ScopedRoleLogPanel({
                 },
                 {
                   label: t('common.operations.logs.facts.actions'),
-                  value: actionText(detailRequest),
+                  value: actionList(detailRequest),
                 },
               ]
             : []),
@@ -1381,7 +1402,7 @@ function ScopedRoleLogPanel({
             label: t('common.operations.logs.charge'),
             value: (
               <span className="nb-amount">
-                <CreditNumber value={formatCredits(detailRequest.usage.charge)} />
+                <CreditNumber value={formatCredits(detailRequest.usage.charge)} wrapThousands />
               </span>
             ),
           },
@@ -1428,9 +1449,11 @@ function ScopedRoleLogPanel({
 
   if (!enabled || !scopeReady || !accountID)
     return (
-      <Card>
-        <LoadingState />
-      </Card>
+      scopeFallback ?? (
+        <Card>
+          <LoadingState />
+        </Card>
+      )
     );
 
   const pageData = invalidFilter ? undefined : retainedLogData;
@@ -1445,26 +1468,7 @@ function ScopedRoleLogPanel({
       : undefined;
   const exportMenu =
     !invalidFilter && exportFilters ? (
-      <DisclosureMenu
-        className="log-export"
-        label={<>{t('common.operations.logs.presentation.export')} ▾</>}
-      >
-        <p className="log-export__scope">{t('logs.exportScope')}</p>
-        {(['csv', 'json'] as const).map((format) => (
-          <a
-            key={format}
-            href={roleLogExportPath(role, exportFilters, format)}
-            download
-            tabIndex={0}
-          >
-            {t(
-              format === 'csv'
-                ? 'common.operations.logs.presentation.exportCsv'
-                : 'common.operations.logs.presentation.exportJson',
-            )}
-          </a>
-        ))}
-      </DisclosureMenu>
+      <LogExportMenu role={role} filters={exportFilters} onAccessLost={setRevokedError} />
     ) : null;
   return (
     <Card className={`nb-stack log-panel log-panel--${role}`}>
@@ -1529,6 +1533,7 @@ function ScopedRoleLogPanel({
                         detailRequest.id,
                         formatDateTime(detailRequest.started_at),
                         resultLabel(detailRequest),
+                        statusDifference,
                         writeFailure,
                         detailRequest.request_path,
                         detailRequest.caller_error_code,
@@ -1536,7 +1541,7 @@ function ScopedRoleLogPanel({
                         detailRequest.rejection_detail?.field,
                         detailRequest.rejection_detail &&
                           rejectionDescription(detailRequest.rejection_detail.reason),
-                        ...attemptSummaries,
+                        ...attemptSummaries.map((parts) => parts.join(' · ')),
                       ]
                         .filter((value) => value != null)
                         .join('\n'),
@@ -1552,23 +1557,35 @@ function ScopedRoleLogPanel({
                           ? 'warn'
                           : outcome.tone
                       }
-                      title={[
-                        t(
-                          logResultCopyKey(
-                            role,
-                            outcome.key,
-                            detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                      title={withWordBreaks(
+                        [
+                          t(
+                            logResultCopyKey(
+                              role,
+                              outcome.key,
+                              detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                            ),
+                            {
+                              status: detailRequest.caller_status ?? '—',
+                            },
                           ),
-                          {
-                            status: detailRequest.caller_status ?? '—',
-                          },
-                        ),
-                        writeFailure,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                          writeFailure,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                        ['发送', '回复', '出错'],
+                      )}
                     >
-                      {detailRequest.phase === 'pre_handler' && (
+                      {statusDifference && (
+                        <p>
+                          {withWordBreaks(statusDifference.replace('HTTP ', 'HTTP\u00a0'), [
+                            '本站',
+                            '最终',
+                            '状态码',
+                          ])}
+                        </p>
+                      )}
+                      {detailRequest.phase === 'pre_handler' && !statusDifference && (
                         <p>
                           {t('logs.stoppedBeforeDispatch', { status: detailRequest.caller_status })}
                         </p>
@@ -1619,27 +1636,43 @@ function ScopedRoleLogPanel({
                     {detailData && 'attempts' in detailData && (
                       <>
                         {attemptSummaries.length > 0 && (
-                          <ol className="log-attempt-summary" aria-label={t('logs.attemptSummary')}>
-                            {attemptSummaries.map((line, index) => (
-                              <li key={index}>
-                                {failedAttempt(detailData.attempts.data[index]) ? (
-                                  <button
-                                    type="button"
-                                    className="nb-btn nb-btn--ghost"
-                                    onClick={() =>
-                                      setJump({
-                                        request: detailRequest.id,
-                                        seq: detailData.attempts.data[index].attempt_seq,
-                                      })
-                                    }
-                                  >
-                                    {line}
-                                  </button>
-                                ) : (
-                                  line
-                                )}
-                              </li>
-                            ))}
+                          <ol
+                            className="log-attempt-summary"
+                            role="list"
+                            aria-label={t('logs.attemptSummary')}
+                          >
+                            {attemptSummaries.map((parts, index) => {
+                              const line = (
+                                <span className="log-attempt-line">
+                                  {parts.map((part, i) => (
+                                    <span key={i}>
+                                      {i > 0 && <span> · </span>}
+                                      {part}
+                                    </span>
+                                  ))}
+                                </span>
+                              );
+                              return (
+                                <li key={index}>
+                                  {failedAttempt(detailData.attempts.data[index]) ? (
+                                    <button
+                                      type="button"
+                                      className="nb-btn nb-btn--ghost"
+                                      onClick={() =>
+                                        setJump({
+                                          request: detailRequest.id,
+                                          seq: detailData.attempts.data[index].attempt_seq,
+                                        })
+                                      }
+                                    >
+                                      {line}
+                                    </button>
+                                  ) : (
+                                    line
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ol>
                         )}
                         <AttemptTable
@@ -1678,7 +1711,7 @@ function ScopedRoleLogPanel({
                     <Fold
                       plain
                       title={t('common.failure.deliveryTitle')}
-                      defaultOpen={detailData?.delivery?.failed === true}
+                      defaultOpen={writeFailed || Boolean(statusDifference)}
                       key={detailRequest.id}
                     >
                       <RequestDelivery

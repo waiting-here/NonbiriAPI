@@ -149,8 +149,17 @@ it('loads the open source only and keeps the chosen model and search across page
   await view.user.click(within(result).getByText(target));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByText(target)).toBeVisible();
+  expect(screen.getByText(/preflight/i)).toBeVisible();
+  expect(calls.filter((url) => url.pathname === '/api/model-preflight')).toHaveLength(0);
   await view.user.click(screen.getByText('Supported APIs'));
   expect(screen.getByText('/v1/embeddings')).toBeVisible();
+  const checks = within(screen.getByRole('region', { name: 'Before you call' }));
+  expect(await checks.findByText('A provider key is available')).toBeVisible();
+  expect(checks.getByText(/sends no requests to providers/i)).toBeVisible();
+  expect(checks.queryByText('Site API key')).toBeNull();
+  expect(checks.queryByText(/Create a site API key/)).toBeNull();
+  expect(calls.filter((url) => url.pathname === '/api/model-preflight')).toHaveLength(1);
+  expect(calls.some((url) => url.pathname.startsWith('/v1/'))).toBe(false);
   expect(screen.queryByText('/v1/chat/completions')).not.toBeInTheDocument();
   const body = screen
     .getByRole('button', { name: 'Copy Example JSON body' })

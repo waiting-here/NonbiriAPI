@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Field } from './ui/Field';
+import { NumberEntry } from './ui/NumberEntry';
 
 interface QuotaAmountFieldProps {
   label: string;
@@ -26,7 +27,7 @@ export function QuotaAmountField({
   return (
     <Field label={label} help={help} error={error}>
       {(field) => (
-        <input
+        <NumberEntry
           {...field}
           {...input}
           inputMode={inputMode}

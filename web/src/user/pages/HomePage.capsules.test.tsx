@@ -55,14 +55,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
               pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
             });
           }
-          if (path === '/api/charity/models') {
-            return Response.json({
-              models: [],
-              donation_intake: 'closed',
-              server_now: 1_800_000_000,
-              pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
-            });
-          }
+          if (path === '/api/charity/models') return Response.json({ has_usable_model: false });
           if (path === '/api/games/whale-haven/availability') {
             return Response.json({
               enabled: true,
@@ -164,14 +157,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
             pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
           });
         }
-        if (path === '/api/charity/models') {
-          return Response.json({
-            models: [],
-            donation_intake: 'closed',
-            server_now: 1_800_000_000,
-            pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
-          });
-        }
+        if (path === '/api/charity/models') return Response.json({ has_usable_model: false });
         if (path === '/api/games/whale-haven/availability') {
           return Response.json({
             enabled: whaleEnabled,

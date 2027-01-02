@@ -1,5 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -62,7 +67,7 @@ vi.mock('./api', async (loadOriginal) => ({
 
 interface EventHandlers {
   onReplace: (snapshot: ActivitiesSnapshot, revision: string) => void;
-  onResync: (reason: 'gap' | 'malformed' | 'disconnect' | 'reconnect') => void;
+  onResync: (reason: 'gap' | 'malformed' | 'disconnect') => void;
   onConnectionChange: (state: 'connecting' | 'connected' | 'disconnected') => void;
 }
 
@@ -188,6 +193,36 @@ describe('activity query authority recovery', () => {
     const unsubscribe = observer.subscribe(() => undefined);
     return { observer, unsubscribe };
   }
+
+  it('waits for reconnection at the day boundary and reads just once when online', async () => {
+    vi.useFakeTimers();
+    mocks.getActivities
+      .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 2 })
+      .mockResolvedValue(NEW_SNAPSHOT);
+    const { result, unmount } = renderHook(() => useActivityRefresh(useActivities()), { wrapper });
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      onlineManager.setOnline(false);
+      await act(() => vi.advanceTimersByTimeAsync(1_300));
+      expect(result.current?.paused).toBe(true);
+      expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+        await vi.advanceTimersByTimeAsync(2_000);
+        onlineManager.setOnline(true);
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(result.current).toBeUndefined();
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(mocks.claimWelfare).not.toHaveBeenCalled();
+      expect(mocks.contributeThursday).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      onlineManager.setOnline(true);
+      vi.useRealTimers();
+    }
+  });
 
   it('reads once on the server schedule even if the device clock is wrong, then retries only the read', async () => {
     vi.useFakeTimers();
@@ -475,6 +510,150 @@ describe('activity query authority recovery', () => {
     }
   });
 
+  it.each(['loaded', 'failed'] as const)(
+    'reads once after reconnecting when the initial activities request %s',
+    async (status) => {
+      vi.useFakeTimers();
+      const recovery = deferred<ActivitiesSnapshot>();
+      if (status === 'loaded') mocks.getActivities.mockResolvedValueOnce(OLD_SNAPSHOT);
+      else mocks.getActivities.mockRejectedValueOnce(new ApiError('network_error', 'offline', 0));
+      mocks.getActivities.mockReturnValue(recovery.promise);
+      const { result, unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(!!read.data, '7');
+          return { data: read.data, isError: read.isError };
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(20));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        expect(result.current.isError).toBe(status === 'failed');
+        expect(mocks.connect).toHaveBeenCalledTimes(status === 'loaded' ? 1 : 0);
+        await act(async () => {
+          window.dispatchEvent(new Event('offline'));
+          await vi.advanceTimersByTimeAsync(5);
+          window.dispatchEvent(new Event('online'));
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(result.current.data).toEqual(status === 'loaded' ? OLD_SNAPSHOT : undefined);
+        await act(async () => {
+          recovery.resolve(NEW_SNAPSHOT);
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        expect(result.current.data).toEqual(NEW_SNAPSHOT);
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(mocks.connect).toHaveBeenCalledTimes(1);
+        expect(mocks.claimWelfare).not.toHaveBeenCalled();
+        expect(mocks.contributeThursday).not.toHaveBeenCalled();
+      } finally {
+        recovery.resolve(NEW_SNAPSHOT);
+        unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['snapshot', 'malformed', 'gap', 'disconnect', 'timeout', 'retry', 'signout'] as const)(
+    'bounds the first live snapshot after an unreadable response: %s',
+    async (outcome) => {
+      vi.useFakeTimers();
+      const error = new ApiError('invalid_response', 'Unreadable response.', 200);
+      const request = deferred<ActivitiesSnapshot>();
+      mocks.getActivities.mockRejectedValueOnce(error).mockReturnValue(request.promise);
+      const { result, unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(Boolean(read.data || read.error), '7');
+          return read;
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(25));
+        expect(result.current.error).toBe(error);
+        expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ account: '7', requireInitialSnapshot: true }),
+        );
+        const initial = handlers;
+        const close = mocks.connect.mock.results[0].value;
+        act(() => {
+          if (outcome === 'snapshot') initial.onReplace(OLD_SNAPSHOT, '7');
+          else if (outcome === 'retry') void result.current.refetch();
+          else if (outcome === 'signout') clearManagementSession(queryClient, 'steward');
+          else if (outcome !== 'timeout') initial.onResync(outcome);
+        });
+        await act(() => vi.advanceTimersByTimeAsync(6_000));
+        act(() => initial.onReplace(NEW_SNAPSHOT, '8'));
+        await act(() => vi.advanceTimersByTimeAsync(25));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(outcome === 'retry' ? 2 : 1);
+        if (outcome === 'snapshot') {
+          expect(close).not.toHaveBeenCalled();
+          expect(result.current.data).toEqual(NEW_SNAPSHOT);
+          expect(result.current.error).toBeNull();
+        } else {
+          expect(queryClient.getQueryData(economyKeys.activities)).toBeUndefined();
+          if (outcome !== 'signout') expect(close).toHaveBeenCalledTimes(1);
+          if (outcome === 'retry') {
+            await act(async () => {
+              request.resolve(OLD_SNAPSHOT);
+              await vi.advanceTimersByTimeAsync(25);
+            });
+            expect(result.current.data).toEqual(OLD_SNAPSHOT);
+          } else if (outcome !== 'signout') expect(result.current.error).toBe(error);
+        }
+        expect(mocks.connect).toHaveBeenCalledTimes(outcome === 'retry' ? 2 : 1);
+        expect(mocks.claimWelfare).not.toHaveBeenCalled();
+        expect(mocks.contributeThursday).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+        request.resolve(OLD_SNAPSHOT);
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['pending', 'stopped'] as const)(
+    'keeps live updates after an immediate manual success with a %s fallback',
+    async (state) => {
+      vi.useFakeTimers();
+      mocks.getActivities
+        .mockRejectedValueOnce(new ApiError('invalid_response', 'Truncated.', 200))
+        .mockResolvedValueOnce(NEW_SNAPSHOT);
+      const { result, unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(Boolean(read.data || read.error), '7');
+          return read;
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(25));
+        const first = handlers;
+        if (state === 'stopped') act(() => first.onResync('malformed'));
+        await act(async () => {
+          await result.current.refetch();
+          await vi.advanceTimersByTimeAsync(25);
+        });
+        act(() => first.onReplace(OLD_SNAPSHOT, '1'));
+        await act(() => vi.advanceTimersByTimeAsync(6_000));
+        expect(result.current.data).toEqual(NEW_SNAPSHOT);
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(mocks.connect).toHaveBeenCalledTimes(2);
+        expect(mocks.connect.mock.results[0].value).toHaveBeenCalledTimes(1);
+        act(() => handlers.onReplace(OLD_SNAPSHOT, '3'));
+        await act(() => vi.advanceTimersByTimeAsync(25));
+        expect(result.current.data).toEqual(OLD_SNAPSHOT);
+      } finally {
+        unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('prevents an ordinary activities GET from overwriting a newer SSE snapshot', async () => {
     const request = deferred<ActivitiesSnapshot>();
     mocks.getActivities.mockReturnValue(request.promise);
@@ -618,8 +797,8 @@ describe('activity query authority recovery', () => {
       await expect(result.current.mutateAsync(day)).rejects.toBe(lost);
     });
     await waitFor(() => expect(result.current.data).toEqual(claimProof));
-    const key = mocks.claimWelfare.mock.calls[0]![1];
-    expect(mocks.checkWelfareClaim.mock.calls.map(([d, k]) => [d, k])).toEqual([
+    const key = mocks.claimWelfare.mock.calls[0]![2];
+    expect(mocks.checkWelfareClaim.mock.calls.map(([, d, k]) => [d, k])).toEqual([
       [day, key],
       [day, key],
     ]);
@@ -713,11 +892,22 @@ describe('activity query authority recovery', () => {
       } else {
         await waitFor(() => expect(result.current.data).toEqual(claimProof));
       }
-      const key = mocks.claimWelfare.mock.calls[0]![1];
-      expect(mocks.checkWelfareClaim).toHaveBeenNthCalledWith(2, day, key, expect.any(AbortSignal));
+      const key = mocks.claimWelfare.mock.calls[0]![2];
+      expect(mocks.checkWelfareClaim).toHaveBeenNthCalledWith(
+        2,
+        OWNER_ACCOUNT_ID,
+        day,
+        key,
+        expect.any(AbortSignal),
+      );
       expect(mocks.claimWelfare).toHaveBeenCalledTimes(situation === 'retry' ? 2 : 1);
       if (situation === 'retry')
-        expect(mocks.claimWelfare).toHaveBeenLastCalledWith(day, key, expect.any(AbortSignal));
+        expect(mocks.claimWelfare).toHaveBeenLastCalledWith(
+          OWNER_ACCOUNT_ID,
+          day,
+          key,
+          expect.any(AbortSignal),
+        );
       unmount();
     },
   );

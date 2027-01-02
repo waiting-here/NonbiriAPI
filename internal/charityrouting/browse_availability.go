@@ -36,6 +36,9 @@ func callerAvailabilityTx(ctx context.Context, tx *sql.Tx, userID int64, level i
 		return nil, fmt.Errorf("charity routing: read model availability: %w", err)
 	}
 	defer rows.Close()
+	// Models often share the same role policy. Remember at most two validated
+	// encodings for this result set, never a model's availability decision.
+	var recentPolicy, previousPolicy string
 	for rows.Next() {
 		var id int64
 		var count int
@@ -48,8 +51,11 @@ func callerAvailabilityTx(ctx context.Context, tx *sql.Tx, userID int64, level i
 		if !transport.Valid() {
 			return nil, ErrInvariant
 		}
-		if _, err := rolepolicy.Decode(policy); err != nil {
-			return nil, ErrInvariant
+		if policy == "" || (policy != recentPolicy && policy != previousPolicy) {
+			if _, err := rolepolicy.Decode(policy); err != nil {
+				return nil, ErrInvariant
+			}
+			previousPolicy, recentPolicy = recentPolicy, policy
 		}
 		if pricing == "per_token" || pricing == "per_search_unit" {
 			if !reserve.Valid {

@@ -1,3 +1,4 @@
+import { hasOwn } from '@shared/utils/hasOwn';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
 import type { Change, Currency, Movement, Status, PoolKey, PoolBalance } from './api';
 import type { Text } from '../economyaudit/copy';
@@ -11,7 +12,7 @@ const routes = {
 type Route = keyof typeof routes;
 export type Action = Exclude<Movement, 'pool_transfer'> | 'rate' | 'cap' | Route;
 function isRoute(action: Action): action is Route {
-  return Object.hasOwn(routes, action);
+  return hasOwn(routes, action);
 }
 export function poolRoute(action: Action) {
   return isRoute(action) ? routes[action] : undefined;

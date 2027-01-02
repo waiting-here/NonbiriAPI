@@ -3,6 +3,22 @@
   margin-block: var(--nb-space-3);
 }
 
+.nb-badge:has(> .resource-health__label) {
+  max-width: 100%;
+  border-radius: min(var(--nb-radius-pill), 0.95em);
+  white-space: normal;
+}
+
+.resource-health__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.resource-health__label:lang(zh) {
+  word-break: keep-all;
+}
+
 .resource-health__summary,
 .resource-health__heading {
   display: flex;
@@ -36,4 +52,24 @@
 .resource-health__binding {
   min-width: 0;
   margin-block-start: var(--nb-space-2);
+}
+
+@container (width <= 10rem) {
+  .resource-health {
+    font-size: min(1em, 16px);
+  }
+  .resource-health__item {
+    padding-inline: 0;
+    background: transparent;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .resource-health__item .nb-badge {
+    font-size: min(var(--nb-font-size-xs), 12px);
+    border-radius: var(--nb-radius-control);
+    flex-direction: column;
+    gap: 3px;
+    text-align: center;
+    padding-inline: 2%;
+  }
 }

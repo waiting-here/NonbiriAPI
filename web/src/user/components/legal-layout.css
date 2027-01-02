@@ -12,6 +12,7 @@
   background: var(--nb-color-surface-alt);
 }
 .legal-layout {
+  --legal-screen: 100dvh;
   display: grid;
   grid-template-columns: 14rem minmax(0, 46rem);
   gap: var(--nb-space-6);
@@ -19,6 +20,7 @@
 }
 .legal-layout__body {
   min-width: 0;
+  overflow-wrap: anywhere;
   max-width: 46rem;
 }
 .legal-layout__body:only-child {
@@ -27,17 +29,29 @@
 .legal-layout__body h2,
 .legal-layout__body h3 {
   scroll-margin-top: 6rem;
+  text-wrap: balance;
 }
 .legal-heading-anchor {
-  margin-inline-start: var(--nb-space-2);
+  margin-inline-start: min(0.28em, 3%);
   color: var(--nb-color-text-muted);
   text-decoration: none;
   font-size: 0.8em;
 }
+@container public-shell (width < 280px) {
+  .legal-layout__body :is(h2, h3):lang(en) {
+    font-size: min(1.1rem, 25px);
+  }
+}
+@container public-shell (width < 198px) {
+  .legal-layout__body :is(h2, h3):lang(en) {
+    font-size: min(1.1rem, 22px);
+  }
+}
 .legal-toc--desktop {
   position: sticky;
-  top: 6rem;
-  max-height: calc(100dvh - 7rem);
+  --legal-top: min(6rem, var(--legal-screen) / 5);
+  top: var(--legal-top);
+  max-height: calc(var(--legal-screen) - var(--legal-top) - var(--nb-space-2));
   overflow-y: auto;
 }
 .legal-toc h2 {
@@ -51,10 +65,14 @@
 }
 .legal-toc a {
   display: block;
-  padding: var(--nb-space-2) 0;
+  padding: var(--nb-space-2) var(--nb-space-1);
   color: var(--nb-color-text-muted);
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+.legal-toc a:focus-visible {
+  /* The first and last links touch the scrollport boundaries. */
+  box-shadow: inset var(--nb-focus-ring);
 }
 .legal-toc a:hover {
   color: var(--nb-color-accent);
@@ -65,9 +83,18 @@
 .legal-toc--mobile {
   display: none;
 }
-@media (width < 64rem) {
+/* The pinned directory already sits at the top. Focusing one of its
+   links should not make room for a second header. */
+html:has(.legal-toc--mobile :focus) {
+  scroll-padding-block-start: 0;
+}
+/* The fixed directory column is in rem. Account for both page zoom
+   and larger text when deciding whether a second column still fits. */
+@container public-shell (width < 64rem) {
   .legal-layout {
     display: block;
+    /* Opening and closing the pinned menu must not scroll the article. */
+    overflow-anchor: none;
   }
   .legal-toc--desktop {
     display: none;
@@ -86,9 +113,14 @@
   }
   .legal-toc--mobile .nb-fold > summary {
     padding-block: var(--nb-space-3);
+    gap: min(var(--nb-space-3), 4%);
+  }
+  .legal-toc--mobile .nb-fold > summary,
+  .legal-toc--mobile .nb-fold__body {
+    padding-inline: min(var(--nb-space-5), 5%);
   }
   .legal-toc--mobile nav {
-    max-height: min(50dvh, 24rem);
+    max-height: min(var(--legal-screen) / 2, 24rem);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -98,30 +130,30 @@
   .legal-toc a {
     min-height: 40px;
   }
-}
 
-/* Leave room for both the directory and its last link on short screens. */
-@media (width < 64rem) and (height < 32rem) {
-  .legal-toc--mobile {
-    padding-block: 4px;
-  }
-  .legal-toc--mobile .nb-fold > summary {
-    min-height: 44px;
-    padding-block: 5px;
-    margin-block-end: 0;
-    line-height: 1.35;
-  }
-  .legal-toc--mobile .nb-fold__body {
-    padding-block-end: 4px;
-  }
-  .legal-toc--mobile nav {
-    max-height: min(65dvh, 100dvh - 2rem - 26px);
-  }
-  .legal-toc--mobile a {
-    padding-block: min(var(--nb-space-2), 1.5dvh);
-    line-height: 1.45;
-  }
-  .legal-layout__body :is(h2, h3, a) {
-    scroll-margin-top: calc(1.5rem + 40px);
+  /* Leave room for both the directory and its last link on short screens. */
+  @media (height < 32rem) {
+    .legal-toc--mobile {
+      padding-block: 4px;
+    }
+    .legal-toc--mobile .nb-fold > summary {
+      min-height: 44px;
+      padding-block: 5px;
+      margin-block-end: 0;
+      line-height: 1.35;
+    }
+    .legal-toc--mobile .nb-fold__body {
+      padding-block-end: 4px;
+    }
+    .legal-toc--mobile nav {
+      max-height: min(var(--legal-screen) * 0.65, var(--legal-screen) - 2rem - 26px);
+    }
+    .legal-toc--mobile a {
+      padding-block: min(var(--nb-space-2), 1.5dvh);
+      line-height: 1.45;
+    }
+    .legal-layout__body :is(h2, h3, a) {
+      scroll-margin-top: calc(1.5rem + 40px);
+    }
   }
 }

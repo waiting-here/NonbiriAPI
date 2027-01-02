@@ -1,4 +1,5 @@
 /* global document, window, requestAnimationFrame, cancelAnimationFrame, Node */
+import { messageBreaks } from '@shared/components/messageBreaks';
 import { castProgress } from './progress';
 
 export function mountLake(root, bridge) {
@@ -2023,6 +2024,12 @@ export function mountLake(root, bridge) {
         ui.rodTexture.setAttribute('opacity', '0');
         ui.rodBody.setAttribute('visibility', 'visible');
       });
+      // A reply can replace "check progress" with a takeover while Enter is down.
+      const blockRepeat = (event) => {
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      };
+      ui.startButton.addEventListener('keydown', blockRepeat);
+      ui.overlay.addEventListener('keydown', blockRepeat);
       ui.startButton.addEventListener('click', () => {
         this.catchSound.unlock();
         if (this.feedback && !this.feedback.completed) this.finishCatchFeedback();
@@ -2040,7 +2047,10 @@ export function mountLake(root, bridge) {
           pressIntent = null;
         });
         button.addEventListener('keydown', (event) => {
-          if (!event.repeat && (event.code === 'Space' || event.key === 'Enter'))
+          if (
+            !event.repeat &&
+            (event.code === 'Space' || event.key === ' ' || event.key === 'Enter')
+          )
             pressIntent = getIntent();
         });
         button.addEventListener('click', (event) => {
@@ -2052,6 +2062,7 @@ export function mountLake(root, bridge) {
           const intent = pressIntent ?? getIntent();
           pressedOnButton = false;
           pressIntent = null;
+          if (intent !== getIntent()) return;
           action(intent);
         });
       };
@@ -2068,7 +2079,10 @@ export function mountLake(root, bridge) {
             this.start();
           }
         },
-        () => (this.feedback && !this.feedback.completed ? 'skip' : 'cast'),
+        () => {
+          if (this.paused) return castProgress(bridge.snapshot().status, bridge.readonly()).action;
+          return this.feedback && !this.feedback.completed ? 'skip' : 'cast';
+        },
       );
       ui.overlayCheck.textContent = bridge.text('checkSaved');
       ui.overlayExit.textContent = bridge.text('back');
@@ -3634,7 +3648,7 @@ export function mountLake(root, bridge) {
   function focusOverlay() {
     if (ui.overlay.hidden || document.hidden || !document.hasFocus()) return;
     const active = document.activeElement;
-    if (ui.overlay.contains(active)) return;
+    if (ui.overlay.contains(active) && !active.disabled && !active.hidden) return;
     if (
       active === document.body ||
       root.contains(active) ||
@@ -3643,20 +3657,43 @@ export function mountLake(root, bridge) {
       // A held key must not activate a newly exposed action or the covered save button.
       ui.overlayTitle.tabIndex = -1;
       ui.overlayTitle.focus({ preventScroll: true });
+      // Keep the heading visible without moving the page behind the overlay.
+      ui.overlayTitle.closest('.overlay-card').scrollTop = 0;
     }
   }
   on(window, 'focus', focusOverlay);
+  function progressMessage(element, message) {
+    if (bridge.language === 'en') {
+      // Keep the native copy translator and its cached text node.
+      element.textContent = message;
+      return;
+    }
+    if (element.textContent === message) return;
+    const breaks = messageBreaks(message, ['接续', '重试', '进行中', '页面']);
+    if (!breaks?.length) {
+      element.textContent = message;
+      return;
+    }
+    const children = [];
+    let start = 0;
+    for (const end of breaks) {
+      children.push(message.slice(start, end), document.createElement('wbr'));
+      start = end;
+    }
+    element.replaceChildren(...children, message.slice(start));
+  }
   function syncCast() {
     const wasHidden = ui.overlay.hidden;
+    const focused = wasHidden ? null : document.activeElement;
     syncProgress();
     if (ui.overlay.hidden) return;
     const notice = bridge.notice;
     const recovery = notice?.recovery;
     const status = bridge.snapshot().status;
     const paused = game.paused && status !== 'saving' && status !== 'running';
-    if (notice && paused) ui.overlayText.textContent = notice.message;
+    if (notice && paused) progressMessage(ui.overlayText, notice.message);
     ui.overlayNotice.toggleAttribute('hidden', !notice || paused);
-    if (notice && !paused) ui.overlayNotice.textContent = notice.message;
+    if (notice && !paused) progressMessage(ui.overlayNotice, notice.message);
     ui.overlayButton.toggleAttribute('hidden', Boolean(recovery));
     ui.overlayRecovery.toggleAttribute('hidden', !recovery);
     if (recovery) ui.overlayRecovery.textContent = recovery.label;
@@ -3669,7 +3706,9 @@ export function mountLake(root, bridge) {
     ui.overlayCheck.toggleAttribute('disabled', bridge.busy());
     ui.overlayExit.toggleAttribute('hidden', !paused);
     if (!paused && bridge.blocked()) ui.overlayButton.toggleAttribute('disabled', true);
-    if (wasHidden) focusOverlay();
+    // Some browsers drop focus as soon as a pending action is disabled.
+    if (wasHidden || ((focused?.disabled || focused?.hidden) && ui.overlay.contains(focused)))
+      focusOverlay();
   }
   function syncProgress() {
     if (collectionBlocked !== bridge.blocked()) {
@@ -3805,7 +3844,7 @@ export function mountLake(root, bridge) {
         ui.catchArt.toggleAttribute('hidden', true);
         ui.overlayTitle.textContent = '先歇一会儿';
         const progress = castProgress(current.status, bridge.readonly());
-        ui.overlayText.textContent = bridge.text(progress.hint);
+        if (!bridge.notice) progressMessage(ui.overlayText, bridge.text(progress.hint));
         ui.overlayButton.textContent = progress.action ? bridge.text(progress.action) : '';
         ui.overlaySecondary.toggleAttribute('hidden', true);
         ui.overlayBasket.toggleAttribute('hidden', true);

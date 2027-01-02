@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import './reward-editor.css';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Sheet } from '@shared/components/ui';
+import { Button, Field, Sheet, WrappingSelect } from '@shared/components/ui';
 import type { Asset } from './api';
 
 export function RewardAssetSelect({
@@ -38,23 +38,16 @@ export function RewardAssetSelect({
       <Field label={label}>
         {(props) =>
           assets.length <= 20 ? (
-            <select
+            <WrappingSelect
               {...props}
               disabled={disabled}
               value={value}
               onChange={(event) => onChange(event.target.value)}
-            >
-              {!current && (
-                <option value={value} disabled>
-                  {value}
-                </option>
-              )}
-              {assets.map((asset) => (
-                <option key={asset.id} value={asset.id}>
-                  {name(asset)}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!current ? [{ value, label: value, disabled: true }] : []),
+                ...assets.map((asset) => ({ value: asset.id, label: name(asset) })),
+              ]}
+            />
           ) : (
             <Button
               {...props}

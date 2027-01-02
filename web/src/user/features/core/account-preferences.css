@@ -3,8 +3,125 @@
   width: 100%;
   margin-inline: auto;
 }
+/* Eligibility checks can leave the account tools in the public shell.
+ * Use one page gutter here, even when only a few words fit on a line. */
+.nb-public-shell__main:has(> .discord-access) {
+  padding-block: min(4vh, var(--nb-space-8));
+  padding-inline: min(3%, var(--nb-page-gutter));
+}
+.discord-access.nb-page {
+  padding-inline: 0;
+  padding-block-start: 0;
+}
+.discord-access .nb-inline .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: min(4%, 1rem);
+}
+.discord-access .nb-inline [aria-busy='true'],
+.account-workspace .core-row-actions .nb-btn[aria-busy='true'] {
+  cursor: wait;
+}
+.discord-access .nb-page-header :is(h1, p):lang(zh):has(wbr),
+.account-workspace .nb-page-header__description:lang(zh):has(wbr),
+.account-workspace .core-card :is(h2, h3, p, a):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container public-shell (width < 20rem) {
+  .discord-access .nb-page-header__copy {
+    display: flex;
+    flex-direction: column;
+  }
+  .discord-access .nb-page-header h1 {
+    order: -1;
+  }
+  .discord-access .nb-page-header__eyebrow {
+    text-transform: none;
+    letter-spacing: normal;
+    margin-block: var(--nb-space-1) 0;
+  }
+  .discord-access.account-workspace .core-card {
+    padding-inline: 3%;
+  }
+}
+@container public-shell (width < 12rem) {
+  .discord-access .nb-page-header__icon {
+    display: none;
+  }
+  .discord-access .nb-page-header__eyebrow,
+  .discord-access .nb-page-header__description {
+    font-size: min(1rem, 16px);
+  }
+  .discord-access .nb-page-header .nb-btn {
+    font-size: min(1rem, 16px);
+    padding-inline: 3%;
+  }
+}
+@media (height <= 30rem) {
+  @container public-shell (width >= 184px) {
+    .discord-access .nb-page-header h1 {
+      font-size: min(1.5rem, 22px);
+    }
+  }
+}
+@container (width < 12rem) {
+  :is(.discord-access .core-card, .account-lifecycle) h2 {
+    font-size: min(1.25rem, 19px);
+  }
+  :is(.discord-access .core-card, .account-lifecycle) p,
+  :is(.discord-access .core-card, .account-lifecycle) .nb-btn {
+    font-size: min(1rem, 16px);
+  }
+  :is(.discord-access .core-card, .account-lifecycle) .nb-btn {
+    padding-inline: 3%;
+  }
+}
+@container (width < 152px) {
+  :is(.discord-access .core-card, .account-lifecycle) p {
+    font-size: min(1rem, 14px);
+  }
+}
+
+.core-account-preferences {
+  container: account-settings / inline-size;
+}
+.account-workspace :is(h2, h3, .nb-btn, .nb-fold__title) {
+  text-wrap: balance;
+}
+.account-workspace .core-row-actions .nb-btn {
+  word-break: keep-all;
+}
+.account-workspace .core-row-actions .nb-btn:only-child {
+  margin-inline-start: auto;
+}
 .account-workspace .account-profile {
   display: block;
+}
+.account-profile .core-copy-value > [role='status']:not(.sr-only) {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.account-profile .core-copy-value > [role='status']:lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container user-shell (width < 12rem) {
+  .account-workspace .nb-page-header__description:lang(zh) {
+    font-size: min(1rem, 18px);
+  }
+  .account-profile h2 {
+    font-size: min(1.25rem, 20px);
+  }
+  .account-profile .nb-facts dt {
+    font-size: min(0.875rem, 16px);
+  }
+  .account-profile .nb-facts dd,
+  .account-profile .core-copy-value__button {
+    font-size: min(1rem, 18px);
+  }
+  .account-profile .core-copy-value__button {
+    padding-inline: 3%;
+  }
 }
 .account-workspace .nb-facts {
   margin: 0;
@@ -35,6 +152,14 @@
 .account-delete-panel {
   border-color: var(--nb-color-danger);
 }
+.account-workspace .core-card :is(.core-inline-error, .core-inline-warning) {
+  padding: min(3%, var(--nb-space-3));
+}
+@container (width < 12rem) {
+  .account-workspace .core-card :is(.core-inline-error, .core-inline-warning) {
+    font-size: min(1rem, 15px);
+  }
+}
 .account-workspace .core-card {
   padding: var(--nb-space-5);
 }
@@ -54,10 +179,50 @@
 .account-activity__heading h2 {
   margin: 0;
 }
+.account-activity .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-activity .nb-badge > span {
+  min-width: 0;
+}
+.account-activity :is(.nb-badge, dt, .nb-fold__title):lang(zh):has(wbr),
+.account-mfa :is(h2, p, .nb-btn, .nb-note):lang(zh):has(wbr) {
+  word-break: keep-all;
+}
+@container user-shell (width < 12rem) {
+  .account-workspace .account-activity h2,
+  .account-mfa .nb-panel__head h2 {
+    font-size: min(1.125rem, 18px);
+  }
+  .account-workspace .account-activity :is(p, dt, dd, .nb-fold__title strong),
+  .account-mfa :is(.nb-panel__head p, .mfa-stack > p, .nb-note) {
+    font-size: min(1rem, 16px);
+  }
+  .account-activity .nb-btn,
+  .account-mfa .mfa-actions .nb-btn {
+    font-size: min(1rem, 15px);
+    padding-inline: 0.25em;
+  }
+}
+@container user-shell (width < 152px) {
+  .account-mfa .nb-panel__head h2 {
+    font-size: min(1rem, 15px);
+  }
+}
 @media (width <= 48rem) {
   .account-workspace .core-card {
     padding: var(--nb-space-4) var(--nb-page-gutter);
   }
+}
+@container user-shell (width < 12rem) {
+  .account-workspace .core-card,
+  .account-workspace > .nb-panel > :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 3%;
+  }
+}
+@container account-settings (width < 40rem) {
   .account-preference-row {
     flex-wrap: wrap;
     gap: var(--nb-space-2);
@@ -71,6 +236,19 @@
   }
 }
 
+@container account-settings (width < 12rem) {
+  .core-account-preferences h2,
+  .account-preference-row h3 {
+    font-size: min(1.125rem, 18px);
+  }
+  .account-preference-row p {
+    font-size: min(1rem, 16px);
+  }
+  .account-preference-row .nb-seg label > span {
+    padding-inline: 0.25em;
+    font-size: min(1rem, 15px);
+  }
+}
 .account-preference-row .nb-seg {
   width: auto;
 }

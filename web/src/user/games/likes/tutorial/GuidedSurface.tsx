@@ -5,12 +5,14 @@ export function GuidedSurface({
   value,
   step,
   onAction,
+  onHighlight,
   children,
 }: {
   readonly target: string;
   readonly value?: string;
   readonly step: number;
   readonly onAction: (step: number, target: string) => void;
+  readonly onHighlight: (control: HTMLElement | undefined) => void;
   readonly children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -25,9 +27,7 @@ export function GuidedSurface({
       node.toggleAttribute('data-guide-active', active);
       if (active) node.setAttribute('aria-describedby', 'likes-tutorial-tip');
     }
-    const selected = controls.find((node) => node.dataset.guide === target);
-    selected?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-    selected?.focus({ preventScroll: true });
+    onHighlight(controls.find((node) => node.dataset.guide === target));
     return () => {
       for (const { node, inert } of previous) {
         node.inert = inert;
@@ -35,7 +35,7 @@ export function GuidedSurface({
         node.removeAttribute('aria-describedby');
       }
     };
-  }, [target, step]);
+  }, [target, step, onHighlight]);
   const control = (event: SyntheticEvent) =>
     event.target instanceof Element
       ? event.target.closest<HTMLElement>('button, input, select, a, summary')

@@ -1,7 +1,9 @@
 import { NativeServicesField } from '@shared/components/NativeServicesField';
+import { actionLabel } from '@shared/components/actionLabel';
 import type { NativeService } from '@shared/nativeServices';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateConnectionResources } from '../queries';
+import { useCoreCopy } from '../copy';
 import { personalNameError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import { proposedName, useModelNameChecks } from './modelNames';
@@ -29,6 +31,7 @@ export function DirectoryBatch({
   initialTarget?: { entry: Endpoint; key: EndpointKey };
 }) {
   const { t } = useTranslation();
+  const { t: coreText } = useCoreCopy();
   const [entries, setEntries] = useState<Record<string, Endpoint>>(() =>
     initialTarget ? { [initialTarget.key.id]: initialTarget.entry } : {},
   );
@@ -115,10 +118,11 @@ export function DirectoryBatch({
   return (
     <div className="nb-stack model-directory">
       {!initialTarget ? (
-        <Fold title={t('common.connections.chooseEntry')}>
+        <Fold lazy title={t('common.connections.chooseEntry')}>
           <Note>{t('common.connections.batchTargetHelp')}</Note>
           <ManualCatalog
             disabled={locked}
+            pickedKeys={grants}
             accountId={accountId}
             onPick={(entry, key) => {
               setEntries((previous) => ({ ...previous, [key.id]: entry }));
@@ -154,7 +158,7 @@ export function DirectoryBatch({
                 disabled={locked}
                 onClick={() => onRemove(row.id)}
               >
-                {t('common.remove')}
+                {coreText('common.remove')}
               </button>
             ) : null;
           const settings = (
@@ -358,7 +362,7 @@ function BatchDefaults({
         }
         onClick={() => onApply({ provider, types, services })}
       >
-        {t('common.connections.applyToUnedited')}
+        {actionLabel(t('common.connections.applyToUnedited'))}
       </button>
     </Fold>
   );

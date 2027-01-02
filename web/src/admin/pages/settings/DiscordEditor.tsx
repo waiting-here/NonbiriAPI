@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Icon } from '@shared/components/Icon';
 import { Affix, Button, Field, Note, Segmented } from '@shared/components/ui';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
@@ -57,6 +58,7 @@ function Remove({ label, onClick }: { label: string; onClick: () => void }) {
       onClick={onClick}
     >
       <Icon name="close" />
+      <span>{label}</span>
     </Button>
   );
 }
@@ -90,26 +92,25 @@ function Leaf({
         {guilds.length > 1 && (
           <Field label={t('admin.discord.server')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={rule.guild_id}
                 title={labelOf(server)}
                 onChange={(event) =>
                   onChange({ ...rule, guild_id: event.target.value, role_id: undefined })
                 }
-              >
-                {guilds.map((g) => (
-                  <option key={g.ref} value={g.ref} title={labelOf(g)}>
-                    {shortLabel(g, guilds) || t('admin.discord.missingServer')}
-                  </option>
-                ))}
-              </select>
+                options={guilds.map((g) => ({
+                  value: g.ref,
+                  title: labelOf(g),
+                  label: shortLabel(g, guilds) || t('admin.discord.missingServer'),
+                }))}
+              />
             )}
           </Field>
         )}
         <Field label={t('admin.discord.requirement')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={conditionKind(rule)}
               onChange={(event) => {
@@ -122,13 +123,11 @@ function Leaf({
                   negate: next === 'absent' || next === 'excluded' || undefined,
                 });
               }}
-            >
-              {Object.entries(conditionKeys).map(([value, key]) => (
-                <option key={value} value={value}>
-                  {t(key)}
-                </option>
-              ))}
-            </select>
+              options={Object.entries(conditionKeys).map(([value, key]) => ({
+                value,
+                label: t(key),
+              }))}
+            />
           )}
         </Field>
       </div>
@@ -501,19 +500,17 @@ export function DiscordEditor({
               </Field>
               <Field label={t('admin.discord.mode')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={server.mode}
                     onChange={(event) =>
                       editGuild(server, { mode: event.target.value as Guild['mode'] })
                     }
-                  >
-                    {Object.entries(modeKeys).map(([value, key]) => (
-                      <option key={value} value={value}>
-                        {t(key)}
-                      </option>
-                    ))}
-                  </select>
+                    options={Object.entries(modeKeys).map(([value, key]) => ({
+                      value,
+                      label: t(key),
+                    }))}
+                  />
                 )}
               </Field>
             </div>

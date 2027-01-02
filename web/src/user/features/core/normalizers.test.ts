@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canonicalCandidateFilters,
   normalizeBindingsResponse,
+  normalizeBindingTarget,
   normalizeCallerKeyAuthority,
   normalizeCallerKeySecret,
   normalizeCatalogView,
@@ -638,6 +639,36 @@ describe('core wire normalizers', () => {
       normalizeCallerKeySecret({ secret: `nbk_${'A'.repeat(42)}B`, metadata }, '0'),
     ).toThrow(/CallerKey secret/);
     expect(() => normalizeCallerKeyAuthority(metadata, '2')).toThrow(/generation projection/i);
+  });
+
+  it('keeps saved binding services separate from optional editing choices', () => {
+    const { bindings } = normalizeBindingsResponse(
+      jsonFixture('internal/resources/testdata/bindings.json'),
+    );
+    const target = { ...bindings[0]!.targets[0]!, native_services: ['chat_completions'] };
+    const options = ['responses', 'chat_completions'];
+    const editable = normalizeBindingTarget({ ...target, available_native_services: options });
+    expect(editable.native_services).toEqual(['chat_completions']);
+    expect(editable.available_native_services).toEqual(['chat_completions', 'responses']);
+    for (const invalid of [
+      undefined,
+      null,
+      'responses',
+      [],
+      ['responses'],
+      [...options, 'other'],
+      [...options, 'responses'],
+    ]) {
+      const row = normalizeBindingTarget({ ...target, available_native_services: invalid });
+      expect(row.native_services).toEqual(['chat_completions']);
+      expect(row.available_native_services).toBeUndefined();
+    }
+    const blocked = normalizeBindingTarget({
+      ...target,
+      capabilities: { can_bind: false, unavailable_reason: 'resource_unavailable' },
+      available_native_services: options,
+    });
+    expect(blocked.available_native_services).toBeUndefined();
   });
 
   it('requires a complete, contiguous binding set', () => {

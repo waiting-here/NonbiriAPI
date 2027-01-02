@@ -1,6 +1,7 @@
 /* Components used by both station shells. */
 
 .nb-public-shell {
+  container: public-shell / inline-size;
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
@@ -16,15 +17,28 @@
   gap: var(--nb-space-5);
   min-height: 3.85rem;
   border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 82%, transparent);
-  padding: 0.5rem clamp(var(--nb-space-4), 4vw, var(--nb-space-8));
+  padding: 0.5rem clamp(min(var(--nb-space-4), 5vw), 4vw, var(--nb-space-8));
   background: var(--nb-portal-header);
   backdrop-filter: blur(18px) saturate(1.12);
 }
 
 .nb-public-shell__actions {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
-  gap: var(--nb-space-2);
+  justify-content: flex-end;
+  gap: min(var(--nb-space-2), 2vw);
+}
+
+/* The switch clips its rounded corners. Wrap between controls, never inside the switch. */
+.nb-public-shell__actions .lang-switcher {
+  flex: none;
+}
+
+.nb-public-shell__actions .lang-switcher button {
+  padding-inline: min(0.6rem, 2.5vw);
 }
 
 .nb-public-shell__main {
@@ -43,16 +57,29 @@
   border-top: 1px solid var(--nb-color-border);
 }
 
-@media (width <= 40rem) {
+/* Text and page zoom can leave little space for a logo and both switches
+   even when the viewport is wide. */
+@container public-shell (width <= max(640px, 24rem)) {
   .nb-public-shell__header {
     align-items: flex-start;
     flex-direction: column;
     gap: var(--nb-space-3);
   }
 
+  .nb-public-shell__header .nb-brand {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .nb-public-shell__header .nb-brand__name {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .nb-public-shell__actions {
+    container-type: inline-size;
     width: 100%;
-    justify-content: flex-end;
   }
 }
 
@@ -123,7 +150,7 @@
   width: 100%;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  padding: min(var(--nb-space-3), 12px);
+  padding: min(var(--nb-space-3), 12px, 4%);
   background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
 }
@@ -148,7 +175,7 @@
 .nb-account-menu__actions :is(.nb-btn, select) {
   min-width: 0;
   max-width: 100%;
-  padding-inline: min(0.6rem, 2vw);
+  padding-inline: min(0.6rem, 3%);
   white-space: normal;
   overflow-wrap: anywhere;
 }

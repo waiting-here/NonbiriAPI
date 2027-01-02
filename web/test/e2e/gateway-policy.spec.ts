@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { clickDisclosure, setControlChecked } from '../controls';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
@@ -230,7 +230,8 @@ for (const [width, theme] of [
             .getByRole('link', { name: userEn.user.charity.manageDonation, exact: true })
             .click();
         } else await page.getByRole('button', { name: 'Review', exact: true }).click();
-        if (role !== 'owner') await page.getByText('Failure strategy', { exact: true }).click();
+        if (role !== 'owner')
+          await clickDisclosure(page.getByText('Failure strategy', { exact: true }));
         const control = page.locator('.failure-policy-control').first();
         await expect(control).toBeVisible();
         const field = control.getByLabel(copy.label);
@@ -265,14 +266,15 @@ for (const [width, theme] of [
           await expect(
             control.getByText(copy.saved.replace('{{value}}', '0'), { exact: true }),
           ).toBeAttached();
-          if (!(await control.isVisible())) await disclosure.click();
+          if (!(await control.isVisible())) await clickDisclosure(disclosure);
         }
         await expect(
           control.getByText(copy.saved.replace('{{value}}', '0'), { exact: true }),
         ).toBeVisible();
         expect(dialogs).toEqual([]);
         await page.reload();
-        if (role !== 'owner') await page.getByText('Failure strategy', { exact: true }).click();
+        if (role !== 'owner')
+          await clickDisclosure(page.getByText('Failure strategy', { exact: true }));
         await expect(control).toBeVisible();
         await expect(control.getByLabel(copy.label)).toHaveValue('0');
         await expect(

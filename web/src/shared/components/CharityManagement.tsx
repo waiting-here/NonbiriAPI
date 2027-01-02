@@ -5,16 +5,22 @@ import {
   type StewardPermission,
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
-import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { DonationKeyDetailRole } from './charity/donationKeyNavigation';
+import { StewardPermissionNotice, StewardPermissionText } from './StewardPermissionNotice';
+import { DonationActionAccess } from './charity/donationActionAccess';
+import {
+  BindingNavigation,
+  DonationKeyDetailRole,
+  useBindingNavigation,
+} from './charity/donationKeyNavigation';
 import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
-import type { CharityRole } from '@shared/operations/charity';
+import { charityKeys, type CharityRole } from '@shared/operations/charity';
 import '@shared/operations/operations.css';
+import { focusAndReveal, useBatchStepFocus } from '@shared/operations/useDetailNavigation';
 import { useSearchState } from '@shared/operations/useSearchState';
 import '@shared/styles/charity-management.css';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DonationsPanel } from './charity/CharityDonationsWorkbench';
 import { PickerKeyManager, ScopedKeyBrowser } from './charity/CharityKeyOperations';
@@ -26,6 +32,19 @@ import { CharitySourceBrowser } from './CharitySourceBrowser';
 import './charity/workflow.css';
 
 const workflowNavigationSubjects = new WeakMap<ReturnType<typeof useQueryClient>, string>();
+const sourceNavigationParams = [
+  'source_key',
+  'source_scope',
+  'source_q',
+  'source_key_q',
+  'source_handling',
+  'source_idle',
+  'source_key_state',
+  'sources_page',
+  'sources_page_size',
+  'source_keys_page',
+  'source_keys_page_size',
+] as const;
 const workflowSearchParameters = [
   'binding_use',
   'binding_service',
@@ -64,17 +83,7 @@ const workflowSearchParameters = [
   'binding_donation',
   'binding_key',
   'binding_target',
-  'source_key',
-  'source_scope',
-  'source_q',
-  'source_key_q',
-  'source_handling',
-  'source_idle',
-  'source_key_state',
-  'sources_page',
-  'sources_page_size',
-  'source_keys_page',
-  'source_keys_page_size',
+  ...sourceNavigationParams,
 ] as const;
 
 export function CharityManagement(props: {
@@ -87,17 +96,27 @@ export function CharityManagement(props: {
 }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const identity = props.accountId
-    ? `${props.frame}:${props.accountId}:${props.actorLevel ?? (props.trainee ? 5 : 6)}:${props.permissions?.revision ?? '0'}`
+  const subject = props.accountId
+    ? `${props.frame}:${props.accountId}:${props.actorLevel ?? (props.trainee ? 5 : 6)}:`
     : '';
-  const [navigationIdentity, setNavigationIdentity] = useState(
-    () => workflowNavigationSubjects.get(client) ?? identity,
-  );
+  const identity = subject ? `${subject}${props.permissions?.revision ?? '0'}` : '';
+  const [navigation, setNavigation] = useState(() => ({
+    identity: workflowNavigationSubjects.get(client) ?? identity,
+    permissionsChanged: false,
+  }));
   const identityChanged = Boolean(
-    identity && navigationIdentity && navigationIdentity !== identity,
+    identity && navigation.identity && navigation.identity !== identity,
   );
-  const needsCleanup = identityChanged && workflowSearchParameters.some((name) => params.has(name));
-  if (identity && navigationIdentity !== identity && !needsCleanup) setNavigationIdentity(identity);
+  const hasSelection = workflowSearchParameters.some((name) => params.has(name));
+  const needsCleanup = identityChanged && hasSelection;
+  if (identity && navigation.identity !== identity && !needsCleanup) {
+    setNavigation({
+      identity,
+      permissionsChanged: props.frame === 'steward' && navigation.identity.startsWith(subject),
+    });
+  } else if (navigation.permissionsChanged && hasSelection) {
+    setNavigation({ ...navigation, permissionsChanged: false });
+  }
   useEffect(() => {
     if (!identity) return;
     if (needsCleanup) {
@@ -114,10 +133,57 @@ export function CharityManagement(props: {
     workflowNavigationSubjects.set(client, identity);
   }, [client, identity, needsCleanup, setParams]);
   if (!props.accountId || identityChanged) return <LoadingState />;
-  return <CharityManagementAccount key={identity} {...props} accountId={props.accountId} />;
+  return (
+    <CharityManagementAccount
+      key={identity}
+      {...props}
+      accountId={props.accountId}
+      permissionsChanged={navigation.permissionsChanged}
+    />
+  );
+}
+
+function UpdatedPermissionsNotice({ sourceDenied = false }: { sourceDenied?: boolean }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const trackStep = useBatchStepFocus();
+  useLayoutEffect(() => {
+    const target = ref.current;
+    if (!target) return;
+    const doc = target.ownerDocument;
+    const view = doc.defaultView;
+    const active = doc.activeElement;
+    // The page focuses the model detail on entry, even if an optional source
+    // request is still loading. Never take focus away from an actual control.
+    const onDetail =
+      sourceDenied &&
+      active?.matches('.nb-detail-target[tabindex="-1"]') &&
+      active.closest('.charity-management') === target.closest('.charity-management');
+    if (!view || (!active?.contains(target) && !onDetail)) return;
+    // After a long editor disappears, the browser may stay at the end of the
+    // queue. Leave the current position alone if the explanation already fits.
+    const rect = target.getBoundingClientRect();
+    const header = parseFloat(view.getComputedStyle(target).scrollMarginBlockStart) || 0;
+    if (rect.top < header || rect.bottom > view.innerHeight) focusAndReveal(target);
+  }, [sourceDenied]);
+  return (
+    <div className="steward-permission-update" ref={ref} tabIndex={-1} onFocus={trackStep}>
+      {sourceDenied ? (
+        <Note tone="warn">
+          <strong>{t('common.operations.charity.sourceGroups')}</strong>
+          <StewardPermissionText permission="donations.manage_keys" />
+        </Note>
+      ) : (
+        <Note>
+          <span className="steward-permission-message">{t('management.permissions.reopen')}</span>
+        </Note>
+      )}
+    </div>
+  );
 }
 
 function CharityManagementAccount({
+  permissionsChanged,
   frame,
   accountId,
   onCapabilityLoss,
@@ -127,6 +193,7 @@ function CharityManagementAccount({
 }: {
   frame: CharityRole;
   accountId: string;
+  permissionsChanged: boolean;
   onCapabilityLoss?: () => void;
   trainee?: boolean;
   actorLevel?: 5 | 6;
@@ -134,7 +201,30 @@ function CharityManagementAccount({
 }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
+  const bindingNavigation = useBindingNavigation(params);
   const rawSection = oneParam(params, 'charity_section');
+  const client = useQueryClient();
+  const [sourceDenied, setSourceDenied] = useState(false);
+  const onSourceDenied = useCallback(() => setSourceDenied(true), []);
+  useEffect(() => {
+    if (!sourceDenied) return;
+    // The model picker and source browser can both fail during the same render.
+    // Retire their cached data together and recheck this account only once.
+    for (const area of ['source-browser', 'binding-picker', 'scoped-key', 'picker-key'])
+      client.removeQueries({ queryKey: [...charityKeys.root('steward'), area, accountId] });
+    void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
+  }, [accountId, client, sourceDenied]);
+  useEffect(() => {
+    if (!sourceDenied || !sourceNavigationParams.some((name) => params.has(name))) return;
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const name of sourceNavigationParams) next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [params, setParams, sourceDenied]);
   const has = (key: StewardPermission) =>
     frame === 'admin' ||
     actorLevel === 6 ||
@@ -147,21 +237,25 @@ function CharityManagementAccount({
           ...(permissions ? { steward_permissions: permissions } : {}),
         });
   const donationsAllowed = donationScope !== 'none';
-  const canOpenDonation =
-    donationsAllowed &&
-    (has('donations.review') ||
-      has('donations.manage_keys') ||
-      has('donations.handle') ||
-      has('donations.discover') ||
-      has('donations.recurring'));
+  const manageKeys = !sourceDenied && donationsAllowed && has('donations.manage_keys');
+  const review = donationsAllowed && has('donations.review');
+  const handle = donationsAllowed && has('donations.handle');
+  const discover = donationsAllowed && has('donations.discover');
+  const quotas = donationsAllowed && has('donations.recurring');
+  const canOpenDonation = review || manageKeys || handle || discover || quotas;
+  const modelAccess = {
+    canManageBindings: has('charity.manage'),
+    canEditSettings: has('charity.model_settings'),
+    canEditPricing: has('charity.pricing'),
+    canEditAffinity: has('charity.affinity'),
+    canEditAdaptation: has('charity.request_adaptation'),
+  };
+  const readModels =
+    has('charity.read') || modelAccess.canEditAffinity || modelAccess.canEditAdaptation;
   const allowed = {
     donations: canOpenDonation,
-    models:
-      has('charity.read') ||
-      has('charity.create') ||
-      has('charity.affinity') ||
-      has('charity.request_adaptation'),
-    sources: donationsAllowed && has('donations.manage_keys'),
+    models: readModels || has('charity.create'),
+    sources: manageKeys,
     templates: has('charity.price_templates.manage'),
   };
   const firstAvailable = (['donations', 'models', 'sources', 'templates'] as const).find(
@@ -201,8 +295,13 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope>
       <div className="nb-stack charity-management">
+        {sourceDenied && (section === 'models' || section === 'sources') ? (
+          <UpdatedPermissionsNotice sourceDenied />
+        ) : permissionsChanged ? (
+          <UpdatedPermissionsNotice />
+        ) : null}
         <Tabs
-          className="nb-tabs nb-tabs--wrap"
+          className="nb-tabs nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}
           value={section}
           onChange={setSection}
@@ -242,7 +341,9 @@ function CharityManagementAccount({
           ).filter((tab) => allowed[tab.value] || tab.value === section)}
         />
         <div id="charity-panel" role="tabpanel" aria-labelledby={`charity-tab-${section}`}>
-          {!sectionAllowed ? <StewardPermissionNotice /> : null}
+          {!sectionAllowed && !(sourceDenied && section === 'sources') ? (
+            <StewardPermissionNotice />
+          ) : null}
           <div hidden={section !== 'donations'}>
             {canOpenDonation &&
             (section === 'donations' ||
@@ -269,26 +370,18 @@ function CharityManagementAccount({
                   />
                 )}
                 renderScopedKeys={(props) =>
-                  has('charity.read') ? <ScopedKeyBrowser key={props.modelID} {...props} /> : null
+                  has('charity.read') && allowed.sources ? (
+                    <ScopedKeyBrowser key={props.modelID} {...props} />
+                  ) : null
                 }
                 role={frame}
                 accountId={accountId}
-                canRead={
-                  has('charity.read') ||
-                  has('charity.request_adaptation') ||
-                  has('charity.affinity')
-                }
+                canRead={readModels}
+                {...modelAccess}
                 canCreate={has('charity.create')}
                 canDelete={has('charity.delete')}
-                canEditSettings={has('charity.model_settings')}
-                canEditPricing={has('charity.pricing')}
-                canManageBindings={has('charity.manage')}
                 canSetNonMainstream={has('charity.non_mainstream')}
-                canEditAffinity={has('charity.affinity')}
-                canEditAdaptation={has('charity.request_adaptation')}
-                canReadAdaptation={
-                  has('charity.model_settings') || has('charity.request_adaptation')
-                }
+                canReadAdaptation={modelAccess.canEditSettings || modelAccess.canEditAdaptation}
                 canManageTemplates={has('charity.price_templates.manage')}
                 onCapabilityLoss={clearCapability}
               />
@@ -341,7 +434,27 @@ function CharityManagementAccount({
   );
   return (
     <DonationKeyDetailRole.Provider value={canOpenDonation ? frame : null}>
-      {workspaceContent}
+      <DonationActionAccess.Provider
+        value={{
+          review,
+          forceReject: review && has('donations.force_reject'),
+          handle,
+          discover,
+          manageKeys,
+          hasDonationScope: donationsAllowed,
+          readLogs: has('logs.read'),
+          readModels,
+          editModels: Object.values(modelAccess).some(Boolean),
+          manageBindings: modelAccess.canManageBindings,
+          createModels: has('charity.create'),
+          onSourceDenied,
+          quotas,
+        }}
+      >
+        <BindingNavigation.Provider value={bindingNavigation}>
+          {workspaceContent}
+        </BindingNavigation.Provider>
+      </DonationActionAccess.Provider>
     </DonationKeyDetailRole.Provider>
   );
 }

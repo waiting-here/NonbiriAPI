@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getDonationKeyModels,
+  donationKeyModelsQuery,
   getDonationKeyModelBindings,
   addDonationManualModels,
   removeDonationManualModel,
@@ -25,6 +26,27 @@ function response(data: unknown[]) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('donated key inverse pages', () => {
+  it('shares reads only within one authority, key, model scope, search and page', () => {
+    const pager = { page: '1', pageSize: 20 } as const;
+    const key = (...input: Parameters<typeof donationKeyModelsQuery>) =>
+      donationKeyModelsQuery(...input).queryKey;
+    const base = key('steward', '1', '2', '3', pager, '4');
+    expect(key('steward', '1', '2', '3', pager, '4', '')).toEqual(base);
+    for (const other of [
+      key('admin', '1', '2', '3', pager, '4'),
+      key('steward', '7', '2', '3', pager, '4'),
+      key('steward', '1', '7', '3', pager, '4'),
+      key('steward', '1', '2', '7', pager, '4'),
+      key('steward', '1', '2', '3', pager),
+      key('steward', '1', '2', '3', pager, '7'),
+      key('steward', '1', '2', '3', pager, '4', 'candidate'),
+      key('steward', '1', '2', '3', { ...pager, page: '2' }, '4'),
+      key('steward', '1', '2', '3', { ...pager, pageSize: 10 }, '4'),
+    ]) {
+      expect(other).not.toEqual(base);
+    }
+  });
+
   it('keeps linked models and separately paginated candidate sources on a selected steward scope', async () => {
     const candidate = {
       upstream_model_id: 'manual name',

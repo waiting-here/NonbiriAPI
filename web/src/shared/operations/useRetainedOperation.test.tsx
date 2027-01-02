@@ -561,6 +561,30 @@ describe('retained operation station authority', () => {
   });
 });
 
+it.each([false, true])(
+  'does not reconcile a rejected account precondition, reconcileRejected=%s',
+  async (reconcileRejected) => {
+    const { client, wrapper } = setup();
+    const failure = new ApiError('account_changed', 'Account changed', 409);
+    const execute = vi.fn(async () => {
+      throw failure;
+    });
+    const reconcile = vi.fn();
+    const hook = renderHook(
+      () => useRetainedOperation(execute, reconcile, undefined, { reconcileRejected }),
+      { wrapper },
+    );
+    await act(async () => {
+      await expect(hook.result.current.mutateAsync({ quantity: '3' })).rejects.toBe(failure);
+    });
+    expect(hook.result.current.outcome).toBe('failed');
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
+    hook.unmount();
+    client.clear();
+  },
+);
+
 it('treats insufficient funds as a definite rejection while keeping station authority', async () => {
   const { client, wrapper } = setup();
   const failure = new ApiError('insufficient_credits', 'Not enough funds', 403);

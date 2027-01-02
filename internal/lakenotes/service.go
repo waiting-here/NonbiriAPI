@@ -7,9 +7,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
@@ -27,6 +29,7 @@ import (
 )
 
 type Service struct {
+	lastSettings atomic.Pointer[compiledSettings]
 	database     *sql.DB
 	readDatabase *sql.DB
 	users        resources.FinalTxAuthorizer
@@ -88,7 +91,16 @@ func (s *Service) authorize(ctx context.Context, tx *sql.Tx, user int64, admin b
 	}
 	return s.users.AuthorizeUserMutation(ctx, tx, user)
 }
-func settingsTx(ctx context.Context, tx *sql.Tx) (_ Settings, resultErr error) {
+
+// A checkpoint reads the authoritative settings in its own transaction.
+// Only reuse the parsed form if all three input strings match. Revision
+// alone cannot identify the inputs in a rolled-back or older snapshot.
+type compiledSettings struct {
+	master, enabled, exchanges string
+	wire                       lakeconfig.Wire
+}
+
+func (s *Service) settingsTx(ctx context.Context, tx *sql.Tx) (_ Settings, resultErr error) {
 	finish := lakePhase(ctx, "config")
 	defer func() { finish(resultErr) }()
 	var master, enabled, exchanges string
@@ -102,11 +114,23 @@ WHERE games.domain='games'`, game.GamesEnabledKey, lakeconfig.EnabledKey, lakeco
 	if err != nil {
 		return Settings{}, err
 	}
+	if prev := s.lastSettings.Load(); prev != nil && prev.master == master && prev.enabled == enabled && prev.exchanges == exchanges {
+		wire := prev.wire
+		wire.Exchanges = maps.Clone(wire.Exchanges)
+		return Settings{Revision: rev(version), Wire: wire}, nil
+	}
 	wire, err := lakeconfig.Compile(map[string]string{
 		game.GamesEnabledKey: master, lakeconfig.EnabledKey: enabled, lakeconfig.ExchangesKey: exchanges,
 	})
 	if err != nil {
 		return Settings{}, err
+	}
+	// Keep at most one small configuration per instance. Never share a
+	// mutable map with a caller.
+	if len(master)+len(enabled)+len(exchanges) <= 4096 {
+		cached := wire
+		cached.Exchanges = maps.Clone(wire.Exchanges)
+		s.lastSettings.Store(&compiledSettings{master: master, enabled: enabled, exchanges: exchanges, wire: cached})
 	}
 	return Settings{Revision: rev(version), Wire: wire}, nil
 }
@@ -114,7 +138,7 @@ func (s *Service) qualifiedTx(ctx context.Context, tx *sql.Tx, user int64, _ int
 	if err := s.gate.AuthorizeUserActivity(ctx, tx, user); err != nil {
 		return Settings{}, err
 	}
-	settings, err := settingsTx(ctx, tx)
+	settings, err := s.settingsTx(ctx, tx)
 	if err == nil && !settings.Enabled {
 		err = ErrClosed
 	}
@@ -401,7 +425,7 @@ func (s *Service) profileViewFromTx(ctx context.Context, tx *sql.Tx, user int64,
 	// A closed admission gate may return before settings are read. The view
 	// still needs those settings, but an open gate already read this snapshot.
 	if out.Settings.Revision == "" {
-		out.Settings, e = settingsTx(ctx, tx)
+		out.Settings, e = s.settingsTx(ctx, tx)
 		if e != nil {
 			return out, e
 		}
